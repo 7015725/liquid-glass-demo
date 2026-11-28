@@ -18,6 +18,9 @@ internal object TriggerLayers {
         TriggerTypes.KEYGUARD,
         TriggerTypes.MEDIA,
         TriggerTypes.FOREGROUND_SERVICE,
+        TriggerTypes.KEY_EVENT,
+        TriggerTypes.KEY_ADVANCED,
+        TriggerTypes.KEY_COMBINE,
     )
 
     /** Sources that have both a normal fallback and a system-hook provider. */

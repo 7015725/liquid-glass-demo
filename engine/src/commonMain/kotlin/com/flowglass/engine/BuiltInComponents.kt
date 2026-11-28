@@ -553,6 +553,74 @@ object BuiltInComponents {
                 out("trigger.clipboard.mime", "内容类型", VariableType.TEXT, "剪贴板类型",
                     "ClipData 的 MIME 类型，例如 text/plain"),
             )),
+        ComponentMeta("trigger.key_event", "按键", "按键", ComponentKind.TRIGGER,
+            listOf(ParamSpec(
+                "keyCode", "按键", ParamType.INTEGER, required = true,
+                defaultValue = JsonPrimitive(24), minValue = 1, maxValue = 1023,
+                hint = "按下即触发，不区分手势；音量上=24、音量下=25、电源=26。只观察，不拦截。",
+                editor = ParamEditor.KEYCODE,
+            )),
+            supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            minTier = Tier.XPOSED,
+            description = "指定按键按下时触发；只观察，不消费系统按键。",
+            outputs = listOf(
+                out("trigger.key.code", "按键码", VariableType.INT, "按键码", "Android KeyEvent 键码"),
+                out("trigger.key.name", "按键名称", VariableType.TEXT, "按键名称", "键码对应的名称"),
+            ),
+        ),
+        ComponentMeta("trigger.key_advanced", "按键（高级）", "按键", ComponentKind.TRIGGER,
+            listOf(
+                ParamSpec(
+                    "keyCode", "按键", ParamType.INTEGER, required = true,
+                    defaultValue = JsonPrimitive(24), minValue = 1, maxValue = 1023,
+                    hint = "音量上=24、音量下=25、电源=26。",
+                    editor = ParamEditor.KEYCODE,
+                ),
+                ParamSpec(
+                    "gesture", "手势", ParamType.ENUM, required = true,
+                    defaultValue = JsonPrimitive("press"),
+                    options = listOf(
+                        ParamOption("press", "单击"),
+                        ParamOption("double", "双击"),
+                        ParamOption("triple", "三击"),
+                        ParamOption("long", "长按"),
+                    ),
+                    hint = "配置双击或三击时，单击要等多击窗口（300 毫秒）结束才触发。",
+                ),
+            ),
+            supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            minTier = Tier.XPOSED,
+            description = "指定按键的单击/双击/三击/长按；只观察，不拦截系统按键。",
+            outputs = listOf(
+                out("trigger.key.code", "按键码", VariableType.INT, "按键码", "Android KeyEvent 键码"),
+                out("trigger.key.name", "按键名称", VariableType.TEXT, "按键名称", "键码对应的名称"),
+                out("trigger.key.gesture", "手势", VariableType.TEXT, "手势", "press、double、triple 或 long"),
+                out("trigger.key.press_times", "按压次数", VariableType.INT, "按压次数", "手势对应的按压次数"),
+            ),
+        ),
+        ComponentMeta("trigger.key_combine", "组合键", "按键", ComponentKind.TRIGGER,
+            listOf(
+                ParamSpec(
+                    "keyCode1", "第一个键", ParamType.INTEGER, required = true,
+                    defaultValue = JsonPrimitive(24), minValue = 1, maxValue = 1023,
+                    hint = "两个键同时按住时触发，先后顺序不影响匹配。",
+                    editor = ParamEditor.KEYCODE,
+                ),
+                ParamSpec(
+                    "keyCode2", "第二个键", ParamType.INTEGER, required = true,
+                    defaultValue = JsonPrimitive(25), minValue = 1, maxValue = 1023,
+                    hint = "不能和第一个键相同。",
+                    editor = ParamEditor.KEYCODE,
+                ),
+            ),
+            supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            minTier = Tier.XPOSED,
+            description = "两个指定按键同时按住时触发；不阻止系统原有行为。",
+            outputs = listOf(
+                out("trigger.key.code1", "按键码一", VariableType.INT, "按键码一", "先按下的键码"),
+                out("trigger.key.code2", "按键码二", VariableType.INT, "按键码二", "后按下的键码"),
+            ),
+        ),
     )
 
     val conditions = listOf(

@@ -72,6 +72,7 @@ class CanonicalLegacyMatrixTest {
                     "trigger.clipboard_changed", "action.open_clipboard_history", "action.input_text",
                     "trigger.call_state", "trigger.sms_received", "trigger.missed_call",
                     "trigger.notification_removed", "trigger.media_track", "trigger.calendar_changed",
+                    "trigger.key_event", "trigger.key_advanced", "trigger.key_combine", // 无 v0.5 形态
                 )
         }
         assertEquals(expected.keys, legacyComponents.map { it.typeId }.toSet())

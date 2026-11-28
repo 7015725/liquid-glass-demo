@@ -978,4 +978,48 @@ class TriggerEngineTest {
         env.ssid = "Cafe"
         assertEquals(0, d.dispatch(screenEvent(at = 3_000), listOf(offWifi)).executions.size)
     }
+
+    @Test
+    fun keyTriggersMatchCodeGestureAndCombination() {
+        val clock = FakeClock(0)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val plain = rule("plain", listOf(TriggerComponent(
+            "trigger.key_event", "key_event", mapOf("keyCode" to JsonPrimitive(24)))))
+        val long = rule("long", listOf(TriggerComponent(
+            "trigger.key_advanced", "key_advanced",
+            mapOf("keyCode" to JsonPrimitive(24), "gesture" to JsonPrimitive("long")))))
+        val combo = rule("combo", listOf(TriggerComponent(
+            "trigger.key_combine", "key_combine",
+            mapOf("keyCode1" to JsonPrimitive(24), "keyCode2" to JsonPrimitive(25)))))
+        val rules = listOf(plain, long, combo)
+        fun down(code: Int) = TriggerEvent(
+            TriggerKinds.KEY_DOWN, TriggerSource.SYSTEM, clock.now,
+            mapOf("key.code" to code.toString(), "key.name" to "音量上"))
+        fun gesture(code: Int, name: String) = TriggerEvent(
+            TriggerKinds.KEY_GESTURE, TriggerSource.SYSTEM, clock.now,
+            mapOf("key.code" to code.toString(), "key.name" to "音量上",
+                "key.gesture" to name, "key.press" to "1"))
+        fun chord(first: Int, second: Int) = TriggerEvent(
+            TriggerKinds.KEY_COMBINE, TriggerSource.SYSTEM, clock.now,
+            mapOf("key.code1" to first.toString(), "key.code2" to second.toString()))
+
+        assertEquals(listOf("plain"), d.dispatch(down(24), rules).executions.map { it.rule.id })
+        clock.now += 3_000
+        assertEquals(0, d.dispatch(down(25), rules).executions.size)
+        clock.now += 3_000
+        val hit = d.dispatch(gesture(24, "long"), rules)
+        assertEquals(listOf("long"), hit.executions.map { it.rule.id })
+        assertEquals(24L, hit.executions.single().variables["按键码"])
+        assertEquals("音量上", hit.executions.single().variables["按键名称"])
+        assertEquals("long", hit.executions.single().variables["手势"])
+        assertEquals(1L, hit.executions.single().variables["按压次数"])
+        clock.now += 3_000
+        assertEquals(0, d.dispatch(gesture(24, "double"), rules).executions.size)
+        clock.now += 3_000
+        assertEquals(listOf("combo"),
+            d.dispatch(chord(25, 24), rules).executions.map { it.rule.id })
+        clock.now += 3_000
+        assertEquals(0, d.dispatch(chord(24, 26), rules).executions.size)
+    }
 }
