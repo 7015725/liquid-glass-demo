@@ -743,6 +743,15 @@ private fun LSPosedPage() {
         )
         ListRow(
             Row1(
+                Ic.Tap,
+                "按键 / 组合键",
+                familyValue(SystemHookFamily.KEYS),
+                sub = "trigger.key_event · 只观察按键，不消费系统按键",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
                 Ic.Search,
                 "应用进程状态条件",
                 if (SystemHookSettings.isLoaded(ctx)) "依赖上面的进程事件" else "钩子未加载",
