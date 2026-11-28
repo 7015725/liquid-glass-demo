@@ -26,6 +26,15 @@ internal object SystemHook {
     private val enabled = AtomicBoolean(false)
     private val subscribedFamilies = AtomicInteger(SystemHookFamily.defaultMask)
     private val watchedKeys = AtomicReference<Set<String>>(emptySet())
+    private val subscribedKeys = AtomicReference<Map<Int, Int>>(emptyMap())
+    private val keyLock = Any()
+    private var keyTimerAt = Long.MAX_VALUE
+    private val keyTracker = KeyGestureTracker(
+        uptime = { android.os.SystemClock.uptimeMillis() },
+        wallClock = { System.currentTimeMillis() },
+        subscriptions = { subscribedKeys.get() },
+        emit = ::enqueueKey,
+    )
     private val lastIdentity = AtomicReference<String?>(null)
     private val lastKeyguard = AtomicReference<Boolean?>(null)
     private val lastProcessEvent = ConcurrentHashMap<String, Long>()
@@ -67,6 +76,7 @@ internal object SystemHook {
             hookMediaCandidates(classLoader)
             hookForegroundServiceCandidates(classLoader)
             hookClipboardCandidates(classLoader)
+            hookKeyCandidates(classLoader)
             hookSystemContext(classLoader)
         }
     }
@@ -222,6 +232,95 @@ internal object SystemHook {
                 )
             }
         }
+
+    /**
+     * Installs the first working key observation point and stops. Hooking both PWM and IMS would
+     * deliver every key twice, so a second successful install is treated as a bug, not a bonus.
+     */
+    private fun hookKeyCandidates(classLoader: ClassLoader) {
+        for (candidate in SystemHookCandidates.keys) {
+            val installed = try {
+                val clazz = bridge().findClass(candidate.className, classLoader)
+                bridge().hookAllMethods(clazz, candidate.methodName, keyHook(candidate))
+            } catch (failure: Throwable) {
+                log(
+                    "candidate ${candidate.label}: class missing " +
+                        "(${failure.javaClass.simpleName}: ${failure.message})",
+                )
+                0
+            }
+            log("candidate ${candidate.label}: hooks=$installed")
+            if (installed > 0) {
+                installedCounts.merge(SystemHookFamily.KEYS, installed, Int::plus)
+                return
+            }
+        }
+        log("key events unavailable: no observation point installed")
+    }
+
+    private fun keyHook(candidate: HookCandidate): HookCallback = HookCallback { _, args, _ ->
+        safe("key event ${candidate.label}") {
+            if (!canEmit(SystemHookFamily.KEYS)) return@safe
+            val index = when (candidate.source) {
+                HookEventSource.FIRST_ARGUMENT_KEY_EVENT -> 0
+                HookEventSource.SECOND_ARGUMENT_KEY_EVENT -> 1
+                else -> return@safe
+            }
+            val event = args.getOrNull(index) ?: return@safe
+            val code = (bridge().callMethod(event, "getKeyCode") as? Number)?.toInt()
+                ?: return@safe
+            if (code !in 1..KeySubscriptionSpec.MAX_CODE) return@safe
+            if (subscribedKeys.get()[code] == null) return@safe
+            val action = (bridge().callMethod(event, "getAction") as? Number)?.toInt()
+                ?: return@safe
+            val repeat = (bridge().callMethod(event, "getRepeatCount") as? Number)?.toInt() ?: 0
+            synchronized(keyLock) {
+                keyTracker.onKey(code, action, repeat)
+                scheduleKeyTimerLocked()
+            }
+        }
+    }
+
+    /** Must be called with [keyLock] held. */
+    private fun scheduleKeyTimerLocked() {
+        val deadline = keyTracker.nextDeadline() ?: return
+        if (deadline >= keyTimerAt) return
+        keyTimerAt = deadline
+        val delay = (deadline - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L)
+        dispatcher.postDelayed(delay) {
+            synchronized(keyLock) {
+                keyTimerAt = Long.MAX_VALUE
+                keyTracker.onDeadline()
+                scheduleKeyTimerLocked()
+            }
+        }
+    }
+
+    private fun enqueueKey(gesture: KeyGestureTracker.KeyGesture) {
+        if (!canEmit(SystemHookFamily.KEYS)) return
+        val kind = when (gesture.kind) {
+            KeyGestureTracker.Kind.PLAIN -> SystemHookProtocol.EVENT_KEY_DOWN
+            KeyGestureTracker.Kind.COMBINE -> SystemHookProtocol.EVENT_KEY_COMBINE
+            else -> SystemHookProtocol.EVENT_KEY_GESTURE
+        }
+        dispatcher.enqueue(
+            HookEvent(
+                family = SystemHookFamily.KEYS,
+                kind = kind,
+                atEpochMs = gesture.atEpochMs,
+                keyCode = gesture.keyCode,
+                keyCode2 = gesture.secondKeyCode,
+                gesture = when (gesture.kind) {
+                    KeyGestureTracker.Kind.SINGLE -> "press"
+                    KeyGestureTracker.Kind.DOUBLE -> "double"
+                    KeyGestureTracker.Kind.TRIPLE -> "triple"
+                    KeyGestureTracker.Kind.LONG -> "long"
+                    else -> null
+                },
+                pressTimes = gesture.pressTimes,
+            ),
+        )
+    }
 
     /**
      * Hooks every candidate once and records its own count. A family can contain candidates from
@@ -633,6 +732,12 @@ internal object SystemHook {
         event.text?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_TEXT, it) }
         event.mimeType?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_MIME, it) }
         event.label?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_LABEL, it) }
+        event.keyCode?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_CODE, it) }
+        event.keyCode2?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_CODE2, it) }
+        event.gesture?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_GESTURE, it) }
+        if (event.pressTimes > 0) {
+            intent.putExtra(SystemHookProtocol.EXTRA_KEY_PRESS, event.pressTimes)
+        }
         context.sendBroadcast(intent)
     }
 
@@ -669,17 +774,26 @@ internal object SystemHook {
                     SystemHookFamily.defaultMask,
                 ) and knownFamilyMask()
                 val watched = parseWatched(intent.getStringExtra(SystemHookProtocol.EXTRA_WATCHED))
+                val keys = KeySubscriptionSpec.decode(
+                    intent.getStringExtra(SystemHookProtocol.EXTRA_KEYS),
+                )
                 val appKnowsLoaded = intent.getBooleanExtra(
                     SystemHookProtocol.EXTRA_APP_KNOWS_LOADED,
                     false,
                 )
-                val stateKey = "$enabledValue|$families|${watched.sorted().joinToString(",")}|$appKnowsLoaded"
+                val stateKey = "$enabledValue|$families|${watched.sorted().joinToString(",")}|" +
+                    "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|$appKnowsLoaded"
                 val changed = stateGate.allow(stateKey)
                 if (changed) {
                     enabled.set(enabledValue)
                     if (enabledValue) lastKeyguard.set(null)
                     subscribedFamilies.set(families)
                     watchedKeys.set(watched)
+                    subscribedKeys.set(keys)
+                    synchronized(keyLock) {
+                        keyTracker.reset()
+                        keyTimerAt = Long.MAX_VALUE
+                    }
                     if (stateLogLimiter.allow("state", now)) {
                         log(
                             "enabled=${enabled.get()} families=0x${subscribedFamilies.get().toString(16)} " +

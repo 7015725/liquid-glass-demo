@@ -19,6 +19,11 @@ internal data class HookEvent(
     val text: String? = null,
     val mimeType: String? = null,
     val label: String? = null,
+    /** Key events only. */
+    val keyCode: Int? = null,
+    val keyCode2: Int? = null,
+    val gesture: String? = null,
+    val pressTimes: Int = 0,
 )
 
 /**
@@ -116,6 +121,17 @@ internal class SystemHookDispatcher(
     /** Start the worker before the first hook callback, not while a WMS/AMS lock may be held. */
     fun warmUp() {
         HookFailureGuard.run("start hook dispatcher", log = log) { ensureWorker() }
+    }
+
+    /** Runs [block] on the dispatcher thread after [delayMs]. Never blocks the caller. */
+    fun postDelayed(delayMs: Long, block: () -> Unit) {
+        HookFailureGuard.run("schedule delayed hook task", log = log) {
+            ensureWorker()
+            handler?.postDelayed(
+                { HookFailureGuard.run("delayed hook task", log = log, block = block) },
+                delayMs.coerceAtLeast(0L),
+            )
+        }
     }
 
     fun close() {

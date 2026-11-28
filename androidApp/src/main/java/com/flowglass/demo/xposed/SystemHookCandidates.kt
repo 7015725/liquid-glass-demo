@@ -48,6 +48,12 @@ internal enum class HookEventSource {
 
     /** The first argument is a ClipData (ClipboardService#setPrimaryClip). */
     FIRST_ARGUMENT_CLIP,
+
+    /** The first argument is a KeyEvent (PhoneWindowManager#interceptKeyBeforeQueueing). */
+    FIRST_ARGUMENT_KEY_EVENT,
+
+    /** The second argument is a KeyEvent (InputManagerService#interceptKeyBeforeDispatching). */
+    SECOND_ARGUMENT_KEY_EVENT,
 }
 
 internal data class HookCandidate(
@@ -246,6 +252,34 @@ internal object SystemHookCandidates {
             source = HookEventSource.FIRST_ARGUMENT_SERVICE_RECORD,
             family = SystemHookFamily.FOREGROUND_SERVICE,
             kind = SystemHookProtocol.EVENT_FOREGROUND_SERVICE_STARTED,
+        ),
+    )
+
+    /**
+     * Key observation points, in preference order. Only the first one that installs is used:
+     * two live points would report every key twice.
+     *
+     * PhoneWindowManager#interceptKeyBeforeQueueing is the policy entry for every key, including
+     * volume/power while the screen is off and keys the policy consumes; it is public, and an
+     * after-hook only reads argument 0. InputManagerService#interceptKeyBeforeDispatching is the
+     * fallback for ROMs that moved the policy entry.
+     */
+    val keys = listOf(
+        HookCandidate(
+            label = "pwm.interceptKeyBeforeQueueing",
+            className = "com.android.server.policy.PhoneWindowManager",
+            methodName = "interceptKeyBeforeQueueing",
+            source = HookEventSource.FIRST_ARGUMENT_KEY_EVENT,
+            family = SystemHookFamily.KEYS,
+            kind = SystemHookProtocol.EVENT_KEY_DOWN,
+        ),
+        HookCandidate(
+            label = "ims.interceptKeyBeforeDispatching",
+            className = "com.android.server.input.InputManagerService",
+            methodName = "interceptKeyBeforeDispatching",
+            source = HookEventSource.SECOND_ARGUMENT_KEY_EVENT,
+            family = SystemHookFamily.KEYS,
+            kind = SystemHookProtocol.EVENT_KEY_DOWN,
         ),
     )
 }
