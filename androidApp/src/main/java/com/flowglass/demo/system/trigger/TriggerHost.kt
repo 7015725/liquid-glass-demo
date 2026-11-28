@@ -444,6 +444,7 @@ internal class TriggerHost(
                 context,
                 SystemHookSubscriptions.requiredFamilies(lastRules),
                 SystemHookSubscriptions.watchedPackages(lastRules),
+                SystemHookSubscriptions.requiredKeys(lastRules),
             )
             if (TriggerSource.APP !in sourceRegistry.registered) return@launch
             uninstallSource(TriggerSource.APP)
@@ -473,6 +474,7 @@ internal class TriggerHost(
             context,
             SystemHookSubscriptions.requiredFamilies(eligible),
             SystemHookSubscriptions.watchedPackages(eligible),
+            SystemHookSubscriptions.requiredKeys(eligible),
         )
         dispatcher.prune(eligible)
         val listening = eligible.filter { rule ->

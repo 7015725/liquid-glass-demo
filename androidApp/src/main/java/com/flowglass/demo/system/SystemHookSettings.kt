@@ -30,6 +30,7 @@ object SystemHookSettings {
     private const val KEY_SUBSCRIBED_FAMILIES = "subscribed_families"
     private const val KEY_AUXILIARY_FAMILIES = "auxiliary_families"
     private const val KEY_WATCHED = "watched_packages"
+    private const val KEY_KEYS = "subscribed_keys"
     private const val HEARTBEAT_TTL_MS = 60_000L
     private const val HEARTBEAT_MIN_WRITE_MS = 2_000L
     private const val MAX_WATCHED = 128
@@ -77,6 +78,9 @@ object SystemHookSettings {
 
     fun watchedPackages(context: Context): Set<String> =
         parseWatched(prefs(context).getString(KEY_WATCHED, "").orEmpty())
+
+    fun subscribedKeys(context: Context): String =
+        prefs(context).getString(KEY_KEYS, "").orEmpty()
 
     fun status(context: Context): Status {
         val store = prefs(context)
@@ -175,15 +179,21 @@ object SystemHookSettings {
      * the eligible rule set changes. A family is only requested while at least one enabled rule
      * uses it, so the hook does not collect events nobody listens to.
      */
-    fun broadcastConfig(context: Context, families: Int, watched: Collection<String>) {
+    fun broadcastConfig(
+        context: Context,
+        families: Int,
+        watched: Collection<String>,
+        keys: String = subscribedKeys(context),
+    ) {
         val mask = (families and knownFamilyMask())
         val effective = (mask or auxiliaryFamilies(context)) and knownFamilyMask()
         val normalized = normalizeWatched(watched)
         prefs(context).edit {
             putInt(KEY_SUBSCRIBED_FAMILIES, mask)
             putString(KEY_WATCHED, normalized.joinToString(","))
+            putString(KEY_KEYS, keys)
         }
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, effective, normalized)) {
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, effective, normalized, keys)) {
             scheduleConfigRetry(context)
         }
     }
@@ -200,7 +210,7 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             (next and knownFamilyMask())) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched)) {
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched, subscribedKeys(context))) {
             scheduleConfigRetry(context)
         }
     }
@@ -221,7 +231,14 @@ object SystemHookSettings {
                     val mask = store.getInt(KEY_SUBSCRIBED_FAMILIES, 0) and knownFamilyMask()
                     val effective = (mask or (store.getInt(KEY_AUXILIARY_FAMILIES, 0) and knownFamilyMask())) and knownFamilyMask()
                     val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
-                    if (!send(appContext, SystemHookProtocol.ACTION_CONFIG, effective, watched)) {
+                    if (!send(
+                            appContext,
+                            SystemHookProtocol.ACTION_CONFIG,
+                            effective,
+                            watched,
+                            store.getString(KEY_KEYS, "").orEmpty(),
+                        )
+                    ) {
                         scheduleConfigRetry(appContext)
                     }
                 }
@@ -236,8 +253,16 @@ object SystemHookSettings {
         prefs(context).edit {
             putInt(KEY_SUBSCRIBED_FAMILIES, 0)
             putString(KEY_WATCHED, "")
+            putString(KEY_KEYS, "")
         }
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, subscribedFamilies(context), emptySet())) {
+        if (!send(
+                context,
+                SystemHookProtocol.ACTION_CONFIG,
+                subscribedFamilies(context),
+                emptySet(),
+                "",
+            )
+        ) {
             scheduleConfigRetry(context)
         }
     }
@@ -252,7 +277,7 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             store.getInt(KEY_AUXILIARY_FAMILIES, 0)) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
-        if (!send(context, SystemHookProtocol.ACTION_STATE, mask, watched)) {
+        if (!send(context, SystemHookProtocol.ACTION_STATE, mask, watched, subscribedKeys(context))) {
             scheduleStateRetry(context)
         }
     }
@@ -283,6 +308,7 @@ object SystemHookSettings {
         action: String,
         families: Int,
         watched: Collection<String>,
+        keys: String,
     ): Boolean {
         val enabled = isEnabled(context)
         val loaded = isLoaded(context)
@@ -290,7 +316,7 @@ object SystemHookSettings {
             .mapNotNull { HookIdentityReader.fromKey(it)?.key }
             .sorted()
             .joinToString(",")
-        val key = "$action|$enabled|$loaded|$families|$normalizedWatched"
+        val key = "$action|$enabled|$loaded|$families|$normalizedWatched|$keys"
         if (!sendLimiter.allow(key, clock())) return false
         runCatching {
             context.applicationContext.sendBroadcast(
@@ -300,6 +326,7 @@ object SystemHookSettings {
                     .putExtra(SystemHookProtocol.EXTRA_APP_KNOWS_LOADED, loaded)
                     .putExtra(SystemHookProtocol.EXTRA_FAMILIES, families)
                     .putExtra(SystemHookProtocol.EXTRA_WATCHED, normalizedWatched)
+                    .putExtra(SystemHookProtocol.EXTRA_KEYS, keys)
             )
         }
         return true
