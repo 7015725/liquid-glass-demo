@@ -29,11 +29,15 @@ internal object SystemHook {
     private val subscribedKeys = AtomicReference<Map<Int, Int>>(emptyMap())
     private val keyLock = Any()
     private var keyTimerAt = Long.MAX_VALUE
+    private val keyLongPressMs = AtomicInteger(KeyGestureTracker.LONG_PRESS_MS.toInt())
+    private val keyMultiPressMs = AtomicInteger(KeyGestureTracker.MULTI_PRESS_MS.toInt())
     private val keyTracker = KeyGestureTracker(
         uptime = { android.os.SystemClock.uptimeMillis() },
         wallClock = { System.currentTimeMillis() },
         subscriptions = { subscribedKeys.get() },
         emit = ::enqueueKey,
+        longPressMs = { keyLongPressMs.get().toLong() },
+        multiPressMs = { keyMultiPressMs.get().toLong() },
     )
     private val lastIdentity = AtomicReference<String?>(null)
     private val lastKeyguard = AtomicReference<Boolean?>(null)
@@ -777,12 +781,21 @@ internal object SystemHook {
                 val keys = KeySubscriptionSpec.decode(
                     intent.getStringExtra(SystemHookProtocol.EXTRA_KEYS),
                 )
+                val longPressMs = intent.getIntExtra(
+                    SystemHookProtocol.EXTRA_KEY_LONG_PRESS_MS,
+                    KeyGestureTracker.LONG_PRESS_MS.toInt(),
+                ).coerceIn(200, 2_000)
+                val multiPressMs = intent.getIntExtra(
+                    SystemHookProtocol.EXTRA_KEY_MULTI_PRESS_MS,
+                    KeyGestureTracker.MULTI_PRESS_MS.toInt(),
+                ).coerceIn(100, 1_000)
                 val appKnowsLoaded = intent.getBooleanExtra(
                     SystemHookProtocol.EXTRA_APP_KNOWS_LOADED,
                     false,
                 )
                 val stateKey = "$enabledValue|$families|${watched.sorted().joinToString(",")}|" +
-                    "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|$appKnowsLoaded"
+                    "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|" +
+                    "$longPressMs|$multiPressMs|$appKnowsLoaded"
                 val changed = stateGate.allow(stateKey)
                 if (changed) {
                     enabled.set(enabledValue)
@@ -790,6 +803,8 @@ internal object SystemHook {
                     subscribedFamilies.set(families)
                     watchedKeys.set(watched)
                     subscribedKeys.set(keys)
+                    keyLongPressMs.set(longPressMs)
+                    keyMultiPressMs.set(multiPressMs)
                     synchronized(keyLock) {
                         keyTracker.reset()
                         keyTimerAt = Long.MAX_VALUE

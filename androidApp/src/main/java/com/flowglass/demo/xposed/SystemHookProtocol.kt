@@ -48,6 +48,8 @@ object SystemHookProtocol {
     const val EXTRA_KEY_CODE2 = "key_code2"
     const val EXTRA_KEY_GESTURE = "key_gesture"
     const val EXTRA_KEY_PRESS = "key_press"
+    const val EXTRA_KEY_LONG_PRESS_MS = "key_long_press_ms"
+    const val EXTRA_KEY_MULTI_PRESS_MS = "key_multi_press_ms"
 
     /** Event names carried by [ACTION_EVENT] for the KEYS family. */
     const val EVENT_KEY_DOWN = "key_down"

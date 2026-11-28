@@ -31,10 +31,20 @@ object SystemHookSettings {
     private const val KEY_AUXILIARY_FAMILIES = "auxiliary_families"
     private const val KEY_WATCHED = "watched_packages"
     private const val KEY_KEYS = "subscribed_keys"
+    private const val KEY_LONG_PRESS_MS = "key_long_press_ms"
+    private const val KEY_MULTI_PRESS_MS = "key_multi_press_ms"
     private const val HEARTBEAT_TTL_MS = 60_000L
     private const val HEARTBEAT_MIN_WRITE_MS = 2_000L
     private const val MAX_WATCHED = 128
     private const val SEND_MIN_INTERVAL_MS = 2_000L
+
+    /** Default long-press threshold; AOSP config_globalActionsKeyTimeout. */
+    const val DEFAULT_KEY_LONG_PRESS_MS = 500
+
+    /** Default double/triple-press window; AOSP ViewConfiguration#getMultiPressTimeout. */
+    const val DEFAULT_KEY_MULTI_PRESS_MS = 300
+    val KEY_LONG_PRESS_RANGE = 200..2_000
+    val KEY_MULTI_PRESS_RANGE = 100..1_000
     private val sendLimiter = BroadcastRateLimiter(SEND_MIN_INTERVAL_MS)
     private val retryHandler by lazy { Handler(Looper.getMainLooper()) }
     /** Test seam: the limiter keeps real epoch millis in production. */
@@ -81,6 +91,36 @@ object SystemHookSettings {
 
     fun subscribedKeys(context: Context): String =
         prefs(context).getString(KEY_KEYS, "").orEmpty()
+
+    /** Long-press threshold in ms, shipped to the hook so the state machine uses the user value. */
+    fun keyLongPressMs(context: Context): Int =
+        prefs(context).getInt(KEY_LONG_PRESS_MS, DEFAULT_KEY_LONG_PRESS_MS)
+            .coerceIn(KEY_LONG_PRESS_RANGE)
+
+    fun setKeyLongPressMs(context: Context, value: Int) {
+        prefs(context).edit { putInt(KEY_LONG_PRESS_MS, value.coerceIn(KEY_LONG_PRESS_RANGE)) }
+        rebroadcastKeyTiming(context)
+    }
+
+    /** Double/triple-press window in ms. */
+    fun keyMultiPressMs(context: Context): Int =
+        prefs(context).getInt(KEY_MULTI_PRESS_MS, DEFAULT_KEY_MULTI_PRESS_MS)
+            .coerceIn(KEY_MULTI_PRESS_RANGE)
+
+    fun setKeyMultiPressMs(context: Context, value: Int) {
+        prefs(context).edit { putInt(KEY_MULTI_PRESS_MS, value.coerceIn(KEY_MULTI_PRESS_RANGE)) }
+        rebroadcastKeyTiming(context)
+    }
+
+    private fun rebroadcastKeyTiming(context: Context) {
+        val store = prefs(context)
+        val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
+            store.getInt(KEY_AUXILIARY_FAMILIES, 0)) and knownFamilyMask()
+        val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched, subscribedKeys(context))) {
+            scheduleConfigRetry(context)
+        }
+    }
 
     fun status(context: Context): Status {
         val store = prefs(context)
@@ -309,6 +349,8 @@ object SystemHookSettings {
         families: Int,
         watched: Collection<String>,
         keys: String,
+        longPressMs: Int = keyLongPressMs(context),
+        multiPressMs: Int = keyMultiPressMs(context),
     ): Boolean {
         val enabled = isEnabled(context)
         val loaded = isLoaded(context)
@@ -316,7 +358,8 @@ object SystemHookSettings {
             .mapNotNull { HookIdentityReader.fromKey(it)?.key }
             .sorted()
             .joinToString(",")
-        val key = "$action|$enabled|$loaded|$families|$normalizedWatched|$keys"
+        val key = "$action|$enabled|$loaded|$families|$normalizedWatched|$keys|" +
+            "$longPressMs|$multiPressMs"
         if (!sendLimiter.allow(key, clock())) return false
         runCatching {
             context.applicationContext.sendBroadcast(
@@ -327,6 +370,8 @@ object SystemHookSettings {
                     .putExtra(SystemHookProtocol.EXTRA_FAMILIES, families)
                     .putExtra(SystemHookProtocol.EXTRA_WATCHED, normalizedWatched)
                     .putExtra(SystemHookProtocol.EXTRA_KEYS, keys)
+                    .putExtra(SystemHookProtocol.EXTRA_KEY_LONG_PRESS_MS, longPressMs)
+                    .putExtra(SystemHookProtocol.EXTRA_KEY_MULTI_PRESS_MS, multiPressMs)
             )
         }
         return true

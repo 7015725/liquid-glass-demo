@@ -15,6 +15,10 @@ internal class KeyGestureTracker(
     private val wallClock: () -> Long,
     private val subscriptions: () -> Map<Int, Int>,
     private val emit: (KeyGesture) -> Unit,
+    /** Long-press threshold in ms; user-configurable, defaults to [LONG_PRESS_MS]. */
+    private val longPressMs: () -> Long = { LONG_PRESS_MS },
+    /** Multi-press window in ms; user-configurable, defaults to [MULTI_PRESS_MS]. */
+    private val multiPressMs: () -> Long = { MULTI_PRESS_MS },
 ) {
     enum class Kind { PLAIN, SINGLE, DOUBLE, TRIPLE, LONG, COMBINE }
 
@@ -119,7 +123,7 @@ internal class KeyGestureTracker(
         state.isDown = true
         state.multiDeadline = null
         state.longDeadline =
-            if (masks and KeySubscriptionSpec.LONG != 0) now + LONG_PRESS_MS else null
+            if (masks and KeySubscriptionSpec.LONG != 0) now + longPressMs() else null
         if (masks and KeySubscriptionSpec.PLAIN != 0) {
             emit(KeyGesture(keyCode, Kind.PLAIN, atEpochMs = wallClock()))
         }
@@ -142,7 +146,7 @@ internal class KeyGestureTracker(
             return
         }
         if (masks and (KeySubscriptionSpec.DOUBLE or KeySubscriptionSpec.TRIPLE) != 0) {
-            state.multiDeadline = now + MULTI_PRESS_MS
+            state.multiDeadline = now + multiPressMs()
             return
         }
         if (masks and KeySubscriptionSpec.SINGLE != 0 && state.pressCount >= 1) {

@@ -129,4 +129,50 @@ class KeyGestureTrackerTest {
 
         assertEquals(null, tracker.nextDeadline())
     }
+
+    @Test
+    fun customLongPressThresholdIsHonoured() {
+        masks = mapOf(24 to KeySubscriptionSpec.LONG)
+        val custom = KeyGestureTracker(
+            uptime = { now },
+            wallClock = { wall },
+            subscriptions = { masks },
+            emit = { emitted += it },
+            longPressMs = { 800L },
+        )
+        custom.onKey(24, KeyGestureTracker.ACTION_DOWN, 0)
+        now += 799
+        custom.onDeadline()
+        assertEquals(emptyList<KeyGestureTracker.Kind>(), emitted.map { it.kind })
+
+        now += 1
+        custom.onDeadline()
+        assertEquals(listOf(KeyGestureTracker.Kind.LONG), emitted.map { it.kind })
+    }
+
+    @Test
+    fun customMultiPressWindowIsHonoured() {
+        masks = mapOf(24 to (KeySubscriptionSpec.SINGLE or KeySubscriptionSpec.DOUBLE))
+        val custom = KeyGestureTracker(
+            uptime = { now },
+            wallClock = { wall },
+            subscriptions = { masks },
+            emit = { emitted += it },
+            multiPressMs = { 150L },
+        )
+        custom.onKey(24, KeyGestureTracker.ACTION_DOWN, 0)
+        now += 40
+        custom.onKey(24, KeyGestureTracker.ACTION_UP, 0)
+        now += 100
+        custom.onKey(24, KeyGestureTracker.ACTION_DOWN, 0)
+        now += 40
+        custom.onKey(24, KeyGestureTracker.ACTION_UP, 0)
+        now += 149
+        custom.onDeadline()
+        assertEquals(emptyList<KeyGestureTracker.Kind>(), emitted.map { it.kind })
+
+        now += 1
+        custom.onDeadline()
+        assertEquals(listOf(KeyGestureTracker.Kind.DOUBLE), emitted.map { it.kind })
+    }
 }

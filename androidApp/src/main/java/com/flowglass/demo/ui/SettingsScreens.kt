@@ -771,6 +771,41 @@ private fun LSPosedPage() {
     )
 }
 
+
+private object KeyTimingPresets {
+    val long = listOf(300, 400, 500, 600, 800, 1_000)
+    val multi = listOf(150, 200, 250, 300, 400, 500)
+}
+
+@Composable
+private fun KeyTimingDialog(
+    title: String,
+    presets: List<Int>,
+    current: Int,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(24.dp))
+                .background(C.Card).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            T(title, 17.sp, FontWeight.SemiBold)
+            T("毫秒；越大越不容易误触，手感也越慢。", 12.sp, color = C.OnSurfaceVar)
+            FilterChips(
+                items = presets.map { "$it 毫秒" },
+                selected = presets.indexOf(current),
+                onSelect = { onPick(presets[it]) },
+            )
+            EditorPill("取消", "取消按键时长选择", action = onDismiss)
+        }
+    }
+}
+
 private fun state_toast(ctx: Context) {
     android.widget.Toast.makeText(ctx, "未找到 LSPosed 管理器，请从通知栏进入", android.widget.Toast.LENGTH_SHORT).show()
 }
