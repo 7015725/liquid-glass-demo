@@ -54,9 +54,15 @@ internal object SystemHookSubscriptions {
             .forEach { trigger ->
                 when (trigger.typeId) {
                     TriggerTypes.KEY_EVENT ->
-                        add(trigger.params["keyCode"], KeySubscriptionSpec.PLAIN)
+                        add(
+                            trigger.params["keyCode"],
+                            KeySubscriptionSpec.PLAIN or interceptBit(trigger.params),
+                        )
                     TriggerTypes.KEY_ADVANCED ->
-                        add(trigger.params["keyCode"], gestureBit(trigger.params["gesture"]))
+                        add(
+                            trigger.params["keyCode"],
+                            gestureBit(trigger.params["gesture"]) or interceptBit(trigger.params),
+                        )
                     TriggerTypes.KEY_COMBINE -> {
                         add(trigger.params["keyCode1"], KeySubscriptionSpec.COMBINE)
                         add(trigger.params["keyCode2"], KeySubscriptionSpec.COMBINE)
@@ -65,6 +71,14 @@ internal object SystemHookSubscriptions {
             }
         return KeySubscriptionSpec.encode(specs)
     }
+
+    /** The rule asked to swallow this key; the hook only honours it for the PWM entry. */
+    private fun interceptBit(params: Map<String, JsonElement>): Int =
+        if ((params["intercept"] as? JsonPrimitive)?.content == "on") {
+            KeySubscriptionSpec.INTERCEPT
+        } else {
+            0
+        }
 
     private fun gestureBit(raw: JsonElement?): Int =
         when ((raw as? JsonPrimitive)?.content) {

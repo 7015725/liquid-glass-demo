@@ -554,15 +554,24 @@ object BuiltInComponents {
                     "ClipData 的 MIME 类型，例如 text/plain"),
             )),
         ComponentMeta("trigger.key_event", "按键", "按键", ComponentKind.TRIGGER,
-            listOf(ParamSpec(
-                "keyCode", "按键", ParamType.INTEGER, required = true,
-                defaultValue = JsonPrimitive(24), minValue = 1, maxValue = 1023,
-                hint = "按下即触发，不区分手势；音量上=24、音量下=25、电源=26。只观察，不拦截。",
-                editor = ParamEditor.KEYCODE,
-            )),
+            listOf(
+                ParamSpec(
+                    "keyCode", "按键", ParamType.INTEGER, required = true,
+                    defaultValue = JsonPrimitive(24), minValue = 1, maxValue = 1023,
+                    hint = "按下即触发，不区分手势；音量上=24、音量下=25、电源=26。",
+                    editor = ParamEditor.KEYCODE,
+                ),
+                ParamSpec(
+                    "intercept", "拦截按键", ParamType.ENUM, required = true,
+                    defaultValue = JsonPrimitive("off"),
+                    options = listOf(ParamOption("off", "关闭"), ParamOption("on", "开启")),
+                    hint = "开启后该键不再执行系统动作（音量不变）。按下时还无法判断手势，" +
+                        "所以短按也会被吞掉；电源键不支持拦截。",
+                ),
+            ),
             supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
             minTier = Tier.XPOSED,
-            description = "指定按键按下时触发；只观察，不消费系统按键。",
+            description = "指定按键按下时触发；可选择拦截，让该键不再执行系统动作。",
             outputs = listOf(
                 out("trigger.key.code", "按键码", VariableType.INT, "按键码", "Android KeyEvent 键码"),
                 out("trigger.key.name", "按键名称", VariableType.TEXT, "按键名称", "键码对应的名称"),
@@ -585,12 +594,19 @@ object BuiltInComponents {
                         ParamOption("triple", "三击"),
                         ParamOption("long", "长按"),
                     ),
-                    hint = "配置双击或三击时，单击要等多击窗口（300 毫秒）结束才触发。",
+                    hint = "配置双击或三击时，单击要等多击窗口结束才触发。",
+                ),
+                ParamSpec(
+                    "intercept", "拦截按键", ParamType.ENUM, required = true,
+                    defaultValue = JsonPrimitive("off"),
+                    options = listOf(ParamOption("off", "关闭"), ParamOption("on", "开启")),
+                    hint = "开启后该键不再执行系统动作（音量不变）。按下时还无法判断手势，" +
+                        "所以短按也会被吞掉；电源键不支持拦截。",
                 ),
             ),
             supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
             minTier = Tier.XPOSED,
-            description = "指定按键的单击/双击/三击/长按；只观察，不拦截系统按键。",
+            description = "指定按键的单击/双击/三击/长按；可选择拦截，让该键不再执行系统动作。",
             outputs = listOf(
                 out("trigger.key.code", "按键码", VariableType.INT, "按键码", "Android KeyEvent 键码"),
                 out("trigger.key.name", "按键名称", VariableType.TEXT, "按键名称", "键码对应的名称"),

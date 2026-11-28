@@ -20,9 +20,15 @@ internal object KeySubscriptionSpec {
     /** trigger.key_combine: this key participates in a two-key hold. */
     const val COMBINE = 32
 
+    /**
+     * The rule asks to swallow this key. The hook skips the whole policy method instead of only
+     * clearing the returned flags, which is the only way to stop the volume change.
+     */
+    const val INTERCEPT = 64
+
     const val MAX_KEYS = 16
     const val MAX_CODE = 1023
-    private const val MASK = 0x3F
+    private const val MASK = 0x7F
 
     fun encode(specs: Map<Int, Int>): String = specs.entries
         .filter { it.key in 1..MAX_CODE && it.value and MASK != 0 }

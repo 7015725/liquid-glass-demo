@@ -38,6 +38,13 @@ class KeySubscriptionSpecTest {
     }
 
     @Test
+    fun interceptBitSurvivesTheWireFormat() {
+        val spec = mapOf(24 to (KeySubscriptionSpec.PLAIN or KeySubscriptionSpec.INTERCEPT))
+        assertEquals("24:65", KeySubscriptionSpec.encode(spec))
+        assertEquals(spec, KeySubscriptionSpec.decode("24:65"))
+    }
+
+    @Test
     fun roundTripIsStable() {
         val spec = mapOf(24 to 33, 25 to 30, 26 to 16)
         assertEquals(spec, KeySubscriptionSpec.decode(KeySubscriptionSpec.encode(spec)))

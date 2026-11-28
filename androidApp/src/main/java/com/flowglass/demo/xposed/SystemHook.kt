@@ -256,32 +256,66 @@ internal object SystemHook {
             log("candidate ${candidate.label}: hooks=$installed")
             if (installed > 0) {
                 installedCounts.merge(SystemHookFamily.KEYS, installed, Int::plus)
+                if (candidate.source != HookEventSource.FIRST_ARGUMENT_KEY_EVENT) {
+                    // Intercept needs the policy entry: skipping the input-service fallback would
+                    // leave the volume change (which happens inside PWM) untouched.
+                    log("key intercept unavailable: observing via ${candidate.label}")
+                }
                 return
             }
         }
         log("key events unavailable: no observation point installed")
     }
 
-    private fun keyHook(candidate: HookCandidate): HookCallback = HookCallback { _, args, _ ->
-        safe("key event ${candidate.label}") {
-            if (!canEmit(SystemHookFamily.KEYS)) return@safe
-            val index = when (candidate.source) {
-                HookEventSource.FIRST_ARGUMENT_KEY_EVENT -> 0
-                HookEventSource.SECOND_ARGUMENT_KEY_EVENT -> 1
-                else -> return@safe
+    private fun keyHook(candidate: HookCandidate): HookCallback = object : HookCallback {
+        override fun afterCall(thisObject: Any?, args: Array<Any?>, result: Any?) {
+            safe("key event ${candidate.label}") { observeKey(candidate, args) }
+        }
+
+        /**
+         * Swallows the key before the policy runs, but only on the power-window entry: skipping
+         * the input-service fallback would not stop the volume change, which happens inside PWM.
+         * Any failure continues, so a broken rule can never eat input.
+         */
+        override fun beforeCall(thisObject: Any?, args: Array<Any?>): BeforeHookDecision {
+            if (candidate.source != HookEventSource.FIRST_ARGUMENT_KEY_EVENT) {
+                return BeforeHookDecision.CONTINUE
             }
-            val event = args.getOrNull(index) ?: return@safe
-            val code = (bridge().callMethod(event, "getKeyCode") as? Number)?.toInt()
-                ?: return@safe
-            if (code !in 1..KeySubscriptionSpec.MAX_CODE) return@safe
-            if (subscribedKeys.get()[code] == null) return@safe
-            val action = (bridge().callMethod(event, "getAction") as? Number)?.toInt()
-                ?: return@safe
-            val repeat = (bridge().callMethod(event, "getRepeatCount") as? Number)?.toInt() ?: 0
-            synchronized(keyLock) {
-                keyTracker.onKey(code, action, repeat)
-                scheduleKeyTimerLocked()
+            if (!canEmit(SystemHookFamily.KEYS)) return BeforeHookDecision.CONTINUE
+            val event = args.getOrNull(0) ?: return BeforeHookDecision.CONTINUE
+            return try {
+                val code = (bridge().callMethod(event, "getKeyCode") as? Number)?.toInt()
+                    ?: return BeforeHookDecision.CONTINUE
+                val action = (bridge().callMethod(event, "getAction") as? Number)?.toInt()
+                    ?: return BeforeHookDecision.CONTINUE
+                if (KeyInterceptPolicy.shouldSwallow(code, action, subscribedKeys.get()[code])) {
+                    BeforeHookDecision.swallow(0)
+                } else {
+                    BeforeHookDecision.CONTINUE
+                }
+            } catch (failure: Throwable) {
+                log("key intercept failed: ${failure.javaClass.simpleName}: ${failure.message}")
+                BeforeHookDecision.CONTINUE
             }
+        }
+    }
+
+    private fun observeKey(candidate: HookCandidate, args: Array<Any?>) {
+        if (!canEmit(SystemHookFamily.KEYS)) return
+        val index = when (candidate.source) {
+            HookEventSource.FIRST_ARGUMENT_KEY_EVENT -> 0
+            HookEventSource.SECOND_ARGUMENT_KEY_EVENT -> 1
+            else -> return
+        }
+        val event = args.getOrNull(index) ?: return
+        val code = (bridge().callMethod(event, "getKeyCode") as? Number)?.toInt() ?: return
+        if (code !in 1..KeySubscriptionSpec.MAX_CODE) return
+        if (subscribedKeys.get()[code] == null) return
+        val action = (bridge().callMethod(event, "getAction") as? Number)?.toInt() ?: return
+        val repeat = (bridge().callMethod(event, "getRepeatCount") as? Number)?.toInt() ?: 0
+        synchronized(keyLock) {
+            keyTracker.onKey(code, action, repeat)
+            scheduleKeyTimerLocked()
         }
     }
 

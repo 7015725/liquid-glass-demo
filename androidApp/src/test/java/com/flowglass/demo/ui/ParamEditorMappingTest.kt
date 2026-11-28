@@ -16,7 +16,7 @@ class ParamEditorMappingTest {
     @Test fun everyBuiltInParameterResolvesToAConcreteEditor() {
         val all = registry.all()
         assertEquals("组件数量", 94, all.size)
-        assertEquals("参数数量", 136, all.sumOf { it.params.size })
+        assertEquals("参数数量", 138, all.sumOf { it.params.size })
         all.forEach { meta ->
             meta.params.forEach { spec ->
                 assertNotEquals(

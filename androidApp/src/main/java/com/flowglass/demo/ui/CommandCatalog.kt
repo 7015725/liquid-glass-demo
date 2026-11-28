@@ -506,9 +506,11 @@ private fun keySummary(parameter: String): String {
     }
     if (codes.isEmpty()) return parameter
     val keys = codes.take(2).joinToString(" + ") { KeyCodeNames.label(it) }
-    return if (codes.size >= 2) {
-        keys
-    } else {
-        listOf(keys, gesture).filter { it.isNotEmpty() }.joinToString(" · ")
+    val intercept = parameter.split('|').any { it.trim() == "on" }
+    val parts = buildList {
+        add(keys)
+        if (codes.size < 2) add(gesture)
+        if (intercept) add("拦截")
     }
+    return parts.filter { it.isNotEmpty() }.joinToString(" · ")
 }

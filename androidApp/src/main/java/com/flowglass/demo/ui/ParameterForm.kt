@@ -65,6 +65,11 @@ internal object ParameterForm {
             val second = value("keyCode2").toIntOrNull()
             if (first != null && first == second) return "组合键的两个键不能相同"
         }
+        if (meta.params.any { it.key == "intercept" } && value("intercept") == "on") {
+            if (value("keyCode").toIntOrNull() == 26) {
+                return "电源键不支持拦截：吞掉电源键会无法点亮屏幕，只能强制重启。"
+            }
+        }
         if (value("matchMode") in setOf("regex", "正则表达式")) {
             val keys = when (meta.typeId) {
                 "trigger.notification", "trigger.notification_removed" ->

@@ -96,6 +96,21 @@ class SystemHookSubscriptionsTest {
     }
 
     @Test
+    fun interceptAddsTheInterceptBitToTheSameKey() {
+        val rules = listOf(
+            rule("plain", "trigger.key_event" to mapOf("keyCode" to "24", "intercept" to "on")),
+            rule(
+                "long",
+                "trigger.key_advanced" to
+                    mapOf("keyCode" to "24", "gesture" to "long", "intercept" to "on"),
+            ),
+        )
+
+        // PLAIN(1) | LONG(16) | INTERCEPT(64)
+        assertEquals("24:81", SystemHookSubscriptions.requiredKeys(rules))
+    }
+
+    @Test
     fun disabledRulesDoNotSubscribeKeys() {
         val disabled = TriggerRule(
             id = "plain",
