@@ -69,6 +69,9 @@ object TriggerTypes {
     const val MEDIA_TRACK = "trigger.media_track"
     const val CALENDAR_CHANGED = "trigger.calendar_changed"
     const val CLIPBOARD_CHANGED = "trigger.clipboard_changed"
+    const val KEY_EVENT = "trigger.key_event"
+    const val KEY_ADVANCED = "trigger.key_advanced"
+    const val KEY_COMBINE = "trigger.key_combine"
 
     /** Old rules keep their type id; only these two are mapped onto the new listeners. */
     fun sourceOf(typeId: String): TriggerSource? = when (typeId) {
@@ -102,6 +105,7 @@ object TriggerTypes {
         MEDIA_TRACK -> TriggerSource.MEDIA
         CALENDAR_CHANGED -> TriggerSource.CALENDAR
         CLIPBOARD_CHANGED -> TriggerSource.CLIPBOARD
+        KEY_EVENT, KEY_ADVANCED, KEY_COMBINE -> TriggerSource.SYSTEM
         else -> null
     }
 
@@ -232,6 +236,9 @@ object TriggerKinds {
     const val MEDIA_TRACK = "media_track"
     const val CALENDAR_CHANGED = "calendar_changed"
     const val CLIPBOARD_CHANGED = "clipboard_changed"
+    const val KEY_DOWN = "key_down"
+    const val KEY_GESTURE = "key_gesture"
+    const val KEY_COMBINE = "key_combine"
 }
 
 /** Recomputes the listener set and reports the delta; the host installs/removes only changes. */

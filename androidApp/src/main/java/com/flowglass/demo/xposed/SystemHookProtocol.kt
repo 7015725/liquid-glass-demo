@@ -43,6 +43,20 @@ object SystemHookProtocol {
     const val EVENT_FOREGROUND_SERVICE_STOPPED = "foreground_service_stopped"
     const val EVENT_CLIPBOARD_CHANGED = "clipboard_changed"
 
+    const val EXTRA_KEYS = "keys"
+    const val EXTRA_KEY_CODE = "key_code"
+    const val EXTRA_KEY_CODE2 = "key_code2"
+    const val EXTRA_KEY_GESTURE = "key_gesture"
+    const val EXTRA_KEY_PRESS = "key_press"
+
+    /** Event names carried by [ACTION_EVENT] for the KEYS family. */
+    const val EVENT_KEY_DOWN = "key_down"
+    const val EVENT_KEY_GESTURE = "key_gesture"
+    const val EVENT_KEY_COMBINE = "key_combine"
+
+    /** Gesture tokens shared by the hook, the receiver and the service. */
+    val KEY_GESTURES = setOf("press", "double", "triple", "long")
+
     const val PERMISSION = "com.flowglass.demo.permission.SYSTEM_HOOK"
     const val SYSTEM_RECEIVER = "com.flowglass.demo.system.trigger.SystemHookReceiver"
 }

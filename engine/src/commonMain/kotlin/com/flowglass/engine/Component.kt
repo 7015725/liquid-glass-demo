@@ -89,6 +89,9 @@ enum class ParamEditor {
 
     /** Multi-line JavaScript editor: same TEXT storage, syntax highlighting and line numbers. */
     CODE,
+
+    /** INTEGER storage, edited with a key-code picker instead of a stepper. */
+    KEYCODE,
 }
 
 /** Dynamic data source for an editor such as APPLICATION or RULE. */
