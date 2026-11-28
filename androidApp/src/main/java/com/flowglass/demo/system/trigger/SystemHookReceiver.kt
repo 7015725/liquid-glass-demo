@@ -92,6 +92,32 @@ class SystemHookReceiver : BroadcastReceiver() {
             }
             return
         }
+        if (event in KEY_EVENTS) {
+            val code = intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE, -1)
+            if (code !in 1..1023) return
+            val gesture = intent.getStringExtra(SystemHookProtocol.EXTRA_KEY_GESTURE)
+            if (event == SystemHookProtocol.EVENT_KEY_GESTURE) {
+                if (gesture == null || gesture !in SystemHookProtocol.KEY_GESTURES) return
+            }
+            val second = intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE2, -1)
+            if (event == SystemHookProtocol.EVENT_KEY_COMBINE && second !in 1..1023) return
+            startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT) {
+                putExtra(SystemHookProtocol.EXTRA_EVENT, event)
+                putExtra(SystemHookProtocol.EXTRA_KEY_CODE, code)
+                if (event == SystemHookProtocol.EVENT_KEY_COMBINE) {
+                    putExtra(SystemHookProtocol.EXTRA_KEY_CODE2, second)
+                }
+                if (event == SystemHookProtocol.EVENT_KEY_GESTURE) {
+                    putExtra(SystemHookProtocol.EXTRA_KEY_GESTURE, gesture)
+                    putExtra(
+                        SystemHookProtocol.EXTRA_KEY_PRESS,
+                        intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_PRESS, 1),
+                    )
+                }
+                putExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
+            }
+            return
+        }
         if (event !in SUPPORTED_EVENTS) return
         val packageName = intent.getStringExtra(SystemHookProtocol.EXTRA_PACKAGE) ?: return
         if (!PACKAGE_PATTERN.matches(packageName)) return
@@ -121,6 +147,11 @@ class SystemHookReceiver : BroadcastReceiver() {
 
     private companion object {
         val PACKAGE_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)*")
+        private val KEY_EVENTS = setOf(
+            SystemHookProtocol.EVENT_KEY_DOWN,
+            SystemHookProtocol.EVENT_KEY_GESTURE,
+            SystemHookProtocol.EVENT_KEY_COMBINE,
+        )
         private val SUPPORTED_EVENTS = setOf(
             SystemHookProtocol.EVENT_PROCESS_STARTED,
             SystemHookProtocol.EVENT_PROCESS_ENDED,

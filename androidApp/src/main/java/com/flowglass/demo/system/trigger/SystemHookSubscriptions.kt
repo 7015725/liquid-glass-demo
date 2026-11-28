@@ -1,9 +1,12 @@
 package com.flowglass.demo.system.trigger
 
 import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.xposed.KeySubscriptionSpec
 import com.flowglass.demo.xposed.SystemHookFamily
 import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.TriggerTypes
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Translates the enabled automatic rules into the smallest hook subscription. A family is only
@@ -34,6 +37,43 @@ internal object SystemHookSubscriptions {
                 .toList()
         )
 
+    /**
+     * The key allowlist for the system hook. Only keys an enabled rule actually listens to are
+     * requested; the hook drops every other key without starting a timer.
+     */
+    fun requiredKeys(rules: List<TriggerRule>): String {
+        val specs = sortedMapOf<Int, Int>()
+        fun add(raw: JsonElement?, bit: Int) {
+            val code = (raw as? JsonPrimitive)?.content?.toIntOrNull()
+                ?.takeIf { it in 1..KeySubscriptionSpec.MAX_CODE } ?: return
+            specs[code] = (specs[code] ?: 0) or bit
+        }
+        rules.asSequence()
+            .filter { it.enabled }
+            .flatMap { it.triggers.asSequence() }
+            .forEach { trigger ->
+                when (trigger.typeId) {
+                    TriggerTypes.KEY_EVENT ->
+                        add(trigger.params["keyCode"], KeySubscriptionSpec.PLAIN)
+                    TriggerTypes.KEY_ADVANCED ->
+                        add(trigger.params["keyCode"], gestureBit(trigger.params["gesture"]))
+                    TriggerTypes.KEY_COMBINE -> {
+                        add(trigger.params["keyCode1"], KeySubscriptionSpec.COMBINE)
+                        add(trigger.params["keyCode2"], KeySubscriptionSpec.COMBINE)
+                    }
+                }
+            }
+        return KeySubscriptionSpec.encode(specs)
+    }
+
+    private fun gestureBit(raw: JsonElement?): Int =
+        when ((raw as? JsonPrimitive)?.content) {
+            "double" -> KeySubscriptionSpec.DOUBLE
+            "triple" -> KeySubscriptionSpec.TRIPLE
+            "long" -> KeySubscriptionSpec.LONG
+            else -> KeySubscriptionSpec.SINGLE
+        }
+
     private fun familyOf(typeId: String): SystemHookFamily? = when (typeId) {
         TriggerTypes.APP_FOREGROUND -> SystemHookFamily.FOREGROUND
         TriggerTypes.APP_PROCESS -> SystemHookFamily.PROCESS
@@ -42,6 +82,8 @@ internal object SystemHookSubscriptions {
         TriggerTypes.MEDIA -> SystemHookFamily.MEDIA
         TriggerTypes.FOREGROUND_SERVICE -> SystemHookFamily.FOREGROUND_SERVICE
         TriggerTypes.CLIPBOARD_CHANGED -> SystemHookFamily.CLIPBOARD
+        TriggerTypes.KEY_EVENT, TriggerTypes.KEY_ADVANCED, TriggerTypes.KEY_COMBINE ->
+            SystemHookFamily.KEYS
         else -> null
     }
 }

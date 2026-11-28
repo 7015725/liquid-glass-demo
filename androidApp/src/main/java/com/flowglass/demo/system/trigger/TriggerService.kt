@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Process
 import android.util.Log
+import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.demo.system.RunningNotification
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.system.exec.ExecutionRuntime
@@ -323,6 +324,42 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
                 atEpochMs = eventTime,
                 data = mapOf("event" to event),
             )
+        }
+        if (event == SystemHookProtocol.EVENT_KEY_DOWN ||
+            event == SystemHookProtocol.EVENT_KEY_GESTURE ||
+            event == SystemHookProtocol.EVENT_KEY_COMBINE
+        ) {
+            val code = getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE, -1)
+            if (code !in 1..1023) return null
+            if (event == SystemHookProtocol.EVENT_KEY_COMBINE) {
+                val second = getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE2, -1)
+                if (second !in 1..1023) return null
+                return TriggerEvent(
+                    kind = TriggerKinds.KEY_COMBINE,
+                    source = TriggerSource.SYSTEM,
+                    atEpochMs = eventTime,
+                    data = mapOf(
+                        "key.code" to code.toString(),
+                        "key.name" to KeyCodeNames.label(code),
+                        "key.code1" to code.toString(),
+                        "key.code2" to second.toString(),
+                        "key.name2" to KeyCodeNames.label(second),
+                    ),
+                )
+            }
+            val data = mutableMapOf(
+                "key.code" to code.toString(),
+                "key.name" to KeyCodeNames.label(code),
+            )
+            if (event == SystemHookProtocol.EVENT_KEY_GESTURE) {
+                val gesture = getStringExtra(SystemHookProtocol.EXTRA_KEY_GESTURE) ?: return null
+                if (gesture !in SystemHookProtocol.KEY_GESTURES) return null
+                data["key.gesture"] = gesture
+                data["key.press"] = getIntExtra(SystemHookProtocol.EXTRA_KEY_PRESS, 1)
+                    .coerceIn(1, 3).toString()
+                return TriggerEvent(TriggerKinds.KEY_GESTURE, TriggerSource.SYSTEM, eventTime, data)
+            }
+            return TriggerEvent(TriggerKinds.KEY_DOWN, TriggerSource.SYSTEM, eventTime, data)
         }
         val packageName = getStringExtra(SystemHookProtocol.EXTRA_PACKAGE) ?: return null
         val userId = getIntExtra(SystemHookProtocol.EXTRA_USER, -1)
