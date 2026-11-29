@@ -178,6 +178,7 @@ private fun EnginePausedBanner(state: AppState, modifier: Modifier) {
         modifier.fillMaxWidth().clip(RoundedRectangle(22.dp)).background(C.Tonal)
             .pressable(0.98f) {
                 state.setEngineRunning(true)
+                com.flowglass.demo.system.EngineDiagnostics.recordEngineSwitch(ctx, true)
                 AppRuntime.of(ctx).requestSave { state.snapshot() }
             }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically

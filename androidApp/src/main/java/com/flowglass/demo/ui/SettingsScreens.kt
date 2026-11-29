@@ -616,6 +616,21 @@ private fun LSPosedPage() {
     // Entering the page is also a state-sync opportunity: if the app process was already alive
     // when the system hook loaded, this reply tells the hook the current switch value.
     LaunchedEffect(Unit) { SystemHookSettings.broadcastState(ctx) }
+    val engineCheckText = remember(t) {
+        val diag = com.flowglass.demo.system.EngineDiagnostics.snapshot(ctx)
+        fun time(ms: Long) = if (ms > 0) {
+            java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.getDefault())
+                .format(java.util.Date(ms))
+        } else "—"
+        buildString {
+            append("引擎开关").append(
+                if (com.flowglass.demo.system.EngineDiagnostics.engineSwitch(ctx)) "开" else "关",
+            )
+            append(" · 服务").append(if (diag.serviceAt > 0) "启动于 ${time(diag.serviceAt)}" else "未启动过")
+            append(" · 上次开机 ${time(diag.bootAt)}")
+            if (diag.decision.isNotBlank()) append(" · 决策 ${diag.decision}")
+        }
+    }
     val runtimeStatusText = remember(t) {
         val status = SystemHookSettings.runtimeStatus(ctx)
         if (status == null) {
@@ -693,6 +708,14 @@ private fun LSPosedPage() {
                 Ic.Bolt,
                 "系统侧按键执行",
                 runtimeStatusText,
+            ),
+            false,
+        )
+        ListRow(
+            Row1(
+                Ic.Bolt,
+                "引擎自检",
+                engineCheckText,
             ),
             false,
         )

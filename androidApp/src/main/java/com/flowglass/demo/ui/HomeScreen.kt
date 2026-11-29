@@ -159,6 +159,9 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
                 val homeContext = androidx.compose.ui.platform.LocalContext.current
                 ScallopButton(state.running, {
                     state.setEngineRunning(!state.running)
+                    com.flowglass.demo.system.EngineDiagnostics.recordEngineSwitch(
+                        homeContext, !state.running,
+                    )
                     // The switch must survive a reboot even if the process dies right after the
                     // tap; the ordinary save is debounced by 500ms.
                     AppRuntime.of(homeContext).requestSave { state.snapshot() }

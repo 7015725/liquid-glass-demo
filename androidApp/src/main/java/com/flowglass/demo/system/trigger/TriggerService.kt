@@ -69,6 +69,7 @@ class TriggerService : Service() {
     override fun onCreate() {
         super.onCreate()
         current = this
+        com.flowglass.demo.system.EngineDiagnostics.recordServiceStart(this)
         triggerServiceTrace(TraceStatus.STARTED, "触发器服务已启动")
         // The service can be the first component started after a reboot, possibly before the
         // system hook receiver is registered. Re-send the persisted hook state here; the hook
@@ -267,6 +268,12 @@ class TriggerService : Service() {
         fun ensureStarted(context: Context, allowLocationUpgrade: Boolean = false) {
             ExecutionRuntime.scope.launch {
                 val state = withContext(Dispatchers.IO) { AppRuntime.of(context).load() }
+                val decision = when {
+                    !state.running -> "跳过：引擎开关关闭"
+                    state.autoCmds.none { it.enabled } -> "跳过：没有启用的规则"
+                    else -> "启动监听"
+                }
+                com.flowglass.demo.system.EngineDiagnostics.recordDecision(context, decision)
                 if (state.running && state.autoCmds.any { it.enabled }) {
                     // A rejected background start can leave hook events on disk; this start is in
                     // the foreground and is the allowed moment to drain them.
@@ -529,6 +536,7 @@ class TriggerAlarmReceiver : BroadcastReceiver() {
 class TriggerBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            com.flowglass.demo.system.EngineDiagnostics.recordBoot(context)
             TriggerService.start(context, TriggerService.ACTION_BOOT)
         }
     }
