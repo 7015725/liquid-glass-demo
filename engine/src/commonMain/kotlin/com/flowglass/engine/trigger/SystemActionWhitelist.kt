@@ -37,11 +37,23 @@ object SystemActionWhitelist {
             entry.actions.isNotEmpty() &&
             entry.actions.all { supports(it.typeId) }
 
-    /** Applies the decision to an entry, preserving an explicit "system" from a future editor. */
-    fun executionSideOf(entry: SystemRuleEntry): String = when {
-        entry.executionSide == EXECUTION_APP && canRunOnSystem(entry) -> EXECUTION_SYSTEM
-        else -> entry.executionSide
+    /**
+     * Resolves the side for a rule. An explicit choice always wins; `auto` lets the whitelist
+     * decide, which is how key rules land on the system side without any user action.
+     */
+    fun resolve(entry: SystemRuleEntry, preference: String = PREFERENCE_AUTO): String = when {
+        preference == EXECUTION_APP -> EXECUTION_APP
+        // An explicit "system" still needs the whitelist: a rule that cannot run there must fall
+        // back to the app, otherwise both sides skip it and it never runs at all.
+        canRunOnSystem(entry) -> EXECUTION_SYSTEM
+        else -> EXECUTION_APP
     }
+
+    /** Kept for callers that only have a resolved entry. */
+    fun executionSideOf(entry: SystemRuleEntry): String =
+        resolve(entry, if (entry.executionSide == EXECUTION_APP) PREFERENCE_AUTO else entry.executionSide)
+
+    const val PREFERENCE_AUTO = "auto"
 
     const val EXECUTION_APP = "app"
     const val EXECUTION_SYSTEM = "system"

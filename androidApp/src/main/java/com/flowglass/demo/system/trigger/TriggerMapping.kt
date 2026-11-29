@@ -59,7 +59,7 @@ internal fun Cmd.toSystemRuleEntry(): SystemRuleEntry = SystemRuleEntry(
     }.flatMap { it.permissions }.distinct(),
     triggerMatch = triggerMatch,
     runMode = runMode,
-).let { entry -> entry.copy(executionSide = SystemActionWhitelist.executionSideOf(entry)) }
+).let { entry -> entry.copy(executionSide = SystemActionWhitelist.resolve(entry, executionSide)) }
 
 internal fun Cmd.hasSupportedTrigger(): Boolean = triggers.any {
     com.flowglass.engine.trigger.TriggerTypes.sourceOf(it.typeId.orEmpty()) != null

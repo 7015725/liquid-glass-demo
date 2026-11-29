@@ -39,6 +39,8 @@ data class Cmd(
     val triggerMatch: com.flowglass.engine.MatchSpec =
         com.flowglass.engine.MatchSpec(mode = com.flowglass.engine.MatchMode.ANY),
     val runMode: com.flowglass.engine.RunMode = com.flowglass.engine.RunMode.DROP,
+    /** auto | app | system; see SystemActionWhitelist. */
+    val executionSide: String = "auto",
 ) {
     val meta: String
         get() = if (auto) "触发器 ${triggers.size} · 条件 ${conditions.size} · 任务 ${actions.allItems().size}"
@@ -1334,6 +1336,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
         update(id) { it.copy(triggerMatch = it.triggerMatch.copy(windowSeconds = seconds.coerceIn(1, 3600))) }
     fun setRunMode(id: Long, mode: com.flowglass.engine.RunMode) =
         update(id) { it.copy(runMode = mode) }
+    fun setExecutionSide(id: Long, side: String) =
+        update(id) { it.copy(executionSide = side) }
     fun togglePin(id: Long) = update(id) { it.copy(pinned = !it.pinned) }
     fun rename(id: Long, title: String): Boolean {
         val current = find(id) ?: return false
@@ -1426,6 +1430,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
                 enabled = copy.enabled,
                 runMode = copy.runMode,
                 triggerMatch = copy.triggerMatch,
+                executionSide = copy.executionSide,
             )
         engineRules = engineRules.filterNot { it.id == copyRuleId } +
             built.copy(locals = sourceRule?.locals.orEmpty())

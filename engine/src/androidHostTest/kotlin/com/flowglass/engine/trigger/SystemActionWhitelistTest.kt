@@ -61,11 +61,19 @@ class SystemActionWhitelistTest {
     }
 
     @Test
-    fun anExplicitSystemSideIsPreservedEvenWhenTheWhitelistWouldNotChooseIt() {
+    fun anExplicitSystemChoiceFallsBackToTheAppWhenTheWhitelistRefuses() {
         val entry = rule(actions = listOf("action.toast"), side = SystemActionWhitelist.EXECUTION_SYSTEM)
         assertEquals(
-            SystemActionWhitelist.EXECUTION_SYSTEM,
-            SystemActionWhitelist.executionSideOf(entry),
+            SystemActionWhitelist.EXECUTION_APP,
+            SystemActionWhitelist.resolve(entry, SystemActionWhitelist.EXECUTION_SYSTEM),
+        )
+    }
+
+    @Test
+    fun anExplicitAppChoiceIsNeverOverriddenByAuto() {
+        assertEquals(
+            SystemActionWhitelist.EXECUTION_APP,
+            SystemActionWhitelist.resolve(rule(), SystemActionWhitelist.EXECUTION_APP),
         )
     }
 
