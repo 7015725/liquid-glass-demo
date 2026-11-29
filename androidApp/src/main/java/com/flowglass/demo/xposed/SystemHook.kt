@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -57,6 +58,8 @@ internal object SystemHook {
     private const val MEDIA_STATE_STOPPED = 1
     private const val MEDIA_STATE_PAUSED = 2
     private const val MEDIA_STATE_PLAYING = 3
+    /** Rule snapshot published by the app; read-only until P2 starts executing from it. */
+    private val ruleSnapshots = RuleSnapshotStore()
     @Volatile private var heartbeat: Runnable? = null
     private val heartbeatLock = Any()
     private val skipped = ConcurrentHashMap<String, Boolean>()
@@ -857,7 +860,15 @@ internal object SystemHook {
                 // arrives right back here (the 2026-11 broadcast storm).
                 if (!appKnowsLoaded) sendLoaded(systemContext)
                 if (enabledValue) startHeartbeat(systemContext) else stopHeartbeat()
+                // Cheap when unchanged: the app only moves the version on a real rule change.
+                refreshRuleSnapshot()
             }
+        }
+    }
+
+    private fun refreshRuleSnapshot() {
+        runCatching {
+            ruleSnapshots.refresh(bridge().readPreferences(SystemRuleSnapshotCodec.PREFS_NAME), ::log)
         }
     }
 

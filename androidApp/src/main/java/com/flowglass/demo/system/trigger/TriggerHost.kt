@@ -20,6 +20,7 @@ import com.flowglass.demo.system.exec.ConditionFileAccess
 import com.flowglass.demo.system.exec.ExecutionRuntime
 import com.flowglass.demo.system.log.LogSettings
 import com.flowglass.demo.system.log.recordDiagnostic
+import com.flowglass.demo.system.SystemRulePublisher
 import com.flowglass.demo.ui.AppRuntime
 import com.flowglass.demo.ui.AppState
 import com.flowglass.demo.ui.Cmd
@@ -342,6 +343,8 @@ internal class TriggerHost(
                 if (generation.get() != session) return@collect
                 lastRules = eligibleRules(input.rules)
                 reconcile(input)
+                // Hand the same rule set to the system-side runtime; no-op when unchanged.
+                SystemRulePublisher.publish(context, state)
             }
         }.also { snapshotJob = it }
     }
