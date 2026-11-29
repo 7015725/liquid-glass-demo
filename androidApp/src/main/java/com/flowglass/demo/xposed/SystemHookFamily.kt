@@ -15,6 +15,7 @@ internal enum class SystemHookFamily(val mask: Int, val label: String) {
     MEDIA(1 shl 4, "媒体会话"),
     FOREGROUND_SERVICE(1 shl 5, "前台服务"),
     CLIPBOARD(1 shl 6, "剪贴板"),
+    KEYS(1 shl 7, "按键"),
     ;
 
     companion object {

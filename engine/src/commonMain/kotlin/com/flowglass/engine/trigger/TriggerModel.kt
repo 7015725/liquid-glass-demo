@@ -69,6 +69,9 @@ object TriggerTypes {
     const val MEDIA_TRACK = "trigger.media_track"
     const val CALENDAR_CHANGED = "trigger.calendar_changed"
     const val CLIPBOARD_CHANGED = "trigger.clipboard_changed"
+    const val KEY_EVENT = "trigger.key_event"
+    const val KEY_ADVANCED = "trigger.key_advanced"
+    const val KEY_COMBINE = "trigger.key_combine"
 
     /** Old rules keep their type id; only these two are mapped onto the new listeners. */
     fun sourceOf(typeId: String): TriggerSource? = when (typeId) {
@@ -102,6 +105,7 @@ object TriggerTypes {
         MEDIA_TRACK -> TriggerSource.MEDIA
         CALENDAR_CHANGED -> TriggerSource.CALENDAR
         CLIPBOARD_CHANGED -> TriggerSource.CLIPBOARD
+        KEY_EVENT, KEY_ADVANCED, KEY_COMBINE -> TriggerSource.SYSTEM
         else -> null
     }
 
@@ -232,6 +236,9 @@ object TriggerKinds {
     const val MEDIA_TRACK = "media_track"
     const val CALENDAR_CHANGED = "calendar_changed"
     const val CLIPBOARD_CHANGED = "clipboard_changed"
+    const val KEY_DOWN = "key_down"
+    const val KEY_GESTURE = "key_gesture"
+    const val KEY_COMBINE = "key_combine"
 }
 
 /** Recomputes the listener set and reports the delta; the host installs/removes only changes. */
@@ -379,6 +386,9 @@ object TriggerMatcher {
             )
             TriggerKinds.MEDIA_TRACK -> matchesMediaTrack(binding, event)
             TriggerKinds.CALENDAR_CHANGED -> binding.component.typeId == TriggerTypes.CALENDAR_CHANGED
+            TriggerKinds.KEY_DOWN -> matchesKeyEvent(binding, event)
+            TriggerKinds.KEY_GESTURE -> matchesAdvancedKey(binding, event)
+            TriggerKinds.KEY_COMBINE -> matchesKeyCombine(binding, event)
             TriggerKinds.CLIPBOARD_CHANGED -> binding.component.typeId == TriggerTypes.CLIPBOARD_CHANGED &&
                 !event.data["clipboard.text"].isNullOrBlank()
             else -> false
@@ -579,6 +589,29 @@ object TriggerMatcher {
         return wantedTypes.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() } ==
             event.data["method.parameterTypes"].orEmpty().split(',')
                 .map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    private fun matchesKeyEvent(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.KEY_EVENT) return false
+        val code = binding.component.params["keyCode"]?.intValueOrNull() ?: return false
+        return event.data["key.code"]?.toIntOrNull() == code
+    }
+
+    private fun matchesAdvancedKey(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.KEY_ADVANCED) return false
+        val code = binding.component.params["keyCode"]?.intValueOrNull() ?: return false
+        if (event.data["key.code"]?.toIntOrNull() != code) return false
+        val gesture = binding.component.params["gesture"]?.stringValue() ?: "press"
+        return event.data["key.gesture"] == gesture
+    }
+
+    private fun matchesKeyCombine(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.KEY_COMBINE) return false
+        val first = binding.component.params["keyCode1"]?.intValueOrNull() ?: return false
+        val second = binding.component.params["keyCode2"]?.intValueOrNull() ?: return false
+        val left = event.data["key.code1"]?.toIntOrNull() ?: return false
+        val right = event.data["key.code2"]?.toIntOrNull() ?: return false
+        return (first == left && second == right) || (first == right && second == left)
     }
 
     private fun matchesHeadset(

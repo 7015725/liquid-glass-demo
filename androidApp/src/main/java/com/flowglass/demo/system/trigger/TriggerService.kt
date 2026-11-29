@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Process
 import android.util.Log
+import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.demo.system.RunningNotification
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.system.exec.ExecutionRuntime
@@ -68,6 +69,7 @@ class TriggerService : Service() {
     override fun onCreate() {
         super.onCreate()
         current = this
+        com.flowglass.demo.system.EngineDiagnostics.recordServiceStart(this)
         triggerServiceTrace(TraceStatus.STARTED, "触发器服务已启动")
         // The service can be the first component started after a reboot, possibly before the
         // system hook receiver is registered. Re-send the persisted hook state here; the hook
@@ -266,6 +268,12 @@ class TriggerService : Service() {
         fun ensureStarted(context: Context, allowLocationUpgrade: Boolean = false) {
             ExecutionRuntime.scope.launch {
                 val state = withContext(Dispatchers.IO) { AppRuntime.of(context).load() }
+                val decision = when {
+                    !state.running -> "跳过：引擎开关关闭"
+                    state.autoCmds.none { it.enabled } -> "跳过：没有启用的规则"
+                    else -> "启动监听"
+                }
+                com.flowglass.demo.system.EngineDiagnostics.recordDecision(context, decision)
                 if (state.running && state.autoCmds.any { it.enabled }) {
                     // A rejected background start can leave hook events on disk; this start is in
                     // the foreground and is the allowed moment to drain them.
@@ -323,6 +331,42 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
                 atEpochMs = eventTime,
                 data = mapOf("event" to event),
             )
+        }
+        if (event == SystemHookProtocol.EVENT_KEY_DOWN ||
+            event == SystemHookProtocol.EVENT_KEY_GESTURE ||
+            event == SystemHookProtocol.EVENT_KEY_COMBINE
+        ) {
+            val code = getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE, -1)
+            if (code !in 1..1023) return null
+            if (event == SystemHookProtocol.EVENT_KEY_COMBINE) {
+                val second = getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE2, -1)
+                if (second !in 1..1023) return null
+                return TriggerEvent(
+                    kind = TriggerKinds.KEY_COMBINE,
+                    source = TriggerSource.SYSTEM,
+                    atEpochMs = eventTime,
+                    data = mapOf(
+                        "key.code" to code.toString(),
+                        "key.name" to KeyCodeNames.label(code),
+                        "key.code1" to code.toString(),
+                        "key.code2" to second.toString(),
+                        "key.name2" to KeyCodeNames.label(second),
+                    ),
+                )
+            }
+            val data = mutableMapOf(
+                "key.code" to code.toString(),
+                "key.name" to KeyCodeNames.label(code),
+            )
+            if (event == SystemHookProtocol.EVENT_KEY_GESTURE) {
+                val gesture = getStringExtra(SystemHookProtocol.EXTRA_KEY_GESTURE) ?: return null
+                if (gesture !in SystemHookProtocol.KEY_GESTURES) return null
+                data["key.gesture"] = gesture
+                data["key.press"] = getIntExtra(SystemHookProtocol.EXTRA_KEY_PRESS, 1)
+                    .coerceIn(1, 3).toString()
+                return TriggerEvent(TriggerKinds.KEY_GESTURE, TriggerSource.SYSTEM, eventTime, data)
+            }
+            return TriggerEvent(TriggerKinds.KEY_DOWN, TriggerSource.SYSTEM, eventTime, data)
         }
         val packageName = getStringExtra(SystemHookProtocol.EXTRA_PACKAGE) ?: return null
         val userId = getIntExtra(SystemHookProtocol.EXTRA_USER, -1)
@@ -492,6 +536,7 @@ class TriggerAlarmReceiver : BroadcastReceiver() {
 class TriggerBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            com.flowglass.demo.system.EngineDiagnostics.recordBoot(context)
             TriggerService.start(context, TriggerService.ACTION_BOOT)
         }
     }

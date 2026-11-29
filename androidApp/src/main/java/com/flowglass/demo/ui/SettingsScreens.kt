@@ -616,6 +616,37 @@ private fun LSPosedPage() {
     // Entering the page is also a state-sync opportunity: if the app process was already alive
     // when the system hook loaded, this reply tells the hook the current switch value.
     LaunchedEffect(Unit) { SystemHookSettings.broadcastState(ctx) }
+    val engineCheckText = remember(t) {
+        val diag = com.flowglass.demo.system.EngineDiagnostics.snapshot(ctx)
+        fun time(ms: Long) = if (ms > 0) {
+            java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.getDefault())
+                .format(java.util.Date(ms))
+        } else "—"
+        buildString {
+            append("引擎开关").append(
+                if (com.flowglass.demo.system.EngineDiagnostics.engineSwitch(ctx)) "开" else "关",
+            )
+            append(" · 服务").append(if (diag.serviceAt > 0) "启动于 ${time(diag.serviceAt)}" else "未启动过")
+            append(" · 上次开机 ${time(diag.bootAt)}")
+            if (diag.decision.isNotBlank()) append(" · 决策 ${diag.decision}")
+        }
+    }
+    val runtimeStatusText = remember(t) {
+        val status = SystemHookSettings.runtimeStatus(ctx)
+        if (status == null) {
+            "尚无回传：按一次按键后这里会显示钩子持有的规则数"
+        } else {
+            val at = if (status.keyAt > 0) {
+                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                    .format(java.util.Date(status.keyAt))
+            } else "—"
+            buildString {
+                append("规则 ${status.rules} 条（其中系统侧 ${status.systemRules} 条，v${status.version}）")
+                append(" · 上次按键 $at ${status.keyLabel}")
+                if (status.result.isNotBlank()) append(" · ${status.result}")
+            }
+        }
+    }
     val hookStatusText = when (hookStatus) {
         SystemHookSettings.Status.NOT_LOADED -> "钩子未加载；请检查 LSPosed 作用域并重启"
         SystemHookSettings.Status.LOADED_DISABLED -> "已加载但开关关闭"
@@ -672,6 +703,22 @@ private fun LSPosedPage() {
                 SystemHookSettings.setEnabled(ctx, it)
             }, bd)
         }
+        ListRow(
+            Row1(
+                Ic.Bolt,
+                "系统侧按键执行",
+                runtimeStatusText,
+            ),
+            false,
+        )
+        ListRow(
+            Row1(
+                Ic.Bolt,
+                "引擎自检",
+                engineCheckText,
+            ),
+            false,
+        )
     }
     GroupTitle("按需订阅事件", k++)
     GroupCard(k++) {
@@ -743,6 +790,15 @@ private fun LSPosedPage() {
         )
         ListRow(
             Row1(
+                Ic.Tap,
+                "按键 / 组合键",
+                familyValue(SystemHookFamily.KEYS),
+                sub = "trigger.key_event · 只观察按键，不消费系统按键",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
                 Ic.Search,
                 "应用进程状态条件",
                 if (SystemHookSettings.isLoaded(ctx)) "依赖上面的进程事件" else "钩子未加载",
@@ -760,6 +816,41 @@ private fun LSPosedPage() {
             "默认关闭。启用后需要 LSPosed 的系统框架作用域；关闭后已注册的钩子不再发送任何事件。"
         },
     )
+}
+
+
+private object KeyTimingPresets {
+    val long = listOf(300, 400, 500, 600, 800, 1_000)
+    val multi = listOf(150, 200, 250, 300, 400, 500)
+}
+
+@Composable
+private fun KeyTimingDialog(
+    title: String,
+    presets: List<Int>,
+    current: Int,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(24.dp))
+                .background(C.Card).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            T(title, 17.sp, FontWeight.SemiBold)
+            T("毫秒；越大越不容易误触，手感也越慢。", 12.sp, color = C.OnSurfaceVar)
+            FilterChips(
+                items = presets.map { "$it 毫秒" },
+                selected = presets.indexOf(current),
+                onSelect = { onPick(presets[it]) },
+            )
+            EditorPill("取消", "取消按键时长选择", action = onDismiss)
+        }
+    }
 }
 
 private fun state_toast(ctx: Context) {

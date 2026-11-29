@@ -8,8 +8,10 @@ package com.flowglass.demo.xposed
  * framework type directly; this keeps the read-only checks and event queue testable and prevents
  * an entry-specific callback shape from leaking into the hook logic.
  *
- * There are deliberately no methods for replacing a result, changing arguments or skipping the
- * original method. A bridge therefore cannot accidentally turn an observer into a writer.
+ * The bridge itself still has no method for replacing a result, changing arguments or skipping:
+ * skipping lives on [HookCallback.beforeCall], whose default is [BeforeHookDecision.CONTINUE], so
+ * an observer that does not opt in behaves exactly like the old after-only hook. Only the key
+ * intercept path overrides it, and only for the power-window candidate.
  */
 internal interface HookBridge {
     val apiLevel: Int
@@ -45,9 +47,26 @@ internal interface HookBridge {
 }
 
 /**
- * After-the-fact observer. [args] is a defensive copy of the original argument array; changing it
- * cannot affect the target method. [result] is the original result and must never be assigned.
+ * Observation point. [args] is a defensive copy of the original argument array; changing it cannot
+ * affect the target method. [result] is the original or skipped result and must never be assigned.
+ *
+ * [beforeCall] runs before the target method. The default continues into the original; returning
+ * [BeforeHookDecision.swallow] skips it and uses [BeforeHookDecision.result]. The after phase still
+ * runs when a call is swallowed, so gesture tracking keeps seeing every key.
  */
 internal fun interface HookCallback {
     fun afterCall(thisObject: Any?, args: Array<Any?>, result: Any?)
+
+    fun beforeCall(thisObject: Any?, args: Array<Any?>): BeforeHookDecision =
+        BeforeHookDecision.CONTINUE
+}
+
+/** Outcome of [HookCallback.beforeCall]: either continue into the method or return [result]. */
+internal data class BeforeHookDecision(val skip: Boolean, val result: Any?) {
+    companion object {
+        val CONTINUE = BeforeHookDecision(skip = false, result = null)
+
+        /** Skip the method body and return [result] instead (an Integer for PWM). */
+        fun swallow(result: Any?): BeforeHookDecision = BeforeHookDecision(skip = true, result = result)
+    }
 }

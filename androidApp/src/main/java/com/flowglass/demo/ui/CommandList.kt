@@ -173,9 +173,14 @@ private fun ListHeader(text: String, modifier: Modifier) {
 
 @Composable
 private fun EnginePausedBanner(state: AppState, modifier: Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Row(
         modifier.fillMaxWidth().clip(RoundedRectangle(22.dp)).background(C.Tonal)
-            .pressable(0.98f) { state.setEngineRunning(true) }.padding(14.dp),
+            .pressable(0.98f) {
+                state.setEngineRunning(true)
+                com.flowglass.demo.system.EngineDiagnostics.recordEngineSwitch(ctx, true)
+                AppRuntime.of(ctx).requestSave { state.snapshot() }
+            }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         LineIcon(Ic.Info, C.OnSurfaceVar, 18.dp)

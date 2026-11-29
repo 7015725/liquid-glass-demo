@@ -53,6 +53,7 @@ class ComponentLayerDeclarationTest {
         val xposedOnlyTriggers = setOf(
             "trigger.app_process", "trigger.app_crash", "trigger.keyguard", "trigger.media",
             "trigger.foreground_service", "trigger.app_method_call",
+            "trigger.key_event", "trigger.key_advanced", "trigger.key_combine",
         )
         BuiltInComponents.all
             .filter { it.kind == ComponentKind.ACTION && it.block == null || it.kind == ComponentKind.TRIGGER }

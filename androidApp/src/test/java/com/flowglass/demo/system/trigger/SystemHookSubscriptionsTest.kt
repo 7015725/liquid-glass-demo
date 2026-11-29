@@ -79,6 +79,57 @@ class SystemHookSubscriptionsTest {
     }
 
     @Test
+    fun keyRulesProduceACompactSubscriptionSpec() {
+        val rules = listOf(
+            rule("plain", "trigger.key_event" to mapOf("keyCode" to "24")),
+            rule("long", "trigger.key_advanced" to
+                mapOf("keyCode" to "24", "gesture" to "long")),
+            rule("combo", "trigger.key_combine" to
+                mapOf("keyCode1" to "24", "keyCode2" to "25")),
+        )
+
+        assertEquals("24:49,25:32", SystemHookSubscriptions.requiredKeys(rules))
+        assertEquals(
+            SystemHookFamily.KEYS.mask,
+            SystemHookSubscriptions.requiredFamilies(rules),
+        )
+    }
+
+    @Test
+    fun interceptAddsTheInterceptBitToTheSameKey() {
+        val rules = listOf(
+            rule("plain", "trigger.key_event" to mapOf("keyCode" to "24", "intercept" to "on")),
+            rule(
+                "long",
+                "trigger.key_advanced" to
+                    mapOf("keyCode" to "24", "gesture" to "long", "intercept" to "on"),
+            ),
+        )
+
+        // PLAIN(1) | LONG(16) | INTERCEPT(64)
+        assertEquals("24:81", SystemHookSubscriptions.requiredKeys(rules))
+    }
+
+    @Test
+    fun disabledRulesDoNotSubscribeKeys() {
+        val disabled = TriggerRule(
+            id = "plain",
+            cmdId = 1L,
+            name = "plain",
+            enabled = false,
+            triggers = listOf(
+                TriggerComponent(
+                    "trigger.key_event", "key_event",
+                    mapOf("keyCode" to JsonPrimitive("24")),
+                ),
+            ),
+        )
+
+        assertEquals("", SystemHookSubscriptions.requiredKeys(listOf(disabled)))
+        assertEquals(0, SystemHookSubscriptions.requiredFamilies(listOf(disabled)))
+    }
+
+    @Test
     fun emptyRulesRequestNothingAndInvalidPackagesAreRejected() {
         assertEquals(0, SystemHookSubscriptions.requiredFamilies(emptyList()))
         assertEquals(emptySet<String>(), SystemHookSubscriptions.watchedPackages(emptyList()))

@@ -8,6 +8,7 @@ import com.flowglass.demo.xposed.SystemHookProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,6 +20,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SystemHookStateSyncTest {
+    private val FIXED_NOW_MS = 1_700_000_000_000L
+
+    @Before
+    fun freezeLimiterClock() {
+        // 1000 loop iterations can exceed the 2s throttle window on a loaded CI JVM, which made
+        // these "cannot flood" tests flaky. The seam exists for exactly this.
+        SystemHookSettings.clock = { FIXED_NOW_MS }
+    }
+
+    @After
+    fun restoreLimiterClock() {
+        SystemHookSettings.clock = System::currentTimeMillis
+    }
+
     @Before
     fun resetBroadcastThrottle() {
         RuntimeEnvironment.getApplication()

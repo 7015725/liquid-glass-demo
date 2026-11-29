@@ -20,6 +20,7 @@ import com.flowglass.demo.system.exec.ConditionFileAccess
 import com.flowglass.demo.system.exec.ExecutionRuntime
 import com.flowglass.demo.system.log.LogSettings
 import com.flowglass.demo.system.log.recordDiagnostic
+import com.flowglass.demo.system.SystemRulePublisher
 import com.flowglass.demo.ui.AppRuntime
 import com.flowglass.demo.ui.AppState
 import com.flowglass.demo.ui.Cmd
@@ -31,6 +32,7 @@ import com.flowglass.engine.log.TraceStatus
 import com.flowglass.engine.methodhook.AppMethodCall
 import com.flowglass.engine.methodhook.MethodHookVariables
 import com.flowglass.engine.Clock
+import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.TriggerBinding
 import com.flowglass.engine.trigger.TriggerDispatcher
 import com.flowglass.engine.trigger.TriggerEnvironment
@@ -342,6 +344,8 @@ internal class TriggerHost(
                 if (generation.get() != session) return@collect
                 lastRules = eligibleRules(input.rules)
                 reconcile(input)
+                // Hand the same rule set to the system-side runtime; no-op when unchanged.
+                SystemRulePublisher.publish(context, state)
             }
         }.also { snapshotJob = it }
     }
@@ -444,6 +448,7 @@ internal class TriggerHost(
                 context,
                 SystemHookSubscriptions.requiredFamilies(lastRules),
                 SystemHookSubscriptions.watchedPackages(lastRules),
+                SystemHookSubscriptions.requiredKeys(lastRules),
             )
             if (TriggerSource.APP !in sourceRegistry.registered) return@launch
             uninstallSource(TriggerSource.APP)
@@ -473,6 +478,7 @@ internal class TriggerHost(
             context,
             SystemHookSubscriptions.requiredFamilies(eligible),
             SystemHookSubscriptions.watchedPackages(eligible),
+            SystemHookSubscriptions.requiredKeys(eligible),
         )
         dispatcher.prune(eligible)
         val listening = eligible.filter { rule ->
@@ -501,8 +507,31 @@ internal class TriggerHost(
         onStatus(listening.size, sourceRegistry.registered.size)
     }
 
-    private fun eligibleRules(rules: List<TriggerRule>): List<TriggerRule> =
-        rules.filter { it.enabled && it.permissionsGranted(context) }
+    private fun eligibleRules(rules: List<TriggerRule>): List<TriggerRule> {
+        val systemOwned = if (SystemHookSettings.isLoaded(context)) systemOwnedRuleIds() else emptySet()
+        return rules.filter {
+            it.enabled && it.permissionsGranted(context) && it.id !in systemOwned
+        }
+    }
+
+    /**
+     * Rules the system runtime executes. They are skipped here so a key press cannot run the same
+     * rule twice; when the hook is not loaded the filter above is empty and the app takes over.
+     */
+    private fun systemOwnedRuleIds(): Set<String> = runCatching {
+        state.autoCmds
+            .asSequence()
+            .mapNotNull { cmd ->
+                // One malformed rule must not abort reconciliation for every other rule.
+                runCatching { cmd.toSystemRuleEntry() }.getOrNull()
+            }
+            .filter { it.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM }
+            .map { it.id }
+            .toSet()
+    }.getOrElse { failure ->
+        Log.w("FlowGlass/TriggerHost", "system ownership lookup failed", failure)
+        emptySet()
+    }
 
     private fun hasCloneTarget(): Boolean = lastRules.any { rule ->
         rule.triggers.any { trigger ->

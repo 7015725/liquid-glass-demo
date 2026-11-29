@@ -37,6 +37,21 @@ internal class LegacyHookBridge : HookBridge {
 
     private fun afterHook(callback: HookCallback): XC_MethodHook =
         object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam?) {
+                if (param == null) return
+                try {
+                    val decision = callback.beforeCall(
+                        thisObject = param.thisObject,
+                        args = param.args?.copyOf() ?: emptyArray(),
+                    )
+                    // setResult marks the call as handled, so the original body never runs.
+                    if (decision.skip) param.setResult(decision.result)
+                } catch (failure: Throwable) {
+                    // Failing open keeps the key working; a broken rule must not eat input.
+                    log("before callback failed: ${failure.javaClass.simpleName}: ${failure.message}")
+                }
+            }
+
             override fun afterHookedMethod(param: MethodHookParam?) {
                 if (param == null) return
                 try {

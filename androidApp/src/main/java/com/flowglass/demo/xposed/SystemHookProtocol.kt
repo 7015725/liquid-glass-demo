@@ -13,6 +13,19 @@ object SystemHookProtocol {
     const val ACTION_FOREGROUND = "com.flowglass.demo.SYSTEM_FOREGROUND"
     const val ACTION_EVENT = "com.flowglass.demo.SYSTEM_EVENT"
     const val ACTION_HEARTBEAT = "com.flowglass.demo.SYSTEM_HOOK_HEARTBEAT"
+    /** Runtime health from the hook: how many rules it holds and what it did with the last key. */
+    const val ACTION_RUNTIME_STATUS = "com.flowglass.demo.SYSTEM_RUNTIME_STATUS"
+    const val EXTRA_RUNTIME_RULES = "runtime_rules"
+    const val EXTRA_RUNTIME_SYSTEM_RULES = "runtime_system_rules"
+    const val EXTRA_RUNTIME_VERSION = "runtime_version"
+    const val EXTRA_RUNTIME_KEY_AT = "runtime_key_at"
+    const val EXTRA_RUNTIME_KEY_LABEL = "runtime_key_label"
+    const val EXTRA_RUNTIME_RESULT = "runtime_result"
+    /** Tells the hook that the rule snapshot changed and must be re-read. */
+    const val ACTION_RULES_UPDATED = "com.flowglass.demo.SYSTEM_RULES_UPDATED"
+    /** Result of a rule the system side executed or refused; payload is one JSON extra. */
+    const val ACTION_RESULT = "com.flowglass.demo.SYSTEM_RESULT"
+    const val EXTRA_RESULT_JSON = "result_json"
     const val EXTRA_ENABLED = "enabled"
     const val EXTRA_APP_KNOWS_LOADED = "app_knows_loaded"
     const val EXTRA_PACKAGE = "package"
@@ -42,6 +55,22 @@ object SystemHookProtocol {
     const val EVENT_FOREGROUND_SERVICE_STARTED = "foreground_service_started"
     const val EVENT_FOREGROUND_SERVICE_STOPPED = "foreground_service_stopped"
     const val EVENT_CLIPBOARD_CHANGED = "clipboard_changed"
+
+    const val EXTRA_KEYS = "keys"
+    const val EXTRA_KEY_CODE = "key_code"
+    const val EXTRA_KEY_CODE2 = "key_code2"
+    const val EXTRA_KEY_GESTURE = "key_gesture"
+    const val EXTRA_KEY_PRESS = "key_press"
+    const val EXTRA_KEY_LONG_PRESS_MS = "key_long_press_ms"
+    const val EXTRA_KEY_MULTI_PRESS_MS = "key_multi_press_ms"
+
+    /** Event names carried by [ACTION_EVENT] for the KEYS family. */
+    const val EVENT_KEY_DOWN = "key_down"
+    const val EVENT_KEY_GESTURE = "key_gesture"
+    const val EVENT_KEY_COMBINE = "key_combine"
+
+    /** Gesture tokens shared by the hook, the receiver and the service. */
+    val KEY_GESTURES = setOf("press", "double", "triple", "long")
 
     const val PERMISSION = "com.flowglass.demo.permission.SYSTEM_HOOK"
     const val SYSTEM_RECEIVER = "com.flowglass.demo.system.trigger.SystemHookReceiver"

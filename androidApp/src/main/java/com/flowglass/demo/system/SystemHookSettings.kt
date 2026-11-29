@@ -23,6 +23,12 @@ import com.flowglass.demo.xposed.SystemHookProtocol
 object SystemHookSettings {
     private const val PREFS = "system_hook"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_RUNTIME_RULES = "runtime_rules"
+    private const val KEY_RUNTIME_SYSTEM_RULES = "runtime_system_rules"
+    private const val KEY_RUNTIME_VERSION = "runtime_version"
+    private const val KEY_RUNTIME_KEY_AT = "runtime_key_at"
+    private const val KEY_RUNTIME_KEY_LABEL = "runtime_key_label"
+    private const val KEY_RUNTIME_RESULT = "runtime_result"
     private const val KEY_LOADED = "hook_loaded"
     private const val KEY_HEARTBEAT = "last_heartbeat"
     private const val KEY_HOOKS = "hook_count"
@@ -30,10 +36,21 @@ object SystemHookSettings {
     private const val KEY_SUBSCRIBED_FAMILIES = "subscribed_families"
     private const val KEY_AUXILIARY_FAMILIES = "auxiliary_families"
     private const val KEY_WATCHED = "watched_packages"
+    private const val KEY_KEYS = "subscribed_keys"
+    private const val KEY_LONG_PRESS_MS = "key_long_press_ms"
+    private const val KEY_MULTI_PRESS_MS = "key_multi_press_ms"
     private const val HEARTBEAT_TTL_MS = 60_000L
     private const val HEARTBEAT_MIN_WRITE_MS = 2_000L
     private const val MAX_WATCHED = 128
     private const val SEND_MIN_INTERVAL_MS = 2_000L
+
+    /** Default long-press threshold; AOSP config_globalActionsKeyTimeout. */
+    const val DEFAULT_KEY_LONG_PRESS_MS = 500
+
+    /** Default double/triple-press window; AOSP ViewConfiguration#getMultiPressTimeout. */
+    const val DEFAULT_KEY_MULTI_PRESS_MS = 300
+    val KEY_LONG_PRESS_RANGE = 200..2_000
+    val KEY_MULTI_PRESS_RANGE = 100..1_000
     private val sendLimiter = BroadcastRateLimiter(SEND_MIN_INTERVAL_MS)
     private val retryHandler by lazy { Handler(Looper.getMainLooper()) }
     /** Test seam: the limiter keeps real epoch millis in production. */
@@ -60,6 +77,48 @@ object SystemHookSettings {
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
+    /** What the hook reports about its own rule set and last key, for the settings page. */
+    data class RuntimeStatus(
+        val rules: Int,
+        val systemRules: Int,
+        val version: Long,
+        val keyAt: Long,
+        val keyLabel: String,
+        val result: String,
+    )
+
+    fun recordRuntimeStatus(
+        context: Context,
+        rules: Int,
+        systemRules: Int,
+        version: Long,
+        keyAt: Long,
+        keyLabel: String,
+        result: String,
+    ) {
+        prefs(context).edit()
+            .putInt(KEY_RUNTIME_RULES, rules)
+            .putInt(KEY_RUNTIME_SYSTEM_RULES, systemRules)
+            .putLong(KEY_RUNTIME_VERSION, version)
+            .putLong(KEY_RUNTIME_KEY_AT, keyAt)
+            .putString(KEY_RUNTIME_KEY_LABEL, keyLabel)
+            .putString(KEY_RUNTIME_RESULT, result)
+            .apply()
+    }
+
+    fun runtimeStatus(context: Context): RuntimeStatus? {
+        val store = prefs(context)
+        if (!store.contains(KEY_RUNTIME_VERSION)) return null
+        return RuntimeStatus(
+            rules = store.getInt(KEY_RUNTIME_RULES, 0),
+            systemRules = store.getInt(KEY_RUNTIME_SYSTEM_RULES, 0),
+            version = store.getLong(KEY_RUNTIME_VERSION, 0),
+            keyAt = store.getLong(KEY_RUNTIME_KEY_AT, 0),
+            keyLabel = store.getString(KEY_RUNTIME_KEY_LABEL, "").orEmpty(),
+            result = store.getString(KEY_RUNTIME_RESULT, "").orEmpty(),
+        )
+    }
+
     /** Whether the hook has announced itself to this app process (or sent a heartbeat). */
     fun isLoaded(context: Context): Boolean = prefs(context).getBoolean(KEY_LOADED, false)
 
@@ -77,6 +136,39 @@ object SystemHookSettings {
 
     fun watchedPackages(context: Context): Set<String> =
         parseWatched(prefs(context).getString(KEY_WATCHED, "").orEmpty())
+
+    fun subscribedKeys(context: Context): String =
+        prefs(context).getString(KEY_KEYS, "").orEmpty()
+
+    /** Long-press threshold in ms, shipped to the hook so the state machine uses the user value. */
+    fun keyLongPressMs(context: Context): Int =
+        prefs(context).getInt(KEY_LONG_PRESS_MS, DEFAULT_KEY_LONG_PRESS_MS)
+            .coerceIn(KEY_LONG_PRESS_RANGE)
+
+    fun setKeyLongPressMs(context: Context, value: Int) {
+        prefs(context).edit { putInt(KEY_LONG_PRESS_MS, value.coerceIn(KEY_LONG_PRESS_RANGE)) }
+        rebroadcastKeyTiming(context)
+    }
+
+    /** Double/triple-press window in ms. */
+    fun keyMultiPressMs(context: Context): Int =
+        prefs(context).getInt(KEY_MULTI_PRESS_MS, DEFAULT_KEY_MULTI_PRESS_MS)
+            .coerceIn(KEY_MULTI_PRESS_RANGE)
+
+    fun setKeyMultiPressMs(context: Context, value: Int) {
+        prefs(context).edit { putInt(KEY_MULTI_PRESS_MS, value.coerceIn(KEY_MULTI_PRESS_RANGE)) }
+        rebroadcastKeyTiming(context)
+    }
+
+    private fun rebroadcastKeyTiming(context: Context) {
+        val store = prefs(context)
+        val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
+            store.getInt(KEY_AUXILIARY_FAMILIES, 0)) and knownFamilyMask()
+        val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched, subscribedKeys(context))) {
+            scheduleConfigRetry(context)
+        }
+    }
 
     fun status(context: Context): Status {
         val store = prefs(context)
@@ -175,15 +267,21 @@ object SystemHookSettings {
      * the eligible rule set changes. A family is only requested while at least one enabled rule
      * uses it, so the hook does not collect events nobody listens to.
      */
-    fun broadcastConfig(context: Context, families: Int, watched: Collection<String>) {
+    fun broadcastConfig(
+        context: Context,
+        families: Int,
+        watched: Collection<String>,
+        keys: String = subscribedKeys(context),
+    ) {
         val mask = (families and knownFamilyMask())
         val effective = (mask or auxiliaryFamilies(context)) and knownFamilyMask()
         val normalized = normalizeWatched(watched)
         prefs(context).edit {
             putInt(KEY_SUBSCRIBED_FAMILIES, mask)
             putString(KEY_WATCHED, normalized.joinToString(","))
+            putString(KEY_KEYS, keys)
         }
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, effective, normalized)) {
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, effective, normalized, keys)) {
             scheduleConfigRetry(context)
         }
     }
@@ -200,7 +298,7 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             (next and knownFamilyMask())) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched)) {
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched, subscribedKeys(context))) {
             scheduleConfigRetry(context)
         }
     }
@@ -221,7 +319,14 @@ object SystemHookSettings {
                     val mask = store.getInt(KEY_SUBSCRIBED_FAMILIES, 0) and knownFamilyMask()
                     val effective = (mask or (store.getInt(KEY_AUXILIARY_FAMILIES, 0) and knownFamilyMask())) and knownFamilyMask()
                     val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
-                    if (!send(appContext, SystemHookProtocol.ACTION_CONFIG, effective, watched)) {
+                    if (!send(
+                            appContext,
+                            SystemHookProtocol.ACTION_CONFIG,
+                            effective,
+                            watched,
+                            store.getString(KEY_KEYS, "").orEmpty(),
+                        )
+                    ) {
                         scheduleConfigRetry(appContext)
                     }
                 }
@@ -236,8 +341,16 @@ object SystemHookSettings {
         prefs(context).edit {
             putInt(KEY_SUBSCRIBED_FAMILIES, 0)
             putString(KEY_WATCHED, "")
+            putString(KEY_KEYS, "")
         }
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, subscribedFamilies(context), emptySet())) {
+        if (!send(
+                context,
+                SystemHookProtocol.ACTION_CONFIG,
+                subscribedFamilies(context),
+                emptySet(),
+                "",
+            )
+        ) {
             scheduleConfigRetry(context)
         }
     }
@@ -252,7 +365,7 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             store.getInt(KEY_AUXILIARY_FAMILIES, 0)) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
-        if (!send(context, SystemHookProtocol.ACTION_STATE, mask, watched)) {
+        if (!send(context, SystemHookProtocol.ACTION_STATE, mask, watched, subscribedKeys(context))) {
             scheduleStateRetry(context)
         }
     }
@@ -283,6 +396,9 @@ object SystemHookSettings {
         action: String,
         families: Int,
         watched: Collection<String>,
+        keys: String,
+        longPressMs: Int = keyLongPressMs(context),
+        multiPressMs: Int = keyMultiPressMs(context),
     ): Boolean {
         val enabled = isEnabled(context)
         val loaded = isLoaded(context)
@@ -290,7 +406,8 @@ object SystemHookSettings {
             .mapNotNull { HookIdentityReader.fromKey(it)?.key }
             .sorted()
             .joinToString(",")
-        val key = "$action|$enabled|$loaded|$families|$normalizedWatched"
+        val key = "$action|$enabled|$loaded|$families|$normalizedWatched|$keys|" +
+            "$longPressMs|$multiPressMs"
         if (!sendLimiter.allow(key, clock())) return false
         runCatching {
             context.applicationContext.sendBroadcast(
@@ -300,6 +417,9 @@ object SystemHookSettings {
                     .putExtra(SystemHookProtocol.EXTRA_APP_KNOWS_LOADED, loaded)
                     .putExtra(SystemHookProtocol.EXTRA_FAMILIES, families)
                     .putExtra(SystemHookProtocol.EXTRA_WATCHED, normalizedWatched)
+                    .putExtra(SystemHookProtocol.EXTRA_KEYS, keys)
+                    .putExtra(SystemHookProtocol.EXTRA_KEY_LONG_PRESS_MS, longPressMs)
+                    .putExtra(SystemHookProtocol.EXTRA_KEY_MULTI_PRESS_MS, multiPressMs)
             )
         }
         return true

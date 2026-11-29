@@ -1,5 +1,7 @@
 package com.flowglass.engine
 
+import com.flowglass.engine.trigger.SystemActionWhitelist
+
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.encodeToString
@@ -69,6 +71,8 @@ data class Rule(
     val enabled: Boolean = false,
     val runMode: RunMode = RunMode.DROP,
     val triggerMatch: MatchSpec = MatchSpec(),
+    /** auto | app | system; auto derives the side from the trigger and action whitelist. */
+    val executionSide: String = SystemActionWhitelist.PREFERENCE_AUTO,
     val triggers: List<RuleComponent> = emptyList(),
     val conditionMatch: MatchSpec = MatchSpec(),
     val conditions: List<RuleComponent> = emptyList(),

@@ -4,6 +4,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.ui.AppRuntime
+import com.flowglass.engine.log.TraceEvent
+import com.flowglass.engine.log.TraceKind
+import com.flowglass.engine.log.TraceLevel
+import com.flowglass.engine.log.TraceStatus
+import com.flowglass.engine.log.newTraceId
+import com.flowglass.engine.trigger.SystemRunReport
+import com.flowglass.engine.trigger.SystemRunReportCodec
 import com.flowglass.demo.system.clipboard.ClipboardArchive
 import com.flowglass.demo.system.clipboard.ClipboardCaptureSource
 import com.flowglass.demo.system.clipboard.ClipboardPayload
@@ -43,6 +51,22 @@ class SystemHookReceiver : BroadcastReceiver() {
             }
             return
         }
+        if (intent.action == SystemHookProtocol.ACTION_RUNTIME_STATUS) {
+            SystemHookSettings.recordRuntimeStatus(
+                context = context,
+                rules = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_RULES, 0),
+                systemRules = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_SYSTEM_RULES, 0),
+                version = intent.getLongExtra(SystemHookProtocol.EXTRA_RUNTIME_VERSION, 0),
+                keyAt = intent.getLongExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_AT, 0),
+                keyLabel = intent.getStringExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_LABEL).orEmpty(),
+                result = intent.getStringExtra(SystemHookProtocol.EXTRA_RUNTIME_RESULT).orEmpty(),
+            )
+            return
+        }
+        if (intent.action == SystemHookProtocol.ACTION_RESULT) {
+            receiveResult(context, intent)
+            return
+        }
         if (intent.action == SystemHookProtocol.ACTION_EVENT) {
             receiveEvent(context, intent)
             return
@@ -50,6 +74,45 @@ class SystemHookReceiver : BroadcastReceiver() {
         // Compatibility with an older hook that only knew the foreground action.
         if (intent.action != SystemHookProtocol.ACTION_FOREGROUND) return
         receiveForeground(context, intent)
+    }
+
+    /**
+     * Logs a rule the system side already ran. Best-effort by design: the actions are done, so a
+     * storage failure must never turn into a retry.
+     */
+    private fun receiveResult(context: Context, intent: Intent) {
+        val report = SystemRunReportCodec.decode(
+            intent.getStringExtra(SystemHookProtocol.EXTRA_RESULT_JSON),
+        ) ?: return
+        val status = when (report.status) {
+            SystemRunReport.STATUS_SUCCESS -> TraceStatus.SUCCESS
+            SystemRunReport.STATUS_APP_ONLY -> TraceStatus.SKIPPED
+            else -> TraceStatus.FAILURE
+        }
+        runCatching {
+            AppRuntime.of(context).logStore.record(
+                TraceEvent(
+                    traceId = newTraceId(),
+                    atEpochMs = report.atEpochMs.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                    kind = TraceKind.RUN,
+                    status = status,
+                    level = if (status == TraceStatus.FAILURE) TraceLevel.WARN else TraceLevel.INFO,
+                    source = "SYSTEM_SIDE",
+                    ruleId = report.ruleId,
+                    ruleName = report.ruleName,
+                    message = when (status) {
+                        TraceStatus.SUCCESS -> "系统侧执行完成"
+                        TraceStatus.SKIPPED -> "规则需要应用侧执行"
+                        else -> "系统侧执行失败"
+                    },
+                    detail = buildString {
+                        append("耗时 ").append(report.durationMs).append(" ms")
+                        if (report.steps > 0) append(" · ").append(report.steps).append(" 个动作")
+                        if (report.detail.isNotBlank()) append(" · ").append(report.detail)
+                    },
+                ),
+            )
+        }
     }
 
     private fun receiveEvent(context: Context, intent: Intent) {
@@ -92,6 +155,32 @@ class SystemHookReceiver : BroadcastReceiver() {
             }
             return
         }
+        if (event in KEY_EVENTS) {
+            val code = intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE, -1)
+            if (code !in 1..1023) return
+            val gesture = intent.getStringExtra(SystemHookProtocol.EXTRA_KEY_GESTURE)
+            if (event == SystemHookProtocol.EVENT_KEY_GESTURE) {
+                if (gesture == null || gesture !in SystemHookProtocol.KEY_GESTURES) return
+            }
+            val second = intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE2, -1)
+            if (event == SystemHookProtocol.EVENT_KEY_COMBINE && second !in 1..1023) return
+            startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT) {
+                putExtra(SystemHookProtocol.EXTRA_EVENT, event)
+                putExtra(SystemHookProtocol.EXTRA_KEY_CODE, code)
+                if (event == SystemHookProtocol.EVENT_KEY_COMBINE) {
+                    putExtra(SystemHookProtocol.EXTRA_KEY_CODE2, second)
+                }
+                if (event == SystemHookProtocol.EVENT_KEY_GESTURE) {
+                    putExtra(SystemHookProtocol.EXTRA_KEY_GESTURE, gesture)
+                    putExtra(
+                        SystemHookProtocol.EXTRA_KEY_PRESS,
+                        intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_PRESS, 1),
+                    )
+                }
+                putExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
+            }
+            return
+        }
         if (event !in SUPPORTED_EVENTS) return
         val packageName = intent.getStringExtra(SystemHookProtocol.EXTRA_PACKAGE) ?: return
         if (!PACKAGE_PATTERN.matches(packageName)) return
@@ -121,6 +210,11 @@ class SystemHookReceiver : BroadcastReceiver() {
 
     private companion object {
         val PACKAGE_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)*")
+        private val KEY_EVENTS = setOf(
+            SystemHookProtocol.EVENT_KEY_DOWN,
+            SystemHookProtocol.EVENT_KEY_GESTURE,
+            SystemHookProtocol.EVENT_KEY_COMBINE,
+        )
         private val SUPPORTED_EVENTS = setOf(
             SystemHookProtocol.EVENT_PROCESS_STARTED,
             SystemHookProtocol.EVENT_PROCESS_ENDED,

@@ -12,6 +12,7 @@ system_server。
 | `trigger.app_crash` | 应用崩溃 / ANR；只发送事件类型，不读取堆栈或异常文本 | LSPosed |
 | `trigger.keyguard` | 锁屏 / 解锁；只观察 `setKeyguardShown` 的状态边沿 | LSPosed |
 | `trigger.media` | 媒体播放 / 暂停 / 停止；只观察媒体会话状态，不控制播放 | LSPosed |
+| `trigger.key_event` / `trigger.key_advanced` / `trigger.key_combine` | 按键、按键手势、双键组合；默认只读观察，可对单键开启拦截（电源键除外） | LSPosed |
 | `trigger.foreground_service` | 前台服务进入 / 退出；只观察状态，不读取通知内容 | LSPosed |
 | `condition.app_process_state` | 读取 App 侧最近一次进程事件缓存；缓存 120 秒过期后按不满足处理 | 普通 |
 

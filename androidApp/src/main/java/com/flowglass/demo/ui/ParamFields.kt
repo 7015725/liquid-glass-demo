@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +42,7 @@ import com.flowglass.engine.methodhook.MethodExtraction
 import com.flowglass.engine.methodhook.MethodExtractionSource
 import com.flowglass.engine.methodhook.MethodHookNames
 import com.flowglass.engine.methodhook.MethodHookVariables
+import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.engine.resolvedEditor
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -89,6 +92,7 @@ internal fun ParamField(
             ParamEditor.TOKEN -> TokenField(current, tag, onValue)
             ParamEditor.APP_METHOD_EXTRACTIONS -> ExtractionEditorField(current, tag, onValue, variables)
             ParamEditor.STEPPER -> StepperField(spec, current, tag, onValue)
+            ParamEditor.KEYCODE -> KeyCodeField(current, tag, onValue)
             ParamEditor.TIME -> TimeField(current, tag, onValue)
             ParamEditor.TIME_RANGE -> TimeRangeField(current, onValue)
             ParamEditor.INT_RANGE -> IntegerRangeField(spec, current, tag, onValue)
@@ -381,4 +385,45 @@ private fun LocationField(current: String, tag: String, onValue: (String) -> Uni
         }
     }
     message?.let { T(it, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp) }
+}
+
+@Composable
+private fun KeyCodeField(current: String, tag: String, onValue: (String) -> Unit) {
+    val code = current.trim().toIntOrNull()
+    var open by rememberSaveable(tag) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        T(code?.let { "${KeyCodeNames.label(it)}（$it）" } ?: "未设置按键", 17.sp, FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EditorPill("选择常用按键", "选择按键") { open = true }
+            EditorPill("清空", "清空按键") { onValue("") }
+        }
+        T(
+            "也可以直接填 Android 键码（1–1023）；用 adb shell getevent -l 可查未知键。",
+            12.sp,
+            color = C.OnSurfaceVar,
+        )
+        NumberTextField(current, tag) { onValue(it.filter(Char::isDigit).take(4)) }
+    }
+    if (!open) return
+    Dialog(
+        onDismissRequest = { open = false },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(24.dp))
+                .background(C.Card).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            T("选择按键", 17.sp, FontWeight.SemiBold)
+            FilterChips(
+                items = KeyCodeNames.picker.map { "${it.second} ${it.first}" },
+                selected = KeyCodeNames.picker.indexOfFirst { it.first == code },
+                onSelect = { index ->
+                    onValue(KeyCodeNames.picker[index].first.toString())
+                    open = false
+                },
+            )
+            EditorPill("取消", "取消按键选择") { open = false }
+        }
+    }
 }

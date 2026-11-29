@@ -54,6 +54,7 @@ internal fun PersistedAppState.toRuleDocument(includeTriggersAndConditions: Bool
             enabled = command.enabled,
             runMode = command.runMode,
             triggerMatch = command.triggerMatch,
+            executionSide = command.executionSide,
             conditionMatch = oldRule?.conditionMatch ?: com.flowglass.engine.MatchSpec(mode = MatchMode.ALL),
             locals = oldRule?.locals.orEmpty(),
             triggers = if (includeTriggersAndConditions) {
@@ -197,6 +198,7 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
             descriptionEdited = sidecar.descriptionEdited,
             triggerMatch = rule.triggerMatch,
             runMode = rule.runMode,
+            executionSide = rule.executionSide,
         )
         val all = (triggers + conditions + actions).allItems()
         normalizedPresentation[rule.id] = sidecar.copy(

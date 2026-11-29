@@ -7,6 +7,11 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.flowglass.demo.system.KeyCodeNames
+import com.flowglass.engine.trigger.SystemActionWhitelist
+import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
+import com.flowglass.engine.trigger.SystemRunReport
+import com.flowglass.engine.trigger.SystemRunReportCodec
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -26,6 +31,19 @@ internal object SystemHook {
     private val enabled = AtomicBoolean(false)
     private val subscribedFamilies = AtomicInteger(SystemHookFamily.defaultMask)
     private val watchedKeys = AtomicReference<Set<String>>(emptySet())
+    private val subscribedKeys = AtomicReference<Map<Int, Int>>(emptyMap())
+    private val keyLock = Any()
+    private var keyTimerAt = Long.MAX_VALUE
+    private val keyLongPressMs = AtomicInteger(KeyGestureTracker.LONG_PRESS_MS.toInt())
+    private val keyMultiPressMs = AtomicInteger(KeyGestureTracker.MULTI_PRESS_MS.toInt())
+    private val keyTracker = KeyGestureTracker(
+        uptime = { android.os.SystemClock.uptimeMillis() },
+        wallClock = { System.currentTimeMillis() },
+        subscriptions = { subscribedKeys.get() },
+        emit = ::enqueueKey,
+        longPressMs = { keyLongPressMs.get().toLong() },
+        multiPressMs = { keyMultiPressMs.get().toLong() },
+    )
     private val lastIdentity = AtomicReference<String?>(null)
     private val lastKeyguard = AtomicReference<Boolean?>(null)
     private val lastProcessEvent = ConcurrentHashMap<String, Long>()
@@ -38,12 +56,47 @@ internal object SystemHook {
     private val sequence = AtomicLong(0L)
     @Volatile private var bridge: HookBridge? = null
     @Volatile private var systemContext: Context? = null
+    @Volatile private var lastKeyAt: Long = 0L
+    @Volatile private var lastKeyLabel: String = ""
+    @Volatile private var lastResult: String = ""
     @Volatile private var receiverRegistered = false
 
     /** android.media.PlaybackState constants, copied to avoid a compile-time system dependency. */
     private const val MEDIA_STATE_STOPPED = 1
     private const val MEDIA_STATE_PAUSED = 2
     private const val MEDIA_STATE_PLAYING = 3
+    /** Rule snapshot published by the app; drives the system-side runtime. */
+    private val ruleSnapshots = RuleSnapshotStore()
+    private val systemRuntime: SystemTriggerRuntime by lazy {
+        SystemTriggerRuntime(
+            log = ::log,
+            store = ruleSnapshots,
+            actions = SystemActionExecutor(contextProvider = { systemContext }, log = ::log),
+            environment = SystemTriggerEnvironment { systemContext },
+            report = ::sendResult,
+        )
+    }
+
+    /**
+     * Hands the execution report to the app. A missing app only loses the log line: the rule has
+     * already run, and no retry is attempted because actions are not idempotent.
+     */
+    private fun sendResult(report: SystemRunReport) {
+        lastResult = when (report.status) {
+            SystemRunReport.STATUS_SUCCESS -> "已在系统侧执行 ${report.steps} 个动作"
+            SystemRunReport.STATUS_APP_ONLY -> "规则含应用侧动作，已交给应用"
+            else -> "系统侧执行失败：${report.detail}"
+        }
+        sendRuntimeStatus()
+        val context = systemContext ?: return
+        safe("send result") {
+            context.sendBroadcast(
+                Intent(SystemHookProtocol.ACTION_RESULT)
+                    .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
+                    .putExtra(SystemHookProtocol.EXTRA_RESULT_JSON, SystemRunReportCodec.encode(report)),
+            )
+        }
+    }
     @Volatile private var heartbeat: Runnable? = null
     private val heartbeatLock = Any()
     private val skipped = ConcurrentHashMap<String, Boolean>()
@@ -67,7 +120,10 @@ internal object SystemHook {
             hookMediaCandidates(classLoader)
             hookForegroundServiceCandidates(classLoader)
             hookClipboardCandidates(classLoader)
+            hookKeyCandidates(classLoader)
             hookSystemContext(classLoader)
+            // P0: prove the rule engine can run here before any snapshot work lands.
+            SystemRuntimeSelfCheck.run(::log)
         }
     }
 
@@ -125,6 +181,7 @@ internal object SystemHook {
         val filter = IntentFilter().apply {
             addAction(SystemHookProtocol.ACTION_STATE)
             addAction(SystemHookProtocol.ACTION_CONFIG)
+            addAction(SystemHookProtocol.ACTION_RULES_UPDATED)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             context.registerReceiver(
@@ -222,6 +279,151 @@ internal object SystemHook {
                 )
             }
         }
+
+    /**
+     * Installs the first working key observation point and stops. Hooking both PWM and IMS would
+     * deliver every key twice, so a second successful install is treated as a bug, not a bonus.
+     */
+    private fun hookKeyCandidates(classLoader: ClassLoader) {
+        for (candidate in SystemHookCandidates.keys) {
+            val installed = try {
+                val clazz = bridge().findClass(candidate.className, classLoader)
+                bridge().hookAllMethods(clazz, candidate.methodName, keyHook(candidate))
+            } catch (failure: Throwable) {
+                log(
+                    "candidate ${candidate.label}: class missing " +
+                        "(${failure.javaClass.simpleName}: ${failure.message})",
+                )
+                0
+            }
+            log("candidate ${candidate.label}: hooks=$installed")
+            if (installed > 0) {
+                installedCounts.merge(SystemHookFamily.KEYS, installed, Int::plus)
+                if (candidate.source != HookEventSource.FIRST_ARGUMENT_KEY_EVENT) {
+                    // Intercept needs the policy entry: skipping the input-service fallback would
+                    // leave the volume change (which happens inside PWM) untouched.
+                    log("key intercept unavailable: observing via ${candidate.label}")
+                }
+                return
+            }
+        }
+        log("key events unavailable: no observation point installed")
+    }
+
+    private fun keyHook(candidate: HookCandidate): HookCallback = object : HookCallback {
+        override fun afterCall(thisObject: Any?, args: Array<Any?>, result: Any?) {
+            safe("key event ${candidate.label}") { observeKey(candidate, args) }
+        }
+
+        /**
+         * Swallows the key before the policy runs, but only on the power-window entry: skipping
+         * the input-service fallback would not stop the volume change, which happens inside PWM.
+         * Any failure continues, so a broken rule can never eat input.
+         */
+        override fun beforeCall(thisObject: Any?, args: Array<Any?>): BeforeHookDecision {
+            if (candidate.source != HookEventSource.FIRST_ARGUMENT_KEY_EVENT) {
+                return BeforeHookDecision.CONTINUE
+            }
+            if (!canEmit(SystemHookFamily.KEYS)) return BeforeHookDecision.CONTINUE
+            val event = args.getOrNull(0) ?: return BeforeHookDecision.CONTINUE
+            return try {
+                val code = (bridge().callMethod(event, "getKeyCode") as? Number)?.toInt()
+                    ?: return BeforeHookDecision.CONTINUE
+                val action = (bridge().callMethod(event, "getAction") as? Number)?.toInt()
+                    ?: return BeforeHookDecision.CONTINUE
+                if (KeyInterceptPolicy.shouldSwallow(code, action, subscribedKeys.get()[code])) {
+                    BeforeHookDecision.swallow(0)
+                } else {
+                    BeforeHookDecision.CONTINUE
+                }
+            } catch (failure: Throwable) {
+                log("key intercept failed: ${failure.javaClass.simpleName}: ${failure.message}")
+                BeforeHookDecision.CONTINUE
+            }
+        }
+    }
+
+    private fun observeKey(candidate: HookCandidate, args: Array<Any?>) {
+        if (!canEmit(SystemHookFamily.KEYS)) return
+        val index = when (candidate.source) {
+            HookEventSource.FIRST_ARGUMENT_KEY_EVENT -> 0
+            HookEventSource.SECOND_ARGUMENT_KEY_EVENT -> 1
+            else -> return
+        }
+        val event = args.getOrNull(index) ?: return
+        val code = (bridge().callMethod(event, "getKeyCode") as? Number)?.toInt() ?: return
+        if (code !in 1..KeySubscriptionSpec.MAX_CODE) return
+        if (subscribedKeys.get()[code] == null) return
+        val action = (bridge().callMethod(event, "getAction") as? Number)?.toInt() ?: return
+        val repeat = (bridge().callMethod(event, "getRepeatCount") as? Number)?.toInt() ?: 0
+        synchronized(keyLock) {
+            keyTracker.onKey(code, action, repeat)
+            scheduleKeyTimerLocked()
+        }
+    }
+
+    /** Must be called with [keyLock] held. */
+    private fun scheduleKeyTimerLocked() {
+        val deadline = keyTracker.nextDeadline() ?: return
+        if (deadline >= keyTimerAt) return
+        keyTimerAt = deadline
+        val delay = (deadline - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L)
+        dispatcher.postDelayed(delay) {
+            synchronized(keyLock) {
+                keyTimerAt = Long.MAX_VALUE
+                keyTracker.onDeadline()
+                scheduleKeyTimerLocked()
+            }
+        }
+    }
+
+    private fun enqueueKey(gesture: KeyGestureTracker.KeyGesture) {
+        if (!canEmit(SystemHookFamily.KEYS)) return
+        lastKeyAt = System.currentTimeMillis()
+        lastKeyLabel = buildString {
+            append(KeyCodeNames.label(gesture.keyCode))
+            if (gesture.secondKeyCode != null) append("+").append(KeyCodeNames.label(gesture.secondKeyCode))
+            when (gesture.kind) {
+                KeyGestureTracker.Kind.DOUBLE -> append(" 双击")
+                KeyGestureTracker.Kind.TRIPLE -> append(" 三击")
+                KeyGestureTracker.Kind.LONG -> append(" 长按")
+                KeyGestureTracker.Kind.COMBINE -> append(" 组合")
+                else -> Unit
+            }
+        }
+        log(
+            "key ${lastKeyLabel} snapshot=v${ruleSnapshots.version} rules=${ruleSnapshots.currentRules.size} " +
+                "system=${ruleSnapshots.entryById.count { it.value.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM }}",
+        )
+        // System-side execution first: it must not depend on the app process being alive. The
+        // broadcast below still goes out so the app can log / run app-only rules.
+        if (ruleSnapshots.currentRules.isNotEmpty()) {
+            runCatching { systemRuntime.onKey(gesture) }
+                .onFailure { log("system runtime enqueue failed: ${it.javaClass.simpleName}") }
+        }
+        val kind = when (gesture.kind) {
+            KeyGestureTracker.Kind.PLAIN -> SystemHookProtocol.EVENT_KEY_DOWN
+            KeyGestureTracker.Kind.COMBINE -> SystemHookProtocol.EVENT_KEY_COMBINE
+            else -> SystemHookProtocol.EVENT_KEY_GESTURE
+        }
+        dispatcher.enqueue(
+            HookEvent(
+                family = SystemHookFamily.KEYS,
+                kind = kind,
+                atEpochMs = gesture.atEpochMs,
+                keyCode = gesture.keyCode,
+                keyCode2 = gesture.secondKeyCode,
+                gesture = when (gesture.kind) {
+                    KeyGestureTracker.Kind.SINGLE -> "press"
+                    KeyGestureTracker.Kind.DOUBLE -> "double"
+                    KeyGestureTracker.Kind.TRIPLE -> "triple"
+                    KeyGestureTracker.Kind.LONG -> "long"
+                    else -> null
+                },
+                pressTimes = gesture.pressTimes,
+            ),
+        )
+    }
 
     /**
      * Hooks every candidate once and records its own count. A family can contain candidates from
@@ -633,6 +835,12 @@ internal object SystemHook {
         event.text?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_TEXT, it) }
         event.mimeType?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_MIME, it) }
         event.label?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_LABEL, it) }
+        event.keyCode?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_CODE, it) }
+        event.keyCode2?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_CODE2, it) }
+        event.gesture?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_GESTURE, it) }
+        if (event.pressTimes > 0) {
+            intent.putExtra(SystemHookProtocol.EXTRA_KEY_PRESS, event.pressTimes)
+        }
         context.sendBroadcast(intent)
     }
 
@@ -659,6 +867,10 @@ internal object SystemHook {
         override fun onReceive(context: Context?, intent: Intent?) {
             safe("state receiver") {
                 val action = intent?.action
+                if (action == SystemHookProtocol.ACTION_RULES_UPDATED) {
+                    refreshRuleSnapshot()
+                    return@safe
+                }
                 if (action != SystemHookProtocol.ACTION_STATE &&
                     action != SystemHookProtocol.ACTION_CONFIG
                 ) return@safe
@@ -669,17 +881,37 @@ internal object SystemHook {
                     SystemHookFamily.defaultMask,
                 ) and knownFamilyMask()
                 val watched = parseWatched(intent.getStringExtra(SystemHookProtocol.EXTRA_WATCHED))
+                val keys = KeySubscriptionSpec.decode(
+                    intent.getStringExtra(SystemHookProtocol.EXTRA_KEYS),
+                )
+                val longPressMs = intent.getIntExtra(
+                    SystemHookProtocol.EXTRA_KEY_LONG_PRESS_MS,
+                    KeyGestureTracker.LONG_PRESS_MS.toInt(),
+                ).coerceIn(200, 2_000)
+                val multiPressMs = intent.getIntExtra(
+                    SystemHookProtocol.EXTRA_KEY_MULTI_PRESS_MS,
+                    KeyGestureTracker.MULTI_PRESS_MS.toInt(),
+                ).coerceIn(100, 1_000)
                 val appKnowsLoaded = intent.getBooleanExtra(
                     SystemHookProtocol.EXTRA_APP_KNOWS_LOADED,
                     false,
                 )
-                val stateKey = "$enabledValue|$families|${watched.sorted().joinToString(",")}|$appKnowsLoaded"
+                val stateKey = "$enabledValue|$families|${watched.sorted().joinToString(",")}|" +
+                    "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|" +
+                    "$longPressMs|$multiPressMs|$appKnowsLoaded"
                 val changed = stateGate.allow(stateKey)
                 if (changed) {
                     enabled.set(enabledValue)
                     if (enabledValue) lastKeyguard.set(null)
                     subscribedFamilies.set(families)
                     watchedKeys.set(watched)
+                    subscribedKeys.set(keys)
+                    keyLongPressMs.set(longPressMs)
+                    keyMultiPressMs.set(multiPressMs)
+                    synchronized(keyLock) {
+                        keyTracker.reset()
+                        keyTimerAt = Long.MAX_VALUE
+                    }
                     if (stateLogLimiter.allow("state", now)) {
                         log(
                             "enabled=${enabled.get()} families=0x${subscribedFamilies.get().toString(16)} " +
@@ -692,7 +924,45 @@ internal object SystemHook {
                 // arrives right back here (the 2026-11 broadcast storm).
                 if (!appKnowsLoaded) sendLoaded(systemContext)
                 if (enabledValue) startHeartbeat(systemContext) else stopHeartbeat()
+                // Cheap when unchanged: the app only moves the version on a real rule change.
+                refreshRuleSnapshot()
             }
+        }
+    }
+
+    private fun refreshRuleSnapshot() {
+        runCatching {
+            val prefs = bridge().readPreferences(SystemRuleSnapshotCodec.PREFS_NAME)
+            val applied = ruleSnapshots.refresh(prefs, ::log)
+            if (!applied) {
+                log(
+                    "system-runtime snapshot v${ruleSnapshots.version} rules=${ruleSnapshots.currentRules.size} " +
+                        "(prefs keys=${prefs.size})",
+                )
+            }
+            sendRuntimeStatus()
+        }.onFailure { log("system-runtime refresh failed: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    /** Lets the app show what the hook actually holds, without needing logcat. */
+    private fun sendRuntimeStatus() {
+        val context = systemContext ?: return
+        safe("send runtime status") {
+            context.sendBroadcast(
+                Intent(SystemHookProtocol.ACTION_RUNTIME_STATUS)
+                    .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_RULES, ruleSnapshots.currentRules.size)
+                    .putExtra(
+                        SystemHookProtocol.EXTRA_RUNTIME_SYSTEM_RULES,
+                        ruleSnapshots.entryById.count {
+                            it.value.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM
+                        },
+                    )
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_VERSION, ruleSnapshots.version)
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_AT, lastKeyAt)
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_LABEL, lastKeyLabel)
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_RESULT, lastResult),
+            )
         }
     }
 

@@ -522,6 +522,10 @@ class TriggerDispatcher(
             putText("trigger.app.package", data["app"])
             data["app.user"]?.toIntOrNull()?.let { values["trigger.app.user"] = it }
         }
+        fun putKey() {
+            data["key.code"]?.toIntOrNull()?.let { values["trigger.key.code"] = it }
+            putText("trigger.key.name", data["key.name"])
+        }
         when (binding.component.typeId) {
             TriggerTypes.BATTERY_LEVEL, TriggerTypes.BATTERY_LOW_LEGACY ->
                 data["battery"]?.toIntOrNull()?.let { values["trigger.battery.level"] = it }
@@ -639,6 +643,16 @@ class TriggerDispatcher(
                 putText("trigger.clipboard.package", data["clipboard.package"])
                 putText("trigger.clipboard.time", data["clipboard.time"])
                 putText("trigger.clipboard.mime", data["clipboard.mime"])
+            }
+            TriggerTypes.KEY_EVENT -> putKey()
+            TriggerTypes.KEY_ADVANCED -> {
+                putKey()
+                putText("trigger.key.gesture", data["key.gesture"])
+                data["key.press"]?.toIntOrNull()?.let { values["trigger.key.press_times"] = it }
+            }
+            TriggerTypes.KEY_COMBINE -> {
+                data["key.code1"]?.toIntOrNull()?.let { values["trigger.key.code1"] = it }
+                data["key.code2"]?.toIntOrNull()?.let { values["trigger.key.code2"] = it }
             }
             TriggerTypes.MEDIA_TRACK -> {
                 putText("trigger.media.title", data["media.title"])

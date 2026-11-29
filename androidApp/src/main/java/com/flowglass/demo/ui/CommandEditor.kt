@@ -56,10 +56,12 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.exec.ComponentAvailability
+import com.flowglass.demo.system.trigger.toSystemRuleEntry
 import com.flowglass.demo.system.exec.LayerStatus
 import com.flowglass.demo.system.exec.componentAvailability
 import com.flowglass.demo.system.trigger.listenState
 import com.flowglass.engine.ExecutionLayer
+import com.flowglass.engine.trigger.SystemActionWhitelist
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.state.ToggleableState
@@ -253,6 +255,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 T("进阶选项", 20.sp, FontWeight.Bold)
+                ExecutionSideControls(state, cmd)
                 TriggerPolicyControls(state, cmd)
             }
         }
@@ -1694,6 +1697,117 @@ private fun ActionTreeRow(
                     )
                 }
                 else -> Unit
+            }
+        }
+    }
+}
+
+/**
+ * 执行位置：按键规则默认在系统侧跑，其他规则留在应用侧。选「系统」但动作不在白名单时先弹二次确认，
+ * 选完仍然保留红字——发布时整条规则会回退到应用侧，用户需要知道。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
+    val blocked = remember(cmd.actions, cmd.triggers) {
+        runCatching {
+            cmd.toSystemRuleEntry().actions
+                .filterNot { SystemActionWhitelist.supports(it.typeId) }
+                .map { it.name.ifBlank { it.typeId } }
+                .distinct()
+        }.getOrDefault(emptyList())
+    }
+    val autoSide = remember(cmd.triggers, cmd.actions) {
+        runCatching {
+            val entry = cmd.toSystemRuleEntry()
+            if (SystemActionWhitelist.canRunOnSystem(entry)) "system" else "app"
+        }.getOrDefault("app")
+    }
+    var confirmSystem by remember(cmd.id) { mutableStateOf(false) }
+    T("执行位置", 12.sp, FontWeight.SemiBold, C.OnSurfaceVar)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PolicyChip("自动", cmd.executionSide == "auto", Modifier.weight(1f)) {
+            state.setExecutionSide(cmd.id, "auto")
+        }
+        PolicyChip("应用", cmd.executionSide == "app", Modifier.weight(1f)) {
+            state.setExecutionSide(cmd.id, "app")
+        }
+        PolicyChip("系统", cmd.executionSide == "system", Modifier.weight(1f)) {
+            if (blocked.isEmpty()) state.setExecutionSide(cmd.id, "system")
+            else confirmSystem = true
+        }
+    }
+    T(
+        when {
+            !state.running -> "引擎已暂停：所有规则都不会执行，恢复监听后此处设置才生效。"
+            cmd.executionSide == "system" && blocked.isEmpty() ->
+                "即使流光被划掉，这条规则也会在系统进程执行。"
+            cmd.executionSide == "app" -> "只在流光进程内执行；应用被划掉时不会触发。"
+            cmd.executionSide == "system" && blocked.isNotEmpty() ->
+                "包含只能在应用侧执行的动作，实际会整条回退到应用侧：${blocked.joinToString("、")}"
+            autoSide == "system" -> "自动：按键触发器 + 系统可用动作，当前在系统侧执行。"
+            blocked.isNotEmpty() ->
+                "自动：包含只能在应用侧执行的动作（${blocked.joinToString("、")}），当前在应用侧执行；" +
+                    "划掉流光后不会触发。"
+            else -> "自动：触发器不是按键类，当前在应用侧执行。"
+        },
+        11.sp,
+        color = if (cmd.executionSide == "system" && blocked.isNotEmpty()) C.Bad else C.Muted,
+        lineHeight = 16.sp,
+    )
+    if (confirmSystem) {
+        SystemSideWarningDialog(
+            blocked = blocked,
+            onCancel = { confirmSystem = false },
+            onConfirm = {
+                confirmSystem = false
+                state.setExecutionSide(cmd.id, "system")
+            },
+        )
+    }
+}
+
+@Composable
+private fun SystemSideWarningDialog(
+    blocked: List<String>,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier.fillMaxSize().background(C.ScrimSubtle)
+                .pointerInput(Unit) { detectTapGestures { onCancel() } },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.width(320.dp).clip(RoundedRectangle(24.dp)).background(C.Card).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                T("在系统进程执行？", 18.sp, FontWeight.Bold)
+                T(
+                    "这条规则包含只能在应用侧执行的动作：${blocked.joinToString("、")}。",
+                    14.sp, color = C.OnSurfaceVar, lineHeight = 20.sp,
+                )
+                T(
+                    "这些动作无法在系统进程运行，规则会整条回退到应用侧；应用被划掉时按键不会触发。",
+                    12.sp, color = C.Bad, lineHeight = 18.sp,
+                )
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier.width(132.dp).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
+                            .editorAction("取消切换执行位置") { onCancel() }.padding(10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { T("取消", 14.sp, FontWeight.SemiBold, maxLines = 1) }
+                    Box(
+                        Modifier.width(132.dp).heightIn(min = 44.dp).clip(Capsule()).background(C.Bad)
+                            .editorAction("确认切换执行位置") { onConfirm() }.padding(10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { T("仍然选择系统", 14.sp, FontWeight.SemiBold, C.OnBad, maxLines = 1) }
+                }
             }
         }
     }

@@ -4,6 +4,7 @@ import android.app.Application
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.RunningNotification
 import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.system.SystemRulePublisher
 import com.flowglass.demo.system.exec.JavaCodeCrashMarker
 import com.flowglass.demo.system.trigger.TriggerService
 import com.flowglass.demo.ui.primeComposeStateOnMainThread
@@ -32,6 +33,8 @@ class FlowApp : Application() {
         // Re-send the persisted hook state after process/system restarts; the system hook starts
         // disabled when its own process is recreated.
         SystemHookSettings.broadcastState(this)
+        // Seed the system-side rule snapshot; rule edits republish through TriggerHost.
+        Thread { SystemRulePublisher.publish(this) }.start()
         com.flowglass.demo.system.clipboard.ClipboardArchive.sync(this)
         // A reboot, an alarm or a plain launch all end here; the service itself decides whether
         // the engine switch and the enabled-rule set still justify listening.

@@ -6,9 +6,12 @@ import com.flowglass.demo.ui.CommandItem
 import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.LegacyCommandMigration
 import com.flowglass.engine.ParameterCodec
+import com.flowglass.engine.trigger.SystemActionWhitelist
+import com.flowglass.engine.trigger.SystemRuleEntry
 import com.flowglass.engine.trigger.TriggerComponent
 import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.TriggerTypes
+import com.flowglass.engine.trigger.toEntry
 
 private val componentRegistry = BuiltInComponents.registry()
 
@@ -38,6 +41,25 @@ internal fun CommandItem.toTriggerComponent(): TriggerComponent {
         outputs = outputs,
     )
 }
+
+/**
+ * Snapshot entry for the system-side runtime. Actions are kept flat and top-level for now; the
+ * nested if/loop tree is a P2 concern and is not part of the channel this phase builds.
+ */
+internal fun Cmd.toSystemRuleEntry(): SystemRuleEntry = SystemRuleEntry(
+    id = LegacyCommandMigration.uuidForLegacyId(id),
+    cmdId = id,
+    name = title,
+    enabled = enabled,
+    triggers = triggers.map { it.toTriggerComponent().toEntry() },
+    conditions = conditions.map { it.toTriggerComponent().toEntry() },
+    actions = actions.map { it.toTriggerComponent().toEntry() },
+    permissions = (triggers + conditions + actions).mapNotNull { item ->
+        item.typeId?.let(componentRegistry::find)
+    }.flatMap { it.permissions }.distinct(),
+    triggerMatch = triggerMatch,
+    runMode = runMode,
+).let { entry -> entry.copy(executionSide = SystemActionWhitelist.resolve(entry, executionSide)) }
 
 internal fun Cmd.hasSupportedTrigger(): Boolean = triggers.any {
     com.flowglass.engine.trigger.TriggerTypes.sourceOf(it.typeId.orEmpty()) != null

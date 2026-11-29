@@ -45,11 +45,20 @@ internal class Api101HookBridge(
             module.hook(method)
                 .setExceptionMode(ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
-                    val result = chain.proceed()
+                    // One interceptor owns both phases: returning without proceed() stops the
+                    // whole chain, so a separate downstream observer would never see the event.
+                    val args = chain.args.toTypedArray()
+                    val decision = try {
+                        callback.beforeCall(chain.thisObject, args)
+                    } catch (failure: Throwable) {
+                        log("before callback failed: ${failure.javaClass.simpleName}: ${failure.message}")
+                        BeforeHookDecision.CONTINUE
+                    }
+                    val result = if (decision.skip) decision.result else chain.proceed()
                     try {
                         callback.afterCall(
                             thisObject = chain.thisObject,
-                            args = chain.args.toTypedArray(),
+                            args = args,
                             result = result,
                         )
                     } catch (failure: Throwable) {

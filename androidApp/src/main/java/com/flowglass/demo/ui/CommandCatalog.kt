@@ -1,5 +1,6 @@
 package com.flowglass.demo.ui
 
+import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.engine.ComponentKind
 import com.flowglass.engine.ComponentMeta
 import com.flowglass.engine.Tier
@@ -60,6 +61,7 @@ data class CommandItem(
                 .joinToString(" · ")
             "trigger.share_received", "trigger.sms_received", "trigger.notification_removed",
             "trigger.media_track" -> parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
+            "trigger.key_event", "trigger.key_advanced", "trigger.key_combine" -> keySummary(parameter)
             "condition.app_process_state" -> parameter.split('|').joinToString(" · ")
             "condition.variable" -> ActionSummary.conditionText(this)
             else -> parameter
@@ -246,6 +248,7 @@ object CommandCatalog {
         "trigger.bluetooth_connected", "trigger.bluetooth", "trigger.headset", "action.bluetooth_switch" -> Ic.Bluetooth
         "trigger.http_request", "trigger.intent_received", "trigger.share_received" -> Ic.Share
         "trigger.quick_setting" -> Ic.Tap
+        "trigger.key_event", "trigger.key_advanced", "trigger.key_combine" -> Ic.Tap
         "trigger.call_state", "trigger.missed_call" -> Ic.Phone
         "trigger.sms_received" -> Ic.Message
         "trigger.notification_removed" -> Ic.Bell
@@ -280,6 +283,7 @@ object CommandCatalog {
         "文本" -> Ic.Copy
         "流程控制" -> Ic.Timer
         "设备" -> Ic.Phone
+        "按键" -> Ic.Tap
         "系统" -> Ic.Settings
         else -> when (kind) {
             ComponentKind.TRIGGER -> Ic.Bolt
@@ -484,4 +488,29 @@ fun List<CommandItem>.moveActionTo(
             })
         }
     }
+}
+
+/** Compact "音量上 · 长按" summary for the three key triggers. */
+private fun keySummary(parameter: String): String {
+    val codes = Regex("\\d+").findAll(parameter)
+        .mapNotNull { it.value.toIntOrNull() }
+        .filter { it in 1..1023 }
+        .distinct()
+        .toList()
+    val gesture = when {
+        parameter.contains("triple") || parameter.contains("三击") -> "三击"
+        parameter.contains("double") || parameter.contains("双击") -> "双击"
+        parameter.contains("long") || parameter.contains("长按") -> "长按"
+        parameter.contains("press") || parameter.contains("单击") -> "单击"
+        else -> ""
+    }
+    if (codes.isEmpty()) return parameter
+    val keys = codes.take(2).joinToString(" + ") { KeyCodeNames.label(it) }
+    val intercept = parameter.split('|').any { it.trim() == "on" }
+    val parts = buildList {
+        add(keys)
+        if (codes.size < 2) add(gesture)
+        if (intercept) add("拦截")
+    }
+    return parts.filter { it.isNotEmpty() }.joinToString(" · ")
 }

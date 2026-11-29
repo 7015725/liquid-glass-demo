@@ -24,6 +24,15 @@ class HookBridgeContractTest {
     }
 
     @Test
+    fun theBeforePhaseDefaultsToContinueSoObserversStayReadOnly() {
+        val observer = HookCallback { _, _, _ -> }
+        assertEquals(BeforeHookDecision.CONTINUE, observer.beforeCall(null, emptyArray()))
+        assertFalse(observer.beforeCall("receiver", arrayOf("arg")).skip)
+        assertTrue(BeforeHookDecision.swallow(0).skip)
+        assertEquals(0, BeforeHookDecision.swallow(0).result)
+    }
+
+    @Test
     fun callbackReceivesAThreePartObservation() {
         var seen: Triple<Any?, Array<Any?>, Any?>? = null
         val callback = HookCallback { thisObject, args, result ->
