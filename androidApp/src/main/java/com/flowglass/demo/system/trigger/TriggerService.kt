@@ -87,6 +87,12 @@ class TriggerService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        // 开机事件可能来自两条路：ROM 的 BOOT_COMPLETED，以及 system_server 的显式拉起。
+        // 两条都到齐时只认第一次，避免开机规则跑两遍。
+        if (intent?.action == ACTION_BOOT && !claimBootWindow()) {
+            ensureHost()
+            return START_STICKY
+        }
         val allowLocationUpgrade = intent?.getBooleanExtra(EXTRA_ALLOW_LOCATION_UPGRADE, false) == true
         if (intent?.action == ACTION_SYSTEM_HOOK_READY) {
             host?.refreshAppSource()
@@ -219,6 +225,23 @@ class TriggerService : Service() {
 
         @Volatile
         private var current: TriggerService? = null
+
+        private const val BOOT_DEDUPE_MS = 60_000L
+        private val bootWindow = java.util.concurrent.atomic.AtomicLong(0L)
+
+        /** 开机事件去重：窗口内只放行一次。System.currentTimeMillis 可注入以便测试。 */
+        @JvmStatic
+        fun claimBootWindow(now: Long = System.currentTimeMillis()): Boolean {
+            while (true) {
+                val last = bootWindow.get()
+                if (last != 0L && now - last in 0 until BOOT_DEDUPE_MS) return false
+                if (bootWindow.compareAndSet(last, now)) return true
+            }
+        }
+
+        internal fun resetBootWindowForTest() {
+            bootWindow.set(0L)
+        }
 
         /** Alarm fast path: true when a live in-process host accepted the event itself. */
         fun deliverIfRunning(event: TriggerEvent): Boolean {
