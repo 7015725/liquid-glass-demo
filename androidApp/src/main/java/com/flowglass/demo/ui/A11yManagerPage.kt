@@ -1,5 +1,6 @@
 package com.flowglass.demo.ui
 
+import android.content.ComponentName
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flowglass.demo.liquid.LiquidToggle
+import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.a11y.A11yKeepAliveSettings
 import com.flowglass.demo.system.a11y.A11yKsuModule
@@ -57,6 +59,11 @@ internal fun A11yManagerPage() {
     var selfBusy by remember { mutableStateOf(false) }
     var selfNote by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    // Derived from the class rather than a string constant: a rename must not leave the script
+    // writing a component the framework never resolves.
+    val selfComponent = remember(ctx) {
+        ComponentName(ctx, FlowAccessibilityService::class.java).flattenToString()
+    }
 
     suspend fun syncRootConfig() {
         if (!ksu) return
@@ -132,7 +139,7 @@ internal fun A11yManagerPage() {
                 Row1(
                     Ic.Accessibility,
                     "流光自动化的无障碍服务未开启",
-                    sub = selfNote.ifEmpty { "侧载安装被系统限制，可用 Root 直接写入系统设置" },
+                    sub = selfNote.ifEmpty { "侧载安装被系统限制；Root 会先放行「受限设置」，再写入系统启用的无障碍列表" },
                     value = if (selfBusy) "处理中…" else "未开启",
                     valueColor = C.Muted,
                 ),
@@ -153,7 +160,7 @@ internal fun A11yManagerPage() {
                                 selfNote = "未获得 Root 权限"
                                 return@launch
                             }
-                            var verdict = A11ySelfService.enable(productionRunner(info))
+                            var verdict = A11ySelfService.enable(productionRunner(info), selfComponent)
                             if (verdict is A11ySelfService.Result.Failed) {
                                 // The shared root shell can refuse `settings`; a one-shot
                                 // `su -c` (exactly what a terminal uses) often still writes.
@@ -165,19 +172,10 @@ internal fun A11yManagerPage() {
                                             outputLimit = 8_000,
                                         )
                                     },
+                                    selfComponent,
                                 )
                             }
-                            selfNote = when (verdict) {
-                                A11ySelfService.Result.Enabled -> "已启用，回列表可勾选保活"
-                                A11ySelfService.Result.Already -> "系统里已经是启用状态"
-                                is A11ySelfService.Result.Failed -> when {
-                                    // Observed on ColorOS: the write lands but ECM drops the
-                                    // component, so the value reads back unchanged.
-                                    verdict.detail.startsWith("verify_failed") ->
-                                        "系统拒绝了这次写入（受限制的设置）：请到 应用信息 → 右上角 ⋮ → 允许受限制的设置，授权后再到系统无障碍里打开"
-                                    else -> "失败：${verdict.detail}"
-                                }
-                            }
+                            selfNote = A11ySelfService.describe(verdict)
                             revision++
                         }.onFailure { selfNote = "失败：${it.javaClass.simpleName}" }
                         selfBusy = false

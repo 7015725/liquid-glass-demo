@@ -3,6 +3,7 @@ package com.flowglass.demo.system.a11y
 import com.flowglass.demo.system.exec.ProcessResult
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,40 +18,116 @@ class A11ySelfServiceTest {
     }
 
     @Test
-    fun `script uses the absolute settings path and verifies the write`() {
+    fun `script unlocks restricted settings before writing the enabled list`() {
         val script = A11ySelfService.enableScript()
         assertTrue(script.contains("S=/system/bin/settings"))
+        assertTrue(script.contains("A=/system/bin/appops"))
         assertTrue(script.contains(A11ySelfService.COMPONENT))
+        assertTrue(script.contains("ACCESS_RESTRICTED_SETTINGS allow"))
+        // A write that lands while the appop is denied is dropped again by the framework.
+        assertTrue(
+            script.indexOf("ACCESS_RESTRICTED_SETTINGS allow") <
+                script.indexOf("put secure enabled_accessibility_services"),
+        )
+        // Missing op on older ROMs degrades to `unavailable`, it must not abort the script.
+        assertTrue(script.contains("*nknown*"))
+        // "Default mode: allow" is not an unlock; only an explicit allow line counts.
+        assertTrue(script.contains("*ACCESS_RESTRICTED_SETTINGS*allow*"))
         // Appends instead of overwriting, keeps existing entries.
         assertTrue(script.contains("\${cur:+\$cur:}\$C"))
         // Idempotent and never reports success without re-reading.
-        assertTrue(script.contains("echo 'already'"))
-        assertTrue(script.contains("after=\$(\$S get secure enabled_accessibility_services"))
+        assertTrue(script.contains("echo \"already|\$r\""))
+        assertTrue(script.contains("after=\$(\"\$S\" get secure enabled_accessibility_services"))
         assertTrue(script.contains("verify_failed"))
         // The write error must be carried out, otherwise the UI can only say "put_failed".
-        assertTrue(script.contains("put_failed:\${out:-no_output}"))
+        assertTrue(script.contains("put_failed|\$r|\${out:-no_output}"))
+    }
+
+    @Test
+    fun `script derives the package from the component`() {
+        val script = A11ySelfService.enableScript("com.example.app/com.example.app.Svc")
+        assertTrue(script.contains("C='com.example.app/com.example.app.Svc'"))
+        assertTrue(script.contains("P='com.example.app'"))
+    }
+
+    @Test
+    fun `verdict line keeps the restricted state separate from the detail`() {
+        assertEquals(
+            A11ySelfService.Result.Enabled(A11ySelfService.Restricted.UNLOCKED),
+            A11ySelfService.parse("enabled|unlocked"),
+        )
+        assertEquals(
+            A11ySelfService.Result.Already(A11ySelfService.Restricted.ALREADY),
+            A11ySelfService.parse("already|already"),
+        )
+        val verify = A11ySelfService.parse("verify_failed|failed|a/.A:a/.B")
+        assertTrue(verify is A11ySelfService.Result.Failed)
+        verify as A11ySelfService.Result.Failed
+        assertEquals("verify_failed", verify.verdict)
+        // Component lists contain colons; they must survive inside the detail.
+        assertEquals("a/.A:a/.B", verify.detail)
+        assertEquals(A11ySelfService.Restricted.FAILED, verify.restricted)
+        assertEquals(
+            A11ySelfService.Result.Failed("empty_output", "", A11ySelfService.Restricted.UNAVAILABLE),
+            A11ySelfService.parse(""),
+        )
     }
 
     @Test
     fun `enable maps the script verdict`() = runBlocking {
         assertEquals(
-            A11ySelfService.Result.Enabled,
-            A11ySelfService.enable(FakeRunner(ProcessResult(0, "enabled\n", false))),
+            A11ySelfService.Result.Enabled(A11ySelfService.Restricted.UNLOCKED),
+            A11ySelfService.enable(FakeRunner(ProcessResult(0, "enabled|unlocked\n", false))),
         )
         assertEquals(
-            A11ySelfService.Result.Already,
-            A11ySelfService.enable(FakeRunner(ProcessResult(0, "already\n", false))),
+            A11ySelfService.Result.Already(A11ySelfService.Restricted.ALREADY),
+            A11ySelfService.enable(FakeRunner(ProcessResult(0, "already|already\n", false))),
         )
     }
 
     @Test
     fun `enable surfaces the failure detail`() = runBlocking {
-        val verify = A11ySelfService.enable(FakeRunner(ProcessResult(0, "verify_failed:a:a.A\n", false)))
+        val verify = A11ySelfService.enable(
+            FakeRunner(ProcessResult(0, "verify_failed|unavailable|com.a/.A:com.b/.B\n", false)),
+        )
         assertTrue(verify is A11ySelfService.Result.Failed)
-        assertEquals("verify_failed:a:a.A", (verify as A11ySelfService.Result.Failed).detail)
+        verify as A11ySelfService.Result.Failed
+        assertEquals("verify_failed", verify.verdict)
+        assertEquals("com.a/.A:com.b/.B", verify.detail)
 
-        val put = A11ySelfService.enable(FakeRunner(ProcessResult(4, "put_failed\n", false)))
+        val put = A11ySelfService.enable(FakeRunner(ProcessResult(4, "put_failed|failed|denied\n", false)))
         assertTrue(put is A11ySelfService.Result.Failed)
-        assertTrue((put as A11ySelfService.Result.Failed).detail.contains("put_failed"))
+        put as A11ySelfService.Result.Failed
+        assertEquals("put_failed", put.verdict)
+        assertEquals("denied", put.detail)
+        assertEquals(A11ySelfService.Restricted.FAILED, put.restricted)
+
+        // Non-zero exit with no verdict line still names the exit code.
+        val silent = A11ySelfService.enable(FakeRunner(ProcessResult(3, "", false)))
+        assertEquals("exit=3", (silent as A11ySelfService.Result.Failed).verdict)
+    }
+
+    @Test
+    fun `manual switch is only suggested when the appop unlock failed`() {
+        val blocked = A11ySelfService.describe(
+            A11ySelfService.Result.Failed(
+                "verify_failed", "x", A11ySelfService.Restricted.FAILED,
+            ),
+        )
+        assertTrue(blocked.contains("允许受限制的设置"))
+
+        val unlocked = A11ySelfService.describe(
+            A11ySelfService.Result.Failed(
+                "verify_failed", "x", A11ySelfService.Restricted.UNLOCKED,
+            ),
+        )
+        assertFalse(unlocked.contains("允许受限制的设置"))
+        assertTrue(unlocked.contains("厂商安全组件"))
+
+        val enabled = A11ySelfService.describe(
+            A11ySelfService.Result.Enabled(A11ySelfService.Restricted.UNLOCKED),
+        )
+        assertTrue(enabled.contains("已启用"))
+        assertTrue(enabled.contains("受限设置"))
     }
 }

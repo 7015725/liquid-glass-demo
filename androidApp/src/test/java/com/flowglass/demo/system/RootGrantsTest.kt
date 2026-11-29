@@ -31,10 +31,25 @@ class RootGrantsTest {
     }
 
     @Test fun accessibilityCommandAppendsWithoutDroppingExistingServices() {
-        val command = specs.first { it.key == "a11y" }.commands.single()
+        val commands = specs.first { it.key == "a11y" }.commands
+        val command = commands.first { it.startsWith("cur=") }
         assertTrue(command.contains("case \":\$cur:\""))
         assertTrue(command.contains("enabled_accessibility_services"))
         assertTrue(command.contains("FlowAccessibilityService"))
+    }
+
+    @Test fun restrictedSettingsAreUnlockedBeforeWritingOnAndroid13Plus() {
+        val commands = specs.first { it.key == "a11y" }.commands
+        assertEquals(2, commands.size)
+        // A denied appop makes the framework drop the component we just wrote, so it goes first.
+        assertEquals(
+            "appops set 'com.flowglass.demo' ACCESS_RESTRICTED_SETTINGS allow || true",
+            commands.first(),
+        )
+        assertTrue(commands.last().startsWith("cur="))
+
+        val old = RootGrants.specs("com.flowglass.demo", "com.flowglass.demo/.A", "com.flowglass.demo/.B", 32)
+        assertTrue(old.first { it.key == "a11y" }.commands.none { it.contains("ACCESS_RESTRICTED_SETTINGS") })
     }
 
     @Test fun everySpecHasAUniqueKeyAndANonEmptyCommandList() {

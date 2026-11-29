@@ -60,10 +60,16 @@ internal object RootGrants {
             "battery", "忽略电池优化",
             listOf("dumpsys deviceidle whitelist +${quote(pkg)}"),
         )
-        out += RootGrantSpec(
-            "a11y", "无障碍服务",
-            listOf(enableAccessibility(a11y)),
-        )
+        // Android 13+ 把侧载安装的包置为「受限设置」，系统（或厂商安全组件）会把 root 写进去的
+        // 无障碍组件再丢掉，所以先放行 ACCESS_RESTRICTED_SETTINGS。旧系统没有这个 op，只在 33+
+        // 下发；放行失败不中断后续写入，最终结果仍由权限检查判定。
+        val a11yCommands = buildList {
+            if (sdk >= 33) {
+                add("appops set ${quote(pkg)} ACCESS_RESTRICTED_SETTINGS allow || true")
+            }
+            add(enableAccessibility(a11y))
+        }
+        out += RootGrantSpec("a11y", "无障碍服务", a11yCommands)
         out += RootGrantSpec(
             "notification_listener", "通知使用权",
             listOf("cmd notification allow_listener ${quote(listener)}"),

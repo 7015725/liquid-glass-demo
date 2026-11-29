@@ -44,22 +44,24 @@
 - 对应应用被强行停止（`FLAG_STOPPED` / `stopped=true`）。
 - 10 分钟内已尝试 3 次（等待窗口过期后重新计数）。
 
-## 为什么有时无法用 Root 开启本应用自己的无障碍服务
+## 「受限设置」与 ECM
 
-部分 ROM（实测 ColorOS/一加，Android 14）启用了「增强确认模式」（ECM）。系统接受写入
-`enabled_accessibility_services`，但 `AccessibilityManagerService` 会把来源不可信的组件立刻剔除：
+Android 13 起，侧载安装（installer 不是应用商店）的包会被置上 `ACCESS_RESTRICTED_SETTINGS`
+限制，系统设置里的无障碍开关因此不可用；应用信息 → 右上角 ⋮ → 允许受限制的设置 切换的正是
+这个 appop。部分 ROM（实测 ColorOS/一加，Android 14）在此之上还有「增强确认模式」（ECM）：
+即使组件已写入 `enabled_accessibility_services`，`AccessibilityManagerService` 也可能把它剔除：
 
 ```
 [isAccessibilityTargetAllowed]False, ecmEnabled = true ,mode = 2, packageName = com.flowglass.demo
 Skipping enabling service disallowed by device admin policy
 ```
 
-表现是：`settings put` 返回 0，紧接着 `settings get` 仍是旧值，页面显示 `verify_failed`。
-把安装来源改成 `com.android.shell` 或 `com.android.vending` 都不解除，说明该 ROM 不看 installer 字段。
-
-可行路径：应用信息 → 右上角 ⋮ → 允许受限制的设置 → 身份验证；之后在系统无障碍里打开本应用的
-服务即可。页面上的「用 Root 启用无障碍」在未解除 ECM 前会失败并给出该提示；它适用于没有 ECM
-的 ROM，不是 ECM 的绕过手段。
+「用 Root 启用无障碍」（以及 Root 一键授权里的「无障碍服务」项）会先
+`appops set <包名> ACCESS_RESTRICTED_SETTINGS allow` 并回读，再幂等追加
+`enabled_accessibility_services`、打开总开关，最后回读验证。联想 Android 14 真机实测可用；
+ECM 的日志里把安装来源改成 `com.android.shell` 或 `com.android.vending` 都不解除，说明它不看
+installer 字段。若 appop 放行后写入仍被丢弃（`verify_failed`），页面会提示到 应用信息 → ⋮ →
+允许受限制的设置 手动确认一次；没有这个 appop 的旧系统会按普通写入处理。
 
 ## 验证
 
