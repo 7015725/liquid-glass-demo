@@ -20,12 +20,31 @@ internal class LegacyHookBridge : HookBridge {
     override fun findClass(name: String, loader: ClassLoader): Class<*> =
         XposedHelpers.findClass(name, loader)
 
-    override fun hookAllMethods(clazz: Class<*>, methodName: String, callback: HookCallback): Int {
+    override fun hookAllMethods(
+        clazz: Class<*>,
+        methodName: String,
+        spec: HookSpec,
+        callback: ObserveCallback,
+    ): Int {
         val methods = XposedBridge.hookAllMethods(clazz, methodName, afterHook(callback))
         return methods.size
     }
 
-    override fun hookMethod(method: java.lang.reflect.Method, callback: HookCallback): Boolean {
+    override fun hookAllMethodsIntercept(
+        clazz: Class<*>,
+        methodName: String,
+        spec: HookSpec,
+        callback: InterceptCallback,
+    ): Int {
+        log("hook ${spec.label}: classic bridge cannot skip")
+        return hookAllMethods(clazz, methodName, spec, callback)
+    }
+
+    override fun hookMethod(
+        method: java.lang.reflect.Method,
+        spec: HookSpec,
+        callback: ObserveCallback,
+    ): Boolean {
         return try {
             XposedBridge.hookMethod(method, afterHook(callback))
             true
@@ -35,27 +54,12 @@ internal class LegacyHookBridge : HookBridge {
         }
     }
 
-    private fun afterHook(callback: HookCallback): XC_MethodHook =
+    private fun afterHook(callback: ObserveCallback): XC_MethodHook =
         object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam?) {
-                if (param == null) return
-                try {
-                    val decision = callback.beforeCall(
-                        thisObject = param.thisObject,
-                        args = param.args?.copyOf() ?: emptyArray(),
-                    )
-                    // setResult marks the call as handled, so the original body never runs.
-                    if (decision.skip) param.setResult(decision.result)
-                } catch (failure: Throwable) {
-                    // Failing open keeps the key working; a broken rule must not eat input.
-                    log("before callback failed: ${failure.javaClass.simpleName}: ${failure.message}")
-                }
-            }
-
             override fun afterHookedMethod(param: MethodHookParam?) {
                 if (param == null) return
                 try {
-                    callback.afterCall(
+                    callback.after(
                         thisObject = param.thisObject,
                         args = param.args?.copyOf() ?: emptyArray(),
                         result = param.result,

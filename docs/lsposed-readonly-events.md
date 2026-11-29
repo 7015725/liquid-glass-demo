@@ -1,5 +1,7 @@
 # LSPosed 只读事件（alpha7–alpha12）
 
+> 本文件描述的是 OBSERVE 家族；按键拦截的写面见 `lsposed-hook-surface.md`。
+
 本阶段只增加系统框架侧的只读观察，不修改任何系统方法、参数或返回值。所有能力默认关闭，
 进程/崩溃事件只在至少一条启用规则订阅时才采集，异常只写入 LSPosed 日志，不进入
 system_server。

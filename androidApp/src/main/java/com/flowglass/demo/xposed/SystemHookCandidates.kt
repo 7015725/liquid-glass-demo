@@ -54,16 +54,13 @@ internal enum class HookEventSource {
 
     /** The second argument is a KeyEvent (InputManagerService#interceptKeyBeforeDispatching). */
     SECOND_ARGUMENT_KEY_EVENT,
-}
 
-internal data class HookCandidate(
-    val label: String,
-    val className: String,
-    val methodName: String,
-    val source: HookEventSource,
-    val family: SystemHookFamily = SystemHookFamily.FOREGROUND,
-    val kind: String = SystemHookProtocol.EVENT_FOREGROUND,
-)
+    /**
+     * 该方法不携带事件对象。注册表之外的只读钩子（系统上下文 bootstrap、无障碍保活、用户方法
+     * Hook）用它声明；它们不参与事件提取。
+     */
+    NONE,
+}
 
 /**
  * AOSP methods that are called when the top resumed activity changes. The set is intentionally
@@ -83,35 +80,46 @@ internal data class HookCandidate(
  */
 internal object SystemHookCandidates {
     val resumed = listOf(
-        HookCandidate(
+        HookSpec(
             label = "atms.setResumedActivityUncheckLocked",
             className = "com.android.server.wm.ActivityTaskManagerService",
             methodName = "setResumedActivityUncheckLocked",
             source = HookEventSource.FIRST_ARGUMENT_ACTIVITY,
+            family = SystemHookFamily.FOREGROUND,
+            kind = SystemHookProtocol.EVENT_FOREGROUND,
         ),
-        HookCandidate(
+        HookSpec(
             label = "atms.setLastResumedActivityUncheckLocked",
             className = "com.android.server.wm.ActivityTaskManagerService",
             methodName = "setLastResumedActivityUncheckLocked",
             source = HookEventSource.FIRST_ARGUMENT_ACTIVITY,
+            family = SystemHookFamily.FOREGROUND,
+            kind = SystemHookProtocol.EVENT_FOREGROUND,
         ),
-        HookCandidate(
+        HookSpec(
             label = "task.setResumedActivity",
             className = "com.android.server.wm.Task",
             methodName = "setResumedActivity",
             source = HookEventSource.FIRST_ARGUMENT_ACTIVITY,
+            family = SystemHookFamily.FOREGROUND,
+            kind = SystemHookProtocol.EVENT_FOREGROUND,
         ),
-        HookCandidate(
+        HookSpec(
             label = "taskFragment.setResumedActivity",
             className = "com.android.server.wm.TaskFragment",
             methodName = "setResumedActivity",
             source = HookEventSource.FIRST_ARGUMENT_ACTIVITY,
+            family = SystemHookFamily.FOREGROUND,
+            kind = SystemHookProtocol.EVENT_FOREGROUND,
         ),
-        HookCandidate(
+        // setState 的重载数随版本变化；expectedHooks 只用于日志，安装数由安装日志复核。
+        HookSpec(
             label = "activityRecord.setState",
             className = "com.android.server.wm.ActivityRecord",
             methodName = "setState",
             source = HookEventSource.THIS_ACTIVITY_STATE,
+            family = SystemHookFamily.FOREGROUND,
+            kind = SystemHookProtocol.EVENT_FOREGROUND,
         ),
     )
 
@@ -121,7 +129,7 @@ internal object SystemHookCandidates {
      * AnrHelper#appNotResponding receives the ProcessRecord on Android 12 through 15.
      */
     val process = listOf(
-        HookCandidate(
+        HookSpec(
             label = "ams.startProcessLocked",
             className = "com.android.server.am.ActivityManagerService",
             methodName = "startProcessLocked",
@@ -133,15 +141,17 @@ internal object SystemHookCandidates {
         // ProcessList. The ActivityManagerService overload above is a thin compatibility wrapper
         // on those releases and is not on every activity-start path, so hooking only AMS silently
         // misses launches (observed on Lenovo L79031 / Android 10).
-        HookCandidate(
+        HookSpec(
             label = "processList.startProcessLocked",
             className = "com.android.server.am.ProcessList",
             methodName = "startProcessLocked",
             source = HookEventSource.PROCESS_START_ARGUMENTS,
             family = SystemHookFamily.PROCESS,
             kind = SystemHookProtocol.EVENT_PROCESS_STARTED,
+            // ProcessList 上同时存在 String+ApplicationInfo 与 ProcessRecord/HostingRecord 重载。
+            expectedHooks = 2,
         ),
-        HookCandidate(
+        HookSpec(
             label = "ams.cleanUpApplicationRecordLocked",
             className = "com.android.server.am.ActivityManagerService",
             methodName = "cleanUpApplicationRecordLocked",
@@ -152,7 +162,7 @@ internal object SystemHookCandidates {
         // On Android 10/11 a process can be removed through this path even when the cleanup
         // method is called with a different argument layout. It is an additional read-only
         // detection point; the 750 ms per-package dedupe collapses the overlapping callbacks.
-        HookCandidate(
+        HookSpec(
             label = "ams.handleAppDiedLocked",
             className = "com.android.server.am.ActivityManagerService",
             methodName = "handleAppDiedLocked",
@@ -160,7 +170,7 @@ internal object SystemHookCandidates {
             family = SystemHookFamily.PROCESS,
             kind = SystemHookProtocol.EVENT_PROCESS_ENDED,
         ),
-        HookCandidate(
+        HookSpec(
             label = "ams.handleApplicationCrashInner",
             className = "com.android.server.am.ActivityManagerService",
             methodName = "handleApplicationCrashInner",
@@ -168,7 +178,7 @@ internal object SystemHookCandidates {
             family = SystemHookFamily.CRASH,
             kind = SystemHookProtocol.EVENT_APP_CRASH,
         ),
-        HookCandidate(
+        HookSpec(
             label = "anrHelper.appNotResponding",
             className = "com.android.server.am.AnrHelper",
             methodName = "appNotResponding",
@@ -192,7 +202,7 @@ internal object SystemHookCandidates {
      * String attributionTag, int userId, int deviceId).
      */
     val clipboard = listOf(
-        HookCandidate(
+        HookSpec(
             label = "clipboard.setPrimaryClip",
             // setPrimaryClip is declared on the private ClipboardImpl binder, not on the
             // ClipboardService wrapper (AOSP android-10 through android-15).
@@ -205,7 +215,7 @@ internal object SystemHookCandidates {
     )
 
     val keyguard = listOf(
-        HookCandidate(
+        HookSpec(
             label = "keyguard.setKeyguardShown",
             className = "com.android.server.wm.KeyguardController",
             methodName = "setKeyguardShown",
@@ -222,7 +232,7 @@ internal object SystemHookCandidates {
      * edge. Both are filtered by package/user before they enter the queue.
      */
     val media = listOf(
-        HookCandidate(
+        HookSpec(
             label = "media.onSessionPlaybackStateChanged",
             className = "com.android.server.media.MediaSessionService",
             methodName = "onSessionPlaybackStateChanged",
@@ -230,7 +240,7 @@ internal object SystemHookCandidates {
             family = SystemHookFamily.MEDIA,
             kind = SystemHookProtocol.EVENT_MEDIA_PLAYING,
         ),
-        HookCandidate(
+        HookSpec(
             label = "media.onSessionDied",
             className = "com.android.server.media.MediaSessionService",
             methodName = "onSessionDied",
@@ -245,7 +255,7 @@ internal object SystemHookCandidates {
      * is leaving foreground mode. The notification itself is never read.
      */
     val foregroundService = listOf(
-        HookCandidate(
+        HookSpec(
             label = "services.setServiceForegroundInnerLocked",
             className = "com.android.server.am.ActiveServices",
             methodName = "setServiceForegroundInnerLocked",
@@ -265,15 +275,20 @@ internal object SystemHookCandidates {
      * fallback for ROMs that moved the policy entry.
      */
     val keys = listOf(
-        HookCandidate(
+        // 唯一的拦截点：PWM 是按键策略入口，跳过它才能真正吃掉按键；电源键由
+        // KeyInterceptPolicy 硬排除。
+        HookSpec(
             label = "pwm.interceptKeyBeforeQueueing",
             className = "com.android.server.policy.PhoneWindowManager",
             methodName = "interceptKeyBeforeQueueing",
             source = HookEventSource.FIRST_ARGUMENT_KEY_EVENT,
             family = SystemHookFamily.KEYS,
             kind = SystemHookProtocol.EVENT_KEY_DOWN,
+            intent = HookIntent.INTERCEPT,
+            interceptAllowed = true,
         ),
-        HookCandidate(
+        // 回退入口只观察：音量变化发生在 PWM 内部，跳过 IMS 不会阻止它。
+        HookSpec(
             label = "ims.interceptKeyBeforeDispatching",
             className = "com.android.server.input.InputManagerService",
             methodName = "interceptKeyBeforeDispatching",
@@ -282,6 +297,10 @@ internal object SystemHookCandidates {
             kind = SystemHookProtocol.EVENT_KEY_DOWN,
         ),
     )
+
+    /** 全部系统侧钩子声明的唯一真源。 */
+    fun allSpecs(): List<HookSpec> =
+        resumed + process + clipboard + keyguard + media + foregroundService + keys
 }
 
 internal data class HookIdentity(val packageName: String, val userId: Int) {
