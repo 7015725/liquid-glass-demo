@@ -70,7 +70,7 @@ internal class Api101HookBridge(
     /** 不满足声明就别给 before：降级为观察，每次安装只记一条日志。 */
     private fun guardIntercept(spec: HookSpec, intercept: InterceptCallback?): InterceptCallback? {
         if (intercept == null) return null
-        if (spec.intent == HookIntent.INTERCEPT && spec.interceptAllowed) return intercept
+        if (HookWritePolicy.allowsIntercept(spec)) return intercept
         log("hook ${spec.label}: intercept refused")
         return null
     }
