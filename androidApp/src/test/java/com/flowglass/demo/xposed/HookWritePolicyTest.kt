@@ -33,4 +33,21 @@ class HookWritePolicyTest {
         HookWritePolicy.observeOnly = true
         assertFalse(HookWritePolicy.allowsIntercept(interceptSpec))
     }
+
+    @Test
+    fun thePreferenceTurnsObserveOnlyOn() {
+        HookWritePolicy.apply(mapOf(HookWritePolicy.KEY_OBSERVE_ONLY to "true"))
+        assertTrue(HookWritePolicy.observeOnly)
+        assertFalse(HookWritePolicy.allowsIntercept(interceptSpec))
+    }
+
+    @Test
+    fun aMissingOrNonBooleanPreferenceKeepsInterceptionAllowed() {
+        HookWritePolicy.apply(emptyMap())
+        assertFalse(HookWritePolicy.observeOnly)
+
+        HookWritePolicy.apply(mapOf(HookWritePolicy.KEY_OBSERVE_ONLY to "yes please"))
+        assertFalse(HookWritePolicy.observeOnly)
+        assertTrue(HookWritePolicy.allowsIntercept(interceptSpec))
+    }
 }

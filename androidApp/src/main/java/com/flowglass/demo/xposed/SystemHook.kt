@@ -111,6 +111,8 @@ internal object SystemHook {
     fun install(hookBridge: HookBridge, classLoader: ClassLoader) {
         safe("install") {
             bridge = hookBridge
+            runCatching { HookWritePolicy.apply(hookBridge.readPreferences(SystemRuleSnapshotCodec.PREFS_NAME)) }
+                .onFailure { HookWritePolicy.observeOnly = false }
             dispatcher.warmUp()
             // Install detection points before any receiver can request a heartbeat, so the first
             // heartbeat always reports the real installed count (including zero).
