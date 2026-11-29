@@ -54,6 +54,12 @@ internal enum class HookEventSource {
 
     /** The second argument is a KeyEvent (InputManagerService#interceptKeyBeforeDispatching). */
     SECOND_ARGUMENT_KEY_EVENT,
+
+    /**
+     * 该方法不携带事件对象。注册表之外的只读钩子（系统上下文 bootstrap、无障碍保活、用户方法
+     * Hook）用它声明；它们不参与事件提取。
+     */
+    NONE,
 }
 
 internal data class HookCandidate(

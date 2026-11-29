@@ -34,3 +34,20 @@ internal data class HookSpec(
         }
     }
 }
+
+/**
+ * 注册表之外的只读钩子（系统上下文 bootstrap、无障碍保活、用户方法 Hook）的声明。
+ * 这些目标不携带事件对象，也不投递系统事件：source 固定为 NONE，family/kind 只用于日志归类。
+ */
+internal fun observeOnlySpec(
+    label: String,
+    className: String,
+    methodName: String,
+): HookSpec = HookSpec(
+    label = label,
+    className = className,
+    methodName = methodName,
+    source = HookEventSource.NONE,
+    family = SystemHookFamily.FOREGROUND,
+    kind = SystemHookProtocol.EVENT_FOREGROUND,
+)

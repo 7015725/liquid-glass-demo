@@ -11,7 +11,8 @@ import com.flowglass.engine.methodhook.MethodHookResolver
 import com.flowglass.engine.methodhook.MethodResolution
 import com.flowglass.engine.methodhook.MethodSignature
 import com.flowglass.demo.xposed.HookBridge
-import com.flowglass.demo.xposed.HookCallback
+import com.flowglass.demo.xposed.ObserveCallback
+import com.flowglass.demo.xposed.observeOnlySpec
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
@@ -142,7 +143,7 @@ internal object MethodHookInstaller {
         limiter: MethodHookRateLimiter,
         emitStatus: Boolean = true,
     ): Boolean {
-        val callback = HookCallback { _, args, result ->
+        val callback = ObserveCallback { _, args, result ->
             if (!limiter.tryAcquire()) {
                 // One status packet per burst of suppressed calls, not one binder write per call:
                 // a hot target method must not turn our limiter into a broadcast storm.
@@ -154,7 +155,7 @@ internal object MethodHookInstaller {
                     )
                     emitter.emit(spec, TYPE_RATE, emptyMap(), MethodHookStatus.RATE_LIMITED, "限流中")
                 }
-                return@HookCallback
+                return@ObserveCallback
             }
             val variables = linkedMapOf<String, String>()
             variables[MethodHookVariables.APP] = spec.packageName
@@ -174,7 +175,12 @@ internal object MethodHookInstaller {
             emitter.emit(spec, TYPE_EVENT, variables, null, null)
         }
         val hooked = try {
-            bridge.hookMethod(match.method, callback)
+            bridge.hookMethod(
+                match.method,
+                // 用户态方法 Hook 永远只读：这里只声明 OBSERVE，审计测试会锁死这一点。
+                observeOnlySpec("method.${spec.id}", spec.className, spec.methodName),
+                callback,
+            )
         } catch (_: Throwable) {
             false
         }

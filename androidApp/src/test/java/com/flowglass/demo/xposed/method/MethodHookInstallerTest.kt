@@ -1,7 +1,9 @@
 package com.flowglass.demo.xposed.method
 
 import com.flowglass.demo.xposed.HookBridge
-import com.flowglass.demo.xposed.HookCallback
+import com.flowglass.demo.xposed.HookSpec
+import com.flowglass.demo.xposed.InterceptCallback
+import com.flowglass.demo.xposed.ObserveCallback
 import com.flowglass.engine.methodhook.MethodExtraction
 import com.flowglass.engine.methodhook.MethodExtractionSource
 import com.flowglass.engine.methodhook.MethodHookRuntimeConfig
@@ -29,13 +31,26 @@ class MethodHookInstallerTest {
 
     private class FakeBridge : HookBridge {
         var hooked: Method? = null
-        var callback: HookCallback? = null
+        var callback: ObserveCallback? = null
 
         override val apiLevel: Int = 101
         override fun log(message: String) = Unit
         override fun findClass(name: String, loader: ClassLoader): Class<*> = Target::class.java
-        override fun hookAllMethods(clazz: Class<*>, methodName: String, callback: HookCallback): Int = 0
-        override fun hookMethod(method: Method, callback: HookCallback): Boolean {
+        override fun hookAllMethods(
+            clazz: Class<*>,
+            methodName: String,
+            spec: HookSpec,
+            callback: ObserveCallback,
+        ): Int = 0
+
+        override fun hookAllMethodsIntercept(
+            clazz: Class<*>,
+            methodName: String,
+            spec: HookSpec,
+            callback: InterceptCallback,
+        ): Int = 0
+
+        override fun hookMethod(method: Method, spec: HookSpec, callback: ObserveCallback): Boolean {
             hooked = method
             this.callback = callback
             return true
@@ -95,7 +110,7 @@ class MethodHookInstallerTest {
         assertEquals(listOf("installed"), result)
         assertTrue(recorder.events.any { it.first == "install" && it.third == MethodHookStatus.INSTALLED })
 
-        bridge.callback!!.afterCall(null, arrayOf("A-9", 42), "done")
+        bridge.callback!!.after(null, arrayOf("A-9", 42), "done")
         val event = recorder.events.last { it.first == "event" }.second
         assertEquals("A-9", event["订单号"])
         assertEquals("done", event["结果"])
@@ -136,8 +151,8 @@ class MethodHookInstallerTest {
             bridge, Target::class.java.classLoader, "com.example.target", 0, "com.example.target",
             config(spec(burst = 1)), recorder,
         )
-        bridge.callback!!.afterCall(null, arrayOf("A-1", 1), "one")
-        bridge.callback!!.afterCall(null, arrayOf("A-2", 2), "two")
+        bridge.callback!!.after(null, arrayOf("A-1", 1), "one")
+        bridge.callback!!.after(null, arrayOf("A-2", 2), "two")
         assertEquals(1, recorder.events.count { it.first == "event" })
         assertTrue(recorder.events.any { it.first == "rate" && it.third == MethodHookStatus.RATE_LIMITED })
     }

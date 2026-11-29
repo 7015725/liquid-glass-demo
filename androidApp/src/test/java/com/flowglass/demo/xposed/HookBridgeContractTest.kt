@@ -14,8 +14,8 @@ class HookBridgeContractTest {
     fun bridgeOnlyExposesReadAndObserveOperations() {
         val names = HookBridge::class.java.methods.map { it.name }.toSet()
         assertEquals(
-            setOf("getApiLevel", "log", "findClass", "hookAllMethods", "hookMethod",
-                "getObjectField", "callMethod", "callStaticMethod", "readPreferences"),
+            setOf("getApiLevel", "log", "findClass", "hookAllMethods", "hookAllMethodsIntercept",
+                "hookMethod", "getObjectField", "callMethod", "callStaticMethod", "readPreferences"),
             names,
         )
         assertFalse(names.any { it.contains("replace", ignoreCase = true) })
@@ -24,10 +24,10 @@ class HookBridgeContractTest {
     }
 
     @Test
-    fun theBeforePhaseDefaultsToContinueSoObserversStayReadOnly() {
-        val observer = HookCallback { _, _, _ -> }
-        assertEquals(BeforeHookDecision.CONTINUE, observer.beforeCall(null, emptyArray()))
-        assertFalse(observer.beforeCall("receiver", arrayOf("arg")).skip)
+    fun observersCannotReachTheBeforePhase() {
+        // 观察回调只有 after；before 只存在于 InterceptCallback，且安装入口要过 HookWritePolicy。
+        assertTrue(ObserveCallback::class.java.methods.none { it.name == "before" })
+        assertTrue(InterceptCallback::class.java.methods.any { it.name == "before" })
         assertTrue(BeforeHookDecision.swallow(0).skip)
         assertEquals(0, BeforeHookDecision.swallow(0).result)
     }
@@ -35,10 +35,10 @@ class HookBridgeContractTest {
     @Test
     fun callbackReceivesAThreePartObservation() {
         var seen: Triple<Any?, Array<Any?>, Any?>? = null
-        val callback = HookCallback { thisObject, args, result ->
+        val callback = ObserveCallback { thisObject, args, result ->
             seen = Triple(thisObject, args, result)
         }
-        callback.afterCall("receiver", arrayOf("first"), "result")
+        callback.after("receiver", arrayOf("first"), "result")
         assertTrue(seen != null)
         assertEquals("receiver", seen!!.first)
         assertEquals("first", seen!!.second.single())

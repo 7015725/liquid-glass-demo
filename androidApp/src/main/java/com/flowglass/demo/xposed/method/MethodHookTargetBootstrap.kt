@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Process
 import android.os.UserHandle
 import com.flowglass.demo.xposed.HookBridge
+import com.flowglass.demo.xposed.ObserveCallback
+import com.flowglass.demo.xposed.observeOnlySpec
 import com.flowglass.engine.methodhook.MethodHookRuntimeConfig
 import com.flowglass.engine.methodhook.MethodHookRuntimeJson
 import java.lang.reflect.Method
@@ -34,32 +36,36 @@ internal object MethodHookTargetBootstrap {
         val attach = runCatching {
             application.getDeclaredMethod("attach", Context::class.java).apply { isAccessible = true }
         }.getOrNull() ?: return
-        if (!bridge.hookMethod(attach, com.flowglass.demo.xposed.HookCallback { thisObject, args, _ ->
-                val context = args.firstOrNull() as? Context ?: return@HookCallback
-                val userId = MethodHookUser.idOfCurrentUser()
-                val processName = currentProcessName(context)
-                val config = readConfig(bridge) ?: return@HookCallback
-                if (config.hooks.none {
-                        it.spec.enabled && it.spec.packageName == context.packageName && it.spec.userId == userId
-                    }
-                ) return@HookCallback
-                val client = MethodHookBinderClient(
-                    context = context,
-                    packageName = context.packageName,
-                    userId = userId,
-                    processName = processName,
-                    tokenFor = { id -> config.hooks.firstOrNull { it.spec.id == id }?.token },
-                )
-                MethodHookInstaller.install(
-                    bridge = bridge,
-                    classLoader = classLoader,
-                    packageName = context.packageName,
-                    userId = userId,
-                    processName = processName,
-                    config = config,
-                    emitter = client,
-                )
-            })
+        if (!bridge.hookMethod(
+                attach,
+                observeOnlySpec("method.applicationAttach", application.name, "attach"),
+                ObserveCallback { thisObject, args, _ ->
+                    val context = args.firstOrNull() as? Context ?: return@ObserveCallback
+                    val userId = MethodHookUser.idOfCurrentUser()
+                    val processName = currentProcessName(context)
+                    val config = readConfig(bridge) ?: return@ObserveCallback
+                    if (config.hooks.none {
+                            it.spec.enabled && it.spec.packageName == context.packageName && it.spec.userId == userId
+                        }
+                    ) return@ObserveCallback
+                    val client = MethodHookBinderClient(
+                        context = context,
+                        packageName = context.packageName,
+                        userId = userId,
+                        processName = processName,
+                        tokenFor = { id -> config.hooks.firstOrNull { it.spec.id == id }?.token },
+                    )
+                    MethodHookInstaller.install(
+                        bridge = bridge,
+                        classLoader = classLoader,
+                        packageName = context.packageName,
+                        userId = userId,
+                        processName = processName,
+                        config = config,
+                        emitter = client,
+                    )
+                },
+            )
         ) {
             hookedLoaders.remove(lock)
         }

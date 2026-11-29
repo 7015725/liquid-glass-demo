@@ -17,8 +17,10 @@ import com.flowglass.demo.system.a11y.A11yServiceCatalog
 import com.flowglass.demo.xposed.BroadcastRateLimiter
 import com.flowglass.demo.xposed.ContentGate
 import com.flowglass.demo.xposed.HookBridge
-import com.flowglass.demo.xposed.HookCallback
 import com.flowglass.demo.xposed.HookFailureGuard
+import com.flowglass.demo.xposed.HookSpec
+import com.flowglass.demo.xposed.ObserveCallback
+import com.flowglass.demo.xposed.observeOnlySpec
 
 /**
  * system_server side of the multi-target keep-alive.
@@ -58,15 +60,30 @@ internal object A11yKeepAliveHook {
             val classes = listOf(CONNECTION, ABSTRACT_CONNECTION)
                 .mapNotNull { name -> runCatching { hookBridge.findClass(name, classLoader) }.getOrNull() }
             for (clazz in classes) {
-                hookCount += hookBridge.hookAllMethods(clazz, "binderDied", HookCallback { conn, _, _ ->
-                    onDisconnected(conn, null)
-                })
-                hookCount += hookBridge.hookAllMethods(clazz, "onServiceDisconnected", HookCallback { conn, args, _ ->
-                    onDisconnected(conn, args.firstOrNull() as? ComponentName)
-                })
-                hookCount += hookBridge.hookAllMethods(clazz, "onServiceConnected", HookCallback { conn, args, _ ->
-                    (args.firstOrNull() as? ComponentName)?.let { onConnected(conn, it) }
-                })
+                hookCount += hookBridge.hookAllMethods(
+                    clazz,
+                    "binderDied",
+                    a11ySpec(clazz, "binderDied"),
+                    ObserveCallback { conn, _, _ ->
+                        onDisconnected(conn, null)
+                    },
+                )
+                hookCount += hookBridge.hookAllMethods(
+                    clazz,
+                    "onServiceDisconnected",
+                    a11ySpec(clazz, "onServiceDisconnected"),
+                    ObserveCallback { conn, args, _ ->
+                        onDisconnected(conn, args.firstOrNull() as? ComponentName)
+                    },
+                )
+                hookCount += hookBridge.hookAllMethods(
+                    clazz,
+                    "onServiceConnected",
+                    a11ySpec(clazz, "onServiceConnected"),
+                    ObserveCallback { conn, args, _ ->
+                        (args.firstOrNull() as? ComponentName)?.let { onConnected(conn, it) }
+                    },
+                )
             }
             val handler = Handler(
                 HandlerThread("flowglass-a11y-keepalive").apply { start() }.looper,
@@ -107,12 +124,21 @@ internal object A11yKeepAliveHook {
         )) {
             runCatching {
                 val clazz = b.findClass(className, classLoader)
-                b.hookAllMethods(clazz, method, HookCallback { _, _, _ -> retry() })
+                b.hookAllMethods(
+                    clazz,
+                    method,
+                    observeOnlySpec("a11y.bootstrap.$method", className, method),
+                    ObserveCallback { _, _, _ -> retry() },
+                )
             }.onFailure {
                 b.log("a11y bootstrap $className#$method unavailable: ${it.javaClass.simpleName}")
             }
         }
     }
+
+    /** 无障碍保活只观察连接状态，不属于系统事件注册表，因此用只读声明。 */
+    private fun a11ySpec(clazz: Class<*>, method: String): HookSpec =
+        observeOnlySpec("a11y.${clazz.name.substringAfterLast('.')}.$method", clazz.name, method)
 
     private fun onConnected(connection: Any?, component: ComponentName) {
         HookFailureGuard.run("a11y connected", ::log) {

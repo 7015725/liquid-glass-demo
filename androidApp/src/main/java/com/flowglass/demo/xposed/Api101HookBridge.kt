@@ -30,16 +30,57 @@ internal class Api101HookBridge(
     override fun findClass(name: String, loader: ClassLoader): Class<*> =
         Class.forName(name, false, loader)
 
-    override fun hookAllMethods(clazz: Class<*>, methodName: String, callback: HookCallback): Int {
+    override fun hookAllMethods(
+        clazz: Class<*>,
+        methodName: String,
+        spec: HookSpec,
+        callback: ObserveCallback,
+    ): Int = installAll(clazz, methodName, spec, callback, null)
+
+    override fun hookAllMethodsIntercept(
+        clazz: Class<*>,
+        methodName: String,
+        spec: HookSpec,
+        callback: InterceptCallback,
+    ): Int = installAll(clazz, methodName, spec, callback, callback)
+
+    override fun hookMethod(
+        method: java.lang.reflect.Method,
+        spec: HookSpec,
+        callback: ObserveCallback,
+    ): Boolean = install(method, spec, callback, null)
+
+    private fun installAll(
+        clazz: Class<*>,
+        methodName: String,
+        spec: HookSpec,
+        observe: ObserveCallback,
+        intercept: InterceptCallback?,
+    ): Int {
+        // 闸门只判一次：同一次安装的所有重载要么都带 before，要么都降级为观察。
+        val effective = guardIntercept(spec, intercept)
         var installed = 0
         for (method in clazz.declaredMethods) {
             if (method.name != methodName) continue
-            if (hookMethod(method, callback)) installed++
+            if (install(method, spec, observe, effective)) installed++
         }
         return installed
     }
 
-    override fun hookMethod(method: java.lang.reflect.Method, callback: HookCallback): Boolean {
+    /** 不满足声明就别给 before：降级为观察，每次安装只记一条日志。 */
+    private fun guardIntercept(spec: HookSpec, intercept: InterceptCallback?): InterceptCallback? {
+        if (intercept == null) return null
+        if (spec.intent == HookIntent.INTERCEPT && spec.interceptAllowed) return intercept
+        log("hook ${spec.label}: intercept refused")
+        return null
+    }
+
+    private fun install(
+        method: java.lang.reflect.Method,
+        spec: HookSpec,
+        observe: ObserveCallback,
+        intercept: InterceptCallback?,
+    ): Boolean {
         if (Modifier.isAbstract(method.modifiers) || Modifier.isNative(method.modifiers)) return false
         return try {
             module.hook(method)
@@ -49,14 +90,14 @@ internal class Api101HookBridge(
                     // whole chain, so a separate downstream observer would never see the event.
                     val args = chain.args.toTypedArray()
                     val decision = try {
-                        callback.beforeCall(chain.thisObject, args)
+                        intercept?.before(chain.thisObject, args) ?: BeforeHookDecision.CONTINUE
                     } catch (failure: Throwable) {
                         log("before callback failed: ${failure.javaClass.simpleName}: ${failure.message}")
                         BeforeHookDecision.CONTINUE
                     }
                     val result = if (decision.skip) decision.result else chain.proceed()
                     try {
-                        callback.afterCall(
+                        observe.after(
                             thisObject = chain.thisObject,
                             args = args,
                             result = result,
