@@ -855,6 +855,8 @@ internal object SystemHook {
 
     private fun log(message: String) {
         runCatching { bridge?.log(message) }
+        // Vector 会吞掉模块 logger 的 INFO 行；镜像到 logcat 才能现场取证（hook inventory 等）。
+        runCatching { android.util.Log.i("FlowGlass/SystemHook", message) }
     }
 
     private fun startHeartbeat(context: Context?) {
