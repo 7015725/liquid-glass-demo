@@ -155,6 +155,15 @@
             android:exported="false" />
 
         <receiver
+            android:name=".system.trigger.SystemBootReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.flowglass.demo.SYSTEM_BOOT" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".system.trigger.TriggerBootReceiver"
             android:exported="false">
             <intent-filter>

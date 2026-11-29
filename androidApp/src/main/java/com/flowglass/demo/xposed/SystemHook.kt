@@ -60,6 +60,7 @@ internal object SystemHook {
     @Volatile private var lastKeyLabel: String = ""
     @Volatile private var lastResult: String = ""
     @Volatile private var receiverRegistered = false
+    private val bootPinged = AtomicBoolean(false)
 
     /** android.media.PlaybackState constants, copied to avoid a compile-time system dependency. */
     private const val MEDIA_STATE_STOPPED = 1
@@ -170,6 +171,11 @@ internal object SystemHook {
         }
         receiverRegistered = true
         log("state receiver registered")
+        // 联想等 ROM 会拒绝把 BOOT_COMPLETED 投递给第三方应用，导致引擎重启后永远「已暂停」。
+        // 模块已经在 system_server 里，直接拉起触发器服务，绕开隐式广播限制；只做一次。
+        if (bootPinged.compareAndSet(false, true)) {
+            log("boot ping ${if (SystemBootPing.start(context)) "sent" else "failed"}")
+        }
         // Announce availability regardless of the switch. If the app started first, its earlier
         // state broadcast was lost; this announcement makes it reply with the persisted switch.
         sendLoaded(context)
