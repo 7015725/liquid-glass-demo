@@ -13,6 +13,9 @@ object SystemHookProtocol {
     const val ACTION_FOREGROUND = "com.flowglass.demo.SYSTEM_FOREGROUND"
     const val ACTION_EVENT = "com.flowglass.demo.SYSTEM_EVENT"
     const val ACTION_HEARTBEAT = "com.flowglass.demo.SYSTEM_HOOK_HEARTBEAT"
+    /** Result of a rule the system side executed or refused; payload is one JSON extra. */
+    const val ACTION_RESULT = "com.flowglass.demo.SYSTEM_RESULT"
+    const val EXTRA_RESULT_JSON = "result_json"
     const val EXTRA_ENABLED = "enabled"
     const val EXTRA_APP_KNOWS_LOADED = "app_knows_loaded"
     const val EXTRA_PACKAGE = "package"

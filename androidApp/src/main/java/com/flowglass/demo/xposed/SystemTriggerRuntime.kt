@@ -4,6 +4,7 @@ import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.engine.Clock
 import com.flowglass.engine.trigger.NetworkType
 import com.flowglass.engine.trigger.SystemActionWhitelist
+import com.flowglass.engine.trigger.SystemRunReport
 import com.flowglass.engine.trigger.TriggerBinding
 import com.flowglass.engine.trigger.TriggerComponent
 import com.flowglass.engine.trigger.TriggerDispatcher
@@ -32,6 +33,7 @@ internal class SystemTriggerRuntime(
     private val actions: SystemActionRunner,
     private val environment: TriggerEnvironment,
     private val clock: Clock = Clock { System.currentTimeMillis() },
+    private val report: ((SystemRunReport) -> Unit)? = null,
     private val worker: Executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "flowglass-system-runtime").apply { isDaemon = true }
     },
@@ -146,6 +148,27 @@ internal class SystemTriggerRuntime(
             variables: Map<String, Any?>,
             readOnlyNames: Set<String>,
         ): Boolean {
+            val startedAt = clock.nowEpochMs()
+            fun finish(ok: Boolean, steps: Int, detail: String): Boolean {
+                val at = clock.nowEpochMs()
+                log(
+                    "system runtime ${if (ok) "finished" else "stopped"} ${rule.name} " +
+                        "after $steps action(s) in ${at - startedAt}ms${if (detail.isBlank()) "" else ": $detail"}",
+                )
+                report?.invoke(
+                    SystemRunReport(
+                        ruleId = rule.id,
+                        ruleName = rule.name,
+                        status = if (ok) SystemRunReport.STATUS_SUCCESS else SystemRunReport.STATUS_FAILED,
+                        durationMs = at - startedAt,
+                        steps = steps,
+                        detail = detail,
+                        atEpochMs = at,
+                    ),
+                )
+                return ok
+            }
+
             val entry = store.entryById[rule.id] ?: run {
                 log("system runtime missing snapshot entry for ${rule.name}")
                 return false
@@ -153,30 +176,32 @@ internal class SystemTriggerRuntime(
             if (entry.executionSide != SystemActionWhitelist.EXECUTION_SYSTEM) return false
             val unsupported = entry.actions.firstOrNull { !actions.supports(it.typeId) }
             if (unsupported != null) {
-                log(
-                    "system runtime leaves ${rule.name} to the app: ${unsupported.typeId} " +
-                        "(${SystemActionCatalog.appOnlyReason(unsupported.typeId)})",
+                val reason = "${unsupported.typeId} (${SystemActionCatalog.appOnlyReason(unsupported.typeId)})"
+                log("system runtime leaves ${rule.name} to the app: $reason")
+                report?.invoke(
+                    SystemRunReport(
+                        ruleId = rule.id,
+                        ruleName = rule.name,
+                        status = SystemRunReport.STATUS_APP_ONLY,
+                        durationMs = clock.nowEpochMs() - startedAt,
+                        detail = reason,
+                        atEpochMs = clock.nowEpochMs(),
+                    ),
                 )
                 return false
             }
             val values = variables.toMutableMap()
-            val deadline = clock.nowEpochMs() + MAX_RULE_MS
+            val deadline = startedAt + MAX_RULE_MS
             entry.actions.forEachIndexed { index, action ->
                 if (clock.nowEpochMs() > deadline) {
-                    log("system runtime aborted ${rule.name}: over ${MAX_RULE_MS}ms")
-                    return false
+                    return finish(false, index, "执行超过 ${MAX_RULE_MS}ms 上限")
                 }
                 val outcome = actions.run(action, values)
                 if (!outcome.ok) {
-                    log(
-                        "system runtime step ${index + 1}/${entry.actions.size} of ${rule.name} " +
-                            "failed at ${action.typeId}: ${outcome.detail}",
-                    )
-                    return false
+                    return finish(false, index + 1, "${action.typeId}: ${outcome.detail}")
                 }
             }
-            log("system runtime finished ${rule.name} with ${entry.actions.size} action(s)")
-            return true
+            return finish(true, entry.actions.size, "")
         }
     }
 

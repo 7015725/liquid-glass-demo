@@ -7,6 +7,7 @@ import com.flowglass.engine.trigger.SystemComponentEntry
 import com.flowglass.engine.trigger.SystemRuleEntry
 import com.flowglass.engine.trigger.SystemRuleSnapshot
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
+import com.flowglass.engine.trigger.SystemRunReport
 import com.flowglass.engine.trigger.TriggerEnvironment
 import com.flowglass.engine.trigger.TriggerKinds
 import com.flowglass.engine.trigger.TriggerTypes
@@ -29,6 +30,20 @@ class SystemTriggerRuntimeTest {
         override fun isCharging(): Boolean = false
         override fun isScreenOn(): Boolean = true
         override fun networkType(): NetworkType = NetworkType.WIFI
+    }
+
+    private val reports = mutableListOf<SystemRunReport>()
+
+    private class FailingRunner : SystemActionRunner {
+        val ran = mutableListOf<String>()
+        override fun supports(typeId: String): Boolean = true
+        override fun run(
+            entry: SystemComponentEntry,
+            variables: MutableMap<String, Any?>,
+        ): SystemStepOutcome {
+            ran += entry.typeId
+            return SystemStepOutcome(false, "boom")
+        }
     }
 
     private class RecordingRunner(private val supported: Set<String>) : SystemActionRunner {
@@ -87,6 +102,7 @@ class SystemTriggerRuntimeTest {
         actions = runner,
         environment = environment,
         clock = Clock { now },
+        report = { reports += it },
         worker = direct,
     )
 
@@ -179,5 +195,51 @@ class SystemTriggerRuntimeTest {
         val plainEvent = runtime.keyEvent(plain())
         assertEquals(TriggerKinds.KEY_DOWN, plainEvent.kind)
         assertEquals("24", plainEvent.data["key.code"])
+    }
+
+    @Test
+    fun aSuccessfulRunReportsItsStepCountAndDuration() {
+        val runner = RecordingRunner(SystemActionCatalog.supported)
+        runtime(storeWith(keyRule()), runner).onKey(plain())
+
+        val report = reports.single()
+        assertEquals(SystemRunReport.STATUS_SUCCESS, report.status)
+        assertEquals(2, report.steps)
+        assertEquals("r1", report.ruleId)
+        assertEquals("音量键规则", report.ruleName)
+        assertTrue(report.durationMs >= 0)
+    }
+
+    @Test
+    fun aFailedStepReportsTheActionThatBroke() {
+        val runner = FailingRunner()
+        runtime(storeWith(keyRule()), runner).onKey(plain())
+
+        val report = reports.single()
+        assertEquals(SystemRunReport.STATUS_FAILED, report.status)
+        assertTrue(report.detail.contains("action.delay"))
+        assertTrue(report.detail.contains("boom"))
+        assertEquals(1, report.steps)
+    }
+
+    @Test
+    fun aRuleLeftToTheAppStillReportsWhy() {
+        val runner = RecordingRunner(SystemActionCatalog.supported)
+        val rule = keyRule(
+            actions = listOf(SystemComponentEntry("action.toast", "Toast")),
+        )
+        runtime(storeWith(rule), runner).onKey(plain())
+
+        val report = reports.single()
+        assertEquals(SystemRunReport.STATUS_APP_ONLY, report.status)
+        assertTrue(report.detail.contains("action.toast"))
+    }
+
+    @Test
+    fun appSideRulesDoNotReportAtAll() {
+        val runner = RecordingRunner(SystemActionCatalog.supported)
+        val rule = keyRule().copy(executionSide = SystemActionWhitelist.EXECUTION_APP)
+        runtime(storeWith(rule), runner).onKey(plain())
+        assertTrue(reports.isEmpty())
     }
 }

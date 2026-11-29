@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
+import com.flowglass.engine.trigger.SystemRunReport
+import com.flowglass.engine.trigger.SystemRunReportCodec
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -66,7 +68,23 @@ internal object SystemHook {
             store = ruleSnapshots,
             actions = SystemActionExecutor(contextProvider = { systemContext }, log = ::log),
             environment = SystemTriggerEnvironment { systemContext },
+            report = ::sendResult,
         )
+    }
+
+    /**
+     * Hands the execution report to the app. A missing app only loses the log line: the rule has
+     * already run, and no retry is attempted because actions are not idempotent.
+     */
+    private fun sendResult(report: SystemRunReport) {
+        val context = systemContext ?: return
+        safe("send result") {
+            context.sendBroadcast(
+                Intent(SystemHookProtocol.ACTION_RESULT)
+                    .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
+                    .putExtra(SystemHookProtocol.EXTRA_RESULT_JSON, SystemRunReportCodec.encode(report)),
+            )
+        }
     }
     @Volatile private var heartbeat: Runnable? = null
     private val heartbeatLock = Any()
