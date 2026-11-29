@@ -28,21 +28,39 @@ internal object SystemRuntimeSelfCheck {
     private const val TRIGGER_ID = "trigger.key_event"
     private const val KEY_CODE = 24
 
-    fun run(log: (String) -> Unit) {
+    fun run(log: (String) -> Unit, sink: (String) -> Unit = {}) {
+        // Both the API 101 entry and the legacy entry can fire on the same framework; run once.
+        if (!started.compareAndSet(false, true)) return
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val result = runCatching { dispatchOnce() }
         val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
         result
             .onSuccess { executions ->
-                log("system-runtime selfcheck ok in ${elapsed}ms: matched=$executions")
+                report("system-runtime selfcheck ok in ${elapsed}ms: matched=$executions", log, sink)
             }
             .onFailure { error ->
-                log(
+                report(
                     "system-runtime selfcheck failed in ${elapsed}ms: " +
                         "${error.javaClass.name}: ${error.message}",
+                    log,
+                    sink,
                 )
             }
     }
+
+    /**
+     * LSPosed's own module log drops INFO lines from the system process on some frameworks
+     * (Vector 2.2 among them), so the same message goes to logcat under a dedicated tag that
+     * `adb logcat -s FlowGlass/SelfCheck` can read on any device.
+     */
+    private fun report(message: String, log: (String) -> Unit, sink: (String) -> Unit) {
+        log(message)
+        runCatching { android.util.Log.i(TAG, message) }
+        runCatching { sink(message) }
+    }
+
+    private const val TAG = "FlowGlass/SelfCheck"
+    private val started = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun dispatchOnce(): Int {
         check(BuiltInComponents.all.any { it.typeId == TRIGGER_ID }) { "engine is missing $TRIGGER_ID" }
