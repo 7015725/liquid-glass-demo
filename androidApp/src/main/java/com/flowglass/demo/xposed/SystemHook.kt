@@ -69,23 +69,6 @@ internal object SystemHook {
     }
 
     fun install(hookBridge: HookBridge, classLoader: ClassLoader) {
-        // P0: prove the engine loads here. Its own guard, so a failure cannot skip the hooks and
-        // still reports through bridge.log, the one channel this process shows in logcat.
-        safe("system-runtime selfcheck") {
-            bridge = hookBridge
-            val ctx = resolveSystemContext(classLoader)
-            SystemRuntimeSelfCheck.run(::log) { message ->
-                if (ctx == null) return@run
-                // Third channel: Settings.Global survives log rotation and is readable over adb.
-                runCatching {
-                    android.provider.Settings.Global.putString(
-                        ctx.contentResolver,
-                        "flowglass_selfcheck",
-                        message,
-                    )
-                }
-            }
-        }
         safe("install") {
             bridge = hookBridge
             dispatcher.warmUp()
@@ -99,6 +82,8 @@ internal object SystemHook {
             hookClipboardCandidates(classLoader)
             hookKeyCandidates(classLoader)
             hookSystemContext(classLoader)
+            // P0: prove the rule engine can run here before any snapshot work lands.
+            SystemRuntimeSelfCheck.run(::log)
         }
     }
 
@@ -145,20 +130,14 @@ internal object SystemHook {
         }
     }
 
-    private fun resolveSystemContext(classLoader: ClassLoader): Context? {
-        systemContext?.let { return it }
-        val resolved = runCatching {
+    private fun registerStateReceiver(classLoader: ClassLoader) {
+        if (receiverRegistered) return
+        val context = systemContext ?: runCatching {
             val threadClass = bridge().findClass("android.app.ActivityThread", classLoader)
             val thread = bridge().callStaticMethod(threadClass, "currentActivityThread")
             bridge().callMethod(thread, "getSystemContext") as? Context
-        }.getOrNull()
-        if (resolved != null) systemContext = resolved
-        return resolved
-    }
-
-    private fun registerStateReceiver(classLoader: ClassLoader) {
-        if (receiverRegistered) return
-        val context = resolveSystemContext(classLoader) ?: return
+        }.getOrNull() ?: return
+        systemContext = context
         val filter = IntentFilter().apply {
             addAction(SystemHookProtocol.ACTION_STATE)
             addAction(SystemHookProtocol.ACTION_CONFIG)
