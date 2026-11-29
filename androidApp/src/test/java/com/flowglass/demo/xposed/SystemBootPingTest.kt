@@ -16,23 +16,26 @@ import org.robolectric.annotation.Config
 class SystemBootPingTest {
 
     @Test
-    fun theIntentTargetsTheTriggerService() {
+    fun theIntentTargetsTheBootReceiver() {
         val intent = SystemBootPing.intent()
         val component = intent.component
         assertNotNull(component)
         assertEquals("com.flowglass.demo", component?.packageName)
-        assertEquals("com.flowglass.demo.system.trigger.TriggerService", component?.className)
-        assertEquals("com.flowglass.demo.trigger.BOOT", intent.action)
+        assertEquals("com.flowglass.demo.system.trigger.SystemBootReceiver", component?.className)
+        assertEquals("com.flowglass.demo.SYSTEM_BOOT", intent.action)
     }
 
     @Test
-    fun startingThePingStartsThatService() {
+    fun thePingIsAnExplicitBroadcastToThatReceiver() {
         val app = RuntimeEnvironment.getApplication()
         assertTrue(SystemBootPing.start(app))
 
-        val started: Intent? = shadowOf(app).nextStartedService
-        assertNotNull(started)
-        assertEquals(SystemBootPing.TRIGGER_SERVICE, started?.component?.className)
-        assertEquals(SystemBootPing.ACTION_BOOT, started?.action)
+        val sent: Intent? = shadowOf(app).nextStartedService
+        assertEquals(null, sent)
+
+        val broadcasts = shadowOf(app).broadcastIntents
+        val ping = broadcasts.lastOrNull { it.action == SystemBootPing.ACTION_BOOT }
+        assertNotNull(ping)
+        assertEquals(SystemBootPing.RECEIVER, ping?.component?.className)
     }
 }

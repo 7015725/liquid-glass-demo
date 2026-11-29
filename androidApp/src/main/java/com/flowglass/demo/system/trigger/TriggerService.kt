@@ -556,6 +556,18 @@ class TriggerAlarmReceiver : BroadcastReceiver() {
     }
 }
 
+/**
+ * system_server 侧的显式开机广播（ROM 拦掉 BOOT_COMPLETED 时的替代路径）。
+ * 用 android.permission.DUMP 保护：只有 system / shell 持有。
+ */
+class SystemBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != com.flowglass.demo.xposed.SystemBootPing.ACTION_BOOT) return
+        com.flowglass.demo.system.EngineDiagnostics.recordBoot(context)
+        TriggerService.start(context, TriggerService.ACTION_BOOT)
+    }
+}
+
 class TriggerBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
