@@ -518,12 +518,20 @@ internal class TriggerHost(
      * Rules the system runtime executes. They are skipped here so a key press cannot run the same
      * rule twice; when the hook is not loaded the filter above is empty and the app takes over.
      */
-    private fun systemOwnedRuleIds(): Set<String> = state.autoCmds
-        .asSequence()
-        .map { it.toSystemRuleEntry() }
-        .filter { it.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM }
-        .map { it.id }
-        .toSet()
+    private fun systemOwnedRuleIds(): Set<String> = runCatching {
+        state.autoCmds
+            .asSequence()
+            .mapNotNull { cmd ->
+                // One malformed rule must not abort reconciliation for every other rule.
+                runCatching { cmd.toSystemRuleEntry() }.getOrNull()
+            }
+            .filter { it.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM }
+            .map { it.id }
+            .toSet()
+    }.getOrElse { failure ->
+        Log.w("FlowGlass/TriggerHost", "system ownership lookup failed", failure)
+        emptySet()
+    }
 
     private fun hasCloneTarget(): Boolean = lastRules.any { rule ->
         rule.triggers.any { trigger ->

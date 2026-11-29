@@ -8,6 +8,7 @@ import com.flowglass.engine.trigger.SystemRuleEntry
 import com.flowglass.engine.trigger.SystemRuleSnapshot
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
 import com.flowglass.demo.system.trigger.toSystemRuleEntry
+import com.flowglass.demo.xposed.SystemHookProtocol
 
 /**
  * Hands the enabled rule set to the system-side runtime.
@@ -43,7 +44,17 @@ internal object SystemRulePublisher {
                 prefs.edit().putString(key, value).commit()
             }
         }
-        publishInto(entries, sink, System.currentTimeMillis())
+        publishInto(entries, sink, System.currentTimeMillis())?.let {
+            // The hook only re-reads the snapshot when told: an edit that does not change key
+            // subscriptions would otherwise keep the old rules alive until the next reboot.
+            runCatching {
+                // Same shape as the config broadcasts: package filter, since the hook registers
+                // its receiver dynamically inside system_server.
+                context.applicationContext.sendBroadcast(
+                    android.content.Intent(SystemHookProtocol.ACTION_RULES_UPDATED).setPackage("android"),
+                )
+            }
+        }
     }
 
     /**

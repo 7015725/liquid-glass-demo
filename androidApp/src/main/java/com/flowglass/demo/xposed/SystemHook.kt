@@ -7,6 +7,8 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.flowglass.demo.system.KeyCodeNames
+import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
 import com.flowglass.engine.trigger.SystemRunReport
 import com.flowglass.engine.trigger.SystemRunReportCodec
@@ -54,6 +56,9 @@ internal object SystemHook {
     private val sequence = AtomicLong(0L)
     @Volatile private var bridge: HookBridge? = null
     @Volatile private var systemContext: Context? = null
+    @Volatile private var lastKeyAt: Long = 0L
+    @Volatile private var lastKeyLabel: String = ""
+    @Volatile private var lastResult: String = ""
     @Volatile private var receiverRegistered = false
 
     /** android.media.PlaybackState constants, copied to avoid a compile-time system dependency. */
@@ -77,6 +82,12 @@ internal object SystemHook {
      * already run, and no retry is attempted because actions are not idempotent.
      */
     private fun sendResult(report: SystemRunReport) {
+        lastResult = when (report.status) {
+            SystemRunReport.STATUS_SUCCESS -> "已在系统侧执行 ${report.steps} 个动作"
+            SystemRunReport.STATUS_APP_ONLY -> "规则含应用侧动作，已交给应用"
+            else -> "系统侧执行失败：${report.detail}"
+        }
+        sendRuntimeStatus()
         val context = systemContext ?: return
         safe("send result") {
             context.sendBroadcast(
@@ -170,6 +181,7 @@ internal object SystemHook {
         val filter = IntentFilter().apply {
             addAction(SystemHookProtocol.ACTION_STATE)
             addAction(SystemHookProtocol.ACTION_CONFIG)
+            addAction(SystemHookProtocol.ACTION_RULES_UPDATED)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             context.registerReceiver(
@@ -367,6 +379,22 @@ internal object SystemHook {
 
     private fun enqueueKey(gesture: KeyGestureTracker.KeyGesture) {
         if (!canEmit(SystemHookFamily.KEYS)) return
+        lastKeyAt = System.currentTimeMillis()
+        lastKeyLabel = buildString {
+            append(KeyCodeNames.label(gesture.keyCode))
+            if (gesture.secondKeyCode != null) append("+").append(KeyCodeNames.label(gesture.secondKeyCode))
+            when (gesture.kind) {
+                KeyGestureTracker.Kind.DOUBLE -> append(" 双击")
+                KeyGestureTracker.Kind.TRIPLE -> append(" 三击")
+                KeyGestureTracker.Kind.LONG -> append(" 长按")
+                KeyGestureTracker.Kind.COMBINE -> append(" 组合")
+                else -> Unit
+            }
+        }
+        log(
+            "key ${lastKeyLabel} snapshot=v${ruleSnapshots.version} rules=${ruleSnapshots.currentRules.size} " +
+                "system=${ruleSnapshots.entryById.count { it.value.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM }}",
+        )
         // System-side execution first: it must not depend on the app process being alive. The
         // broadcast below still goes out so the app can log / run app-only rules.
         if (ruleSnapshots.currentRules.isNotEmpty()) {
@@ -839,6 +867,10 @@ internal object SystemHook {
         override fun onReceive(context: Context?, intent: Intent?) {
             safe("state receiver") {
                 val action = intent?.action
+                if (action == SystemHookProtocol.ACTION_RULES_UPDATED) {
+                    refreshRuleSnapshot()
+                    return@safe
+                }
                 if (action != SystemHookProtocol.ACTION_STATE &&
                     action != SystemHookProtocol.ACTION_CONFIG
                 ) return@safe
@@ -900,7 +932,37 @@ internal object SystemHook {
 
     private fun refreshRuleSnapshot() {
         runCatching {
-            ruleSnapshots.refresh(bridge().readPreferences(SystemRuleSnapshotCodec.PREFS_NAME), ::log)
+            val prefs = bridge().readPreferences(SystemRuleSnapshotCodec.PREFS_NAME)
+            val applied = ruleSnapshots.refresh(prefs, ::log)
+            if (!applied) {
+                log(
+                    "system-runtime snapshot v${ruleSnapshots.version} rules=${ruleSnapshots.currentRules.size} " +
+                        "(prefs keys=${prefs.size})",
+                )
+            }
+            sendRuntimeStatus()
+        }.onFailure { log("system-runtime refresh failed: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    /** Lets the app show what the hook actually holds, without needing logcat. */
+    private fun sendRuntimeStatus() {
+        val context = systemContext ?: return
+        safe("send runtime status") {
+            context.sendBroadcast(
+                Intent(SystemHookProtocol.ACTION_RUNTIME_STATUS)
+                    .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_RULES, ruleSnapshots.currentRules.size)
+                    .putExtra(
+                        SystemHookProtocol.EXTRA_RUNTIME_SYSTEM_RULES,
+                        ruleSnapshots.entryById.count {
+                            it.value.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM
+                        },
+                    )
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_VERSION, ruleSnapshots.version)
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_AT, lastKeyAt)
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_LABEL, lastKeyLabel)
+                    .putExtra(SystemHookProtocol.EXTRA_RUNTIME_RESULT, lastResult),
+            )
         }
     }
 

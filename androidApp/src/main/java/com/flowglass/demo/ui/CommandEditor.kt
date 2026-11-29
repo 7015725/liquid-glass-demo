@@ -1745,7 +1745,10 @@ private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
             cmd.executionSide == "system" && blocked.isNotEmpty() ->
                 "包含只能在应用侧执行的动作，实际会整条回退到应用侧：${blocked.joinToString("、")}"
             autoSide == "system" -> "自动：按键触发器 + 系统可用动作，当前在系统侧执行。"
-            else -> "自动：当前条件不满足，在应用侧执行。"
+            blocked.isNotEmpty() ->
+                "自动：包含只能在应用侧执行的动作（${blocked.joinToString("、")}），当前在应用侧执行；" +
+                    "划掉流光后不会触发。"
+            else -> "自动：触发器不是按键类，当前在应用侧执行。"
         },
         11.sp,
         color = if (cmd.executionSide == "system" && blocked.isNotEmpty()) C.Bad else C.Muted,

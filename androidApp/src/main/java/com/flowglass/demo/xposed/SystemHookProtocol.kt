@@ -13,6 +13,16 @@ object SystemHookProtocol {
     const val ACTION_FOREGROUND = "com.flowglass.demo.SYSTEM_FOREGROUND"
     const val ACTION_EVENT = "com.flowglass.demo.SYSTEM_EVENT"
     const val ACTION_HEARTBEAT = "com.flowglass.demo.SYSTEM_HOOK_HEARTBEAT"
+    /** Runtime health from the hook: how many rules it holds and what it did with the last key. */
+    const val ACTION_RUNTIME_STATUS = "com.flowglass.demo.SYSTEM_RUNTIME_STATUS"
+    const val EXTRA_RUNTIME_RULES = "runtime_rules"
+    const val EXTRA_RUNTIME_SYSTEM_RULES = "runtime_system_rules"
+    const val EXTRA_RUNTIME_VERSION = "runtime_version"
+    const val EXTRA_RUNTIME_KEY_AT = "runtime_key_at"
+    const val EXTRA_RUNTIME_KEY_LABEL = "runtime_key_label"
+    const val EXTRA_RUNTIME_RESULT = "runtime_result"
+    /** Tells the hook that the rule snapshot changed and must be re-read. */
+    const val ACTION_RULES_UPDATED = "com.flowglass.demo.SYSTEM_RULES_UPDATED"
     /** Result of a rule the system side executed or refused; payload is one JSON extra. */
     const val ACTION_RESULT = "com.flowglass.demo.SYSTEM_RESULT"
     const val EXTRA_RESULT_JSON = "result_json"

@@ -51,6 +51,18 @@ class SystemHookReceiver : BroadcastReceiver() {
             }
             return
         }
+        if (intent.action == SystemHookProtocol.ACTION_RUNTIME_STATUS) {
+            SystemHookSettings.recordRuntimeStatus(
+                context = context,
+                rules = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_RULES, 0),
+                systemRules = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_SYSTEM_RULES, 0),
+                version = intent.getLongExtra(SystemHookProtocol.EXTRA_RUNTIME_VERSION, 0),
+                keyAt = intent.getLongExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_AT, 0),
+                keyLabel = intent.getStringExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_LABEL).orEmpty(),
+                result = intent.getStringExtra(SystemHookProtocol.EXTRA_RUNTIME_RESULT).orEmpty(),
+            )
+            return
+        }
         if (intent.action == SystemHookProtocol.ACTION_RESULT) {
             receiveResult(context, intent)
             return

@@ -616,6 +616,22 @@ private fun LSPosedPage() {
     // Entering the page is also a state-sync opportunity: if the app process was already alive
     // when the system hook loaded, this reply tells the hook the current switch value.
     LaunchedEffect(Unit) { SystemHookSettings.broadcastState(ctx) }
+    val runtimeStatusText = remember(t) {
+        val status = SystemHookSettings.runtimeStatus(ctx)
+        if (status == null) {
+            "尚无回传：按一次按键后这里会显示钩子持有的规则数"
+        } else {
+            val at = if (status.keyAt > 0) {
+                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                    .format(java.util.Date(status.keyAt))
+            } else "—"
+            buildString {
+                append("规则 ${status.rules} 条（其中系统侧 ${status.systemRules} 条，v${status.version}）")
+                append(" · 上次按键 $at ${status.keyLabel}")
+                if (status.result.isNotBlank()) append(" · ${status.result}")
+            }
+        }
+    }
     val hookStatusText = when (hookStatus) {
         SystemHookSettings.Status.NOT_LOADED -> "钩子未加载；请检查 LSPosed 作用域并重启"
         SystemHookSettings.Status.LOADED_DISABLED -> "已加载但开关关闭"
@@ -672,6 +688,14 @@ private fun LSPosedPage() {
                 SystemHookSettings.setEnabled(ctx, it)
             }, bd)
         }
+        ListRow(
+            Row1(
+                Ic.Bolt,
+                "系统侧按键执行",
+                runtimeStatusText,
+            ),
+            false,
+        )
     }
     GroupTitle("按需订阅事件", k++)
     GroupCard(k++) {
