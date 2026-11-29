@@ -25,6 +25,11 @@ class Api101Entry : XposedModule() {
     }
 
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
+        // P0 gate: proves com.flowglass.engine loads and dispatches inside system_server.
+        // Verified on Lenovo L79031 / Android 10 / Vector 2.2 (matched=1, ~101ms).
+        runCatching {
+            SystemRuntimeSelfCheck.run { message -> log(Log.INFO, TAG, message) }
+        }
         runCatching {
             SystemHook.install(Api101HookBridge(this, param.classLoader), param.classLoader)
         }.onFailure { failure ->

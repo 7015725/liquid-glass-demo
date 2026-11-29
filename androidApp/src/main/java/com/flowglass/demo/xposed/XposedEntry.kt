@@ -11,6 +11,7 @@ import com.flowglass.demo.xposed.method.MethodHookTargetBootstrap
 class XposedEntry : IXposedHookLoadPackage {
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName == "android") {
+            runCatching { SystemRuntimeSelfCheck.run { message -> android.util.Log.i("FlowGlass/SelfCheck", message) } }
             // Defensive and read-only: every callback catches its own failures and the hook is
             // disabled until the app sends the explicit state broadcast.
             SystemHook.install(LegacyHookBridge(), lpparam.classLoader)
