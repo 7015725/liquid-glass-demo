@@ -124,6 +124,7 @@ internal object SystemHook {
             hookSystemContext(classLoader)
             // P0: prove the rule engine can run here before any snapshot work lands.
             SystemRuntimeSelfCheck.run(::log)
+            log("hook inventory ${HookInventory.describe()} observeOnly=${HookWritePolicy.observeOnly}")
         }
     }
 
