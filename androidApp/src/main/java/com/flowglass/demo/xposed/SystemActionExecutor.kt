@@ -35,6 +35,7 @@ internal class SystemActionExecutor(
             "action.set_volume" -> setVolume(entry)
             "action.vibrate" -> vibrate(entry)
             "action.open_url" -> openUrl(entry)
+            "action.toast" -> toast(entry, variables)
             else -> SystemStepOutcome(false, SystemActionCatalog.appOnlyReason(entry.typeId))
         }
     }.getOrElse { failure ->
@@ -118,6 +119,23 @@ internal class SystemActionExecutor(
         return SystemStepOutcome(true, "vibrated ${ms}ms")
     }
 
+    private fun toast(
+        entry: SystemComponentEntry,
+        variables: MutableMap<String, Any?>,
+    ): SystemStepOutcome {
+        val context = contextProvider() ?: return SystemStepOutcome(false, "no system context")
+        val template = SystemActionCatalog.textParam(entry, "text") ?: return SystemStepOutcome(false, "missing text")
+        val text = SystemTemplate.render(template, variables)
+        val long = SystemActionCatalog.textParam(entry, "duration") == "long"
+        val duration = if (long) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT
+        // Toast needs a Looper: we run on the runtime worker, so hand it to the main thread.
+        mainHandler.post {
+            runCatching { android.widget.Toast.makeText(context, text, duration).show() }
+                .onFailure { log("toast failed: ${it.javaClass.simpleName}: ${it.message}") }
+        }
+        return SystemStepOutcome(true, "toast queued")
+    }
+
     private fun openUrl(entry: SystemComponentEntry): SystemStepOutcome {
         val context = contextProvider() ?: return SystemStepOutcome(false, "no system context")
         val url = SystemActionCatalog.textParam(entry, "url")
@@ -130,6 +148,8 @@ internal class SystemActionExecutor(
         context.startActivity(intent)
         return SystemStepOutcome(true, "opened url")
     }
+
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     private companion object {
         const val MAX_DELAY_MS = 10 * 60 * 1000L

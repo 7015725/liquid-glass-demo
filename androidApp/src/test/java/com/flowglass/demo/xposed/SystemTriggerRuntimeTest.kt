@@ -127,13 +127,13 @@ class SystemTriggerRuntimeTest {
         val rule = keyRule(
             actions = listOf(
                 SystemComponentEntry("action.delay", "延时", params = mapOf("duration" to "10")),
-                SystemComponentEntry("action.toast", "Toast", params = mapOf("text" to "\"hi\"")),
+                SystemComponentEntry("action.post_notification", "通知", params = mapOf("title" to "\"hi\"")),
             ),
         )
         runtime(storeWith(rule), runner).onKey(plain())
 
         assertTrue(runner.ran.isEmpty())
-        assertTrue(logs.any { it.contains("leaves") && it.contains("action.toast") })
+        assertTrue(logs.any { it.contains("leaves") && it.contains("action.post_notification") })
     }
 
     @Test
@@ -226,13 +226,13 @@ class SystemTriggerRuntimeTest {
     fun aRuleLeftToTheAppStillReportsWhy() {
         val runner = RecordingRunner(SystemActionCatalog.supported)
         val rule = keyRule(
-            actions = listOf(SystemComponentEntry("action.toast", "Toast")),
+            actions = listOf(SystemComponentEntry("action.post_notification", "通知")),
         )
         runtime(storeWith(rule), runner).onKey(plain())
 
         val report = reports.single()
         assertEquals(SystemRunReport.STATUS_APP_ONLY, report.status)
-        assertTrue(report.detail.contains("action.toast"))
+        assertTrue(report.detail.contains("action.post_notification"))
     }
 
     @Test

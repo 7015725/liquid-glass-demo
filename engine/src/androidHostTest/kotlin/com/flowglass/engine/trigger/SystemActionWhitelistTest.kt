@@ -33,7 +33,7 @@ class SystemActionWhitelistTest {
 
     @Test
     fun oneUnsupportedActionKeepsTheWholeRuleOnTheApp() {
-        val entry = rule(actions = listOf("action.delay", "action.toast"))
+        val entry = rule(actions = listOf("action.delay", "action.post_notification"))
         assertFalse(SystemActionWhitelist.canRunOnSystem(entry))
         assertEquals(SystemActionWhitelist.EXECUTION_APP, SystemActionWhitelist.executionSideOf(entry))
     }
@@ -62,7 +62,7 @@ class SystemActionWhitelistTest {
 
     @Test
     fun anExplicitSystemChoiceFallsBackToTheAppWhenTheWhitelistRefuses() {
-        val entry = rule(actions = listOf("action.toast"), side = SystemActionWhitelist.EXECUTION_SYSTEM)
+        val entry = rule(actions = listOf("action.post_notification"), side = SystemActionWhitelist.EXECUTION_SYSTEM)
         assertEquals(
             SystemActionWhitelist.EXECUTION_APP,
             SystemActionWhitelist.resolve(entry, SystemActionWhitelist.EXECUTION_SYSTEM),

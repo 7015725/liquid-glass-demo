@@ -16,6 +16,9 @@ object SystemActionWhitelist {
         "action.set_volume",
         "action.vibrate",
         "action.open_url",
+        // Toast is shown by system_server itself; the rule's text is rendered with the trigger
+        // outputs (e.g. 按键名称) so the common "show what happened" rules stay system-side.
+        "action.toast",
     )
 
     private val keyTriggers = setOf(

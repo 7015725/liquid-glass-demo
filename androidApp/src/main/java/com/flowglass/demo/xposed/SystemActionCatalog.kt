@@ -14,20 +14,15 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 internal object SystemActionCatalog {
 
-    val supported: Set<String> = setOf(
-        "action.delay",
-        "action.global_action",
-        "action.launch_app",
-        "action.set_volume",
-        "action.vibrate",
-        "action.open_url",
-    )
+    /** Single source of truth lives in the engine so both processes agree. */
+    val supported: Set<String> get() = com.flowglass.engine.trigger.SystemActionWhitelist.supported
 
-    fun supports(typeId: String): Boolean = typeId in supported
+    fun supports(typeId: String): Boolean =
+        com.flowglass.engine.trigger.SystemActionWhitelist.supports(typeId)
 
     fun appOnlyReason(typeId: String): String = when (typeId) {
         "action.script", "action.java_code" -> "用户代码只在应用侧执行"
-        "action.toast", "action.post_notification" -> "需要应用身份才能显示"
+        "action.post_notification" -> "需要应用身份才能显示"
         "action.speak", "action.input_text", "action.open_clipboard_history" -> "依赖应用侧能力"
         else -> "系统侧尚未实现"
     }

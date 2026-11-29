@@ -62,10 +62,10 @@ class ExecutionSidePersistenceTest {
 
     @Test
     fun explicitSystemWithAnAppOnlyActionFallsBackInsteadOfNeverRunning() {
-        val entry = keyRule("system", actionType = "action.toast").toSystemRuleEntry()
+        val entry = keyRule("system", actionType = "action.post_notification").toSystemRuleEntry()
         assertEquals("app", entry.executionSide)
         assertEquals(
-            listOf("action.toast"),
+            listOf("action.post_notification"),
             entry.actions.filterNot { SystemActionWhitelist.supports(it.typeId) }.map { it.typeId },
         )
     }
