@@ -20,11 +20,25 @@ class HookSurfaceAuditTest {
 
     @Test
     fun skippingTheOriginalMethodIsAllowedInExactlyOneFile() {
-        val offenders = kotlinFiles()
-            .filter { file -> file.readText().contains("BeforeHookDecision.swallow(") }
+        val swallowCallers = kotlinFiles()
+            .filter { it.readText().contains("BeforeHookDecision.swallow(") }
             .map { it.name }
             .sorted()
-        assertEquals(listOf("SystemHook.kt"), offenders)
+        assertEquals(listOf("SystemHook.kt"), swallowCallers)
+
+        // The factory itself lives in HookBridge.kt; no other file may build a skip decision by hand.
+        val skipBuilders = kotlinFiles()
+            .filter { it.readText().contains("skip = true") }
+            .map { it.name }
+            .sorted()
+        assertEquals(listOf("HookBridge.kt"), skipBuilders)
+    }
+
+    @Test
+    fun onlyOneSpecInTheRegistryMayIntercept() {
+        val intercepts = SystemHookCandidates.allSpecs().filter { it.intent == HookIntent.INTERCEPT }
+        assertEquals(1, intercepts.size)
+        assertTrue(intercepts.single().interceptAllowed)
     }
 
     @Test
