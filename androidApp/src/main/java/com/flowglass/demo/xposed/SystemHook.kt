@@ -114,14 +114,14 @@ internal object SystemHook {
             dispatcher.warmUp()
             // Install detection points before any receiver can request a heartbeat, so the first
             // heartbeat always reports the real installed count (including zero).
-            hookForegroundCandidates(classLoader)
-            hookProcessCandidates(classLoader)
-            hookKeyguardCandidates(classLoader)
-            hookMediaCandidates(classLoader)
-            hookForegroundServiceCandidates(classLoader)
-            hookClipboardCandidates(classLoader)
-            hookKeyCandidates(classLoader)
-            hookSystemContext(classLoader)
+            SystemHookInstaller(
+                bridge = ::bridge,
+                log = ::log,
+                installed = { family, count -> installedCounts.merge(family, count, Int::plus) },
+                contextReady = { where -> postToMain(where, classLoader) },
+                observeHook = ::eventHook,
+                keyHook = ::keyHook,
+            ).installAll(classLoader)
             // P0: prove the rule engine can run here before any snapshot work lands.
             SystemRuntimeSelfCheck.run(::log)
             log("hook inventory ${HookInventory.describe()} observeOnly=${HookWritePolicy.observeOnly}")
@@ -129,59 +129,6 @@ internal object SystemHook {
     }
 
     private fun bridge(): HookBridge = bridge ?: error("HookBridge not installed")
-
-    private fun hookSystemContext(classLoader: ClassLoader) {
-        val activityThread = bridge().findClass("android.app.ActivityThread", classLoader)
-        bridge().hookAllMethods(
-            activityThread,
-            "systemMain",
-            observeOnlySpec("bootstrap.systemMain", "android.app.ActivityThread", "systemMain"),
-            ObserveCallback { _, _, _ ->
-                safe("systemMain callback") {
-                    postToMain("register state receiver (systemMain)", classLoader)
-                }
-            },
-        )
-        // Try immediately as well: some LSPosed versions handleLoadPackage is already running
-        // after the system context exists, so systemMain may have been called before our hook.
-        postToMain("register state receiver (initial)", classLoader)
-        // Some ROMs install modules too late for systemMain; startBootstrapServices runs after
-        // the system context exists and gives us a second, harmless registration attempt.
-        runCatching {
-            val systemServer = bridge().findClass("com.android.server.SystemServer", classLoader)
-            bridge().hookAllMethods(
-                systemServer,
-                "startBootstrapServices",
-                observeOnlySpec(
-                    "bootstrap.startBootstrapServices",
-                    "com.android.server.SystemServer",
-                    "startBootstrapServices",
-                ),
-                ObserveCallback { _, _, _ ->
-                    safe("bootstrap callback") {
-                        postToMain("register state receiver (bootstrap)", classLoader)
-                    }
-                },
-            )
-        }.onFailure { log("bootstrap hook unavailable: ${it.javaClass.simpleName}: ${it.message}") }
-        runCatching {
-            val ams = bridge().findClass("com.android.server.am.ActivityManagerService", classLoader)
-            bridge().hookAllMethods(
-                ams,
-                "systemReady",
-                observeOnlySpec(
-                    "bootstrap.systemReady",
-                    "com.android.server.am.ActivityManagerService",
-                    "systemReady",
-                ),
-                ObserveCallback { _, _, _ ->
-                    safe("AMS systemReady callback") {
-                        postToMain("register state receiver (ams)", classLoader)
-                    }
-                },
-            )
-        }.onFailure { log("AMS systemReady hook unavailable: ${it.javaClass.simpleName}: ${it.message}") }
-    }
 
     /** Schedules on the main Looper; both post() and the posted Runnable are protected. */
     private fun postToMain(where: String, classLoader: ClassLoader) {
@@ -227,60 +174,6 @@ internal object SystemHook {
         if (enabled.get()) startHeartbeat(context)
     }
 
-    private fun hookForegroundCandidates(classLoader: ClassLoader) {
-        hookCandidates(
-            classLoader = classLoader,
-            candidates = SystemHookCandidates.resumed,
-            hookFactory = ::foregroundHook,
-            family = SystemHookFamily.FOREGROUND,
-        )
-    }
-
-    private fun hookProcessCandidates(classLoader: ClassLoader) {
-        hookCandidates(
-            classLoader = classLoader,
-            candidates = SystemHookCandidates.process,
-            hookFactory = ::processHook,
-            family = null,
-        )
-    }
-
-    private fun hookKeyguardCandidates(classLoader: ClassLoader) {
-        hookCandidates(
-            classLoader = classLoader,
-            candidates = SystemHookCandidates.keyguard,
-            hookFactory = ::keyguardHook,
-            family = SystemHookFamily.KEYGUARD,
-        )
-    }
-
-    private fun hookMediaCandidates(classLoader: ClassLoader) {
-        hookCandidates(
-            classLoader = classLoader,
-            candidates = SystemHookCandidates.media,
-            hookFactory = ::mediaHook,
-            family = SystemHookFamily.MEDIA,
-        )
-    }
-
-    private fun hookForegroundServiceCandidates(classLoader: ClassLoader) {
-        hookCandidates(
-            classLoader = classLoader,
-            candidates = SystemHookCandidates.foregroundService,
-            hookFactory = ::foregroundServiceHook,
-            family = SystemHookFamily.FOREGROUND_SERVICE,
-        )
-    }
-
-    private fun hookClipboardCandidates(classLoader: ClassLoader) {
-        hookCandidates(
-            classLoader = classLoader,
-            candidates = SystemHookCandidates.clipboard,
-            hookFactory = ::clipboardHook,
-            family = SystemHookFamily.CLIPBOARD,
-        )
-    }
-
     private fun clipboardHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { _, args, _ ->
             safe("clipboard event ${candidate.label}") {
@@ -303,43 +196,6 @@ internal object SystemHook {
                 )
             }
         }
-
-    /**
-     * Installs the first working key observation point and stops. Hooking both PWM and IMS would
-     * deliver every key twice, so a second successful install is treated as a bug, not a bonus.
-     */
-    private fun hookKeyCandidates(classLoader: ClassLoader) {
-        for (candidate in SystemHookCandidates.keys) {
-            val hook = keyHook(candidate)
-            val spec = candidate
-            val installed = try {
-                val clazz = bridge().findClass(candidate.className, classLoader)
-                // PWM 是唯一允许拦截的入口；回退的 IMS 只观察，否则桥会为它记一条拒绝日志。
-                if (spec.intent == HookIntent.INTERCEPT) {
-                    bridge().hookAllMethodsIntercept(clazz, candidate.methodName, spec, hook)
-                } else {
-                    bridge().hookAllMethods(clazz, candidate.methodName, spec, hook)
-                }
-            } catch (failure: Throwable) {
-                log(
-                    "candidate ${candidate.label}: class missing " +
-                        "(${failure.javaClass.simpleName}: ${failure.message})",
-                )
-                0
-            }
-            log("candidate ${candidate.label}: hooks=$installed")
-            if (installed > 0) {
-                installedCounts.merge(SystemHookFamily.KEYS, installed, Int::plus)
-                if (candidate.source != HookEventSource.FIRST_ARGUMENT_KEY_EVENT) {
-                    // Intercept needs the policy entry: skipping the input-service fallback would
-                    // leave the volume change (which happens inside PWM) untouched.
-                    log("key intercept unavailable: observing via ${candidate.label}")
-                }
-                return
-            }
-        }
-        log("key events unavailable: no observation point installed")
-    }
 
     private fun keyHook(candidate: HookSpec): InterceptCallback = object : InterceptCallback {
         override fun after(thisObject: Any?, args: Array<Any?>, result: Any?) {
@@ -457,46 +313,17 @@ internal object SystemHook {
     }
 
     /**
-     * Hooks every candidate once and records its own count. A family can contain candidates from
-     * several classes; the total is what makes that family available to the app.
+     * 安装器与事件提取之间的唯一接缝：按 family 选择观察器，日志前缀保持原样。
+     * 按键由 [SystemHookInstaller.hookKeys] 单独安装，不经过这里。
      */
-    private fun hookCandidates(
-        classLoader: ClassLoader,
-        candidates: List<HookSpec>,
-        hookFactory: (HookSpec) -> ObserveCallback,
-        family: SystemHookFamily?,
-    ) {
-        for (candidate in candidates) {
-            var classFound = false
-            try {
-                val clazz = bridge().findClass(candidate.className, classLoader)
-                classFound = true
-                val count = bridge().hookAllMethods(
-                    clazz,
-                    candidate.methodName,
-                    candidate,
-                    hookFactory(candidate),
-                )
-                if (count > 0) {
-                    val targetFamily = family ?: candidate.family
-                    installedCounts.merge(targetFamily, count, Int::plus)
-                }
-                log(
-                    "candidate ${candidate.label}: class=found family=${(family ?: candidate.family).name} " +
-                        "hooks=$count"
-                )
-            } catch (failure: Throwable) {
-                log(
-                    "candidate ${candidate.label}: class=${if (classFound) "found" else "missing"} " +
-                        "family=${(family ?: candidate.family).name} hooks=0 " +
-                        "(${failure.javaClass.simpleName}: ${failure.message})"
-                )
-            }
-        }
-        val active = installedCounts.entries
-            .filter { it.value > 0 }
-            .joinToString(",") { "${it.key.name}(${it.value})" }
-        log("hooks installed=${installedHooks()} active=${active.ifEmpty { "none" }}")
+    private fun eventHook(candidate: HookSpec): ObserveCallback = when (candidate.family) {
+        SystemHookFamily.FOREGROUND -> foregroundHook(candidate)
+        SystemHookFamily.PROCESS, SystemHookFamily.CRASH -> processHook(candidate)
+        SystemHookFamily.KEYGUARD -> keyguardHook(candidate)
+        SystemHookFamily.MEDIA -> mediaHook(candidate)
+        SystemHookFamily.FOREGROUND_SERVICE -> foregroundServiceHook(candidate)
+        SystemHookFamily.CLIPBOARD -> clipboardHook(candidate)
+        SystemHookFamily.KEYS -> error("keys are installed by the key installer")
     }
 
     private fun foregroundHook(candidate: HookSpec): ObserveCallback =
