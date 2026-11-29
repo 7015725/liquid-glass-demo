@@ -82,6 +82,8 @@ internal object SystemHook {
             hookClipboardCandidates(classLoader)
             hookKeyCandidates(classLoader)
             hookSystemContext(classLoader)
+            // P0: prove the rule engine can run here before any snapshot work lands.
+            SystemRuntimeSelfCheck.run(::log)
         }
     }
 
