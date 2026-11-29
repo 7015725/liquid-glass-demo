@@ -32,6 +32,7 @@ import com.flowglass.engine.log.TraceStatus
 import com.flowglass.engine.methodhook.AppMethodCall
 import com.flowglass.engine.methodhook.MethodHookVariables
 import com.flowglass.engine.Clock
+import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.TriggerBinding
 import com.flowglass.engine.trigger.TriggerDispatcher
 import com.flowglass.engine.trigger.TriggerEnvironment
@@ -506,8 +507,23 @@ internal class TriggerHost(
         onStatus(listening.size, sourceRegistry.registered.size)
     }
 
-    private fun eligibleRules(rules: List<TriggerRule>): List<TriggerRule> =
-        rules.filter { it.enabled && it.permissionsGranted(context) }
+    private fun eligibleRules(rules: List<TriggerRule>): List<TriggerRule> {
+        val systemOwned = if (SystemHookSettings.isLoaded(context)) systemOwnedRuleIds() else emptySet()
+        return rules.filter {
+            it.enabled && it.permissionsGranted(context) && it.id !in systemOwned
+        }
+    }
+
+    /**
+     * Rules the system runtime executes. They are skipped here so a key press cannot run the same
+     * rule twice; when the hook is not loaded the filter above is empty and the app takes over.
+     */
+    private fun systemOwnedRuleIds(): Set<String> = state.autoCmds
+        .asSequence()
+        .map { it.toSystemRuleEntry() }
+        .filter { it.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM }
+        .map { it.id }
+        .toSet()
 
     private fun hasCloneTarget(): Boolean = lastRules.any { rule ->
         rule.triggers.any { trigger ->

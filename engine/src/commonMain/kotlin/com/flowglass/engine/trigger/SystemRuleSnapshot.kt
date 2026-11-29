@@ -34,6 +34,8 @@ data class SystemRuleEntry(
     val permissions: List<String> = emptyList(),
     val triggerMatch: MatchSpec = MatchSpec(),
     val runMode: RunMode = RunMode.DROP,
+    /** "app" or "system"; computed by the whitelist, honoured by both sides. */
+    val executionSide: String = SystemActionWhitelist.EXECUTION_APP,
 )
 
 @Serializable

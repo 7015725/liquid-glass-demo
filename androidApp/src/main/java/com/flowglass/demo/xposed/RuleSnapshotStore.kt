@@ -18,11 +18,17 @@ internal class RuleSnapshotStore {
     private var rules: List<TriggerRule> = emptyList()
 
     @Volatile
+    private var entries: Map<String, com.flowglass.engine.trigger.SystemRuleEntry> = emptyMap()
+
+    @Volatile
     private var appliedVersion: Long = -1L
 
     private var appliedHash: String? = null
 
     val currentRules: List<TriggerRule> get() = rules
+
+    /** Snapshot entries (with actions) keyed by rule id, used by the system-side executor. */
+    val entryById: Map<String, com.flowglass.engine.trigger.SystemRuleEntry> get() = entries
 
     val version: Long get() = appliedVersion
 
@@ -37,6 +43,7 @@ internal class RuleSnapshotStore {
         }
         val next = parsed.triggerRules()
         rules = next
+        entries = parsed.rules.associateBy { it.id }
         appliedVersion = parsed.version
         appliedHash = hash
         log("system-runtime snapshot v=${parsed.version} rules=${next.size}")

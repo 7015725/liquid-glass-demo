@@ -58,8 +58,16 @@ internal object SystemHook {
     private const val MEDIA_STATE_STOPPED = 1
     private const val MEDIA_STATE_PAUSED = 2
     private const val MEDIA_STATE_PLAYING = 3
-    /** Rule snapshot published by the app; read-only until P2 starts executing from it. */
+    /** Rule snapshot published by the app; drives the system-side runtime. */
     private val ruleSnapshots = RuleSnapshotStore()
+    private val systemRuntime: SystemTriggerRuntime by lazy {
+        SystemTriggerRuntime(
+            log = ::log,
+            store = ruleSnapshots,
+            actions = SystemActionExecutor(contextProvider = { systemContext }, log = ::log),
+            environment = SystemTriggerEnvironment { systemContext },
+        )
+    }
     @Volatile private var heartbeat: Runnable? = null
     private val heartbeatLock = Any()
     private val skipped = ConcurrentHashMap<String, Boolean>()
@@ -341,6 +349,12 @@ internal object SystemHook {
 
     private fun enqueueKey(gesture: KeyGestureTracker.KeyGesture) {
         if (!canEmit(SystemHookFamily.KEYS)) return
+        // System-side execution first: it must not depend on the app process being alive. The
+        // broadcast below still goes out so the app can log / run app-only rules.
+        if (ruleSnapshots.currentRules.isNotEmpty()) {
+            runCatching { systemRuntime.onKey(gesture) }
+                .onFailure { log("system runtime enqueue failed: ${it.javaClass.simpleName}") }
+        }
         val kind = when (gesture.kind) {
             KeyGestureTracker.Kind.PLAIN -> SystemHookProtocol.EVENT_KEY_DOWN
             KeyGestureTracker.Kind.COMBINE -> SystemHookProtocol.EVENT_KEY_COMBINE

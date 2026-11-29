@@ -6,6 +6,7 @@ import com.flowglass.demo.ui.CommandItem
 import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.LegacyCommandMigration
 import com.flowglass.engine.ParameterCodec
+import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.SystemRuleEntry
 import com.flowglass.engine.trigger.TriggerComponent
 import com.flowglass.engine.trigger.TriggerRule
@@ -58,7 +59,7 @@ internal fun Cmd.toSystemRuleEntry(): SystemRuleEntry = SystemRuleEntry(
     }.flatMap { it.permissions }.distinct(),
     triggerMatch = triggerMatch,
     runMode = runMode,
-)
+).let { entry -> entry.copy(executionSide = SystemActionWhitelist.executionSideOf(entry)) }
 
 internal fun Cmd.hasSupportedTrigger(): Boolean = triggers.any {
     com.flowglass.engine.trigger.TriggerTypes.sourceOf(it.typeId.orEmpty()) != null
