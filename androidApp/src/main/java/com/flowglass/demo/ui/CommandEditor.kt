@@ -1739,6 +1739,7 @@ private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
     }
     T(
         when {
+            !state.running -> "引擎已暂停：所有规则都不会执行，恢复监听后此处设置才生效。"
             cmd.executionSide == "system" && blocked.isEmpty() ->
                 "即使流光被划掉，这条规则也会在系统进程执行。"
             cmd.executionSide == "app" -> "只在流光进程内执行；应用被划掉时不会触发。"
