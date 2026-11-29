@@ -208,17 +208,18 @@ internal object SystemHook {
          * Any failure continues, so a broken rule can never eat input.
          */
         override fun before(thisObject: Any?, args: Array<Any?>): BeforeHookDecision {
-            if (candidate.source != HookEventSource.FIRST_ARGUMENT_KEY_EVENT) {
-                return BeforeHookDecision.CONTINUE
-            }
+            if (!KeyEventExtractor.interceptable(candidate)) return BeforeHookDecision.CONTINUE
             if (!canEmit(SystemHookFamily.KEYS)) return BeforeHookDecision.CONTINUE
-            val event = args.getOrNull(0) ?: return BeforeHookDecision.CONTINUE
             return try {
-                val code = (bridge().callMethod(event, "getKeyCode") as? Number)?.toInt()
-                    ?: return BeforeHookDecision.CONTINUE
-                val action = (bridge().callMethod(event, "getAction") as? Number)?.toInt()
-                    ?: return BeforeHookDecision.CONTINUE
-                if (KeyInterceptPolicy.shouldSwallow(code, action, subscribedKeys.get()[code])) {
+                val snapshot = KeyEventExtractor.snapshot(args.getOrNull(0)) { event, name ->
+                    bridge().callMethod(event, name)
+                } ?: return BeforeHookDecision.CONTINUE
+                if (KeyInterceptPolicy.shouldSwallow(
+                        snapshot.keyCode,
+                        snapshot.action,
+                        subscribedKeys.get()[snapshot.keyCode],
+                    )
+                ) {
                     BeforeHookDecision.swallow(0)
                 } else {
                     BeforeHookDecision.CONTINUE
