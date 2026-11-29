@@ -1,20 +1,22 @@
 package com.flowglass.demo.system.a11y
 
 /**
- * Enables this app's own accessibility service through root.
+ * Turns one declared accessibility service on through root.
  *
  * Android 13+ blocks the Settings toggle for sideloaded apps ("restricted settings"), and an app
  * installed from a chat client is reinstalled as sideloaded on every update, so the block returns
- * each time. The block is the `ACCESS_RESTRICTED_SETTINGS` appop; while it is denied the framework
- * (or the vendor's security component) drops the component even after a root write, which is why
- * the write below clears the appop first and re-reads it.
+ * each time. The block is the `ACCESS_RESTRICTED_SETTINGS` appop; while it is not allow the
+ * framework (or the vendor's security component) drops the component even after a root write,
+ * which is why the script clears the appop for the component's own package first and re-reads it.
+ *
+ * Used both for this app's own service and for the other services in 无障碍管理: the root layer
+ * writes exactly what the system Settings toggle writes.
  *
  * The script never trusts itself: it uses absolute paths (the privileged shell may not inherit a
  * PATH that resolves `settings`/`appops`) and re-reads both values afterwards, so a silent failure
  * cannot be reported as success.
  */
-internal object A11ySelfService {
-    const val COMPONENT = "com.flowglass.demo/com.flowglass.demo.system.FlowAccessibilityService"
+internal object A11yServiceEnabler {
 
     /** What happened to the "restricted settings" appop; older ROMs do not have it at all. */
     enum class Restricted { ALREADY, UNLOCKED, FAILED, UNAVAILABLE }
@@ -31,7 +33,7 @@ internal object A11ySelfService {
     }
 
     fun enableScript(
-        component: String = COMPONENT,
+        component: String,
         packageName: String = component.substringBefore('/'),
     ): String = """
         S=/system/bin/settings
@@ -60,7 +62,7 @@ internal object A11ySelfService {
           esac
         fi
 
-        # 2) 幂等写入启用列表：保留已有条目，只追加自己。
+        # 2) 幂等写入启用列表：保留已有条目，只追加目标组件。
         cur=${'$'}("${'$'}S" get secure enabled_accessibility_services 2>&1)
         [ "${'$'}cur" = "null" ] && cur=""
         case ":${'$'}cur:" in
@@ -77,7 +79,7 @@ internal object A11ySelfService {
         esac
     """.trimIndent()
 
-    suspend fun enable(runner: A11yKsuModuleRunner, component: String = COMPONENT): Result {
+    suspend fun enable(runner: A11yKsuModuleRunner, component: String): Result {
         val result = runner.run(enableScript(component))
         val line = result.output.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty()
         val parsed = parse(line)
@@ -127,7 +129,7 @@ internal object A11ySelfService {
         is Result.Failed -> when (result.verdict) {
             "verify_failed" -> when (result.restricted) {
                 Restricted.FAILED ->
-                    "写入被系统丢弃：「受限设置」没能放行，请到 应用信息 → 右上角 ⋮ → 允许受限制的设置 手动放行后再试"
+                    "写入被系统丢弃：「受限设置」没能放行，请到该应用的 应用信息 → 右上角 ⋮ → 允许受限制的设置 手动放行后再试"
                 Restricted.UNAVAILABLE ->
                     "写入被系统丢弃：本机没有可用的「受限设置」开关，可能是厂商组件拦截，请到系统无障碍设置里手动确认一次"
                 else ->

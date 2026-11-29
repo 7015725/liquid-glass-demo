@@ -4,6 +4,7 @@ data class A11yRow(
     val component: String,
     val title: String,
     val subtitle: String,
+    val enabled: Boolean,
     val selected: Boolean,
     val stateText: String,
     val ok: Boolean,
@@ -49,6 +50,7 @@ object A11yRowModel {
                 if (!entry.enabled) append(" · 未启用")
             },
             selected = selected,
+            enabled = entry.enabled,
             stateText = text,
             ok = ok,
             isSelf = entry.isSelf,

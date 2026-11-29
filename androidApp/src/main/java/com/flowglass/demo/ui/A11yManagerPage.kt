@@ -25,10 +25,11 @@ import androidx.compose.ui.unit.sp
 import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
+import com.flowglass.demo.system.RootInfo
 import com.flowglass.demo.system.a11y.A11yKeepAliveSettings
 import com.flowglass.demo.system.a11y.A11yKsuModule
 import com.flowglass.demo.system.a11y.A11yKsuModuleRunner
-import com.flowglass.demo.system.a11y.A11ySelfService
+import com.flowglass.demo.system.a11y.A11yServiceEnabler
 import com.flowglass.demo.system.a11y.productionRunner
 import com.flowglass.demo.system.a11y.A11yRowModel
 import com.flowglass.demo.system.a11y.A11yServiceCatalog
@@ -58,6 +59,8 @@ internal fun A11yManagerPage() {
     var busy by remember { mutableStateOf(false) }
     var selfBusy by remember { mutableStateOf(false) }
     var selfNote by remember { mutableStateOf("") }
+    var rowBusy by remember { mutableStateOf("") }
+    var actionNote by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     // Derived from the class rather than a string constant: a rename must not leave the script
     // writing a component the framework never resolves.
@@ -70,6 +73,23 @@ internal fun A11yManagerPage() {
         val info = Root.check(request = false)
         if (!info.granted) return
         A11yKsuModule.refresh(productionRunner(info), A11yKeepAliveSettings.targets(ctx))
+    }
+
+    // Same sequence for the self button and every list row: the shared root shell may refuse
+    // `settings`, and a one-shot `su -c` (exactly what a terminal uses) often still writes.
+    suspend fun enableViaRoot(info: RootInfo, component: String): A11yServiceEnabler.Result {
+        val first = A11yServiceEnabler.enable(productionRunner(info), component)
+        if (first !is A11yServiceEnabler.Result.Failed) return first
+        return A11yServiceEnabler.enable(
+            A11yKsuModuleRunner { script ->
+                Root.runProcess(
+                    listOf(info.suPath, "-c", script),
+                    timeoutMs = 30_000,
+                    outputLimit = 8_000,
+                )
+            },
+            component,
+        )
     }
 
     LaunchedEffect(revision) {
@@ -160,22 +180,8 @@ internal fun A11yManagerPage() {
                                 selfNote = "未获得 Root 权限"
                                 return@launch
                             }
-                            var verdict = A11ySelfService.enable(productionRunner(info), selfComponent)
-                            if (verdict is A11ySelfService.Result.Failed) {
-                                // The shared root shell can refuse `settings`; a one-shot
-                                // `su -c` (exactly what a terminal uses) often still writes.
-                                verdict = A11ySelfService.enable(
-                                    A11yKsuModuleRunner { script ->
-                                        Root.runProcess(
-                                            listOf(info.suPath, "-c", script),
-                                            timeoutMs = 30_000,
-                                            outputLimit = 8_000,
-                                        )
-                                    },
-                                    selfComponent,
-                                )
-                            }
-                            selfNote = A11ySelfService.describe(verdict)
+                            val verdict = enableViaRoot(info, selfComponent)
+                            selfNote = A11yServiceEnabler.describe(verdict)
                             revision++
                         }.onFailure { selfNote = "失败：${it.javaClass.simpleName}" }
                         selfBusy = false
@@ -191,23 +197,45 @@ internal fun A11yManagerPage() {
             ListRow(Row1(Ic.Info, "没有找到无障碍服务", sub = "请先在系统设置里开启至少一个无障碍服务"), false)
         }
         rows.forEachIndexed { index, row ->
+            val shown = if (rowBusy == row.component) "正在启用…" else row.stateText
             ListRow(
                 Row1(
                     Ic.Accessibility,
                     row.title,
                     sub = row.subtitle,
-                    value = row.stateText,
+                    value = shown,
                     valueColor = if (row.ok) C.GoodText else C.Muted,
                     onClick = {
-                        // Toggle first: when the switch is still off, seeding the self target in
-                        // setEnabled() would cancel the tap for the self row (seed + toggle).
-                        A11yKeepAliveSettings.toggleTarget(ctx, row.component)
-                        if (!enabled) {
-                            enabled = true
-                            A11yKeepAliveSettings.setEnabled(ctx, true, seed = false)
+                        if (rowBusy.isEmpty()) {
+                            // Toggle first: when the switch is still off, seeding the self target in
+                            // setEnabled() would cancel the tap for the self row (seed + toggle).
+                            A11yKeepAliveSettings.toggleTarget(ctx, row.component)
+                            if (!enabled) {
+                                enabled = true
+                                A11yKeepAliveSettings.setEnabled(ctx, true, seed = false)
+                            }
+                            targets = A11yKeepAliveSettings.targets(ctx)
+                            scope.launch { runCatching { syncRootConfig() } }
+                            // 勾选一个还没开启的服务 = 立即用 Root 打开它：写入的就是系统设置
+                            // 里那个开关改的 enabled_accessibility_services。
+                            if (!row.enabled) {
+                                actionNote = ""
+                                rowBusy = row.component
+                                scope.launch {
+                                    runCatching {
+                                        val info = Root.check(request = true)
+                                        if (!info.granted) {
+                                            actionNote = "未获得 Root 权限，无法自动打开；请到系统无障碍设置里手动启用"
+                                        } else {
+                                            val verdict = enableViaRoot(info, row.component)
+                                            actionNote = A11yServiceEnabler.describe(verdict)
+                                            revision++
+                                        }
+                                    }.onFailure { actionNote = "打开失败：${it.javaClass.simpleName}" }
+                                    rowBusy = ""
+                                }
+                            }
                         }
-                        targets = A11yKeepAliveSettings.targets(ctx)
-                        scope.launch { runCatching { syncRootConfig() } }
                     },
                 ),
                 divider = index < rows.lastIndex,
@@ -215,9 +243,9 @@ internal fun A11yManagerPage() {
                 // ListRow hides `value` whenever a trailing slot is supplied, so the state text has
                 // to live in the slot; otherwise 已恢复/运行中/已断开 never render.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (row.stateText.isNotEmpty()) {
+                    if (shown.isNotEmpty()) {
                         T(
-                            row.stateText,
+                            shown,
                             13.sp,
                             color = if (row.ok) C.GoodText else C.Muted,
                             maxLines = 1,
@@ -229,6 +257,7 @@ internal fun A11yManagerPage() {
             }
         }
     }
+    if (actionNote.isNotEmpty()) NoteCard(k++, actionNote)
     GroupTitle("Root 模块（KernelSU / Magisk）", k++)
     GroupCard(k++) { bd ->
         ListRow(
@@ -300,8 +329,9 @@ internal fun A11yManagerPage() {
     }
     NoteCard(
         k,
-        "列表只读取系统已安装的无障碍服务。保活默认关闭；LSPosed 钩子只在你仍开启系统无障碍时恢复断开的绑定，" +
-            "不会新增你没启用的服务。安装 Root 模块后，service.sh 会在服务进程消失时按勾选列表重新启用；" +
+        "列表只读取系统已安装的无障碍服务。勾选尚未开启的服务会用 Root 立即打开它（需要 Root）；" +
+            "取消勾选只取消保活，不会关闭系统里已经开启的服务。保活默认关闭；LSPosed 钩子只在你仍开启系统无障碍时" +
+            "恢复断开的绑定，不会新增你没启用的服务。安装 Root 模块后，service.sh 会在服务进程消失时按勾选列表重新启用；" +
             "你手动关闭系统无障碍、从系统设置移除服务或强行停止对应应用后不会自动打开。",
     )
 }
