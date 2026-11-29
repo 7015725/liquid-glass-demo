@@ -129,24 +129,6 @@ internal object SystemHook {
 
     private fun bridge(): HookBridge = bridge ?: error("HookBridge not installed")
 
-    /**
-     * 迁移期适配：注册表仍是 HookCandidate，而桥已按 HookSpec 声明。只有 PWM 入口允许拦截。
-     * T4 把注册表改成 HookSpec 后这个方法会被删除。
-     */
-    private fun HookCandidate.asSpec(): HookSpec {
-        val intercept = source == HookEventSource.FIRST_ARGUMENT_KEY_EVENT
-        return HookSpec(
-            label = label,
-            className = className,
-            methodName = methodName,
-            source = source,
-            family = family,
-            kind = kind,
-            intent = if (intercept) HookIntent.INTERCEPT else HookIntent.OBSERVE,
-            interceptAllowed = intercept,
-        )
-    }
-
     private fun hookSystemContext(classLoader: ClassLoader) {
         val activityThread = bridge().findClass("android.app.ActivityThread", classLoader)
         bridge().hookAllMethods(
@@ -298,7 +280,7 @@ internal object SystemHook {
         )
     }
 
-    private fun clipboardHook(candidate: HookCandidate): ObserveCallback =
+    private fun clipboardHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { _, args, _ ->
             safe("clipboard event ${candidate.label}") {
                 if (!canEmit(SystemHookFamily.CLIPBOARD)) return@safe
@@ -328,7 +310,7 @@ internal object SystemHook {
     private fun hookKeyCandidates(classLoader: ClassLoader) {
         for (candidate in SystemHookCandidates.keys) {
             val hook = keyHook(candidate)
-            val spec = candidate.asSpec()
+            val spec = candidate
             val installed = try {
                 val clazz = bridge().findClass(candidate.className, classLoader)
                 // PWM 是唯一允许拦截的入口；回退的 IMS 只观察，否则桥会为它记一条拒绝日志。
@@ -358,7 +340,7 @@ internal object SystemHook {
         log("key events unavailable: no observation point installed")
     }
 
-    private fun keyHook(candidate: HookCandidate): InterceptCallback = object : InterceptCallback {
+    private fun keyHook(candidate: HookSpec): InterceptCallback = object : InterceptCallback {
         override fun after(thisObject: Any?, args: Array<Any?>, result: Any?) {
             safe("key event ${candidate.label}") { observeKey(candidate, args) }
         }
@@ -391,7 +373,7 @@ internal object SystemHook {
         }
     }
 
-    private fun observeKey(candidate: HookCandidate, args: Array<Any?>) {
+    private fun observeKey(candidate: HookSpec, args: Array<Any?>) {
         if (!canEmit(SystemHookFamily.KEYS)) return
         val index = when (candidate.source) {
             HookEventSource.FIRST_ARGUMENT_KEY_EVENT -> 0
@@ -479,8 +461,8 @@ internal object SystemHook {
      */
     private fun hookCandidates(
         classLoader: ClassLoader,
-        candidates: List<HookCandidate>,
-        hookFactory: (HookCandidate) -> ObserveCallback,
+        candidates: List<HookSpec>,
+        hookFactory: (HookSpec) -> ObserveCallback,
         family: SystemHookFamily?,
     ) {
         for (candidate in candidates) {
@@ -491,7 +473,7 @@ internal object SystemHook {
                 val count = bridge().hookAllMethods(
                     clazz,
                     candidate.methodName,
-                    candidate.asSpec(),
+                    candidate,
                     hookFactory(candidate),
                 )
                 if (count > 0) {
@@ -516,35 +498,35 @@ internal object SystemHook {
         log("hooks installed=${installedHooks()} active=${active.ifEmpty { "none" }}")
     }
 
-    private fun foregroundHook(candidate: HookCandidate): ObserveCallback =
+    private fun foregroundHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { thisObject, args, result ->
             safe("foreground event ${candidate.label}") {
                 observeForeground(candidate, thisObject, args, result)
             }
         }
 
-    private fun processHook(candidate: HookCandidate): ObserveCallback =
+    private fun processHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { thisObject, args, result ->
             safe("process event ${candidate.label}") {
                 observeProcess(candidate, thisObject, args, result)
             }
         }
 
-    private fun keyguardHook(candidate: HookCandidate): ObserveCallback =
+    private fun keyguardHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { thisObject, args, result ->
             safe("keyguard event ${candidate.label}") {
                 observeKeyguard(candidate, thisObject, args, result)
             }
         }
 
-    private fun mediaHook(candidate: HookCandidate): ObserveCallback =
+    private fun mediaHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { thisObject, args, result ->
             safe("media event ${candidate.label}") {
                 observeMedia(candidate, thisObject, args, result)
             }
         }
 
-    private fun foregroundServiceHook(candidate: HookCandidate): ObserveCallback =
+    private fun foregroundServiceHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { thisObject, args, result ->
             safe("foreground-service event ${candidate.label}") {
                 observeForegroundService(candidate, thisObject, args, result)
@@ -556,7 +538,7 @@ internal object SystemHook {
      * broadcast or call into ActivityManager here; only copy plain data into the bounded queue.
      */
     private fun observeForeground(
-        candidate: HookCandidate,
+        candidate: HookSpec,
         thisObject: Any?,
         arguments: Array<Any?>,
         result: Any?,
@@ -583,7 +565,7 @@ internal object SystemHook {
     }
 
     private fun observeProcess(
-        candidate: HookCandidate,
+        candidate: HookSpec,
         thisObject: Any?,
         arguments: Array<Any?>,
         result: Any?,
@@ -627,7 +609,7 @@ internal object SystemHook {
     }
 
     private fun observeKeyguard(
-        candidate: HookCandidate,
+        candidate: HookSpec,
         thisObject: Any?,
         arguments: Array<Any?>,
         result: Any?,
@@ -649,7 +631,7 @@ internal object SystemHook {
     }
 
     private fun observeMedia(
-        candidate: HookCandidate,
+        candidate: HookSpec,
         thisObject: Any?,
         arguments: Array<Any?>,
         result: Any?,
@@ -695,7 +677,7 @@ internal object SystemHook {
     }
 
     private fun observeForegroundService(
-        candidate: HookCandidate,
+        candidate: HookSpec,
         thisObject: Any?,
         arguments: Array<Any?>,
         result: Any?,
@@ -868,7 +850,7 @@ internal object SystemHook {
         return HookIdentityReader.of(packageName, userId)
     }
 
-    private fun logSkip(candidate: HookCandidate, reason: String) {
+    private fun logSkip(candidate: HookSpec, reason: String) {
         val key = "${candidate.label}:$reason"
         if (skipped.putIfAbsent(key, true) == null) {
             log("candidate ${candidate.label} skipped: $reason")
