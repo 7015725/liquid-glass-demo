@@ -1,0 +1,120 @@
+# LSPosed 钩子读写面（观察 / 改写边界）
+
+本文件说明系统侧方法钩子的读写边界：哪些钩子只观察、哪个钩子会改写，以及新增写钩子必须
+经过的闸门。只读事件族本身见 `lsposed-readonly-events.md`；用户态方法 Hook 见
+`method-hooks-core.md`。
+
+## 判定标准
+
+一个钩子是「只观察」，当且仅当回调体里没有做下面三件事：
+
+1. 改返回值 / 改异常（`setResult`、`setThrowable`、`BeforeHookDecision.swallow(value)`）；
+2. 跳过原方法（不调用 `chain.proceed()`、提前返回）；
+3. 替换系统对象 / 注入实例 / 改权限判定。
+
+两个常见误解必须避免：
+
+- **after ≠ 只读**：after 阶段同样能改返回值，所以「时机」不能当判据。
+- **before ≠ 改写**：before 里只读参数是允许且常见的（按键事件就是在 before 里读的）。
+
+判据只有「回调体里做了什么」。代码里用类型把这条规则固化：
+
+- `ObserveCallback` 只有 `after`，拿不到任何跳过能力；
+- `InterceptCallback` 继承观察能力，额外有 `before`；只有声明 `HookIntent.INTERCEPT` 且
+  注册表标了 `interceptAllowed = true` 的 spec 才能拿到这个入口。
+
+## 注册表清单
+
+唯一真源是 `SystemHookCandidates.allSpecs()`。安装期日志里的清单由
+`HookInventory.describe()` 生成，当前输出：
+
+```
+FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1)
+```
+
+| label | family | intent | 可拦截 |
+| --- | --- | --- | --- |
+| `atms.setResumedActivityUncheckLocked` | FOREGROUND | OBSERVE | 否 |
+| `atms.setLastResumedActivityUncheckLocked` | FOREGROUND | OBSERVE | 否 |
+| `task.setResumedActivity` | FOREGROUND | OBSERVE | 否 |
+| `taskFragment.setResumedActivity` | FOREGROUND | OBSERVE | 否 |
+| `activityRecord.setState` | FOREGROUND | OBSERVE | 否 |
+| `ams.startProcessLocked` | PROCESS | OBSERVE | 否 |
+| `processList.startProcessLocked` | PROCESS | OBSERVE | 否 |
+| `ams.cleanUpApplicationRecordLocked` | PROCESS | OBSERVE | 否 |
+| `ams.handleAppDiedLocked` | PROCESS | OBSERVE | 否 |
+| `ams.handleApplicationCrashInner` | CRASH | OBSERVE | 否 |
+| `anrHelper.appNotResponding` | CRASH | OBSERVE | 否 |
+| `keyguard.setKeyguardShown` | KEYGUARD | OBSERVE | 否 |
+| `media.onSessionPlaybackStateChanged` | MEDIA | OBSERVE | 否 |
+| `media.onSessionDied` | MEDIA | OBSERVE | 否 |
+| `services.setServiceForegroundInnerLocked` | FOREGROUND_SERVICE | OBSERVE | 否 |
+| `clipboard.setPrimaryClip` | CLIPBOARD | OBSERVE | 否 |
+| `pwm.interceptKeyBeforeQueueing` | KEYS | INTERCEPT | 是（唯一写面） |
+| `ims.interceptKeyBeforeDispatching` | KEYS | OBSERVE | 否 |
+
+注册表之外还有只读观察点（系统上下文 bootstrap、无障碍保活、用户态方法 Hook），它们用
+`observeOnlySpec(...)` 声明，`source = NONE`，不参与事件投递，也不允许拦截。
+
+## 唯一的写面
+
+只有 `pwm.interceptKeyBeforeQueueing` 会跳过原方法。三层闸门串联，缺一不可：
+
+1. `HookWritePolicy.allowsIntercept(spec)`：spec 必须声明 INTERCEPT、注册表必须
+   `interceptAllowed = true`，且全局 `observeOnly` 必须为 false。
+2. `KeyInterceptPolicy.shouldSwallow(code, action, mask)`：按键必须被订阅规则覆盖。
+3. 电源键硬排除：`KeyInterceptPolicy` 对电源键永远返回 false，无论规则如何配置。
+
+`observeOnly` 是给未来设置页预留的总开关，默认 false；当前没有 UI 入口。打开后所有拦截在
+安装期降级为观察，日志里会出现一行 `hook <label>: intercept refused`。
+
+### 失败语义（fail-open）
+
+- `before` 抛异常 → 按 `CONTINUE` 继续，原方法照常执行。
+- 注册表拒绝（intent 不是 INTERCEPT 或未 allowlist）→ 装成观察，不装 before。
+- 桥不支持跳过（classic Xposed）→ `LegacyHookBridge` 降级为观察并记一条
+  `hook <label>: classic bridge cannot skip`。
+- `after` 抛异常 → 只记日志，不影响目标方法。
+
+原则：规则出错只能「不生效」，不能吃掉按键或把异常带进 system_server。
+
+## 如何审计
+
+```bash
+cd ~/projects/lgd-battery-var
+./gradlew :androidApp:testDebugUnitTest --tests 'com.flowglass.demo.xposed.HookSurfaceAuditTest' --no-configuration-cache
+./gradlew :androidApp:testDebugUnitTest --tests 'com.flowglass.demo.xposed.*' --no-configuration-cache
+```
+
+`HookSurfaceAuditTest` 是边界测试，四条分别锁定：
+
+- 全仓库只有 `SystemHook.kt` 允许出现 `BeforeHookDecision.swallow(`；
+- `HookBridge` 不暴露改返回值 / 改参数的 API；
+- `xposed/method/**` 不出现 `InterceptCallback` / `BeforeHookDecision`；
+- `xposed/a11y/**` 不出现 `BeforeHookDecision`。
+
+配套的行为测试：`HookSpecTest`（声明校验）、`HookCallbackSplitTest`（能力分级）、
+`HookWritePolicyTest`（中央闸门）、`HookRegistryTest`（只有一条 INTERCEPT）、
+`HookInventoryTest`（清单计数）、`SystemHookInstallerTest`（安装顺序与计数）、
+`KeyEventExtractorTest`（按键字段读取与可拦截判定）。
+
+现场审计看安装日志：
+
+```bash
+adb logcat -d | grep "hook inventory"
+```
+
+期望包含 `KEYS(obs=1,int=1)` 与 `observeOnly=false`。每条候选还会打印
+`candidate <label>: ... hooks=<n>`，`n = 0` 表示该 ROM 没有对应方法，属于预期降级。
+
+## 明确禁止
+
+以下三类做法不进入本仓库，审计测试与评审都应拦下：
+
+1. 伪造系统服务返回值（例如让权限检查、包可见性、电量统计返回假数据）；
+2. 放宽系统权限判定或绕过系统签名校验；
+3. 消费非按键输入（触摸、手势、传感器等），或跳过按键以外的系统方法。
+
+用户态「方法 Hook」保持只读，不开放改参数 / 改返回值 / 跳过；无障碍保活钩子同样只读。
+新增任何写钩子都必须先改 `HookSurfaceAuditTest` 的白名单并在评审中说明理由——这份摩擦是
+有意保留的。
