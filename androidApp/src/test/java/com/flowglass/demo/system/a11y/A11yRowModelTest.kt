@@ -49,6 +49,17 @@ class A11yRowModelTest {
     }
 
     @Test
+    fun `enabled selected service without a reported status is not called disconnected`() {
+        val rows = A11yRowModel.build(
+            entries = listOf(entry("com.a/com.a.A", "com.a")),
+            targets = setOf("com.a/com.a.A"),
+            statuses = emptyMap(),
+        )
+        assertEquals("已启用", rows.single().stateText)
+        assertTrue(rows.single().ok)
+    }
+
+    @Test
     fun `disabled services explain that keep-alive waits`() {
         val rows = A11yRowModel.build(
             entries = listOf(entry("com.a/com.a.A", "com.a", enabled = false)),

@@ -2,6 +2,7 @@ package com.flowglass.demo.ui
 
 import android.content.ComponentName
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +30,7 @@ import com.flowglass.demo.system.RootInfo
 import com.flowglass.demo.system.a11y.A11yKeepAliveSettings
 import com.flowglass.demo.system.a11y.A11yKsuModule
 import com.flowglass.demo.system.a11y.A11yKsuModuleRunner
+import com.flowglass.demo.system.a11y.A11yRow
 import com.flowglass.demo.system.a11y.A11yServiceEnabler
 import com.flowglass.demo.system.a11y.productionRunner
 import com.flowglass.demo.system.a11y.A11yRowModel
@@ -112,6 +114,35 @@ internal fun A11yManagerPage() {
     }
 
     val rows = remember(entries, targets, statuses) { A11yRowModel.build(entries, targets, statuses) }
+    // Shared by the row and the mark itself: a tap must never be swallowed by another row's
+    // in-flight root request, and unchecking must not try to open the service again.
+    fun toggleRow(row: A11yRow) {
+        val selectedNow = A11yKeepAliveSettings.toggleTarget(ctx, row.component)
+        if (!enabled) {
+            enabled = true
+            A11yKeepAliveSettings.setEnabled(ctx, true, seed = false)
+        }
+        targets = A11yKeepAliveSettings.targets(ctx)
+        scope.launch { runCatching { syncRootConfig() } }
+        // 勾选一个还没开启的服务 = 立即用 Root 打开它；取消勾选不碰系统里的服务。
+        if (selectedNow && !row.enabled && rowBusy != row.component) {
+            actionNote = ""
+            rowBusy = row.component
+            scope.launch {
+                runCatching {
+                    val info = Root.check(request = true)
+                    if (!info.granted) {
+                        actionNote = "已加入保活列表；未获得 Root，暂时无法打开"
+                    } else {
+                        val verdict = enableViaRoot(info, row.component)
+                        actionNote = A11yServiceEnabler.describe(verdict)
+                        revision++
+                    }
+                }.onFailure { actionNote = "打开失败：${it.javaClass.simpleName}" }
+                rowBusy = ""
+            }
+        }
+    }
     var k = 0
     StatusCard(
         k++, Ic.Accessibility, "无障碍保活",
@@ -217,38 +248,7 @@ internal fun A11yManagerPage() {
                     sub = row.subtitle,
                     value = shown,
                     valueColor = if (row.ok) C.GoodText else C.Muted,
-                    onClick = {
-                        if (rowBusy.isEmpty()) {
-                            // Toggle first: when the switch is still off, seeding the self target in
-                            // setEnabled() would cancel the tap for the self row (seed + toggle).
-                            A11yKeepAliveSettings.toggleTarget(ctx, row.component)
-                            if (!enabled) {
-                                enabled = true
-                                A11yKeepAliveSettings.setEnabled(ctx, true, seed = false)
-                            }
-                            targets = A11yKeepAliveSettings.targets(ctx)
-                            scope.launch { runCatching { syncRootConfig() } }
-                            // 勾选一个还没开启的服务 = 立即用 Root 打开它：写入的就是系统设置
-                            // 里那个开关改的 enabled_accessibility_services。
-                            if (!row.enabled) {
-                                actionNote = ""
-                                rowBusy = row.component
-                                scope.launch {
-                                    runCatching {
-                                        val info = Root.check(request = true)
-                                        if (!info.granted) {
-                                            actionNote = "未获得 Root 权限，无法自动打开；请到系统无障碍设置里手动启用"
-                                        } else {
-                                            val verdict = enableViaRoot(info, row.component)
-                                            actionNote = A11yServiceEnabler.describe(verdict)
-                                            revision++
-                                        }
-                                    }.onFailure { actionNote = "打开失败：${it.javaClass.simpleName}" }
-                                    rowBusy = ""
-                                }
-                            }
-                        }
-                    },
+                    onClick = { toggleRow(row) },
                 ),
                 divider = index < rows.lastIndex,
             ) {
@@ -264,7 +264,7 @@ internal fun A11yManagerPage() {
                         )
                         Spacer(Modifier.width(10.dp))
                     }
-                    SelectionMark(row.selected)
+                    SelectionMark(row.selected) { toggleRow(row) }
                 }
             }
         }
@@ -350,10 +350,11 @@ internal fun A11yManagerPage() {
 
 /** Square tick used by the checkbox rows; the project has no Material3 dependency. */
 @Composable
-internal fun SelectionMark(selected: Boolean) {
+internal fun SelectionMark(selected: Boolean, onClick: (() -> Unit)? = null) {
     Box(
         Modifier.size(24.dp).clip(RoundedRectangle(8.dp))
-            .background(if (selected) C.Primary else C.Tonal),
+            .background(if (selected) C.Primary else C.Tonal)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) LineIcon(Ic.Check, C.OnPrimary, 16.dp)
