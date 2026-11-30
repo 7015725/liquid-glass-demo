@@ -158,7 +158,7 @@ class BootReceiver : BroadcastReceiver() {
         if (KeepAlive.isOn(context, KeepAlive.KEY_BOOT)) KeepAlive.ensure(context)
         // 无障碍保活勾选后不依赖「App 保活」开关：开机也拉起前台服务与巡查，尽量把勾选
         // 的服务在系统无障碍列表里重新打开；Root 模块则是没有进程时的兜底。
-        if (com.flowglass.demo.system.a11y.A11yKeepAliveSettings.isEnabled(context)) {
+        if (com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(context).isNotEmpty()) {
             KeepAlive.startService(context)
             com.flowglass.demo.system.a11y.A11yWatchdog.enforceOnceAsync(context)
         }

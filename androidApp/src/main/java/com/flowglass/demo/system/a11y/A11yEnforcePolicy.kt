@@ -2,13 +2,12 @@ package com.flowglass.demo.system.a11y
 
 /**
  * The whole "should the watchdog write this component back" decision, with no Android
- * dependency. The checked list is the source of truth: the system master switch is not consulted,
- * because turning off the only service also turns that switch off — and the user asked for checked
- * services to come back. Stopping is done by turning the keep-alive switch off in the app.
+ * dependency. The checked list is the only source of truth: there is no master-switch input at
+ * all, because the system switch turns itself off when the only service is unchecked, and turning
+ * it off must not silently stop the keep-alive.
  */
 internal object A11yEnforcePolicy {
     const val REASON_NOT_TARGET = "not_target"
-    const val REASON_DISABLED = "disabled"
     const val REASON_ENABLED = "enabled"
     const val REASON_NOT_INSTALLED = "not_installed"
     const val REASON_APP_STOPPED = "app_stopped"
@@ -20,7 +19,6 @@ internal object A11yEnforcePolicy {
 
     fun decide(
         isTarget: Boolean,
-        keepAliveEnabled: Boolean,
         componentEnabled: Boolean,
         installed: Boolean,
         appStopped: Boolean,
@@ -29,7 +27,6 @@ internal object A11yEnforcePolicy {
         throttleMs: Long = THROTTLE_MS,
     ): Decision = when {
         !isTarget -> Decision(false, REASON_NOT_TARGET)
-        !keepAliveEnabled -> Decision(false, REASON_DISABLED)
         componentEnabled -> Decision(false, REASON_ENABLED)
         !installed -> Decision(false, REASON_NOT_INSTALLED)
         appStopped -> Decision(false, REASON_APP_STOPPED)

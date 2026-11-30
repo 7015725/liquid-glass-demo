@@ -197,12 +197,14 @@ object A11yKeepAliveSettings {
     fun selfComponent(context: Context): String =
         ComponentName(context, com.flowglass.demo.system.FlowAccessibilityService::class.java).flattenToString()
 
-    /** Pushes the switch and the selection to system_server. Not rate limited: the hook dedupes. */
+    /** Pushes the checked list to system_server. Not rate limited: the hook dedupes. */
     fun broadcastConfig(context: Context) {
+        val targets = targets(context)
         val intent = Intent(A11yKeepAliveProtocol.ACTION_CONFIG)
             .setPackage("android")
-            .putExtra(A11yKeepAliveProtocol.EXTRA_ENABLED, isEnabled(context))
-            .putExtra(A11yKeepAliveProtocol.EXTRA_TARGETS, encodeTargets(targets(context)))
+            // The checked list is the only switch: an empty list means "nothing to keep alive".
+            .putExtra(A11yKeepAliveProtocol.EXTRA_ENABLED, targets.isNotEmpty())
+            .putExtra(A11yKeepAliveProtocol.EXTRA_TARGETS, encodeTargets(targets))
             .putExtra(A11yKeepAliveProtocol.EXTRA_APP_KNOWS_LOADED, isHookLoaded(context))
         runCatching { context.applicationContext.sendBroadcast(intent) }
     }

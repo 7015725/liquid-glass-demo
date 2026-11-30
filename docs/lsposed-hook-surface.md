@@ -80,12 +80,12 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 
 三道限制：
 
-1. 仅在保活总开关开启且勾选列表非空时运行；
+1. 仅在勾选列表非空时运行（关闭应用里的保活总开关会清空列表）；
 2. force-stop 的包不碰，未安装的包跳过；
 3. 每个组件 60 秒最多写一次，避免被 ROM 反复丢弃时变成写循环。
 
 系统无障碍总开关不作为停止信号：关闭唯一的服务会连带把它置 0，而勾选列表才是用户意图。
-要停止请在应用里关闭保活开关。
+要停止请在应用里关闭保活开关，它会取消全部勾选。
 
 `HookSurfaceAuditTest.settingsWritesAreLimitedToTheAccessibilityWriteBack` 把
 `Settings.Secure.putString` 限定在 `A11yDirectWriter.kt`（应用内路径）与

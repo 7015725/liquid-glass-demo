@@ -41,7 +41,7 @@ class FlowApp : Application() {
         TriggerService.ensureStarted(this)
         // The accessibility watchdog follows the process, not a particular service: whenever
         // Flowglass is alive and the user enabled keep-alive, checked services are re-added.
-        if (com.flowglass.demo.system.a11y.A11yKeepAliveSettings.isEnabled(this)) {
+        if (com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(this).isNotEmpty()) {
             com.flowglass.demo.system.a11y.A11yWatchdog.start(this)
             // system_server loses the hook config across its own restart; re-send it as soon as
             // the app comes up so the zero-delay write-back has the checked list again.

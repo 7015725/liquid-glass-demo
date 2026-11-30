@@ -57,8 +57,6 @@ internal object A11yWatchdog {
 
     /** Returns how many components were written back. Also records per-row status for the page. */
     suspend fun enforceOnce(context: Context): Int {
-        val keepAlive = A11yKeepAliveSettings.isEnabled(context)
-        if (!keepAlive) return 0
         val targets = A11yKeepAliveSettings.targets(context)
         if (targets.isEmpty()) return 0
         // Nothing to write with: do not paint every row as failed while the user has neither the
@@ -75,7 +73,6 @@ internal object A11yWatchdog {
             val now = System.currentTimeMillis()
             val decision = A11yEnforcePolicy.decide(
                 isTarget = true,
-                keepAliveEnabled = keepAlive,
                 componentEnabled = false,
                 installed = info != null,
                 appStopped = info?.let { (it.flags and ApplicationInfo.FLAG_STOPPED) != 0 } ?: false,

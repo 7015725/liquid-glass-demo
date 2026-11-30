@@ -9,7 +9,6 @@ class A11yEnforcePolicyTest {
 
     private fun decide(
         isTarget: Boolean = true,
-        keepAlive: Boolean = true,
         enabled: Boolean = false,
         installed: Boolean = true,
         stopped: Boolean = false,
@@ -17,7 +16,6 @@ class A11yEnforcePolicyTest {
         now: Long = 120_000L,
     ) = A11yEnforcePolicy.decide(
         isTarget = isTarget,
-        keepAliveEnabled = keepAlive,
         componentEnabled = enabled,
         installed = installed,
         appStopped = stopped,
@@ -33,11 +31,10 @@ class A11yEnforcePolicyTest {
     }
 
     @Test
-    fun `user intent wins over the watchdog`() {
+    fun `the checked list is the only switch`() {
         assertFalse(decide(isTarget = false).enable)
-        assertFalse(decide(keepAlive = false).enable)
-        // Turning off the only service also zeroes the system master switch; the checked list is
-        // still the source of truth, so there is deliberately no master-switch input here.
+        // There is deliberately no keep-alive or master-switch input: an empty target list is
+        // represented by not calling this at all.
     }
 
     @Test

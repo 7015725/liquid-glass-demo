@@ -244,7 +244,6 @@ internal object A11yKeepAliveHook {
             val now = SystemClock.elapsedRealtime()
             val decision = A11yEnforcePolicy.decide(
                 isTarget = true,
-                keepAliveEnabled = enabled,
                 componentEnabled = false,
                 installed = true,
                 appStopped = (info.flags and ApplicationInfo.FLAG_STOPPED) != 0,
@@ -290,7 +289,8 @@ internal object A11yKeepAliveHook {
             }.getOrDefault(true)
             return A11yKeepAlivePolicy.decide(
                 isTarget = component in targets,
-                keepAliveEnabled = enabled,
+                // The checked list is the only switch; membership above already covers it.
+                keepAliveEnabled = targets.isNotEmpty(),
                 a11yMasterEnabled = master,
                 componentEnabled = stillEnabled,
                 appStopped = stopped,
