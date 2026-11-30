@@ -364,18 +364,17 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     state.updateItemOutputs(cmd.id, outputSection, outputItem.id, outputs)
                     state.outputItemId = null
                 },
-                validateName = { name ->
-                    VariableCatalog.validateName(
-                        state, name, cmd.id, com.flowglass.engine.VariableScope.OUTPUT,
-                        ignoreOwner = cmd.id,
-                        ignoreItem = outputItem.id,
-                    )
-                },
+                validateName = { name -> state.validateOutputName(cmd.id, outputItem.id, name) },
             )
         }
     }
     }
 }
+
+private fun AppState.validateOutputName(cmdId: Long, itemId: Long, name: String): String? =
+    VariableCatalog.validateName(
+        this, name, ownerId = cmdId, scope = com.flowglass.engine.VariableScope.OUTPUT, ignoreItem = itemId,
+    )
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -398,12 +397,7 @@ private fun BlockPage(
                 state.updateBlockOutputs(cmd.id, block.id, outputs)
                 outputPage = false
             },
-            validateName = { name ->
-                VariableCatalog.validateName(
-                    state, name, cmd.id, com.flowglass.engine.VariableScope.OUTPUT,
-                    ignoreItem = block.id,
-                )
-            },
+            validateName = { name -> state.validateOutputName(cmd.id, block.id, name) },
         )
         return
     }

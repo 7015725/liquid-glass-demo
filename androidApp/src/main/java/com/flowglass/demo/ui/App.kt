@@ -83,6 +83,19 @@ private val Dests = listOf(
 )
 
 @Composable
+internal fun TopBarSearchAction(state: AppState, tab: Int, setTab: (Int) -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(Capsule())
+            .semantics { contentDescription = "搜索" }
+            .pressable {
+                if (tab != 1 && tab != 2) setTab(1)
+                state.query = ""
+            },
+        contentAlignment = Alignment.Center
+    ) { LineIcon(Ic.Search, C.OnSurface, 22.dp) }
+}
+
+@Composable
 fun FlowGlassApp() {
     val localContext = LocalContext.current
     val appContext = localContext.applicationContext
@@ -258,15 +271,7 @@ fun FlowGlassApp() {
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = statusTop + 8.dp, end = 16.dp),
                 surfaceColor = C.Glass
             ) {
-                Box(
-                    Modifier.size(40.dp).clip(Capsule())
-                        .semantics { role = Role.Button; contentDescription = "搜索"; onClick { setTab(1); state.query = ""; true } }
-                        .pressable {
-                            if (tab != 1 && tab != 2) setTab(1)
-                            state.query = ""
-                        },
-                    contentAlignment = Alignment.Center
-                ) { LineIcon(Ic.Search, C.OnSurface, 22.dp) }
+                TopBarSearchAction(state, tab, ::setTab)
                 Box(Modifier.width(1.dp).height(18.dp).background(C.Divider))
                 Box(
                     Modifier.size(40.dp).clip(Capsule())

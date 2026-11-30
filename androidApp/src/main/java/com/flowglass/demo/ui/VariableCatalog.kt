@@ -39,7 +39,7 @@ object VariableCatalog {
         } else null
         addAll(builtins(state))
         addAll(
-            outputs(state, cmdId).filter { option ->
+            outputs(state, cmdId).distinctBy { it.name to it.ownerId }.filter { option ->
                 available == null || (option.ownerItemId != null && option.ownerItemId in available)
             },
         )
@@ -61,7 +61,10 @@ object VariableCatalog {
         addAll(globals(state))
     }.distinctBy { it.name to it.scope to it.ownerId }
 
-    fun forManager(state: AppState): List<VariableOption> = buildList {
+    fun forManager(state: AppState): List<VariableOption> =
+        managerEntries(state).distinctBy { it.name to it.scope to it.ownerId }
+
+    private fun managerEntries(state: AppState): List<VariableOption> = buildList {
         addAll(builtins(state))
         addAll(outputs(state, null))
         addAll(methodExtractionOptions(state))
@@ -83,7 +86,7 @@ object VariableCatalog {
             }
         }
         addAll(globals(state))
-    }.distinctBy { it.name to it.scope to it.ownerId }
+    }
 
     fun validateName(
         state: AppState,
@@ -100,12 +103,13 @@ object VariableCatalog {
             return "名字已被占用：$name 是应用方法调用提供的输出变量"
         }
         val sameRuleOnly = scope == VariableScope.OUTPUT
-        val clash = forManager(state).firstOrNull {
+        // Validate all producers before the display catalog de-duplicates their names.
+        val clash = managerEntries(state).firstOrNull {
             it.name == name && it.scope != VariableScope.BUILTIN &&
                 // Output names are unique per rule, not across the whole app.
-                (it.scope != VariableScope.OUTPUT || !sameRuleOnly || it.ownerId == ignoreOwner) &&
-                !(ignoreItem != null && it.scope == scope && it.ownerItemId == ignoreItem) &&
-                !(it.name == ignoreName && it.scope == scope && it.ownerId == ignoreOwner)
+                (it.scope != VariableScope.OUTPUT || !sameRuleOnly || it.ownerId == ownerId) &&
+                !(ignoreItem != null && it.scope == scope && it.ownerId == ownerId && it.ownerItemId == ignoreItem) &&
+                !(!sameRuleOnly && it.name == ignoreName && it.scope == scope && it.ownerId == ignoreOwner)
         }
         return if (clash != null) "名字已被占用：$name" else null
     }
@@ -173,7 +177,7 @@ object VariableCatalog {
             }
             walk(command.triggers + command.conditions + command.actions)
         }
-    }.distinctBy { it.name to it.ownerId }
+    }
 
     private fun builtins(state: AppState): List<VariableOption> =
         BuiltInVariables.all.map { spec ->

@@ -70,7 +70,7 @@ internal fun CommandItem.permissionKey(): String? {
 
 /** Every permission the rule needs and the app does not hold right now. */
 internal fun Cmd.missingPermissions(ctx: Context): List<PermItem> =
-    (triggers + conditions + actions)
+    (triggers + conditions + actions).allItems()
         .mapNotNull { it.permissionKey() }
         .distinct()
         .mapNotNull { key -> Perms.all.firstOrNull { it.key == key }?.takeIf { !it.check(ctx) } }
