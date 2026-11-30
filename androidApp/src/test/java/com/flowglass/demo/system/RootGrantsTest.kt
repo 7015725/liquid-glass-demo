@@ -19,6 +19,15 @@ class RootGrantsTest {
         assertTrue(specs.any { it.key == "usage" })
         assertTrue(specs.any { it.key == "alarm" })
         assertTrue(specs.any { it.key == "overlay" })
+        // 巡查直接写入需要它；权限没有设置页，由 spec 自己的 check 判定。
+        assertTrue(
+            specs.any {
+                it.key == "secure_settings" &&
+                    it.commands == listOf(
+                        "pm grant 'com.flowglass.demo' android.permission.WRITE_SECURE_SETTINGS",
+                    )
+            },
+        )
         specs.flatMap { it.commands }.forEach { command ->
             assertTrue(command, command.contains("com.flowglass.demo") || command.contains("FlowAccessibility"))
             assertTrue(
@@ -31,10 +40,25 @@ class RootGrantsTest {
     }
 
     @Test fun accessibilityCommandAppendsWithoutDroppingExistingServices() {
-        val command = specs.first { it.key == "a11y" }.commands.single()
+        val commands = specs.first { it.key == "a11y" }.commands
+        val command = commands.first { it.startsWith("cur=") }
         assertTrue(command.contains("case \":\$cur:\""))
         assertTrue(command.contains("enabled_accessibility_services"))
         assertTrue(command.contains("FlowAccessibilityService"))
+    }
+
+    @Test fun restrictedSettingsAreUnlockedBeforeWritingOnAndroid13Plus() {
+        val commands = specs.first { it.key == "a11y" }.commands
+        assertEquals(2, commands.size)
+        // A denied appop makes the framework drop the component we just wrote, so it goes first.
+        assertEquals(
+            "appops set 'com.flowglass.demo' ACCESS_RESTRICTED_SETTINGS allow || true",
+            commands.first(),
+        )
+        assertTrue(commands.last().startsWith("cur="))
+
+        val old = RootGrants.specs("com.flowglass.demo", "com.flowglass.demo/.A", "com.flowglass.demo/.B", 32)
+        assertTrue(old.first { it.key == "a11y" }.commands.none { it.contains("ACCESS_RESTRICTED_SETTINGS") })
     }
 
     @Test fun everySpecHasAUniqueKeyAndANonEmptyCommandList() {

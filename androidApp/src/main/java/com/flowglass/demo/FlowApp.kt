@@ -39,6 +39,14 @@ class FlowApp : Application() {
         // A reboot, an alarm or a plain launch all end here; the service itself decides whether
         // the engine switch and the enabled-rule set still justify listening.
         TriggerService.ensureStarted(this)
+        // The accessibility watchdog follows the process, not a particular service: whenever
+        // Flowglass is alive and the user enabled keep-alive, checked services are re-added.
+        if (com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(this).isNotEmpty()) {
+            com.flowglass.demo.system.a11y.A11yWatchdog.start(this)
+            // system_server loses the hook config across its own restart; re-send it as soon as
+            // the app comes up so the zero-delay write-back has the checked list again.
+            com.flowglass.demo.system.a11y.A11yKeepAliveSettings.broadcastConfig(this)
+        }
         // A leftover run marker means the last Java Code action took the process down.
         if (JavaCodeCrashMarker.consumeCrash(this)) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {

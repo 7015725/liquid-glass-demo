@@ -1,6 +1,6 @@
 # LSPosed 钩子读写面（观察 / 改写边界）
 
-本文件说明系统侧方法钩子的读写边界：哪些钩子只观察、哪个钩子会改写，以及新增写钩子必须
+本文件说明系统侧方法钩子的读写边界：哪些钩子只观察、哪些钩子会改写，以及每一处写入必须
 经过的闸门。只读事件族本身见 `lsposed-readonly-events.md`；用户态方法 Hook 见
 `method-hooks-core.md`。
 
@@ -50,13 +50,16 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 | `media.onSessionDied` | MEDIA | OBSERVE | 否 |
 | `services.setServiceForegroundInnerLocked` | FOREGROUND_SERVICE | OBSERVE | 否 |
 | `clipboard.setPrimaryClip` | CLIPBOARD | OBSERVE | 否 |
-| `pwm.interceptKeyBeforeQueueing` | KEYS | INTERCEPT | 是（唯一写面） |
+| `pwm.interceptKeyBeforeQueueing` | KEYS | INTERCEPT | 是（唯一方法级写面） |
 | `ims.interceptKeyBeforeDispatching` | KEYS | OBSERVE | 否 |
 
-注册表之外还有只读观察点（系统上下文 bootstrap、无障碍保活、用户态方法 Hook），它们用
-`observeOnlySpec(...)` 声明，`source = NONE`，不参与事件投递，也不允许拦截。
+注册表之外还有只读观察点（系统上下文 bootstrap、用户态方法 Hook），以及无障碍保活的连接
+重绑与设置写回。前者用 `observeOnlySpec(...)` 声明，`source = NONE`，不参与事件投递，也不
+允许拦截；后者不跳过任何方法，只调用框架自己的 `bindLocked()` 与写 `Settings.Secure`（见下节）。
 
-## 唯一的写面
+## 写面
+
+### 1. 方法级写面（唯一）
 
 只有 `pwm.interceptKeyBeforeQueueing` 会跳过原方法。三层闸门串联，缺一不可：
 
@@ -67,6 +70,27 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 
 `observeOnly` 是给未来设置页预留的总开关，默认 false；当前没有 UI 入口。打开后所有拦截在
 安装期降级为观察，日志里会出现一行 `hook <label>: intercept refused`。
+
+### 2. 状态写面：无障碍设置回写
+
+`A11yKeepAliveHook` 观察连接解绑（`unbindLocked`）与 `AccessibilityManagerService` 的设置
+观察者 `onChange`，在变化落定 1.5 秒后核对勾选列表；发现勾选组件不在
+`enabled_accessibility_services` 里就写回（同时确保总开关为 1）。它只改这一条 secure 设置，
+不跳过、不改写任何方法返回值。
+
+三道限制：
+
+1. 仅在勾选列表非空时运行（关闭应用里的保活总开关会清空列表）；
+2. force-stop 的包不碰，未安装的包跳过；
+3. 每个组件 60 秒最多写一次，避免被 ROM 反复丢弃时变成写循环。
+
+系统无障碍总开关不作为停止信号：关闭唯一的服务会连带把它置 0，而勾选列表才是用户意图。
+要停止请在应用里关闭保活开关，它会取消全部勾选。
+
+`HookSurfaceAuditTest.settingsWritesAreLimitedToTheAccessibilityWriteBack` 把
+`Settings.Secure.putString` 限定在 `A11yDirectWriter.kt`（应用内路径）与
+`A11yKeepAliveHook.kt`（system_server 路径）两个文件。ECM 等厂商策略仍可能在读到列表后丢弃
+组件，此时回写不会生效，只能依赖「受限设置」放行或手动勾选。
 
 ### 失败语义（fail-open）
 
@@ -86,12 +110,13 @@ cd ~/projects/lgd-battery-var
 ./gradlew :androidApp:testDebugUnitTest --tests 'com.flowglass.demo.xposed.*' --no-configuration-cache
 ```
 
-`HookSurfaceAuditTest` 是边界测试，四条分别锁定：
+`HookSurfaceAuditTest` 是边界测试，五条分别锁定：
 
 - 全仓库只有 `SystemHook.kt` 允许出现 `BeforeHookDecision.swallow(`；
 - `HookBridge` 不暴露改返回值 / 改参数的 API；
 - `xposed/method/**` 不出现 `InterceptCallback` / `BeforeHookDecision`；
-- `xposed/a11y/**` 不出现 `BeforeHookDecision`。
+- `xposed/a11y/**` 不出现 `BeforeHookDecision`；
+- `Settings.Secure.putString` 只出现在应用内写入器与无障碍回写钩子两个文件。
 
 配套的行为测试：`HookSpecTest`（声明校验）、`HookCallbackSplitTest`（能力分级）、
 `HookWritePolicyTest`（中央闸门）、`HookRegistryTest`（只有一条 INTERCEPT）、
@@ -115,6 +140,6 @@ adb logcat -d | grep "hook inventory"
 2. 放宽系统权限判定或绕过系统签名校验；
 3. 消费非按键输入（触摸、手势、传感器等），或跳过按键以外的系统方法。
 
-用户态「方法 Hook」保持只读，不开放改参数 / 改返回值 / 跳过；无障碍保活钩子同样只读。
-新增任何写钩子都必须先改 `HookSurfaceAuditTest` 的白名单并在评审中说明理由——这份摩擦是
-有意保留的。
+用户态「方法 Hook」保持只读，不开放改参数 / 改返回值 / 跳过；无障碍保活只做连接重绑与
+`enabled_accessibility_services` 回写，同样不碰方法返回值。新增任何写钩子都必须先改
+`HookSurfaceAuditTest` 的白名单并在评审中说明理由——这份摩擦是有意保留的。

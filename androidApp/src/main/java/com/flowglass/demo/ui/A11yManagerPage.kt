@@ -1,6 +1,8 @@
 package com.flowglass.demo.ui
 
+import android.content.ComponentName
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,11 +24,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flowglass.demo.liquid.LiquidToggle
+import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
+import com.flowglass.demo.system.RootInfo
 import com.flowglass.demo.system.a11y.A11yKeepAliveSettings
 import com.flowglass.demo.system.a11y.A11yKsuModule
 import com.flowglass.demo.system.a11y.A11yKsuModuleRunner
-import com.flowglass.demo.system.a11y.A11ySelfService
+import com.flowglass.demo.system.a11y.A11yRow
+import com.flowglass.demo.system.a11y.A11yServiceEnabler
 import com.flowglass.demo.system.a11y.productionRunner
 import com.flowglass.demo.system.a11y.A11yRowModel
 import com.flowglass.demo.system.a11y.A11yServiceCatalog
@@ -56,13 +61,38 @@ internal fun A11yManagerPage() {
     var busy by remember { mutableStateOf(false) }
     var selfBusy by remember { mutableStateOf(false) }
     var selfNote by remember { mutableStateOf("") }
+    var rowBusy by remember { mutableStateOf("") }
+    var actionNote by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    // Derived from the class rather than a string constant: a rename must not leave the script
+    // writing a component the framework never resolves.
+    val selfComponent = remember(ctx) {
+        ComponentName(ctx, FlowAccessibilityService::class.java).flattenToString()
+    }
 
     suspend fun syncRootConfig() {
         if (!ksu) return
         val info = Root.check(request = false)
         if (!info.granted) return
+        // The conf file is the module's whole input; an empty list means keep-alive is off.
         A11yKsuModule.refresh(productionRunner(info), A11yKeepAliveSettings.targets(ctx))
+    }
+
+    // Same sequence for the self button and every list row: the shared root shell may refuse
+    // `settings`, and a one-shot `su -c` (exactly what a terminal uses) often still writes.
+    suspend fun enableViaRoot(info: RootInfo, component: String): A11yServiceEnabler.Result {
+        val first = A11yServiceEnabler.enable(productionRunner(info), component)
+        if (first !is A11yServiceEnabler.Result.Failed) return first
+        return A11yServiceEnabler.enable(
+            A11yKsuModuleRunner { script ->
+                Root.runProcess(
+                    listOf(info.suPath, "-c", script),
+                    timeoutMs = 30_000,
+                    outputLimit = 8_000,
+                )
+            },
+            component,
+        )
     }
 
     LaunchedEffect(revision) {
@@ -84,6 +114,35 @@ internal fun A11yManagerPage() {
     }
 
     val rows = remember(entries, targets, statuses) { A11yRowModel.build(entries, targets, statuses) }
+    // Shared by the row and the mark itself: a tap must never be swallowed by another row's
+    // in-flight root request, and unchecking must not try to open the service again.
+    fun toggleRow(row: A11yRow) {
+        val selectedNow = A11yKeepAliveSettings.toggleTarget(ctx, row.component)
+        if (!enabled) {
+            enabled = true
+            A11yKeepAliveSettings.setEnabled(ctx, true, seed = false)
+        }
+        targets = A11yKeepAliveSettings.targets(ctx)
+        scope.launch { runCatching { syncRootConfig() } }
+        // 勾选一个还没开启的服务 = 立即用 Root 打开它；取消勾选不碰系统里的服务。
+        if (selectedNow && !row.enabled && rowBusy != row.component) {
+            actionNote = ""
+            rowBusy = row.component
+            scope.launch {
+                runCatching {
+                    val info = Root.check(request = true)
+                    if (!info.granted) {
+                        actionNote = "已加入保活列表；未获得 Root，暂时无法打开"
+                    } else {
+                        val verdict = enableViaRoot(info, row.component)
+                        actionNote = A11yServiceEnabler.describe(verdict)
+                        revision++
+                    }
+                }.onFailure { actionNote = "打开失败：${it.javaClass.simpleName}" }
+                rowBusy = ""
+            }
+        }
+    }
     var k = 0
     StatusCard(
         k++, Ic.Accessibility, "无障碍保活",
@@ -98,6 +157,7 @@ internal fun A11yManagerPage() {
                     "钩子已加载 · ${A11yKeepAliveSettings.hookCount(ctx).coerceAtLeast(0)} 个检测点"
                 else -> "钩子未加载"
             },
+            "应用内巡查：每 10 秒检查一次勾选的服务（需 Root 或「修改安全设置」）",
         ),
         action = {
             PrimaryButton("刷新列表", Ic.Refresh, { revision++ }, Modifier.fillMaxWidth())
@@ -110,14 +170,24 @@ internal fun A11yManagerPage() {
                 Ic.Shield,
                 "启用无障碍保活",
                 if (enabled) "已开启" else "默认关闭",
-                sub = "只在你仍开启系统无障碍时恢复断开的绑定",
+                sub = "列表勾选即保活；关闭会取消全部勾选，但不会关闭系统里已开启的服务",
             ),
             true,
         ) {
             LiquidToggle({ enabled }, { on ->
                 enabled = on
-                A11yKeepAliveSettings.setEnabled(ctx, on)
+                // The checked list is the switch: turning off clears every check; turning on never
+                // invents a selection.
+                if (!on) A11yKeepAliveSettings.setTargets(ctx, emptySet())
+                A11yKeepAliveSettings.setEnabled(ctx, on, seed = false)
                 targets = A11yKeepAliveSettings.targets(ctx)
+                if (on) {
+                    com.flowglass.demo.system.a11y.A11yWatchdog.start(ctx)
+                    com.flowglass.demo.system.a11y.A11yWatchdog.enforceOnceAsync(ctx)
+                } else {
+                    com.flowglass.demo.system.a11y.A11yWatchdog.stop()
+                }
+                A11yKeepAliveSettings.broadcastConfig(ctx)
                 scope.launch { runCatching { syncRootConfig() } }
             }, bd)
         }
@@ -132,7 +202,7 @@ internal fun A11yManagerPage() {
                 Row1(
                     Ic.Accessibility,
                     "流光自动化的无障碍服务未开启",
-                    sub = selfNote.ifEmpty { "侧载安装被系统限制，可用 Root 直接写入系统设置" },
+                    sub = selfNote.ifEmpty { "侧载安装被系统限制；Root 会先放行「受限设置」，再写入系统启用的无障碍列表" },
                     value = if (selfBusy) "处理中…" else "未开启",
                     valueColor = C.Muted,
                 ),
@@ -153,31 +223,8 @@ internal fun A11yManagerPage() {
                                 selfNote = "未获得 Root 权限"
                                 return@launch
                             }
-                            var verdict = A11ySelfService.enable(productionRunner(info))
-                            if (verdict is A11ySelfService.Result.Failed) {
-                                // The shared root shell can refuse `settings`; a one-shot
-                                // `su -c` (exactly what a terminal uses) often still writes.
-                                verdict = A11ySelfService.enable(
-                                    A11yKsuModuleRunner { script ->
-                                        Root.runProcess(
-                                            listOf(info.suPath, "-c", script),
-                                            timeoutMs = 30_000,
-                                            outputLimit = 8_000,
-                                        )
-                                    },
-                                )
-                            }
-                            selfNote = when (verdict) {
-                                A11ySelfService.Result.Enabled -> "已启用，回列表可勾选保活"
-                                A11ySelfService.Result.Already -> "系统里已经是启用状态"
-                                is A11ySelfService.Result.Failed -> when {
-                                    // Observed on ColorOS: the write lands but ECM drops the
-                                    // component, so the value reads back unchanged.
-                                    verdict.detail.startsWith("verify_failed") ->
-                                        "系统拒绝了这次写入（受限制的设置）：请到 应用信息 → 右上角 ⋮ → 允许受限制的设置，授权后再到系统无障碍里打开"
-                                    else -> "失败：${verdict.detail}"
-                                }
-                            }
+                            val verdict = enableViaRoot(info, selfComponent)
+                            selfNote = A11yServiceEnabler.describe(verdict)
                             revision++
                         }.onFailure { selfNote = "失败：${it.javaClass.simpleName}" }
                         selfBusy = false
@@ -193,44 +240,36 @@ internal fun A11yManagerPage() {
             ListRow(Row1(Ic.Info, "没有找到无障碍服务", sub = "请先在系统设置里开启至少一个无障碍服务"), false)
         }
         rows.forEachIndexed { index, row ->
+            val shown = if (rowBusy == row.component) "正在启用…" else row.stateText
             ListRow(
                 Row1(
                     Ic.Accessibility,
                     row.title,
                     sub = row.subtitle,
-                    value = row.stateText,
+                    value = shown,
                     valueColor = if (row.ok) C.GoodText else C.Muted,
-                    onClick = {
-                        // Toggle first: when the switch is still off, seeding the self target in
-                        // setEnabled() would cancel the tap for the self row (seed + toggle).
-                        A11yKeepAliveSettings.toggleTarget(ctx, row.component)
-                        if (!enabled) {
-                            enabled = true
-                            A11yKeepAliveSettings.setEnabled(ctx, true, seed = false)
-                        }
-                        targets = A11yKeepAliveSettings.targets(ctx)
-                        scope.launch { runCatching { syncRootConfig() } }
-                    },
+                    onClick = { toggleRow(row) },
                 ),
                 divider = index < rows.lastIndex,
             ) {
                 // ListRow hides `value` whenever a trailing slot is supplied, so the state text has
                 // to live in the slot; otherwise 已恢复/运行中/已断开 never render.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (row.stateText.isNotEmpty()) {
+                    if (shown.isNotEmpty()) {
                         T(
-                            row.stateText,
+                            shown,
                             13.sp,
                             color = if (row.ok) C.GoodText else C.Muted,
                             maxLines = 1,
                         )
                         Spacer(Modifier.width(10.dp))
                     }
-                    SelectionMark(row.selected)
+                    SelectionMark(row.selected) { toggleRow(row) }
                 }
             }
         }
     }
+    if (actionNote.isNotEmpty()) NoteCard(k++, actionNote)
     GroupTitle("Root 模块（KernelSU / Magisk）", k++)
     GroupCard(k++) { bd ->
         ListRow(
@@ -302,18 +341,20 @@ internal fun A11yManagerPage() {
     }
     NoteCard(
         k,
-        "列表只读取系统已安装的无障碍服务。保活默认关闭；LSPosed 钩子只在你仍开启系统无障碍时恢复断开的绑定，" +
-            "不会新增你没启用的服务。安装 Root 模块后，service.sh 会在服务进程消失时按勾选列表重新启用；" +
-            "你手动关闭系统无障碍、从系统设置移除服务或强行停止对应应用后不会自动打开。",
+        "列表只读取系统已安装的无障碍服务。勾选尚未开启的服务会用 Root 立即打开它；取消勾选只取消保活，" +
+            "不会关闭系统里已经开启的服务。以列表勾选为准：应用内巡查每 10 秒、Root 模块开机及每 10 秒、" +
+            "LSPosed 在服务被关闭时立即检查，勾选的服务被关闭会重新打开（包括系统无障碍总开关被连带关掉的情况）；" +
+            "关闭上面的保活开关会取消全部勾选。应用被强行停止或卸载后无法恢复。",
     )
 }
 
 /** Square tick used by the checkbox rows; the project has no Material3 dependency. */
 @Composable
-internal fun SelectionMark(selected: Boolean) {
+internal fun SelectionMark(selected: Boolean, onClick: (() -> Unit)? = null) {
     Box(
         Modifier.size(24.dp).clip(RoundedRectangle(8.dp))
-            .background(if (selected) C.Primary else C.Tonal),
+            .background(if (selected) C.Primary else C.Tonal)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) LineIcon(Ic.Check, C.OnPrimary, 16.dp)

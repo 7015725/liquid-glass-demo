@@ -3,4 +3,4 @@ name=流光无障碍保活
 version=v1
 versionCode=1
 author=Flowglass
-description=在无障碍服务进程消失后，按 /data/adb/flowglass/a11y_keepalive.conf 逐项重新启用。仅对用户勾选的服务生效。
+description=开机即把 /data/adb/flowglass/a11y_keepalive.conf 里勾选的无障碍服务打开；运行中被关闭或移出系统列表时 10 秒内自动加回（系统总开关关闭时不动）。
