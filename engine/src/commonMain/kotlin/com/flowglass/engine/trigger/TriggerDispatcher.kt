@@ -218,12 +218,14 @@ class TriggerDispatcher(
             val ruleBindings = allBindings.filter { it.rule.id == rule.id }
             val eventBindings = ruleBindings.filter { it.source == event.source }
             if (eventBindings.isEmpty()) continue // No trigger of this rule listens to this event.
+            val currentMatch = matched.firstOrNull { it.rule.id == rule.id }
+            // A cached ALL window cannot supply the receiving binding for a different HTTP event.
+            if (event.source == TriggerSource.HTTP && currentMatch == null) continue
             val binding = if (rule.triggerMatch.mode == MatchMode.ALL) {
                 if (!allTriggersSatisfied(ruleBindings, rule.triggerMatch.windowSeconds, now)) continue
-                eventBindings.firstOrNull { candidate -> matched.any { it.key == candidate.key } }
-                    ?: eventBindings.first()
+                currentMatch ?: eventBindings.first()
             } else {
-                matched.firstOrNull { it.rule.id == rule.id } ?: continue
+                currentMatch ?: continue
             }
             val debounceKey = if (rule.triggerMatch.mode == MatchMode.ALL) "${rule.id}#all" else binding.key
             if (!allowsDebounce(debounceKey, now)) {

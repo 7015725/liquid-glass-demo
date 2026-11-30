@@ -1034,7 +1034,7 @@ private fun NoticeCard(text: String, color: androidx.compose.ui.graphics.Color, 
 }
 
 @Composable
-private fun VariablePanel(state: AppState, cmd: Cmd) {
+internal fun VariablePanel(state: AppState, cmd: Cmd) {
     val locals = state.localsOf(cmd.id)
     T("指令变量", 15.sp, FontWeight.SemiBold)
     T("只在这条指令里有效，运行结束后写回初始值。", 12.sp, color = C.Muted)
@@ -1048,7 +1048,7 @@ private fun VariablePanel(state: AppState, cmd: Cmd) {
         )
     }
     EditorPill("＋指令变量", "添加指令变量") {
-        state.setLocal(cmd.id, "var${locals.size + 1}", "")
+        state.addEditorVariable(cmd.id, com.flowglass.engine.VariableScope.LOCAL)
     }
     Spacer(Modifier.height(6.dp))
     T("全局变量", 15.sp, FontWeight.SemiBold)
@@ -1062,7 +1062,9 @@ private fun VariablePanel(state: AppState, cmd: Cmd) {
             onDelete = { state.removeGlobal(name) },
         )
     }
-    EditorPill("＋全局变量", "添加全局变量") { state.setGlobal("g${state.engineGlobals.size + 1}", "") }
+    EditorPill("＋全局变量", "添加全局变量") {
+        state.addEditorVariable(cmd.id, com.flowglass.engine.VariableScope.GLOBAL)
+    }
     Spacer(Modifier.height(6.dp))
     T("在参数里用 {rule.变量名} 或 {global.变量名} 引用；运行期临时变量用 {run.变量名}。旧写法 %{...} 同样可用。",
         12.sp, color = C.Muted, lineHeight = 17.sp)

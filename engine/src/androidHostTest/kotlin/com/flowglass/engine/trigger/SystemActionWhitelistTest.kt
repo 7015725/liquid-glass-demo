@@ -32,6 +32,48 @@ class SystemActionWhitelistTest {
     }
 
     @Test
+    fun networkConditionsAreOwnedByTheAppEvenWithAnExplicitSystemPreference() {
+        for (network in listOf("none", "wifi", "mobile")) {
+            val entry = rule().copy(conditions = listOf(
+                SystemComponentEntry("condition.network_type", "网络", params = mapOf("network" to "\"$network\"")),
+            ))
+            for (side in listOf("auto", "system")) {
+                assertEquals("app", SystemActionWhitelist.resolve(entry, side), "$side: $network")
+            }
+        }
+    }
+
+    @Test
+    fun onlyConditionsTheSystemCanEvaluateStayOnTheSystemSide() {
+        for (type in listOf(
+            "condition.time_range", "condition.weekday", "condition.battery_range",
+            "condition.charging", "condition.dnd_state", "condition.screen_state",
+        )) {
+            val entry = rule().copy(conditions = listOf(SystemComponentEntry(type, type)))
+            assertEquals("system", SystemActionWhitelist.resolve(entry, "auto"), type)
+        }
+        for (type in listOf(
+            "condition.variable", "condition.app_process_state", "condition.future_unknown",
+        )) {
+            val entry = rule().copy(conditions = listOf(SystemComponentEntry(type, type)))
+            for (side in listOf("auto", "system")) {
+                assertEquals("app", SystemActionWhitelist.resolve(entry, side), "$side: $type")
+            }
+        }
+    }
+
+    @Test
+    fun navigationOwnershipDependsOnTheSelectedAction() {
+        for (name in listOf("back", "home", "recents", "lock", "screenshot")) {
+            val entry = rule().copy(actions = listOf(
+                SystemComponentEntry("action.global_action", "系统导航", params = mapOf("action" to "\"$name\"")),
+            ))
+            val expected = if (name in setOf("back", "home", "recents")) "system" else "app"
+            for (side in listOf("auto", "system")) assertEquals(expected, SystemActionWhitelist.resolve(entry, side), name)
+        }
+    }
+
+    @Test
     fun oneUnsupportedActionKeepsTheWholeRuleOnTheApp() {
         val entry = rule(actions = listOf("action.delay", "action.post_notification"))
         assertFalse(SystemActionWhitelist.canRunOnSystem(entry))

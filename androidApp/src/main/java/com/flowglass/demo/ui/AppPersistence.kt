@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
@@ -25,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,6 +44,13 @@ import com.flowglass.engine.Rule
 import com.flowglass.engine.RuleUiMetadata
 
 private val storageCallbacks = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+/**
+ * A restore stopped after its rollback could not be verified. Callers must not tell the user that
+ * the previous data is still intact; ordinary saving stays blocked until a clean load.
+ */
+internal class RestoreRollbackUnknownException(message: String, cause: Throwable) :
+    IllegalStateException(message, cause)
 
 /**
  * Process-wide owner of the parsed state and its single writer.
@@ -152,35 +162,45 @@ internal class AppRuntime private constructor(private val context: Context) {
      * Explicit restore transaction. The durable write happens while ordinary saving is still
      * blocked, so a lifecycle flush or trigger save during the window is dropped instead of being
      * queued behind the repair; [publish] then makes the document live and only afterwards may
-     * saving resume. Returns the preserved original bytes, if any.
+     * saving resume. [beforePublish] holds any bookkeeping that can fail (import consent markers):
+     * it runs before the disk write, so its failure leaves both the old document and its running
+     * tasks untouched. [publish] must not throw after it has begun mutating the live state — the
+     * Compose snapshot can roll the document back, but cancelling the old jobs cannot be undone.
+     * Returns the preserved original bytes, if any.
      */
-    suspend fun commitRestore(candidate: PersistedAppState, publish: () -> Unit): File? {
-        // Synchronous on the caller: ordinary saving is closed before the write is queued, even
-        // when the store was healthy and writable.
+    suspend fun commitRestore(
+        candidate: PersistedAppState,
+        beforePublish: () -> Unit = {},
+        publish: () -> Unit,
+    ): File? {
+        currentCoroutineContext().ensureActive()
         val couldSave = store.beginRepair()
-        var preserved: File? = null
-        var repaired = false
-        try {
-            preserved = queue.submit { store.repair(candidate) }.await()
-            repaired = true
-            publish()
-            queue.submit {
-                store.completeRepair()
-                // Hook configuration is derived data; a failure here must not mask a completed repair.
-                runCatching {
-                    com.flowglass.demo.xposed.method.MethodHookConfigPublisher.publish(context, candidate)
+        // The page waits for the result, but the process writer owns the *whole* accepted request.
+        // In particular, cancelling await() cannot reopen saving between the write and publication.
+        return queue.submit(onRejected = { store.abortRepair(couldSave) }) {
+            var undoWrite: (() -> Unit)? = null
+            val preserved = try {
+                beforePublish()
+                val original = store.repair(candidate) { kept -> undoWrite = { store.rollbackTo(kept) } }
+                withContext(Dispatchers.Main.immediate) { Snapshot.withMutableSnapshot(publish) }
+                original
+            } catch (failure: Throwable) {
+                try {
+                    undoWrite?.invoke()
+                } catch (rollback: Throwable) {
+                    store.abortRepair(false)
+                    val message = "恢复已中止，但无法核验磁盘仍是原数据；已停止保存，请重新恢复可靠的备份。"
+                    withContext(Dispatchers.Main.immediate) { appState?.storageError = message }
+                    throw RestoreRollbackUnknownException(message, rollback).apply { addSuppressed(failure) }
                 }
-            }.await()
-            return preserved
-        } catch (failure: Throwable) {
-            if (repaired) {
-                // The candidate may already be on disk although it never became live.
-                val kept = preserved
-                if (kept != null) runCatching { queue.submit { store.rollbackTo(kept) }.await() }
+                store.abortRepair(couldSave)
+                throw failure
             }
-            store.abortRepair(couldSave)
-            throw failure
-        }
+            store.completeRepair()
+            // Hook configuration is derived data; a failure here must not mask a completed repair.
+            runCatching { com.flowglass.demo.xposed.method.MethodHookConfigPublisher.publish(context, candidate) }
+            preserved
+        }.await()
     }
 
     fun close() {
@@ -229,17 +249,20 @@ fun rememberStoredAppState(): AppState? {
 
 /** FIFO across reads and writes, including a final flush followed by recreation. */
 internal class StorageQueue(dispatcher: CoroutineDispatcher = Dispatchers.IO) {
-    private val requests = Channel<() -> Unit>(Channel.UNLIMITED)
+    private val requests = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     init {
         CoroutineScope(dispatcher).launch { for (request in requests) request() }
     }
-    fun <T> submit(block: () -> T): Deferred<T> {
+    fun <T> submit(onRejected: () -> Unit = {}, block: suspend () -> T): Deferred<T> {
         val result = CompletableDeferred<T>()
         val accepted = requests.trySend {
             try { result.complete(block()) }
-            catch (failure: Exception) { result.completeExceptionally(failure) }
+            catch (failure: Throwable) { result.completeExceptionally(failure) }
         }
-        if (accepted.isFailure) result.completeExceptionally(IllegalStateException("保存队列已关闭"))
+        if (accepted.isFailure) {
+            onRejected()
+            result.completeExceptionally(IllegalStateException("保存队列已关闭"))
+        }
         return result
     }
     fun close() { requests.close() }

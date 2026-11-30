@@ -122,6 +122,57 @@ class SystemTriggerRuntimeTest {
     }
 
     @Test
+    fun staleSystemMarkerCannotRunAConditionThatNeedsTheAppNetworkState() {
+        val rule = keyRule().copy(conditions = listOf(
+            SystemComponentEntry("condition.network_type", "网络", params = mapOf("network" to "\"none\"")),
+        ))
+        val runner = RecordingRunner(SystemActionCatalog.supported)
+        val runtime = SystemTriggerRuntime(
+            log = { logs += it }, store = storeWith(rule), actions = runner,
+            environment = SystemTriggerEnvironment { null }, clock = Clock { now }, worker = direct,
+        )
+        runtime.onKey(plain())
+        assertTrue("旧快照不得因默认离线状态误跑动作", runner.ran.isEmpty())
+    }
+
+    @Test
+    fun systemSideNeverEvaluatesPersistedVariableConditions() {
+        val rule = keyRule().copy(conditions = listOf(
+            SystemComponentEntry(
+                "condition.variable", "变量",
+                params = mapOf("left" to "{{armed}}", "op" to "unset"),
+            ),
+        ))
+        val runner = RecordingRunner(SystemActionCatalog.supported)
+        runtime(storeWith(rule), runner).onKey(plain())
+        assertTrue("系统侧没有持久变量，unset 不得被当成已满足", runner.ran.isEmpty())
+    }
+
+    @Test
+    fun systemSideNeverEvaluatesAppProcessConditions() {
+        val rule = keyRule().copy(conditions = listOf(
+            SystemComponentEntry(
+                "condition.app_process_state", "进程状态",
+                params = mapOf("app" to "\"com.example\"", "state" to "\"running\""),
+            ),
+        ))
+        val runner = RecordingRunner(SystemActionCatalog.supported)
+        runtime(storeWith(rule), runner).onKey(plain())
+        assertTrue("系统侧没有应用进程状态，规则必须留给应用侧", runner.ran.isEmpty())
+    }
+
+    @Test
+    fun staleSystemMarkerCannotPartiallyRunUnsupportedNavigation() {
+        val rule = keyRule(actions = listOf(
+            SystemComponentEntry("action.vibrate", "振动"),
+            SystemComponentEntry("action.global_action", "系统导航", params = mapOf("action" to "\"lock\"")),
+        ))
+        val runner = RecordingRunner(SystemActionCatalog.supported)
+        runtime(storeWith(rule), runner).onKey(plain())
+        assertTrue("后续导航需应用侧时，前序步骤也不能先在系统侧执行", runner.ran.isEmpty())
+    }
+
+    @Test
     fun oneUnsupportedActionLeavesTheWholeRuleToTheApp() {
         val runner = RecordingRunner(SystemActionCatalog.supported)
         val rule = keyRule(
@@ -242,4 +293,62 @@ class SystemTriggerRuntimeTest {
         runtime(storeWith(rule), runner).onKey(plain())
         assertTrue(reports.isEmpty())
     }
+    @Test
+    fun aDelayThatCannotFitDoesNotBlockTheNextKeyRule() {
+        val a = keyRule(actions = listOf(SystemComponentEntry("action.delay", "等候", params = mapOf("duration" to "20000"))))
+        val b = keyRule(id = "r2", keyCode = 25, actions = listOf(SystemComponentEntry("action.vibrate", "提示")))
+        val runner = RecordingRunner(SystemActionCatalog.supported)
+        val runtime = runtime(storeWith(a, b), runner)
+        runtime.onKey(plain(24))
+        runtime.onKey(plain(25))
+        assertEquals(listOf("action.vibrate"), runner.ran)
+        assertEquals(listOf(SystemRunReport.STATUS_FAILED, SystemRunReport.STATUS_SUCCESS), reports.map { it.status })
+        assertEquals(0, reports.first().steps)
+    }
+
+    @Test
+    fun lateFinalStepIsNotASuccessEvenWhenTheWallClockMovesBackwards() {
+        var elapsed = 240L
+        val runner = object : SystemActionRunner {
+            override fun supports(typeId: String) = true
+            override fun run(entry: SystemComponentEntry, variables: MutableMap<String, Any?>): SystemStepOutcome {
+                elapsed += 16_000
+                now -= 100
+                return SystemStepOutcome(true)
+            }
+        }
+        val runtime = SystemTriggerRuntime(log = { logs += it }, store = storeWith(keyRule(actions = listOf(
+            SystemComponentEntry("action.vibrate", "提示"),
+        ))), actions = runner, environment = environment, clock = Clock { now },
+            report = { reports += it }, worker = direct, elapsedMs = { elapsed })
+        runtime.onKey(plain())
+        val report = reports.single()
+        assertEquals(SystemRunReport.STATUS_FAILED, report.status)
+        assertEquals(16_000L, report.durationMs)
+        assertEquals(now, report.atEpochMs)
+    }
+
+    @Test
+    fun delayMustFitTheRemainingBudgetNotTheOriginalBudget() {
+        var elapsed = 0L
+        val ran = mutableListOf<String>()
+        val runner = object : SystemActionRunner {
+            override fun supports(typeId: String) = true
+            override fun run(entry: SystemComponentEntry, variables: MutableMap<String, Any?>): SystemStepOutcome {
+                ran += entry.typeId
+                elapsed += 12_000
+                return SystemStepOutcome(true)
+            }
+        }
+        val runtime = SystemTriggerRuntime(log = { logs += it }, store = storeWith(keyRule(actions = listOf(
+            SystemComponentEntry("action.vibrate", "提示"),
+            SystemComponentEntry("action.delay", "等候", params = mapOf("duration" to "4000")),
+        ))), actions = runner, environment = environment, clock = Clock { now },
+            report = { reports += it }, worker = direct, elapsedMs = { elapsed })
+        runtime.onKey(plain())
+        assertEquals(listOf("action.vibrate"), ran)
+        assertEquals(SystemRunReport.STATUS_FAILED, reports.single().status)
+        assertEquals(1, reports.single().steps)
+    }
+
 }

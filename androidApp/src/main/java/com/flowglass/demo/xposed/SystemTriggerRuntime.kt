@@ -37,6 +37,7 @@ internal class SystemTriggerRuntime(
     private val worker: Executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "flowglass-system-runtime").apply { isDaemon = true }
     },
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     private val dispatcher = TriggerDispatcher(
         clock = clock,
@@ -148,19 +149,21 @@ internal class SystemTriggerRuntime(
             variables: Map<String, Any?>,
             readOnlyNames: Set<String>,
         ): Boolean {
-            val startedAt = clock.nowEpochMs()
+            val startedAt = elapsedMs()
+            fun durationMs() = (elapsedMs() - startedAt).coerceAtLeast(0L)
             fun finish(ok: Boolean, steps: Int, detail: String): Boolean {
                 val at = clock.nowEpochMs()
+                val duration = durationMs()
                 log(
                     "system runtime ${if (ok) "finished" else "stopped"} ${rule.name} " +
-                        "after $steps action(s) in ${at - startedAt}ms${if (detail.isBlank()) "" else ": $detail"}",
+                        "after $steps action(s) in ${duration}ms${if (detail.isBlank()) "" else ": $detail"}",
                 )
                 report?.invoke(
                     SystemRunReport(
                         ruleId = rule.id,
                         ruleName = rule.name,
                         status = if (ok) SystemRunReport.STATUS_SUCCESS else SystemRunReport.STATUS_FAILED,
-                        durationMs = at - startedAt,
+                        durationMs = duration,
                         steps = steps,
                         detail = detail,
                         atEpochMs = at,
@@ -183,20 +186,27 @@ internal class SystemTriggerRuntime(
                         ruleId = rule.id,
                         ruleName = rule.name,
                         status = SystemRunReport.STATUS_APP_ONLY,
-                        durationMs = clock.nowEpochMs() - startedAt,
+                        durationMs = durationMs(),
                         detail = reason,
                         atEpochMs = clock.nowEpochMs(),
                     ),
                 )
                 return false
             }
+            // A stored ownership marker can outlive the eligibility policy that produced it.
+            // Recheck the complete entry before executing even the first step.
+            if (!SystemActionWhitelist.canRunOnSystem(entry)) return false
             val values = variables.toMutableMap()
-            val deadline = startedAt + MAX_RULE_MS
             entry.actions.forEachIndexed { index, action ->
-                if (clock.nowEpochMs() > deadline) {
+                val remaining = MAX_RULE_MS - durationMs()
+                if (remaining <= 0L ||
+                    (action.typeId == "action.delay" && SystemActionCatalog.delayDurationMs(action) > remaining)
+                ) {
                     return finish(false, index, "执行超过 ${MAX_RULE_MS}ms 上限")
                 }
                 val outcome = actions.run(action, values)
+                // Synchronous platform calls can return late; never report a late success.
+                if (durationMs() >= MAX_RULE_MS) return finish(false, index + 1, "执行超过 ${MAX_RULE_MS}ms 上限")
                 if (!outcome.ok) {
                     return finish(false, index + 1, "${action.typeId}: ${outcome.detail}")
                 }

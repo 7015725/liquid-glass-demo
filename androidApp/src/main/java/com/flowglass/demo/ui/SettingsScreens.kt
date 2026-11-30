@@ -1126,7 +1126,7 @@ private fun BackupRestorePage(
             false,
         )
     }
-    NoteCard(k++, "导入的文件一律视为不可信，导入预览会列出触发器、条件和任务；含 Root Shell、HTTP 请求、执行另一条指令或脚本时会用红色提示，Root-only 动作会标注「需要 Root」。自动指令导入后默认关闭。备份包含 App 内设置，但不包含 Root 授权；恢复失败不会覆盖原数据。")
+    NoteCard(k++, "导入的文件一律视为不可信，导入预览会列出触发器、条件和任务；含 Root Shell、HTTP 请求、执行另一条指令或脚本时会用红色提示，Root-only 动作会标注「需要 Root」。自动指令导入后默认关闭。备份包含 App 内设置，但不包含 Root 授权；恢复失败不会发布新状态，无法核验磁盘回滚时会停止保存并提示重新恢复可靠的备份。")
     notice?.let { NoteCard(k++, it) }
 
     safetyFiles?.let { files ->
@@ -1214,12 +1214,18 @@ private fun BackupRestorePage(
                                     // becomes live inside the transaction, and only then does saving
                                     // resume. A flush in between cannot queue the old document.
                                     val restored = parsed.converted.disarmedAfterRestore()
-                                    val preserved = runtime.commitRestore(restored) {
+                                    val preserved = runtime.commitRestore(
+                                        restored,
+                                        // Consent bookkeeping can fail; it must do so before the
+                                        // disk write and before the live document is torn down.
+                                        beforePublish = {
+                                            JavaCodeGate.markImported(
+                                                context,
+                                                restored.autoCmds + restored.oneTaps,
+                                            )
+                                        },
+                                    ) {
                                         state.replaceWith(restored)
-                                        JavaCodeGate.markImported(
-                                            context,
-                                            restored.autoCmds + restored.oneTaps,
-                                        )
                                         // The old failure banner no longer describes the store.
                                         state.storageError = null
                                     }
@@ -1241,6 +1247,11 @@ private fun BackupRestorePage(
                                     }
                                 } catch (cancel: CancellationException) {
                                     throw cancel
+                                } catch (rollbackUnknown: RestoreRollbackUnknownException) {
+                                    // Never claim the old data is intact when the rollback could not
+                                    // be verified; the message already says saving is stopped.
+                                    restoreError = rollbackUnknown.message.orEmpty()
+                                    notice = restoreError
                                 } catch (error: Exception) {
                                     restoreError = "恢复失败，原数据未改变：${error.message.orEmpty()}"
                                     notice = restoreError

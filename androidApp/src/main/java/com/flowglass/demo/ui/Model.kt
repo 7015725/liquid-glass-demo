@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import com.flowglass.demo.system.RootInfo
+import com.flowglass.engine.RunRuleParameter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -252,14 +253,19 @@ class AppState internal constructor(saved: PersistedAppState?) {
             engineRules = engineRules.map { rule ->
                 if (rule.id != ruleId) rule else {
                     var definitions = rule.locals
+                    val values = com.flowglass.engine.VariableValues
                     for (definition in locals) {
                         val index = definitions.indexOfFirst { it.name == definition.name }
                         val previous = definitions.getOrNull(index)
                         val initial = when {
-                            previous != null -> previous.initial
-                            definition.initial is kotlinx.serialization.json.JsonElement ->
-                                definition.initial as kotlinx.serialization.json.JsonElement
-                            else -> com.flowglass.engine.VariableValues.toJson(definition.initial)
+                            previous == null -> values.toJson(definition.initial)
+                            previous.type == definition.type.storageKey -> previous.initial
+                            else -> try {
+                                values.toJson(values.fromJson(previous.initial, definition.type))
+                            } catch (_: IllegalArgumentException) {
+                                // 旧初值不能转为新类型时，以引擎已校验的赋值作为新的重置初值。
+                                values.toJson(definition.initial)
+                            }
                         }
                         val next = com.flowglass.engine.LocalVariable(
                             name = definition.name,
@@ -417,10 +423,12 @@ class AppState internal constructor(saved: PersistedAppState?) {
         )
     }
 
-    fun closeEditor() {
+    fun closeEditor() = closeEditor(discardEmptyDraft = true)
+
+    private fun closeEditor(discardEmptyDraft: Boolean) {
         val id = editing
         val cmd = id?.let(::find)
-        if (cmd != null && id == newCommandId && cmd.hasNoContent()) {
+        if (discardEmptyDraft && cmd != null && id == newCommandId && cmd.hasNoContent()) {
             listFor(cmd.auto).removeAll { it.id == cmd.id }
             ruleIdFor(cmd.id)?.let { ruleId ->
                 engineRules = engineRules.filterNot { it.id == ruleId }
@@ -998,6 +1006,19 @@ class AppState internal constructor(saved: PersistedAppState?) {
         engineGlobalMeta = engineGlobalMeta + (name to (engineGlobalMeta[name] ?: com.flowglass.engine.GlobalVariableMeta()))
     }
 
+    /** The quick-add buttons allocate at click time, not from the number of rows last drawn. */
+    internal fun addEditorVariable(cmdId: Long, scope: com.flowglass.engine.VariableScope) {
+        val prefix = when (scope) {
+            com.flowglass.engine.VariableScope.LOCAL -> "var"
+            com.flowglass.engine.VariableScope.GLOBAL -> "g"
+            else -> return
+        }
+        val occupied = VariableCatalog.forManager(this).mapTo(mutableSetOf()) { it.name }
+        var suffix = 1
+        while ("$prefix$suffix" in occupied) suffix++
+        createVariable(scope, cmdId, "$prefix$suffix", "text", "", "")
+    }
+
     /** Creates a user variable from the management page without requiring the set-var action. */
     fun createVariable(
         scope: com.flowglass.engine.VariableScope,
@@ -1014,6 +1035,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
         when (scope) {
             com.flowglass.engine.VariableScope.OUTPUT -> return
             com.flowglass.engine.VariableScope.GLOBAL -> {
+                if (name in engineGlobals) return
                 engineGlobals = engineGlobals + (name to initial)
                 engineGlobalMeta = engineGlobalMeta + (
                     name to com.flowglass.engine.GlobalVariableMeta(type = variableType.storageKey, note = note)
@@ -1023,8 +1045,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
                 val command = commandId?.let(::find) ?: return
                 val ruleId = ensureEngineRule(command)
                 engineRules = engineRules.map { rule ->
-                    if (rule.id != ruleId) rule else rule.copy(
-                        locals = rule.locals.filterNot { it.name == name } + com.flowglass.engine.LocalVariable(
+                    if (rule.id != ruleId || rule.locals.any { it.name == name }) rule else rule.copy(
+                        locals = rule.locals + com.flowglass.engine.LocalVariable(
                             name = name,
                             type = variableType.storageKey,
                             initial = initial,
@@ -1293,6 +1315,9 @@ class AppState internal constructor(saved: PersistedAppState?) {
      * ids far above this process's counter, and the next allocation must not collide with them.
      */
     internal fun replaceWith(converted: PersistedAppState) {
+        // Reserve ids first: allocation can fail, and that failure must not have cancelled the
+        // running jobs or cleared the live document yet.
+        reserveIds(converted)
         pendingExportText = null
         pendingImportJson = null
         pendingShareJson = null
@@ -1309,7 +1334,6 @@ class AppState internal constructor(saved: PersistedAppState?) {
         menu = null
         renaming = null
         root = null
-        reserveIds(converted)
         autoCmds.clear(); autoCmds.addAll(converted.autoCmds)
         oneTaps.clear(); oneTaps.addAll(converted.oneTaps)
         logs.clear(); logs.addAll(converted.logs)
@@ -1368,7 +1392,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
 
     private fun callsTitle(command: Cmd, title: String): Boolean {
         fun walk(item: CommandItem): Boolean {
-            val hit = item.typeId == "action.run_rule" && item.parameter.substringBefore('|').trim() == title
+            val hit = item.typeId == "action.run_rule" && RunRuleParameter.fromDisplay(item.parameter).target.trim() == title
             return hit || item.children.any(::walk) || item.conditions.any(::walk) ||
                 item.branches.any { branch -> branch.children.any(::walk) || branch.conditions.any(::walk) }
         }
@@ -1379,11 +1403,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
     private fun rewriteCallTargets(oldTitle: String, newTitle: String) {
         fun rewrite(item: CommandItem): CommandItem {
             val parameter = if (item.typeId == "action.run_rule") {
-                val split = item.parameter.indexOf('|')
-                val target = if (split < 0) item.parameter else item.parameter.substring(0, split)
-                if (target.trim() == oldTitle) {
-                    newTitle + if (split < 0) "" else item.parameter.substring(split)
-                } else item.parameter
+                val call = RunRuleParameter.fromDisplay(item.parameter)
+                if (call.target.trim() == oldTitle) call.copy(target = newTitle).display() else item.parameter
             } else item.parameter
             return item.copy(
                 parameter = parameter,
@@ -1452,10 +1473,10 @@ class AppState internal constructor(saved: PersistedAppState?) {
             return
         }
         // Normalize the edited title before capturing the undo snapshot.
-        if (editing == id) closeEditor()
+        if (editing == id) closeEditor(discardEmptyDraft = false)
         val l = listFor(src.auto)
-        val i = l.indexOf(src)
-        l.removeAt(i)
+        val i = l.indexOfFirst { it.id == id }
+        val removed = l.removeAt(i)
         val ruleId = ruleIdFor(id)
         val removedRule = ruleId?.let { rid -> engineRules.firstOrNull { it.id == rid } }
         val removedPresentation = ruleId?.let { engineUi.presentation[it] }
@@ -1463,7 +1484,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
             engineRules = engineRules.filterNot { it.id == ruleId }
             engineUi = engineUi.copy(presentation = engineUi.presentation - ruleId)
         }
-        undo = UndoInfo(src, i, engineRule = removedRule, presentation = removedPresentation)
+        undo = UndoInfo(removed, i, engineRule = removedRule, presentation = removedPresentation)
     }
 
     fun undoDelete() {

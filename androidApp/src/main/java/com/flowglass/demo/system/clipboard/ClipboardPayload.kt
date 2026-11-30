@@ -24,7 +24,8 @@ internal object ClipboardPayloadReader {
         source: ClipboardCaptureSource,
         atEpochMs: Long,
     ): ClipboardPayload? {
-        val item = clip?.getItemAt(0) ?: return null
+        if (clip == null || !clip.mayCaptureForHistory()) return null
+        val item = clip.getItemAt(0) ?: return null
         val raw = when {
             item.text != null -> item.text.toString()
             item.uri != null -> item.uri.toString()

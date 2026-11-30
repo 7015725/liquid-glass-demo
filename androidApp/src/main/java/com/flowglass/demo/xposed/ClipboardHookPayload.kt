@@ -1,6 +1,7 @@
 package com.flowglass.demo.xposed
 
 import android.content.ClipData
+import com.flowglass.demo.system.clipboard.mayCaptureForHistory
 
 internal data class ClipboardHookPayload(
     val text: String,
@@ -19,6 +20,7 @@ internal object ClipboardHookPayloadReader {
 
     fun read(arguments: Array<Any?>): ClipboardHookPayload? {
         val clip = arguments.firstOrNull { it is ClipData } as? ClipData ?: return null
+        if (!clip.mayCaptureForHistory()) return null
         val item = clip.getItemAt(0) ?: return null
         val raw = when {
             item.text != null -> item.text.toString()

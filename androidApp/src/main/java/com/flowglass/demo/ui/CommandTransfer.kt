@@ -10,6 +10,7 @@ import com.flowglass.engine.RuleDocument
 import com.flowglass.engine.RuleJson
 import com.flowglass.engine.RulePresentation
 import com.flowglass.engine.RuleUiMetadata
+import com.flowglass.engine.RunRuleParameter
 import com.flowglass.engine.methodhook.AppMethodCall
 import java.io.File
 import java.text.SimpleDateFormat
@@ -171,7 +172,7 @@ private fun callTargets(command: Cmd): List<String> {
     val targets = linkedSetOf<String>()
     fun walk(item: CommandItem) {
         if (item.typeId == "action.run_rule") {
-            item.parameter.substringBefore('|').trim().takeIf { it.isNotEmpty() }?.let(targets::add)
+            RunRuleParameter.fromDisplay(item.parameter).target.trim().takeIf { it.isNotEmpty() }?.let(targets::add)
         }
         item.children.forEach(::walk)
         item.conditions.forEach(::walk)
@@ -430,10 +431,8 @@ internal fun AppState.applyCommandImport(parsed: ParsedImport) {
 /** Re-points imported `run_rule` steps after every imported command received a unique title. */
 private fun rewriteImportedCalls(items: List<CommandItem>, titles: Map<String, String>): List<CommandItem> = items.map { item ->
     val parameter = if (item.typeId == "action.run_rule") {
-        val split = item.parameter.indexOf('|')
-        val target = (if (split < 0) item.parameter else item.parameter.substring(0, split)).trim()
-        val renamed = titles[target]
-        if (renamed != null) renamed + if (split < 0) "" else item.parameter.substring(split) else item.parameter
+        val call = RunRuleParameter.fromDisplay(item.parameter)
+        titles[call.target.trim()]?.let { call.copy(target = it).display() } ?: item.parameter
     } else item.parameter
     item.copy(
         parameter = parameter,

@@ -2,7 +2,7 @@
 
 本文分两部分：第 1–6 节是**规范**（语法、作用域、类型、时机、各调用点的确切行为），第
 7–9 节是**使用指南**（怎么选、常见写法、排错）。输出变量的元数据与矩阵另见
-[`output-variables.md`](output-variables.md)，JavaScript 沙箱细节另见
+[`output-variables.md`](output-variables.md)，JavaScript 的运行权限和试跑边界另见
 [`javascript-script-action.md`](javascript-script-action.md)。
 
 ## 1. 三类变量
@@ -125,7 +125,7 @@ local → global → builtin → output → run
 - 未知名字保持 `{名字}` 字面量，交给 shell。
 - `${VAR}`、`$?` 等 shell 自身的写法不受影响。
 
-### 5.3 JavaScript（Rhino 沙箱）
+### 5.3 JavaScript（Rhino，无沙箱）
 
 - 脚本开始时，所有变量以**只读**属性绑定；`{名字}` 在代码位置替换成内部标识符，值通过绑定
   传入，不会拼进源码。字符串、注释、模板字符串的文字部分不替换。
@@ -144,7 +144,7 @@ local → global → builtin → output → run
 - 未知 `{名字}` 不会被替换，会作为 JavaScript 源码交给 Rhino，通常报语法错误或
   `ReferenceError`。不确定名字是否存在时用 `get()`。
 - 脚本最后表达式的值写入「JS返回值」输出（截断 4000 字符）。
-- 编辑器里的「运行」是隔离试跑，会注入已保存的局部/全局变量（只读快照）；`set()` 只改本次试跑的内存，不落盘。输出、内置和 `event.` 变量只在正式运行时存在。
+- 编辑器里的「运行」使用已保存的局部/全局变量副本；`set()` 只改试跑内存，不写回规则。脚本仍以本应用权限运行，调用系统服务的效果不会被隔离。输出、内置和 `event.` 变量只在正式运行时存在。
 
 ### 5.4 条件、URL 与通知
 

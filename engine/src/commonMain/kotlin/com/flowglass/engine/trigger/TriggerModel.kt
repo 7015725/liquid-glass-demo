@@ -123,6 +123,14 @@ data class TriggerComponent(
     val itemId: Long = 0,
 )
 
+const val DEFAULT_HTTP_TRIGGER_PORT = 8765
+
+/** An omitted rule port uses the historical default; an explicit invalid port cannot match. */
+fun TriggerComponent.httpListenerPort(): Int? {
+    val value = params["port"] ?: return DEFAULT_HTTP_TRIGGER_PORT
+    return value.toString().toIntOrNull()?.takeIf { it in 1024..65535 }
+}
+
 /** A host-side, already-normalised view of one enabled automatic command. */
 data class TriggerRule(
     val id: String,
@@ -184,6 +192,8 @@ data class TriggerEvent(
     val seq: Long = 0,
     /** Correlation id for this event; blank lets the dispatcher generate one. */
     val traceId: String = "",
+    /** Actual local port of the accepted HTTP connection; absent on legacy or non-HTTP events. */
+    val httpLocalPort: Int? = null,
 )
 
 object TriggerKinds {
@@ -759,7 +769,8 @@ object TriggerMatcher {
 
     private fun matchesHttp(binding: TriggerBinding, event: TriggerEvent): Boolean {
         if (binding.component.typeId != TriggerTypes.HTTP_REQUEST) return false
-        // Tokens are no longer part of the HTTP trigger contract; keep only request matching.
+        val port = binding.component.httpListenerPort() ?: return false
+        if (event.httpLocalPort != port) return false
         val method = binding.component.params["method"]?.stringValue()?.trim().orEmpty()
         if (method.isNotEmpty() && method != "any" && !method.equals(event.data["http.method"], true)) {
             return false

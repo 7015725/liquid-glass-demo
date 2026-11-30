@@ -27,6 +27,10 @@ internal object SystemActionCatalog {
         else -> "系统侧尚未实现"
     }
 
+    /** The same effective duration is used for admission and for the eventual sleep. */
+    fun delayDurationMs(entry: SystemComponentEntry): Long =
+        (intParam(entry, "duration") ?: 1_000L).coerceIn(0L, 600_000L)
+
     /** Reads a numeric parameter that the codec stored as a JSON number. */
     fun intParam(entry: SystemComponentEntry, key: String): Long? =
         entry.params[key]?.let { raw ->

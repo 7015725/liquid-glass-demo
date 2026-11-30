@@ -43,8 +43,7 @@ internal class SystemActionExecutor(
     }
 
     private fun delay(entry: SystemComponentEntry): SystemStepOutcome {
-        val ms = (SystemActionCatalog.intParam(entry, "duration") ?: 1_000L)
-            .coerceIn(0L, MAX_DELAY_MS)
+        val ms = SystemActionCatalog.delayDurationMs(entry)
         Thread.sleep(ms)
         return SystemStepOutcome(true, "slept ${ms}ms")
     }
@@ -152,7 +151,6 @@ internal class SystemActionExecutor(
     private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     private companion object {
-        const val MAX_DELAY_MS = 10 * 60 * 1000L
         const val MAX_VIBRATE_MS = 5_000L
     }
 }

@@ -35,6 +35,41 @@ class EditorDescriptionTest {
     }
 
     @Test
+    fun explicitlyDeletingAnOpenBlankDraftClosesItWithoutASecondRemoval() {
+        for (auto in listOf(false, true)) {
+            val state = AppState()
+            val other = state.create(auto)
+            state.addItem(other.id, CommandSection.ACTIONS, toastOption())
+            val draft = state.create(auto)
+            state.openEditor(draft.id)
+            state.delete(draft.id)
+            assertNull(state.editing)
+            assertNull(state.find(draft.id))
+            assertEquals(listOf(other.id), (if (auto) state.autoCmds else state.oneTaps).map { it.id })
+            state.delete(draft.id)
+            assertNotNull(state.find(other.id))
+        }
+    }
+
+    @Test
+    fun deletingAnExistingOpenCommandCanBeUndoneAtItsOriginalPosition() {
+        val state = AppState()
+        val target = state.create(auto = false)
+        state.addItem(target.id, CommandSection.ACTIONS, toastOption())
+        state.createVariable(com.flowglass.engine.VariableScope.LOCAL, target.id, "次数", "int", "计数", "3")
+        state.create(auto = false)
+        state.openEditor(target.id)
+        val commands = state.oneTaps.toList()
+        val locals = state.localsOf(target.id)
+        state.delete(target.id)
+        assertNull(state.find(target.id))
+        assertNull(state.ruleIdFor(target.id))
+        state.undoDelete()
+        assertEquals(commands, state.oneTaps.toList())
+        assertEquals(locals, state.localsOf(target.id))
+    }
+
+    @Test
     fun newCommandWithAnActionIsKept() {
         val state = AppState()
         val cmd = state.create(auto = false)

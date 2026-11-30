@@ -29,6 +29,30 @@ object SystemActionWhitelist {
 
     fun supports(typeId: String): Boolean = typeId in supported
 
+    private val systemNavigation = setOf("back", "home", "recents")
+
+    /**
+     * Conditions the system side evaluates from its own environment: clock/calendar, battery,
+     * charging, DND and screen. Anything else (network, persisted variables, app-process state or
+     * a future type) must keep the whole rule on the app, where the live providers exist.
+     */
+    private val systemConditions = setOf(
+        "condition.time_range",
+        "condition.weekday",
+        "condition.battery_range",
+        "condition.charging",
+        "condition.dnd_state",
+        "condition.screen_state",
+    )
+
+    private fun supportsEntry(action: SystemComponentEntry): Boolean {
+        if (!supports(action.typeId)) return false
+        if (action.typeId != "action.global_action") return true
+        val selected = action.toTriggerComponent().params["action"] as? kotlinx.serialization.json.JsonPrimitive
+            ?: return false
+        return selected.isString && selected.content in systemNavigation
+    }
+
     /**
      * P2 scope: key triggers only. Moving other trigger families to the system side needs their
      * own event sources wired first; until then those rules stay on the app.
@@ -37,8 +61,11 @@ object SystemActionWhitelist {
         entry.enabled &&
             entry.triggers.isNotEmpty() &&
             entry.triggers.all { it.typeId in keyTriggers } &&
+            // Only conditions the system can evaluate accurately: the app-side runtimes own
+            // network state, persisted variables and app-process state.
+            entry.conditions.all { it.typeId in systemConditions } &&
             entry.actions.isNotEmpty() &&
-            entry.actions.all { supports(it.typeId) }
+            entry.actions.all(::supportsEntry)
 
     /**
      * Resolves the side for a rule. An explicit choice always wins; `auto` lets the whitelist
