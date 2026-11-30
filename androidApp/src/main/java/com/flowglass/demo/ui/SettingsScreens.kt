@@ -72,6 +72,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -1011,6 +1012,9 @@ private fun BackupRestorePage(
     // Once the durable repair write starts, dismissing must not cancel it: a committed document
     // that never reaches the UI would resurface on the next launch. The window is milliseconds.
     var committing by remember { mutableStateOf(false) }
+    // Single-command append has the same window: keep the dialog open until the write and the
+    // publication have both finished, so no committed import is left without its success notice.
+    var importing by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
@@ -1177,9 +1181,9 @@ private fun BackupRestorePage(
         ImportPreviewDialog(
             preview = parsed.preview,
             onDismiss = {
-                // Dismissing (button, back or outside tap) during a restore cancels the pending
-                // restore so it can never publish an unexpected state after the dialog closed.
-                if (!committing) {
+                // Dismissing (button, back or outside tap) during a restore or append cancels the
+                // pending action so it can never publish an unexpected state after the dialog closed.
+                if (!committing && !importing) {
                     restoreJob?.cancel()
                     restoreJob = null
                     restoring = false
@@ -1187,10 +1191,10 @@ private fun BackupRestorePage(
                     pending = null
                 }
             },
-            confirmBusy = restoring,
+            confirmBusy = restoring || importing,
             statusMessage = restoreError,
             onConfirm = {
-                if (!restoring) {
+                if (!restoring && !importing) {
                     restoreError = null
                     if (parsed.kind == ImportKind.BACKUP) {
                         // Capture immutable inputs on main; all serialization and disk I/O below
@@ -1201,8 +1205,11 @@ private fun BackupRestorePage(
                             notice = "操作失败，原数据未改变：" + attempt.exceptionOrNull()?.message.orEmpty()
                         } else {
                             restoring = true
+                            // LAZY so `job` is initialized before a synchronous failure can reach
+                            // finally; the identity check keeps a dismissed run from clearing a
+                            // newer one.
                             lateinit var job: Job
-                            job = scope.launch {
+                            job = scope.launch(start = CoroutineStart.LAZY) {
                                 try {
                                     val safety = withContext(Dispatchers.IO) {
                                         writeRestoreSafety(File(context.filesDir, "backups"), input)
@@ -1264,20 +1271,45 @@ private fun BackupRestorePage(
                                 }
                             }
                             restoreJob = job
+                            job.start()
                         }
                     } else {
-                        try {
-                            val count = parsed.preview.commands.size
-                            state.applyCommandImport(parsed)
-                            JavaCodeGate.markImported(
-                                context,
-                                parsed.converted.autoCmds + parsed.converted.oneTaps,
-                            )
-                            notice = "已导入 $count 条指令"
-                            pending = null
-                        } catch (error: Exception) {
-                            notice = "操作失败，原数据未改变：${error.message.orEmpty()}"
+                        // The append is durable before it is live: report success only after the
+                        // write and its read-back verification have both completed.
+                        importing = true
+                        // LAZY so `job` is initialized before a synchronous protected-store
+                        // rejection; the identity check keeps a stale run from clearing a newer one.
+                        lateinit var job: Job
+                        job = scope.launch(start = CoroutineStart.LAZY) {
+                            try {
+                                val count = parsed.preview.commands.size
+                                runtime.commitCommandImport(
+                                    state,
+                                    parsed,
+                                    beforePublish = {
+                                        JavaCodeGate.markImported(
+                                            context,
+                                            parsed.converted.autoCmds + parsed.converted.oneTaps,
+                                        )
+                                    },
+                                )
+                                notice = "已导入 $count 条指令，已写入本地存档"
+                                state.storageError = null
+                                if (pending === parsed) pending = null
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (error: Exception) {
+                                restoreError = "操作失败，原数据未改变：${error.message.orEmpty()}"
+                                notice = restoreError
+                            } finally {
+                                if (restoreJob === job) {
+                                    restoreJob = null
+                                    importing = false
+                                }
+                            }
                         }
+                        restoreJob = job
+                        job.start()
                     }
                 }
             },

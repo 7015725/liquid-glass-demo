@@ -154,7 +154,7 @@ fun newId(): Long {
 }
 
 @Synchronized
-private fun reserveIds(saved: PersistedAppState) {
+internal fun reserveIds(saved: PersistedAppState) {
     val maximum = ((saved.autoCmds + saved.oneTaps).flatMap { cmd ->
         listOf(cmd.id) + (cmd.triggers + cmd.conditions).allItems().map { it.id } +
             cmd.actions.allItems().map { it.id }
@@ -952,6 +952,50 @@ class AppState internal constructor(saved: PersistedAppState?) {
             engineGlobals = engineGlobals + (name to json)
             engineGlobalMeta = engineGlobalMeta + (name to (engineGlobalMeta[name] ?: com.flowglass.engine.GlobalVariableMeta()))
         }
+    }
+
+    /**
+     * Applies the variable detail dialog to the live document as a field-level merge.
+     *
+     * [original] is the row the dialog captured when it opened; the remaining arguments are the
+     * fields currently shown to the user. A field the user did not edit keeps whatever the engine
+     * or another page wrote while the dialog was open, so saving only the note cannot roll back a
+     * value written by a running command. Returns an error message without writing anything when
+     * the same field was changed on both sides, or when the variable no longer exists.
+     */
+    internal fun saveVariableEdits(
+        original: VariableOption,
+        name: String,
+        type: com.flowglass.engine.VariableType,
+        note: String,
+        value: String,
+    ): String? {
+        if (original.scope != com.flowglass.engine.VariableScope.LOCAL &&
+            original.scope != com.flowglass.engine.VariableScope.GLOBAL
+        ) return "内置变量和输出变量不能在这里修改"
+        val current = VariableCatalog.forManager(this).firstOrNull {
+            it.scope == original.scope && it.ownerId == original.ownerId && it.name == original.name
+        } ?: return "变量已被删除，未保存"
+        val conflict = "变量已在后台更新，保存冲突：请关闭后重新打开确认最新值"
+        val typeChanged = type != original.type
+        val noteChanged = note != original.note
+        val valueChanged = value != original.value
+        if (typeChanged && current.type != original.type && type != current.type) return conflict
+        if (noteChanged && current.note != original.note && note != current.note) return conflict
+        if (valueChanged && current.value != original.value && value != current.value) return conflict
+        // A type change re-encodes the live value when the user did not edit it.
+        val valueToWrite = if (valueChanged) value else current.value
+        if (typeChanged || valueChanged) {
+            val parseError = runCatching {
+                com.flowglass.engine.VariableValues.parse(valueToWrite, type)
+            }.exceptionOrNull()?.message
+            if (parseError != null) return parseError
+        }
+        if (name != original.name) renameVariable(original.ownerId, original.name, name, original.scope)
+        if (typeChanged) setVariableType(original.ownerId, name, type, original.scope)
+        if (noteChanged) setVariableNote(original.ownerId, name, note, original.scope)
+        if (typeChanged || valueChanged) setVariableValue(original.ownerId, name, valueToWrite, original.scope)
+        return null
     }
 
     private fun renameTokens(cmd: Cmd, tokens: List<Pair<String, String>>): Cmd {

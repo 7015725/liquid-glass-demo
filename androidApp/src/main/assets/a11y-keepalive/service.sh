@@ -2,7 +2,10 @@
 # 流光无障碍保活：Root 模块后端。
 # 由 KernelSU / Magisk 在开机 late_start 阶段以 root 执行；只处理配置里列出的组件。
 # 两件事：仍启用但进程消失 → 重绑；被关闭 / 从列表移除 → 自动加回（开机也先跑一轮）。
-MODDIR=${0%/*}
+case "$0" in
+  */*) MODDIR=${0%/*} ;;
+  *) MODDIR=$(pwd) ;;
+esac
 STATE=/data/adb/flowglass
 CONF=$STATE/a11y_keepalive.conf
 LOG=$STATE/a11y_keepalive.log
@@ -12,10 +15,20 @@ THROTTLE=60
 
 mkdir -p "$STATE"
 
-# 单实例：开机脚本与「立即启动」可能同时拉起。
+# 单实例：开机脚本与「立即启动」可能同时拉起。PID 可能被系统复用，
+# 只有命令行确实是本模块 service.sh 的进程才算已有实例。
+module_pid() {
+  [ -n "$1" ] || return 1
+  kill -0 "$1" 2>/dev/null || return 1
+  # 以启动路径或当前目录两种形式核对 service.sh，兼容绝对路径启动与测试/相对启动。
+  for candidate in "$MODDIR/service.sh" "$(pwd)/service.sh"; do
+    tr '\000' '\n' < "/proc/$1/cmdline" 2>/dev/null | grep -Fxq "$candidate" && return 0
+  done
+  return 1
+}
 if [ -f "$PIDFILE" ]; then
   old=$(cat "$PIDFILE" 2>/dev/null)
-  if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then exit 0; fi
+  if module_pid "$old"; then exit 0; fi
 fi
 echo $$ > "$PIDFILE"
 trap 'rm -f "$PIDFILE"; exit 0' TERM INT
@@ -87,7 +100,6 @@ while true; do
   [ -f "$CONF" ] || continue
   # 勾选列表是唯一依据：关闭唯一的无障碍服务会连带把系统总开关置 0，这里仍然加回。
   # 要停止请在应用里关闭保活开关（那会清空配置）。
-  changed=0
   while IFS= read -r comp; do
     valid_component "$comp" && checked "$comp" && read_enabled || continue
     pkg=${comp%%/*}
@@ -107,7 +119,6 @@ while true; do
           without="${without:+$without:}$c"
         done
         put_list "$cur" "$without" "$comp" || continue
-        changed=1
         log "rebind $comp"
         sleep 2
         # 等待期间其他项可能已经增删，只对最新列表补回仍勾选的目标。
@@ -133,7 +144,6 @@ while true; do
         still_current "$cur" "$comp" || continue
         appops set "$pkg" ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1 </dev/null
         put_list "$cur" "${cur:+$cur:}$comp" "$comp" || continue
-        changed=1
         read_enabled && checked "$comp" || continue
         case ":$cur:" in *":$comp:"*) ;; *) continue ;; esac
         settings put secure accessibility_enabled 1 >/dev/null 2>&1 </dev/null
@@ -146,5 +156,6 @@ while true; do
         ;;
     esac
   done < "$CONF"
-  [ "$changed" = 1 ] && trim_log
+  # 每一轮结束都裁剪：已卸载的目标每轮只写一行 missing package，不依赖 changed 也能限住。
+  trim_log
 done

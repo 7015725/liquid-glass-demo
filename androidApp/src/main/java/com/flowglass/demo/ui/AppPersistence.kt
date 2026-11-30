@@ -100,8 +100,11 @@ internal class AppRuntime private constructor(private val context: Context) {
         }
     }
 
+    /** True when ordinary saving is currently allowed; a failed initial read keeps it false. */
+    internal val canSaveNow: Boolean get() = store.canSave
+
     /** Test seam: whether ordinary saving is currently allowed. */
-    internal fun canSaveForTest(): Boolean = store.canSave
+    internal fun canSaveForTest(): Boolean = canSaveNow
 
     /** Test seam: waits until every queued write finished. */
     internal suspend fun drainForTest() {
@@ -172,8 +175,40 @@ internal class AppRuntime private constructor(private val context: Context) {
         candidate: PersistedAppState,
         beforePublish: () -> Unit = {},
         publish: () -> Unit,
+    ): File? = commitDocument(
+        candidate,
+        requireWritable = false,
+        rollbackMessage = "恢复已中止，但无法核验磁盘仍是原数据；已停止保存，请重新恢复可靠的备份。",
+        beforePublish = beforePublish,
+        publish = publish,
+    )
+
+    /**
+     * Durable append for a single-command import. The document is extended, not replaced, so
+     * [publish] must not advance the document epoch or cancel running jobs. A store whose initial
+     * read failed refuses the write outright: overwriting it would destroy the only copy.
+     */
+    suspend fun commitAppend(
+        candidate: PersistedAppState,
+        beforePublish: () -> Unit = {},
+        publish: () -> Unit,
+    ): File? = commitDocument(
+        candidate,
+        requireWritable = true,
+        rollbackMessage = "导入已中止，但无法核验磁盘仍是原数据；已停止保存，请重新导入可靠的备份。",
+        beforePublish = beforePublish,
+        publish = publish,
+    )
+
+    private suspend fun commitDocument(
+        candidate: PersistedAppState,
+        requireWritable: Boolean,
+        rollbackMessage: String,
+        beforePublish: () -> Unit,
+        publish: () -> Unit,
     ): File? {
         currentCoroutineContext().ensureActive()
+        if (requireWritable) check(store.canSave) { PROTECTED_IMPORT_MESSAGE }
         val couldSave = store.beginRepair()
         // The page waits for the result, but the process writer owns the *whole* accepted request.
         // In particular, cancelling await() cannot reopen saving between the write and publication.
@@ -189,9 +224,8 @@ internal class AppRuntime private constructor(private val context: Context) {
                     undoWrite?.invoke()
                 } catch (rollback: Throwable) {
                     store.abortRepair(false)
-                    val message = "恢复已中止，但无法核验磁盘仍是原数据；已停止保存，请重新恢复可靠的备份。"
-                    withContext(Dispatchers.Main.immediate) { appState?.storageError = message }
-                    throw RestoreRollbackUnknownException(message, rollback).apply { addSuppressed(failure) }
+                    withContext(Dispatchers.Main.immediate) { appState?.storageError = rollbackMessage }
+                    throw RestoreRollbackUnknownException(rollbackMessage, rollback).apply { addSuppressed(failure) }
                 }
                 store.abortRepair(couldSave)
                 throw failure

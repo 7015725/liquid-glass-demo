@@ -29,8 +29,10 @@ internal object TextInputPlan {
      */
     fun rootCommand(text: String): String? {
         if (text.isEmpty() || text.any { it.code !in 0x20..0x7E }) return null
-        // `input text` turns the two-character token %s into a literal space. Passing the text
-        // as a quoted argument alone is not enough because the command consumes only one arg.
+        // `input text` turns the two-character token %s into a literal space and offers no
+        // escape, so text containing it must take the clipboard path or two different inputs
+        // would be typed as the same string.
+        if (text.contains("%s")) return null
         val encoded = text.replace(" ", "%s")
         return "input text " + shellQuote(encoded)
     }

@@ -58,8 +58,8 @@ internal fun A11yManagerPage() {
     var backend by remember { mutableStateOf(A11yKeepAliveSettings.backendLabel(ctx)) }
     var ksu by remember { mutableStateOf(A11yKeepAliveSettings.isKsuInstalled(ctx)) }
     var rootNote by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var selfBusy by remember { mutableStateOf(false) }
+    val moduleAction = remember { A11yRootAction() }
+    val selfAction = remember { A11yRootAction() }
     var selfNote by remember { mutableStateOf("") }
     var rowBusy by remember { mutableStateOf("") }
     var actionNote by remember { mutableStateOf("") }
@@ -203,7 +203,7 @@ internal fun A11yManagerPage() {
                     Ic.Accessibility,
                     "流光自动化的无障碍服务未开启",
                     sub = selfNote.ifEmpty { "侧载安装被系统限制；Root 会先放行「受限设置」，再写入系统启用的无障碍列表" },
-                    value = if (selfBusy) "处理中…" else "未开启",
+                    value = if (selfAction.busy) "处理中…" else "未开启",
                     valueColor = C.Muted,
                 ),
                 false,
@@ -214,20 +214,20 @@ internal fun A11yManagerPage() {
                 "用 Root 启用无障碍",
                 Ic.Shield,
                 {
-                    if (selfBusy) return@PrimaryButton
-                    selfBusy = true
+                    if (selfAction.busy) return@PrimaryButton
                     scope.launch {
-                        runCatching {
-                            val info = Root.check(request = true)
-                            if (!info.granted) {
-                                selfNote = "未获得 Root 权限"
-                                return@launch
-                            }
-                            val verdict = enableViaRoot(info, selfComponent)
-                            selfNote = A11yServiceEnabler.describe(verdict)
-                            revision++
-                        }.onFailure { selfNote = "失败：${it.javaClass.simpleName}" }
-                        selfBusy = false
+                        selfNote = try {
+                            selfAction.run(
+                                check = { Root.check(request = true) },
+                            ) { info ->
+                                val verdict = enableViaRoot(info, selfComponent)
+                                revision++
+                                A11yServiceEnabler.describe(verdict)
+                            } ?: return@launch
+                        } catch (failure: Exception) {
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            "失败：${failure.javaClass.simpleName}"
+                        }
                     }
                 },
                 Modifier.fillMaxWidth(),
@@ -288,52 +288,52 @@ internal fun A11yManagerPage() {
     GroupCard(k++) {
         PrimaryButton(
             when {
-                busy -> "处理中…"
+                moduleAction.busy -> "处理中…"
                 ksu -> "卸载 Root 模块"
                 else -> "安装 Root 模块"
             },
             Ic.Shield,
             {
-                if (busy) return@PrimaryButton
-                busy = true
+                if (moduleAction.busy) return@PrimaryButton
                 rootNote = "正在获取 Root…"
                 scope.launch {
-                    runCatching {
-                        val info = Root.check(request = true)
-                        if (!info.granted) {
-                            rootNote = "未获得 Root 权限"
-                            return@launch
-                        }
-                        val runner = productionRunner(info)
-                        if (ksu) {
-                            val result = A11yKsuModule.uninstall(runner)
-                            if (result.exitCode == 0) {
-                                A11yKeepAliveSettings.setKsuInstalled(ctx, false)
-                                ksu = false
-                                rootNote = "已卸载 Root 模块"
+                    rootNote = try {
+                        moduleAction.run(
+                            check = { Root.check(request = true) },
+                        ) { info ->
+                            val runner = productionRunner(info)
+                            if (ksu) {
+                                val result = A11yKsuModule.uninstall(runner)
+                                if (result.exitCode == 0) {
+                                    A11yKeepAliveSettings.setKsuInstalled(ctx, false)
+                                    ksu = false
+                                    "已卸载 Root 模块"
+                                } else {
+                                    "卸载失败（${result.exitCode}）"
+                                }
                             } else {
-                                rootNote = "卸载失败（${result.exitCode}）"
+                                val script = withContext(Dispatchers.IO) {
+                                    ctx.assets.open("a11y-keepalive/service.sh")
+                                        .bufferedReader().use { it.readText() }
+                                }
+                                val result = A11yKsuModule.install(
+                                    runner, script, A11yKeepAliveSettings.targets(ctx),
+                                )
+                                if (result.exitCode == 0) {
+                                    A11yKsuModule.ensureRunning(runner)
+                                    A11yKeepAliveSettings.setKsuInstalled(ctx, true)
+                                    ksu = true
+                                    backend = A11yKeepAliveSettings.backendLabel(ctx)
+                                    "已安装，开机自动运行"
+                                } else {
+                                    "安装失败（${result.exitCode}）"
+                                }
                             }
-                        } else {
-                            val script = withContext(Dispatchers.IO) {
-                                ctx.assets.open("a11y-keepalive/service.sh")
-                                    .bufferedReader().use { it.readText() }
-                            }
-                            val result = A11yKsuModule.install(
-                                runner, script, A11yKeepAliveSettings.targets(ctx),
-                            )
-                            if (result.exitCode == 0) {
-                                A11yKsuModule.ensureRunning(runner)
-                                A11yKeepAliveSettings.setKsuInstalled(ctx, true)
-                                ksu = true
-                                backend = A11yKeepAliveSettings.backendLabel(ctx)
-                                rootNote = "已安装，开机自动运行"
-                            } else {
-                                rootNote = "安装失败（${result.exitCode}）"
-                            }
-                        }
-                    }.onFailure { rootNote = "失败：${it.javaClass.simpleName}" }
-                    busy = false
+                        } ?: return@launch
+                    } catch (failure: Exception) {
+                        if (failure is kotlinx.coroutines.CancellationException) throw failure
+                        "失败：${failure.javaClass.simpleName}"
+                    }
                 }
             },
             Modifier.fillMaxWidth(),

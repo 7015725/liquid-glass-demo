@@ -79,21 +79,29 @@ fun LiquidToggle(
             visibilityThreshold = 0.001f,
             initialScale = 1f,
             pressedScale = 1.5f,
-            onDragStarted = {},
+            onDragStarted = {
+                // Every gesture starts from the state the parent actually holds, so a preview
+                // left behind by an earlier cancelled press can never leak into this one.
+                didDrag = false
+                fraction = if (currentSelected()) 1f else 0f
+            },
+            onDragCancelled = {
+                // Parent scroll or ACTION_CANCEL: spring back to the real selection and never
+                // run the business callback. For the keep-alive switch that callback would
+                // clear the checked service list.
+                didDrag = false
+                fraction = if (currentSelected()) 1f else 0f
+            },
             onDragStopped = {
-                if (didDrag) {
-                    fraction = if (targetValue >= 0.5f) 1f else 0f
-                    currentOnSelect(fraction == 1f)
-                    didDrag = false
-                } else {
-                    fraction = if (currentSelected()) 0f else 1f
-                    currentOnSelect(fraction == 1f)
-                }
+                val next = if (didDrag) fraction >= 0.5f else !currentSelected()
+                didDrag = false
+                fraction = if (next) 1f else 0f
+                currentOnSelect(next)
             },
             onDrag = { _, dragAmount ->
-                if (!didDrag) {
-                    didDrag = dragAmount.x != 0f
-                }
+                // Only a confirmed horizontal drag reaches this callback; the gesture inspector
+                // cancels a vertical scroll before it can turn into a toggle.
+                didDrag = true
                 val delta = dragAmount.x / currentDragWidth
                 fraction =
                     if (currentIsLtr) (fraction + delta).fastCoerceIn(0f, 1f)

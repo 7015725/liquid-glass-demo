@@ -1,6 +1,12 @@
 package com.flowglass.engine
 
 /**
+ * One live variable reference found in parameter text. [scope] is the declared scope prefix
+ * (`global`, `rule`, `run`, `event`) or null for a bare `{name}`; [name] never includes it.
+ */
+data class VariableReference(val scope: String?, val name: String)
+
+/**
  * Recognition of one `{名字}` / `{global.名字}` / `%{...}` token.
  *
  * Parameter expansion and the JavaScript binding pass used to carry separate copies of this
@@ -60,5 +66,15 @@ internal object VariableToken {
         if (dot <= 0 || dot == raw.length - 1) return false
         if (raw.substring(0, dot) !in scopes) return false
         return VariableName.isValid(raw.substring(dot + 1))
+    }
+
+    /** Splits a token's raw name into its scope prefix and bare name, using [isValidName]'s grammar. */
+    fun reference(raw: String): VariableReference {
+        val dot = raw.indexOf('.')
+        return if (dot > 0 && raw.substring(0, dot) in scopes) {
+            VariableReference(raw.substring(0, dot), raw.substring(dot + 1))
+        } else {
+            VariableReference(null, raw)
+        }
     }
 }

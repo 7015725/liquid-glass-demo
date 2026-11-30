@@ -1,6 +1,7 @@
 package com.flowglass.demo.system.exec
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,5 +31,16 @@ class TextInputPlanTest {
         assertNull(TextInputPlan.rootCommand("line\nbreak"))
         assertNull(TextInputPlan.rootCommand(""))
         assertTrue(TextInputPlan.rootCommand("plain text") != null)
+    }
+
+    @Test fun rootCommandDoesNotCollapseLiteralPercentSIntoASpace() {
+        // `input text` turns every %s into a space and there is no escape. A literal %s must
+        // take the clipboard path, otherwise it and a real space are indistinguishable.
+        assertNull(TextInputPlan.rootCommand("left%sright"))
+        assertNotEquals(
+            TextInputPlan.rootCommand("left right"),
+            TextInputPlan.rootCommand("left%sright"),
+        )
+        assertEquals("input text 'left%sright'", TextInputPlan.rootCommand("left right"))
     }
 }
