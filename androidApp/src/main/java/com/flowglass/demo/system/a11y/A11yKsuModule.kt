@@ -13,8 +13,8 @@ internal fun interface A11yKsuModuleRunner {
  * KernelSU / Magisk module backend.
  *
  * KernelSU and Magisk both run `<module>/service.sh` at boot as root, so one module folder serves
- * both. Like the hook backend it only re-enables components that are still in the system's enabled
- * list — a component the user removed is never added back.
+ * both. The script opens every component listed in [CONF] (and re-binds one whose process died);
+ * an empty file means keep-alive is off, so turning the in-app switch off also silences the module.
  */
 internal object A11yKsuModule {
     const val DIR = "/data/adb/modules/flowglass_a11y_keepalive"
@@ -39,7 +39,7 @@ internal object A11yKsuModule {
         appendLine("version=v1")
         appendLine("versionCode=1")
         appendLine("author=Flowglass")
-        appendLine("description=在无障碍服务进程消失后按 $CONF 逐项重新启用。仅对用户勾选的服务生效。")
+        appendLine("description=开机打开勾选的无障碍服务；被关闭或移出系统列表时 10 秒内自动加回。")
         appendLine("FLOWGLASS_MODULE")
         appendLine("cat > '$SERVICE' <<'FLOWGLASS_SERVICE'")
         append(serviceSh)

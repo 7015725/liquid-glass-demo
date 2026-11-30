@@ -7,12 +7,16 @@
 
 ## 后端与优先级
 
-| 顺序 | 后端 | 前提 | 观察点 |
-| --- | --- | --- | --- |
-| 1 | LSPosed 钩子 | 模块在作用域内启用，且 `AccessibilityServiceConnection` 存在 | `binderDied` / `onServiceDisconnected` / `onServiceConnected` |
-| 2 | Root 模块 | `/data/adb/modules/flowglass_a11y_keepalive` 已安装 | `service.sh` 每 30 秒巡检 |
+三层并行、互相兜底，任一层可用即生效：
 
-「自动」= 钩子已加载且找到连接点时用钩子，否则已装 Root 模块时用模块，都没有则显示「未启用」。
+| 层 | 前提 | 观察点 |
+| --- | --- | --- |
+| LSPosed 钩子 | 模块在作用域内启用，且 `AccessibilityServiceConnection` 存在 | 连接生命周期 + `unbindLocked` + 设置观察者 `onChange` |
+| 应用内巡查 | 保活开启且应用进程存活 | 每 10 秒轮询 |
+| Root 模块 | `/data/adb/modules/flowglass_a11y_keepalive` 已安装 | `service.sh` 开机立即一轮，之后每 10 秒 |
+
+状态卡里的后端标签只反映钩子与 Root 模块（「自动」= 钩子已加载且有连接点时用钩子，否则已装
+模块时用模块）；应用内巡查单独列一行，不参与该标签。
 
 ## LSPosed 钩子
 
@@ -21,6 +25,7 @@
 - 调用前持有连接对象的 `mLock`；框架仍认为 `mBound=true` 但 `mService==null` 时先 `unbindLocked()`。
 - 每个回调和任务都由 `HookFailureGuard` 包裹，异常只进 LSPosed 日志，不向 system_server 抛出。
 - 只观察连接生命周期，不进入只读事件总线（见 `lsposed-readonly-events.md`）。
+- 钩子在连接解绑与设置观察者 `onChange` 时，1.5 秒后核对勾选列表并把缺失的组件写回（每组件 60 秒节流）；这是模块里唯一的状态写入，边界见 `lsposed-hook-surface.md`。
 
 ## Root 模块（KernelSU / Magisk）
 
@@ -34,17 +39,30 @@
 | `/data/adb/flowglass/a11y_keepalive.log` | 最近 200 行操作日志 |
 | `/data/adb/flowglass/a11y_keepalive.pid` | 单实例锁 |
 
-巡检逻辑：系统无障碍未开启则跳过；组件不在当前 `enabled_accessibility_services` 中则跳过
-（用户移除后不加回）；`pidof` 仍能查到进程则跳过；`dumpsys package` 显示 `stopped=true` 则跳过；
-同一组件 60 秒内只处理一次。重绑方式是从列表中移除再写回，失败则还原原始列表。
+巡检逻辑（Root 模块，开机立即跑一轮，之后每 10 秒一轮）：
 
-## 不会自动恢复的情况
+- 勾选组件已在列表：`pidof` 仍能查到进程则跳过；进程消失 → 从列表移除再写回重绑，失败则还原。
+- 勾选组件不在列表（被关闭或移除）：先 `appops set <包名> ACCESS_RESTRICTED_SETTINGS allow`
+  （Android 13+，失败忽略），再追加组件、打开总开关，并回读验证。
+- 目标应用被 force-stop、已卸载 → 跳过；同一组件 60 秒内只处理一次。
+- 不读取系统无障碍总开关：关闭唯一的服务会连带把总开关置 0，这里仍按勾选列表加回。
 
-- 总开关关闭，或该行未勾选。
-- 系统无障碍总开关关闭。
-- 组件已从系统设置的无障碍列表移除。
-- 对应应用被强行停止（`FLAG_STOPPED` / `stopped=true`）。
-- 10 分钟内已尝试 3 次（等待窗口过期后重新计数）。
+## 应用内巡查
+
+保活开启且应用进程存活（前台保活服务）时，每 10 秒检查同一份勾选列表：
+
+- 持有 `WRITE_SECURE_SETTINGS`（Root 一键授权里的「修改安全设置」项）时直接
+  `Settings.Secure.putString`，不用每次开 shell；没有该权限则回退到与按钮相同的 Root 脚本
+  （共享 root shell 失败后再试一次性 `su -c`）。
+- 开机广播到达时先执行一轮，并拉起前台保活服务；ROM 丢弃开机广播时由 Root 模块兜底。
+- force-stop 的应用不碰；每组件同样 60 秒节流。
+
+## 不会写回的情况
+
+- 保活总开关关闭，或该行未勾选。
+- 对应应用被强行停止（`FLAG_STOPPED` / `stopped=true`）或已卸载。
+- 应用进程与 Root 模块都不存在（二者互为兜底）。
+- 同一组件的 60 秒节流窗口内。
 
 ## 「受限设置」与 ECM
 
@@ -70,10 +88,13 @@ installer 字段。若 appop 放行后写入仍被丢弃（`verify_failed`），
 - 钩子加载：LSPosed 日志中出现 `a11y keepalive hooks=N`（N 为安装的检测点数量）。
 - 页面状态卡：`钩子已加载` / `钩子已加载，但本 ROM 找不到连接点` / `钩子未加载`。
 - 触发一次断线（系统设置里关闭再打开该服务），行状态依次为 `已断开` → `恢复中` → `已恢复`。
-- Root 模块：`su -c 'tail -n 20 /data/adb/flowglass/a11y_keepalive.log'`，应看到 `started` 与 `rebind` 记录。
+- 把某个勾选服务从系统无障碍列表移除，应用内巡查或 Root 模块应在 10 秒内把它加回，行状态变为 `已恢复`。
+- Root 模块：`su -c 'tail -n 20 /data/adb/flowglass/a11y_keepalive.log'`，应看到 `started`、
+  `enable <组件>` 与 `rebind <组件>` 记录。
 
 ## 已知限制
 
 - 钩子依赖 ROM 中的字段名 `mComponentName` / `mLock` / `mService` / `mBound`；字段缺失时该次重绑记为失败并受 3 次上限约束。
+- 设置观察者的类名因 ROM 而异（AOSP 10 为 `AccessibilityManagerService$AccessibilityContentObserver`，部分版本为 `$SettingsObserver`），两个候选都会尝试；都没有时依靠 `unbindLocked`、应用巡查与 Root 模块。
 - Root 模块的 `pidof` 依赖 toybox/busybox，Android 10+ 自带。
 - KernelSU 设备尚未实机验证；KernelSU 与 Magisk 都以 root 执行 `<module>/service.sh`，脚本按 POSIX 编写。

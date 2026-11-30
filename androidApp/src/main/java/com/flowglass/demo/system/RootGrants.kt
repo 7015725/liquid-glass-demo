@@ -1,20 +1,24 @@
 package com.flowglass.demo.system
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import com.flowglass.demo.system.exec.RootSessions
 
 /**
  * Fixed root commands for the special accesses that otherwise require several system settings
  * screens. They are only executed from the explicit "用 Root 一键授予" action, never from a
- * trigger or an automatic scan. Every item is checked again through [Perms] after its commands
- * run, so a command that returns success but leaves the access disabled is reported as failed.
+ * trigger or an automatic scan. Every item is checked again after its commands run (through
+ * [Perms], or the spec's own [RootGrantSpec.check] for access that has no settings row), so a
+ * command that returns success but leaves the access disabled is reported as failed.
  */
 internal data class RootGrantSpec(
     val key: String,
     val label: String,
     val commands: List<String>,
+    val check: ((Context) -> Boolean)? = null,
 )
 
 internal data class RootGrantResult(
@@ -60,6 +64,15 @@ internal object RootGrants {
             "battery", "忽略电池优化",
             listOf("dumpsys deviceidle whitelist +${quote(pkg)}"),
         )
+        // 无障碍保活巡查写入 enabled_accessibility_services 所需；没有它时回退到 Root 脚本。
+        out += RootGrantSpec(
+            "secure_settings", "修改安全设置",
+            listOf("pm grant ${quote(pkg)} android.permission.WRITE_SECURE_SETTINGS"),
+            check = { c ->
+                c.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) ==
+                    PackageManager.PERMISSION_GRANTED
+            },
+        )
         // Android 13+ 把侧载安装的包置为「受限设置」，系统（或厂商安全组件）会把 root 写进去的
         // 无障碍组件再丢掉，所以先放行 ACCESS_RESTRICTED_SETTINGS。旧系统没有这个 op，只在 33+
         // 下发；放行失败不中断后续写入，最终结果仍由权限检查判定。
@@ -93,8 +106,8 @@ internal object RootGrants {
     suspend fun grant(context: Context, root: RootInfo): List<RootGrantResult> {
         check(root.granted) { "Root 未授权，无法执行辅助授权" }
         return specs(context).map { spec ->
-            val item = Perms.all.firstOrNull { it.key == spec.key }
-            if (item?.check(context) == true) {
+            val check = spec.check ?: Perms.all.firstOrNull { it.key == spec.key }?.check
+            if (check?.invoke(context) == true) {
                 RootGrantResult(spec.key, spec.label, true, "已具备，无需修改")
             } else {
                 val outputs = mutableListOf<String>()
@@ -113,7 +126,7 @@ internal object RootGrants {
                         break
                     }
                 }
-                val granted = item?.check(context) == true
+                val granted = check?.invoke(context) == true
                 RootGrantResult(
                     spec.key,
                     spec.label,

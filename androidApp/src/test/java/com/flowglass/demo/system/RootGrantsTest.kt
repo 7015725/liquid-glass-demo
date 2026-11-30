@@ -19,6 +19,15 @@ class RootGrantsTest {
         assertTrue(specs.any { it.key == "usage" })
         assertTrue(specs.any { it.key == "alarm" })
         assertTrue(specs.any { it.key == "overlay" })
+        // 巡查直接写入需要它；权限没有设置页，由 spec 自己的 check 判定。
+        assertTrue(
+            specs.any {
+                it.key == "secure_settings" &&
+                    it.commands == listOf(
+                        "pm grant 'com.flowglass.demo' android.permission.WRITE_SECURE_SETTINGS",
+                    )
+            },
+        )
         specs.flatMap { it.commands }.forEach { command ->
             assertTrue(command, command.contains("com.flowglass.demo") || command.contains("FlowAccessibility"))
             assertTrue(

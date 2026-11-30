@@ -72,7 +72,13 @@ internal fun A11yManagerPage() {
         if (!ksu) return
         val info = Root.check(request = false)
         if (!info.granted) return
-        A11yKsuModule.refresh(productionRunner(info), A11yKeepAliveSettings.targets(ctx))
+        // The conf file is the module's whole input: write an empty one when keep-alive is off,
+        // otherwise a stopped keep-alive would still be enforced from /data/adb.
+        val active = A11yKeepAliveSettings.isEnabled(ctx)
+        A11yKsuModule.refresh(
+            productionRunner(info),
+            if (active) A11yKeepAliveSettings.targets(ctx) else emptySet(),
+        )
     }
 
     // Same sequence for the self button and every list row: the shared root shell may refuse
@@ -125,6 +131,7 @@ internal fun A11yManagerPage() {
                     "钩子已加载 · ${A11yKeepAliveSettings.hookCount(ctx).coerceAtLeast(0)} 个检测点"
                 else -> "钩子未加载"
             },
+            "应用内巡查：每 10 秒检查一次勾选的服务（需 Root 或「修改安全设置」）",
         ),
         action = {
             PrimaryButton("刷新列表", Ic.Refresh, { revision++ }, Modifier.fillMaxWidth())
@@ -137,7 +144,7 @@ internal fun A11yManagerPage() {
                 Ic.Shield,
                 "启用无障碍保活",
                 if (enabled) "已开启" else "默认关闭",
-                sub = "只在你仍开启系统无障碍时恢复断开的绑定",
+                sub = "勾选的服务被关闭时自动重新打开；要停止请关闭这个开关",
             ),
             true,
         ) {
@@ -145,6 +152,12 @@ internal fun A11yManagerPage() {
                 enabled = on
                 A11yKeepAliveSettings.setEnabled(ctx, on)
                 targets = A11yKeepAliveSettings.targets(ctx)
+                if (on) {
+                    com.flowglass.demo.system.a11y.A11yWatchdog.start(ctx)
+                    com.flowglass.demo.system.a11y.A11yWatchdog.enforceOnceAsync(ctx)
+                } else {
+                    com.flowglass.demo.system.a11y.A11yWatchdog.stop()
+                }
                 scope.launch { runCatching { syncRootConfig() } }
             }, bd)
         }
@@ -308,7 +321,12 @@ internal fun A11yManagerPage() {
                                     .bufferedReader().use { it.readText() }
                             }
                             val result = A11yKsuModule.install(
-                                runner, script, A11yKeepAliveSettings.targets(ctx),
+                                runner, script,
+                                if (A11yKeepAliveSettings.isEnabled(ctx)) {
+                                    A11yKeepAliveSettings.targets(ctx)
+                                } else {
+                                    emptySet()
+                                },
                             )
                             if (result.exitCode == 0) {
                                 A11yKsuModule.ensureRunning(runner)
@@ -329,10 +347,10 @@ internal fun A11yManagerPage() {
     }
     NoteCard(
         k,
-        "列表只读取系统已安装的无障碍服务。勾选尚未开启的服务会用 Root 立即打开它（需要 Root）；" +
-            "取消勾选只取消保活，不会关闭系统里已经开启的服务。保活默认关闭；LSPosed 钩子只在你仍开启系统无障碍时" +
-            "恢复断开的绑定，不会新增你没启用的服务。安装 Root 模块后，service.sh 会在服务进程消失时按勾选列表重新启用；" +
-            "你手动关闭系统无障碍、从系统设置移除服务或强行停止对应应用后不会自动打开。",
+        "列表只读取系统已安装的无障碍服务。勾选尚未开启的服务会用 Root 立即打开它；取消勾选只取消保活，" +
+            "不会关闭系统里已经开启的服务。保活开启后，应用内巡查每 10 秒、Root 模块开机及每 10 秒、LSPosed 在服务" +
+            "被关闭时立即检查：勾选的服务被关闭会重新打开（包括系统无障碍总开关被连带关掉的情况）；" +
+            "要停止请关闭上面的保活开关。应用被强行停止或卸载后无法恢复。",
     )
 }
 

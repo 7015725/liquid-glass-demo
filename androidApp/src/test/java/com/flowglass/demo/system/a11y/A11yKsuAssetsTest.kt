@@ -25,12 +25,19 @@ class A11yKsuAssetsTest {
     }
 
     @Test
-    fun `service script is posix sh and guards user intent`() {
+    fun `service script is posix sh and enforces checked services`() {
         val text = asset("service.sh")
         assertTrue(text.startsWith("#!/system/bin/sh"))
-        assertTrue(text.contains("INTERVAL=30"))
+        assertTrue(text.contains("INTERVAL=10"))
+        assertTrue(text.contains("THROTTLE=60"))
         assertTrue(text.contains("pidof"))
         assertTrue(text.contains("stopped=true"))
         assertTrue(text.contains("enabled_accessibility_services"))
+        // 被移出列表的勾选组件要加回，而不是像旧版那样跳过。
+        assertTrue(text.contains("enable \$comp"))
+        assertTrue(text.contains("pm list packages"))
+        assertTrue(text.contains("ACCESS_RESTRICTED_SETTINGS"))
+        // 系统总开关关闭时不写回。
+        assertTrue(text.contains("accessibility_enabled"))
     }
 }

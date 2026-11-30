@@ -74,4 +74,15 @@ class HookSurfaceAuditTest {
             .toList()
         assertTrue("a11y hooks must stay read-only: $offenders", offenders.isEmpty())
     }
+
+    @Test
+    fun settingsWritesAreLimitedToTheAccessibilityWriteBack() {
+        // The keep-alive is the one place that writes system state, and it only writes
+        // enabled_accessibility_services: one in-process path, one system_server path.
+        val writers = kotlinFiles()
+            .filter { it.readText().contains("Settings.Secure.putString(") }
+            .map { it.name }
+            .sorted()
+        assertEquals(listOf("A11yDirectWriter.kt", "A11yKeepAliveHook.kt"), writers)
+    }
 }

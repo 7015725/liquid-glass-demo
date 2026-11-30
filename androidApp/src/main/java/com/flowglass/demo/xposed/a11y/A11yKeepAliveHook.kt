@@ -12,6 +12,8 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import com.flowglass.demo.system.a11y.A11yDirectWriter
+import com.flowglass.demo.system.a11y.A11yEnforcePolicy
 import com.flowglass.demo.system.a11y.A11yKeepAlivePolicy
 import com.flowglass.demo.system.a11y.A11yServiceCatalog
 import com.flowglass.demo.xposed.BroadcastRateLimiter
@@ -25,13 +27,25 @@ import com.flowglass.demo.xposed.observeOnlySpec
 /**
  * system_server side of the multi-target keep-alive.
  *
- * It observes disconnect callbacks and calls the framework's own `bindLocked()` on a dedicated
- * worker thread. Every callback and posted task is wrapped in [HookFailureGuard]; nothing here
- * touches the hook's read-only event bus.
+ * Two jobs:
+ * 1. observe disconnect callbacks and call the framework's own `bindLocked()` on a worker thread;
+ * 2. observe the accessibility settings observer and, when a checked component disappears from
+ *    `enabled_accessibility_services` (user toggle or ROM cleanup), write it back through
+ *    `Settings.Secure` after a short delay. That is the only settings write in this module; the
+ *    method-hook surface stays observe-only and the key intercept stays the only skip.
+ *
+ * Every callback and posted task is wrapped in [HookFailureGuard]; nothing here touches the hook's
+ * read-only event bus.
  */
 internal object A11yKeepAliveHook {
     private const val CONNECTION = "com.android.server.accessibility.AccessibilityServiceConnection"
     private const val ABSTRACT_CONNECTION = "com.android.server.accessibility.AbstractAccessibilityServiceConnection"
+    // AOSP 10 names it AccessibilityContentObserver; some newer/ROM builds use SettingsObserver.
+    private val SETTINGS_OBSERVERS = listOf(
+        "com.android.server.accessibility.AccessibilityManagerService\$AccessibilityContentObserver",
+        "com.android.server.accessibility.AccessibilityManagerService\$SettingsObserver",
+    )
+    private const val RECONCILE_DELAY_MS = 1_500L
     private const val FIELD_COMPONENT = "mComponentName"
     private const val FIELD_LOCK = "mLock"
     private const val FIELD_SERVICE = "mService"
@@ -43,6 +57,7 @@ internal object A11yKeepAliveHook {
     private val statusLimiter = BroadcastRateLimiter(1_000L)
     private val loadedLimiter = BroadcastRateLimiter(2_000L)
     private val disconnectLimiter = BroadcastRateLimiter(1_000L)
+    private val lastWriteBack = HashMap<String, Long>()
 
     @Volatile private var bridge: HookBridge? = null
     @Volatile private var loader: ClassLoader? = null
@@ -52,6 +67,8 @@ internal object A11yKeepAliveHook {
     @Volatile private var targets: Set<String> = emptySet()
     @Volatile private var hookCount = 0
     @Volatile private var worker: A11yRepairWorker? = null
+    @Volatile private var repairHandler: Handler? = null
+    @Volatile private var reconcileQueued = false
 
     fun install(hookBridge: HookBridge, classLoader: ClassLoader) {
         HookFailureGuard.run("a11y keepalive install", hookBridge::log) {
@@ -84,6 +101,17 @@ internal object A11yKeepAliveHook {
                         (args.firstOrNull() as? ComponentName)?.let { onConnected(conn, it) }
                     },
                 )
+                // Disabling a service in Settings unbinds it; that is the zero-delay signal to
+                // check whether a checked component just disappeared from the enabled list.
+                // Wrapped: an unsupported hook must not abort the rest of the install.
+                hookCount += runCatching {
+                    hookBridge.hookAllMethods(
+                        clazz,
+                        "unbindLocked",
+                        a11ySpec(clazz, "unbindLocked"),
+                        ObserveCallback { _, _, _ -> scheduleReconcile() },
+                    )
+                }.getOrDefault(0)
             }
             val handler = Handler(
                 HandlerThread("flowglass-a11y-keepalive").apply { start() }.looper,
@@ -95,6 +123,24 @@ internal object A11yKeepAliveHook {
                 log = ::log,
                 onStatus = ::sendStatus,
             )
+            repairHandler = handler
+            // The framework's own settings observer is the earliest signal that the enabled list
+            // changed; reconcile after it settles. No candidate class = this ROM renamed it, and
+            // the app watchdog / root module still cover the gap.
+            var observerHooks = 0
+            for (name in SETTINGS_OBSERVERS) {
+                val observer = runCatching { hookBridge.findClass(name, classLoader) }.getOrNull() ?: continue
+                observerHooks += runCatching {
+                    hookBridge.hookAllMethods(
+                        observer,
+                        "onChange",
+                        a11ySpec(observer, "onChange"),
+                        ObserveCallback { _, _, _ -> scheduleReconcile() },
+                    )
+                }.getOrDefault(0)
+            }
+            hookCount += observerHooks
+            if (observerHooks == 0) hookBridge.log("a11y settings observer unavailable")
             hookBridge.log("a11y keepalive hooks=$hookCount")
             bootstrapContext(hookBridge, classLoader)
         }
@@ -162,6 +208,69 @@ internal object A11yKeepAliveHook {
     private fun readComponent(connection: Any?): ComponentName? = runCatching {
         bridge?.getObjectField(connection, FIELD_COMPONENT) as? ComponentName
     }.getOrNull()
+
+    /** Coalesces the burst of onChange calls that a single settings edit can produce. */
+    private fun scheduleReconcile() {
+        if (!enabled || targets.isEmpty()) return
+        if (reconcileQueued) return
+        val handler = repairHandler ?: return
+        reconcileQueued = true
+        handler.postDelayed(
+            {
+                HookFailureGuard.run("a11y reconcile", ::log) { reconcile() }
+            },
+            RECONCILE_DELAY_MS,
+        )
+    }
+
+    /**
+     * Re-adds checked components that were removed from the system list. Deliberately does nothing
+     * while the accessibility master switch is off, and never touches a force-stopped package.
+     * The 60 s per-component throttle mirrors the app watchdog so a ROM that keeps dropping the
+     * entry does not turn this into a write loop.
+     */
+    private fun reconcile() {
+        reconcileQueued = false
+        if (!enabled || targets.isEmpty()) return
+        val ctx = ensureContext() ?: return
+        val enabledComponents = A11yServiceCatalog.enabledComponents(ctx)
+        var repaired = 0
+        for (component in targets) {
+            val canonical = A11yServiceCatalog.canonicalComponent(component) ?: continue
+            if (canonical in enabledComponents) continue
+            val info = runCatching {
+                ctx.packageManager.getApplicationInfo(component.substringBefore('/'), 0)
+            }.getOrNull() ?: continue
+            val now = SystemClock.elapsedRealtime()
+            val decision = A11yEnforcePolicy.decide(
+                isTarget = true,
+                keepAliveEnabled = enabled,
+                componentEnabled = false,
+                installed = true,
+                appStopped = (info.flags and ApplicationInfo.FLAG_STOPPED) != 0,
+                lastAttemptAt = lastWriteBack[canonical] ?: 0L,
+                now = now,
+            )
+            if (!decision.enable) continue
+            lastWriteBack[canonical] = now
+            if (writeBack(ctx, canonical)) {
+                repaired++
+                sendStatus(component, "repaired", "hook")
+            } else {
+                sendStatus(component, "error", "write_failed")
+            }
+        }
+        if (repaired > 0) log("settings write-back repaired=$repaired")
+    }
+
+    private fun writeBack(ctx: Context, component: String): Boolean = runCatching {
+        val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        val current = Settings.Secure.getString(ctx.contentResolver, key).orEmpty()
+        val next = A11yDirectWriter.append(current, component) ?: return true
+        Settings.Secure.putString(ctx.contentResolver, key, next)
+        Settings.Secure.putInt(ctx.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+        component in A11yServiceCatalog.enabledComponents(ctx)
+    }.getOrDefault(false)
 
     private fun connectionOps(b: HookBridge): A11yConnectionOps = object : A11yConnectionOps {
         override fun componentOf(connection: Any): String? = readComponent(connection)?.flattenToString()
@@ -251,6 +360,7 @@ internal object A11yKeepAliveHook {
                     targets = newTargets
                     log("config enabled=$newEnabled targets=${newTargets.size}")
                 }
+                if (newEnabled && newTargets.isNotEmpty()) scheduleReconcile()
                 if (!appKnowsLoaded) ensureContext()?.let(::sendLoaded)
             }
         }
