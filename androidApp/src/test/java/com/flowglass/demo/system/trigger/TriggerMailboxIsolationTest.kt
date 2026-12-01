@@ -120,6 +120,11 @@ class TriggerMailboxIsolationTest {
             TriggerWorker.scope.launch { gate.await(10, TimeUnit.SECONDS) }
             host.emit(timeEvent(first.toTriggerRule().id, now.get()))
             repeat(TriggerHost.MAX_QUEUED_EVENTS) { host.emit(screenEvent(now.get())) }
+            // Drop accounting is published by the worker; wait for it before asserting so a loaded
+            // suite does not observe the mailbox mid-transition.
+            await("丢弃计数应已落账") {
+                TriggerStatus.droppedBySource == mapOf(TriggerSource.TIME.name to 1)
+            }
             assertEquals(mapOf(TriggerSource.TIME.name to 1), TriggerStatus.droppedBySource)
             gate.countDown()
 
@@ -173,6 +178,11 @@ class TriggerMailboxIsolationTest {
             TriggerWorker.scope.launch { gate.await(10, TimeUnit.SECONDS) }
             host.emit(timeEvent(first.toTriggerRule().id, now.get()))
             repeat(TriggerHost.MAX_QUEUED_EVENTS) { host.emit(screenEvent(now.get())) }
+            // Drop accounting is published by the worker; wait for it before asserting so a loaded
+            // suite does not observe the mailbox mid-transition.
+            await("丢弃计数应已落账") {
+                TriggerStatus.droppedBySource == mapOf(TriggerSource.TIME.name to 1)
+            }
             assertEquals(mapOf(TriggerSource.TIME.name to 1), TriggerStatus.droppedBySource)
 
             // 补挂尚未执行时抢先停/启；旧事件载荷应丢弃，但补挂义务必须保留。
@@ -228,6 +238,11 @@ class TriggerMailboxIsolationTest {
             TriggerWorker.scope.launch { gate.await(10, TimeUnit.SECONDS) }
             host.emit(timeEvent(first.toTriggerRule().id, now.get()))
             repeat(TriggerHost.MAX_QUEUED_EVENTS) { host.emit(screenEvent(now.get())) }
+            // Drop accounting is published by the worker; wait for it before asserting so a loaded
+            // suite does not observe the mailbox mid-transition.
+            await("丢弃计数应已落账") {
+                TriggerStatus.droppedBySource == mapOf(TriggerSource.TIME.name to 1)
+            }
             assertEquals(mapOf(TriggerSource.TIME.name to 1), TriggerStatus.droppedBySource)
 
             // stop(true) cancels every alarm; a start can overtake its teardown. The evicted

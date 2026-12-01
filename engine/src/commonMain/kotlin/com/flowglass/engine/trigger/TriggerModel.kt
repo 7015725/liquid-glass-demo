@@ -350,6 +350,12 @@ class TriggerStateStore {
 }
 
 object TriggerMatcher {
+    /**
+     * 事件数据键：值为 "true" 时表示这是启动快照，只用于建立状态基线。
+     * 快照不是真实的连接/断开广播边沿，不能执行用户规则。
+     */
+    const val BASELINE = "event.baseline"
+
     fun matches(
         binding: TriggerBinding,
         event: TriggerEvent,
@@ -501,15 +507,40 @@ object TriggerMatcher {
         val connected = event.data["state"] == "connected"
         val wanted = binding.component.params["ssid"]?.stringValue().orEmpty().trim()
         val mode = binding.component.params["matchMode"]?.stringValue().orEmpty().ifEmpty { "exact" }
-        val current = if (connected) event.data["ssid"].orEmpty().trim() else ""
+        val currentSsid = if (connected) {
+            event.data["ssid"]?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        // Keep connectivity and the nullable name in one baseline, but compare them as separate
+        // dimensions. "c" / "c<name>" means connected (name may be unreadable); "d" is disconnected.
         val previous = states.text(binding.stateKey)
-        states.putText(binding.stateKey, current)
+        states.putText(binding.stateKey, if (connected) "c${currentSsid.orEmpty()}" else "d")
         if (previous == null) return false
-        val matches = wanted.isEmpty() || textMatches(wanted, current, mode)
+        val previousConnected = previous.startsWith('c')
+        val previousSsid = if (previousConnected) {
+            previous.removePrefix("c").takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        val nameMatches = wanted.isEmpty() ||
+            currentSsid?.let { textMatches(wanted, it, mode) } == true
+        val previousNameMatches = wanted.isEmpty() ||
+            previousSsid?.let { textMatches(wanted, it, mode) } == true
+        val connectedEdge = when {
+            !connected -> false
+            // An any-network rule only needs the connectivity edge; a name-only change must not
+            // look like a second connection while the transport never dropped.
+            wanted.isEmpty() -> !previousConnected
+            // A named rule sees a roam onto its network, and also the first readable sample after
+            // the name was unknown, but never claims an unreadable network as the wanted one.
+            else -> nameMatches && (!previousConnected || currentSsid != previousSsid)
+        }
+        val disconnectedEdge = !connected && previousConnected &&
+            (wanted.isEmpty() || previousNameMatches)
         return when (binding.component.params["state"]?.stringValue()) {
-            "connected" -> connected && previous != current && matches
-            "disconnected" -> !connected && (if (wanted.isEmpty()) previous.isNotEmpty()
-                else textMatches(wanted, previous, mode))
+            "connected" -> connectedEdge
+            "disconnected" -> disconnectedEdge
             else -> false
         }
     }
@@ -528,6 +559,8 @@ object TriggerMatcher {
         val current = if (connected) actual.ifEmpty { "connected" } else ""
         val previous = states.text(binding.stateKey)
         states.putText(binding.stateKey, current)
+        // 启动快照只建立已知基线；它不是真实的连接/断开广播边沿，不能执行用户规则。
+        if (event.data[BASELINE] == "true") return false
         if (previous == null) return false
         return when (binding.component.params["state"]?.stringValue()) {
             "connected" -> connected && previous != current && current.isNotEmpty()

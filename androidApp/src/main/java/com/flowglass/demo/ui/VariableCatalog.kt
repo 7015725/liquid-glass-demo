@@ -43,7 +43,13 @@ object VariableCatalog {
                 available == null || (option.ownerItemId != null && option.ownerItemId in available)
             },
         )
-        if (context?.section != CommandSection.TRIGGERS) addAll(methodExtractionOptions(state))
+        if (context?.section != CommandSection.TRIGGERS) {
+            addAll(
+                methodExtractionOptions(state, cmdId).distinctBy { it.name to it.ownerId }.filter { option ->
+                    available == null || (option.ownerItemId != null && option.ownerItemId in available)
+                },
+            )
+        }
         state.localsOf(cmdId).forEach { local ->
             add(
                 VariableOption(
@@ -67,7 +73,7 @@ object VariableCatalog {
     private fun managerEntries(state: AppState): List<VariableOption> = buildList {
         addAll(builtins(state))
         addAll(outputs(state, null))
-        addAll(methodExtractionOptions(state))
+        addAll(methodExtractionOptions(state, null))
         state.engineRules.forEach { rule ->
             val owner = state.allCommands().firstOrNull { state.ruleIdFor(it.id) == rule.id }
             rule.locals.forEach { local ->
@@ -210,9 +216,9 @@ object VariableCatalog {
             )
         }
 
-    /** Extraction fields are dynamic outputs of the method-call trigger, not global builtins. */
-    private fun methodExtractionOptions(state: AppState): List<VariableOption> =
-        methodCallExtractions(state).map { (owner, extraction) ->
+    /** Extraction fields are dynamic outputs of the owning method-call trigger. */
+    private fun methodExtractionOptions(state: AppState, cmdId: Long?): List<VariableOption> =
+        methodCallExtractions(state, cmdId).map { (commandId, triggerItemId, owner, extraction) ->
             val name = MethodHookNames.normalizeExtractionName(extraction.name)
             val where = when (extraction.source) {
                 MethodExtractionSource.ARGUMENT -> "参数 ${extraction.argIndex ?: "?"}"
@@ -230,19 +236,29 @@ object VariableCatalog {
                 },
                 value = "运行时提供",
                 references = references(state, name, VariableScope.OUTPUT, null),
+                ownerId = commandId,
+                ownerItemId = triggerItemId,
                 ownerTitle = owner,
             )
         }
 
     private data class MethodCallExtraction(
+        val commandId: Long,
+        val triggerItemId: Long,
         val owner: String,
         val extraction: MethodExtraction,
     )
 
-    private fun methodCallExtractions(state: AppState): List<MethodCallExtraction> {
+    /**
+     * Method extractions belong to the command whose trigger declares them. Callers pass [cmdId]
+     * when filling the editor picker; the manager and name validation pass null for the app-wide
+     * scope. Enabled state is deliberately ignored: a disabled command keeps its definitions and
+     * must still offer/edit them after it is switched back on.
+     */
+    private fun methodCallExtractions(state: AppState, cmdId: Long? = null): List<MethodCallExtraction> {
         val meta = BuiltInComponents.registry().find(AppMethodCall.TYPE_ID) ?: return emptyList()
         return state.allCommands()
-            .filter { it.enabled && it.auto }
+            .filter { it.auto && (cmdId == null || it.id == cmdId) }
             .flatMap { command ->
                 command.triggers
                     .filter { it.typeId == AppMethodCall.TYPE_ID }
@@ -259,6 +275,8 @@ object VariableCatalog {
                             .orEmpty()
                             .map { extraction ->
                                 MethodCallExtraction(
+                                    commandId = command.id,
+                                    triggerItemId = trigger.id,
                                     owner = command.title,
                                     extraction = extraction,
                                 )

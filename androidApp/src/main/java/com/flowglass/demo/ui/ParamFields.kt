@@ -33,6 +33,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.location.Location
 import com.flowglass.engine.ParamEditor
 import com.flowglass.engine.ParamSource
 import com.flowglass.engine.ParamSpec
@@ -373,18 +374,39 @@ private fun RuleField(targets: List<String>, current: String, tag: String, onVal
 private fun LocationField(current: String, tag: String, onValue: (String) -> Unit) {
     val context = LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
+    var staleLocation by remember { mutableStateOf<Location?>(null) }
     ParameterTextField(current, tag, onValue)
     EditorPill("填入当前位置", "填入当前位置") {
-        currentLocation(context) { location ->
-            if (location == null) message = "无法读取当前位置，请检查定位权限和定位开关"
-            else {
-                val text = "${location.latitude},${location.longitude}"
-                message = "已填入当前位置：$text"
-                onValue(text)
+        currentLocation(context) { result ->
+            when (result) {
+                is LocationFillResult.Current -> {
+                    staleLocation = null
+                    val text = "${result.location.latitude},${result.location.longitude}"
+                    message = if (result.fromCache) "已填入缓存中的当前位置：$text"
+                    else "已填入当前位置：$text"
+                    onValue(text)
+                }
+                is LocationFillResult.StaleCache -> {
+                    staleLocation = result.location
+                    message = "未能获取新定位。上次位置采样于 ${locationSampleLabel(result.sampledAtMillis)}" +
+                        "（${result.ageMillis / 60_000} 分钟前）；如仍要使用，请单独确认。"
+                }
+                LocationFillResult.Unavailable -> {
+                    staleLocation = null
+                    message = "无法读取当前位置，请检查定位权限和定位开关"
+                }
             }
         }
     }
     message?.let { T(it, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp) }
+    staleLocation?.let { cached ->
+        EditorPill("使用上次位置（${locationSampleLabel(cached.time)}）", "使用上次位置") {
+            val text = "${cached.latitude},${cached.longitude}"
+            message = "已填入上次位置：$text（采样于 ${locationSampleLabel(cached.time)}）"
+            staleLocation = null
+            onValue(text)
+        }
+    }
 }
 
 @Composable

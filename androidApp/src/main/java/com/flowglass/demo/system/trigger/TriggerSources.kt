@@ -1,7 +1,9 @@
 package com.flowglass.demo.system.trigger
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.usage.UsageStatsManager
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -26,7 +28,10 @@ import android.os.Looper
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Perms
 import com.flowglass.engine.trigger.TriggerKinds
+import com.flowglass.engine.trigger.TriggerMatcher
 import com.flowglass.engine.trigger.TriggerSource
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -135,6 +140,9 @@ internal class LocationWatcher(
     }
 }
 
+/** Current Wi-Fi state; [ssid] is null when the name cannot be read (for example coarse location only). */
+internal data class WifiSnapshot(val connected: Boolean, val ssid: String?)
+
 /** Coalesces WiFi callbacks so a network switch does not look like disconnect + connect. */
 internal class WifiWatcher(
     private val context: Context,
@@ -142,9 +150,8 @@ internal class WifiWatcher(
     private val emit: TriggerEmit,
 ) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    private val wifi = context.getSystemService(WifiManager::class.java)
     private var pending: Job? = null
-    private var lastConnected: Boolean? = null
+    private var lastSnapshot: WifiSnapshot? = null
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = schedule()
@@ -165,7 +172,7 @@ internal class WifiWatcher(
     fun stop() {
         pending?.cancel()
         pending = null
-        lastConnected = null
+        lastSnapshot = null
         try {
             connectivity?.unregisterNetworkCallback(callback)
         } catch (_: Throwable) {
@@ -176,45 +183,55 @@ internal class WifiWatcher(
         pending?.cancel()
         pending = scope.launch {
             if (!immediate) delay(800)
-            val connected = isWifiConnected()
-            if (connected == lastConnected) return@launch
-            lastConnected = connected
+            val snapshot = readSnapshot()
+            // Connectivity and the name are compared as separate dimensions: a connected A -> B
+            // roam keeps connected=true but is still a new network the rules must see.
+            if (snapshot == lastSnapshot) return@launch
+            lastSnapshot = snapshot
             emit(
                 TriggerKinds.WIFI, TriggerSource.WIFI,
-                mapOf(
-                    "state" to if (connected) "connected" else "disconnected",
-                    "ssid" to if (connected) currentSsid() else "",
-                ),
+                buildMap<String, String> {
+                    put("state", if (snapshot.connected) "connected" else "disconnected")
+                    // An unreadable name is absent, not "", so the matcher can tell "unknown" from
+                    // a real name and any-network rules still see the connectivity edge.
+                    if (snapshot.connected) snapshot.ssid?.let { put("ssid", it) }
+                },
             )
         }
     }
 
-    private fun isWifiConnected(): Boolean {
-        val manager = connectivity ?: return false
-        val active = manager.activeNetwork ?: return false
-        return manager.getNetworkCapabilities(active)
+    private fun readSnapshot(): WifiSnapshot {
+        val manager = connectivity ?: return WifiSnapshot(connected = false, ssid = null)
+        val active = manager.activeNetwork ?: return WifiSnapshot(connected = false, ssid = null)
+        val connected = manager.getNetworkCapabilities(active)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-    }
-
-    private fun currentSsid(): String {
+        if (!connected) return WifiSnapshot(connected = false, ssid = null)
         if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            return ""
+            return WifiSnapshot(connected = true, ssid = null)
         }
         val info = try {
             @Suppress("DEPRECATION")
-            wifi?.connectionInfo
+            context.getSystemService(WifiManager::class.java)?.connectionInfo
         } catch (_: Throwable) {
             null
-        } ?: return ""
-        val name = info.ssid ?: return ""
-        if (name == WifiManager.UNKNOWN_SSID || name.contains("unknown", ignoreCase = true)) return ""
-        return name.trim('"')
+        }
+        val name = info?.ssid ?: return WifiSnapshot(connected = true, ssid = null)
+        if (name == WifiManager.UNKNOWN_SSID || name.contains("unknown", ignoreCase = true)) {
+            return WifiSnapshot(connected = true, ssid = null)
+        }
+        return WifiSnapshot(connected = true, ssid = name.trim('"').takeIf { it.isNotEmpty() })
     }
 }
 
+// The watcher checks BLUETOOTH_CONNECT (canRead) before querying profiles; the injectable lambda
+// is the single call site, so suppress the permission check Lint cannot follow across it.
+@SuppressLint("MissingPermission")
 internal class BluetoothWatcher(
     private val context: Context,
     private val emit: TriggerEmit,
+    private val connectedDevices: (BluetoothManager, Int) -> List<BluetoothDevice> = { manager, profile ->
+        manager.getConnectedDevices(profile)
+    },
 ) {
     private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
 
@@ -238,21 +255,15 @@ internal class BluetoothWatcher(
         val current = manager?.adapter
         val canRead = Build.VERSION.SDK_INT < 31 ||
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        if (current != null && current.isEnabled && canRead) {
-            val devices = try {
-                intArrayOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET, BluetoothProfile.GATT)
-                    .flatMap { profile -> manager.getConnectedDevices(profile).orEmpty() }
-                    .distinctBy { it.address }
-            } catch (_: Throwable) {
-                emptyList()
-            }
-            if (devices.isEmpty()) {
-                emit(TriggerKinds.BLUETOOTH, TriggerSource.BLUETOOTH,
-                    mapOf("state" to "disconnected", "name" to ""))
-            } else {
-                devices.forEach { device: BluetoothDevice ->
+        if (manager != null && current != null && current.isEnabled && canRead) {
+            when (val devices = connectedSnapshot(manager, current)) {
+                null -> Unit // 所有受支持的查询都失败：状态未知，不伪造 disconnected 基线。
+                emptyList<BluetoothDevice>() ->
                     emit(TriggerKinds.BLUETOOTH, TriggerSource.BLUETOOTH,
-                        mapOf("state" to "connected", "name" to deviceName(device)))
+                        mapOf("state" to "disconnected", "name" to "", TriggerMatcher.BASELINE to "true"))
+                else -> devices.forEach { device: BluetoothDevice ->
+                    emit(TriggerKinds.BLUETOOTH, TriggerSource.BLUETOOTH,
+                        mapOf("state" to "connected", "name" to deviceName(device), TriggerMatcher.BASELINE to "true"))
                 }
             }
         } else {
@@ -263,6 +274,64 @@ internal class BluetoothWatcher(
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         }, exported = true)
+    }
+
+    /**
+     * A2DP/HEADSET 不被 BluetoothManager.getConnectedDevices 支持，必须走 profile proxy；
+     * GATT 才支持前者。单个途径失败不能丢掉其他途径已经查到的设备。
+     * 返回 null 表示没有任何一条查询成功，当前连接状态未知。
+     */
+    private fun connectedSnapshot(manager: BluetoothManager, current: BluetoothAdapter): List<BluetoothDevice>? {
+        var succeeded = 0
+        val devices = mutableListOf<BluetoothDevice>()
+        for (profile in intArrayOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)) {
+            val found = audioProfileDevices(current, profile)
+            if (found != null) {
+                succeeded++
+                devices += found
+            }
+        }
+        val gatt = try {
+            connectedDevices(manager, BluetoothProfile.GATT)
+        } catch (_: Throwable) {
+            null
+        }
+        if (gatt != null) {
+            succeeded++
+            devices += gatt
+        }
+        val unique = devices.distinctBy { it.address }
+        if (unique.isNotEmpty()) return unique
+        // 查到设备即可建立 connected 基线；没有设备时，只有全部查询都成功才能断言 disconnected。
+        return if (succeeded == BLUETOOTH_PROFILE_QUERIES) unique else null
+    }
+
+    private fun audioProfileDevices(adapter: BluetoothAdapter, profile: Int): List<BluetoothDevice>? {
+        val latch = CountDownLatch(1)
+        var proxy: BluetoothProfile? = null
+        val listener = object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profileId: Int, service: BluetoothProfile) {
+                if (profileId != profile) return
+                proxy = service
+                if (latch.count > 0L) {
+                    latch.countDown()
+                } else {
+                    // 超时后才连上：立即归还，避免临时 proxy 泄漏。
+                    runCatching { adapter.closeProfileProxy(profileId, service) }
+                }
+            }
+
+            override fun onServiceDisconnected(profileId: Int) {}
+        }
+        return try {
+            if (!adapter.getProfileProxy(context, listener, profile)) return null
+            if (latch.count > 0L && !latch.await(BLUETOOTH_PROFILE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return null
+            proxy?.connectedDevices
+        } catch (_: Throwable) {
+            null
+        } finally {
+            proxy?.let { runCatching { adapter.closeProfileProxy(profile, it) } }
+        }
     }
 
     fun stop() {
@@ -484,3 +553,9 @@ internal fun register(
  */
 internal fun receiverFlags(exported: Boolean): Int =
     if (exported) Context.RECEIVER_EXPORTED else Context.RECEIVER_NOT_EXPORTED
+
+/** A2DP、HEADSET、GATT 三条基线查询；用于区分“全部成功且为空”与“部分失败、状态未知”。 */
+private const val BLUETOOTH_PROFILE_QUERIES = 3
+
+/** 等待 profile service 绑定的上限；超时按查询失败处理，不阻塞真实广播的注册。 */
+private const val BLUETOOTH_PROFILE_TIMEOUT_MS = 1_000L

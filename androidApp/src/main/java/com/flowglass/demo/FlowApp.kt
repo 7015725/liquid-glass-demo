@@ -39,10 +39,11 @@ class FlowApp : Application() {
         // A reboot, an alarm or a plain launch all end here; the service itself decides whether
         // the engine switch and the enabled-rule set still justify listening.
         TriggerService.ensureStarted(this)
-        // The accessibility watchdog follows the process, not a particular service: whenever
-        // Flowglass is alive and the user enabled keep-alive, checked services are re-added.
-        if (com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(this).isNotEmpty()) {
-            com.flowglass.demo.system.a11y.A11yWatchdog.start(this)
+        // The accessibility watchdog follows the process and the checked list, not a particular
+        // service: whenever Flowglass is alive and targets exist, checked services are re-added.
+        val a11yTargets = com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(this)
+        com.flowglass.demo.system.a11y.A11yWatchdog.sync(this)
+        if (a11yTargets.isNotEmpty()) {
             // system_server loses the hook config across its own restart; re-send it as soon as
             // the app comes up so the zero-delay write-back has the checked list again.
             com.flowglass.demo.system.a11y.A11yKeepAliveSettings.broadcastConfig(this)

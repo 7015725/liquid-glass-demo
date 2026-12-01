@@ -141,12 +141,14 @@ class KeepAliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         KeepAlive.serviceRunning = true
         RunningNotification.start(this, RunningNotification.OWNER_KEEPALIVE)
-        com.flowglass.demo.system.a11y.A11yWatchdog.start(this)
+        com.flowglass.demo.system.a11y.A11yWatchdog.sync(this)
         return START_STICKY
     }
 
     override fun onDestroy() {
-        com.flowglass.demo.system.a11y.A11yWatchdog.stop()
+        // The patrol follows the checked targets, not this service: closing the ordinary
+        // foreground service must not cancel a patrol that still has targets to repair.
+        com.flowglass.demo.system.a11y.A11yWatchdog.sync(this)
         KeepAlive.serviceRunning = false
         RunningNotification.stop(this, RunningNotification.OWNER_KEEPALIVE)
         super.onDestroy()
@@ -160,6 +162,7 @@ class BootReceiver : BroadcastReceiver() {
         // 的服务在系统无障碍列表里重新打开；Root 模块则是没有进程时的兜底。
         if (com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(context).isNotEmpty()) {
             KeepAlive.startService(context)
+            com.flowglass.demo.system.a11y.A11yWatchdog.sync(context)
             com.flowglass.demo.system.a11y.A11yWatchdog.enforceOnceAsync(context)
         }
     }

@@ -181,11 +181,11 @@ internal fun A11yManagerPage() {
                 if (!on) A11yKeepAliveSettings.setTargets(ctx, emptySet())
                 A11yKeepAliveSettings.setEnabled(ctx, on, seed = false)
                 targets = A11yKeepAliveSettings.targets(ctx)
-                if (on) {
-                    com.flowglass.demo.system.a11y.A11yWatchdog.start(ctx)
+                // setTargets/setEnabled already asked the single coordinator to reconcile the
+                // patrol with the checked list; only the immediate first pass is page-specific.
+                com.flowglass.demo.system.a11y.A11yWatchdog.sync(ctx)
+                if (on && A11yKeepAliveSettings.targets(ctx).isNotEmpty()) {
                     com.flowglass.demo.system.a11y.A11yWatchdog.enforceOnceAsync(ctx)
-                } else {
-                    com.flowglass.demo.system.a11y.A11yWatchdog.stop()
                 }
                 A11yKeepAliveSettings.broadcastConfig(ctx)
                 scope.launch { runCatching { syncRootConfig() } }
