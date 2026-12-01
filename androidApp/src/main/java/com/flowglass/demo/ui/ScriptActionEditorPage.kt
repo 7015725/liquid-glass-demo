@@ -355,9 +355,9 @@ internal fun ScriptActionEditorPage(
             val text = code.code
             val caret = code.cursorPosition.coerceIn(0, text.length)
             val snippet = if (meta.typeId == "action.java_code") {
-                "host.getVariable(\"" + option.name + "\")"
+                "host.getVariable(\"${option.referenceName}\")"
             } else {
-                "{" + option.name + "}"
+                option.templateReference()
             }
             code.updateText(text.substring(0, caret) + snippet + text.substring(caret), caret + snippet.length)
             variableMenu = false

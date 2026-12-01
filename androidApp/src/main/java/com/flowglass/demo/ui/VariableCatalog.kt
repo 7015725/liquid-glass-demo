@@ -52,7 +52,7 @@ object VariableCatalog {
                     type = typeOf(local.type),
                     note = local.note,
                     value = displayValue(local.initial, typeOf(local.type)),
-                    references = references(state, local.name, VariableScope.LOCAL, null),
+                    references = references(state, local.name, VariableScope.LOCAL, cmdId),
                     ownerId = cmdId,
                     ownerTitle = state.find(cmdId)?.title.orEmpty(),
                 ),
@@ -114,12 +114,30 @@ object VariableCatalog {
         return if (clash != null) "名字已被占用：$name" else null
     }
 
+    /**
+     * 引用步骤数：一个步骤里重复写同一变量只算一次。`{名字}` 的归属与
+     * VariableScopes.persisted 一致——同名局部遮蔽全局；显式 `rule.`/`global.` 始终按前缀归属。
+     */
     fun references(state: AppState, name: String, scope: VariableScope, ownerId: Long?): Int {
-        val tokens = listOf("{${name}}")
+        val bare = "{$name}"
+        val qualified = when (scope) {
+            VariableScope.GLOBAL -> "{global.$name}"
+            VariableScope.LOCAL -> "{rule.$name}"
+            else -> null
+        }
         return state.allCommands().sumOf { cmd ->
             if (scope == VariableScope.LOCAL && ownerId != null && cmd.id != ownerId) 0
-            else (cmd.triggers + cmd.conditions + cmd.actions).allItems().sumOf { item ->
-                tokens.count { item.parameter.contains(it) }
+            else {
+                // A same-named local makes the bare token resolve locally, so it is not a global reference.
+                val bareShadowed = scope == VariableScope.GLOBAL &&
+                    state.localsOf(cmd.id).any { it.name == name }
+                val tokens = buildList {
+                    if (!bareShadowed) add(bare)
+                    if (qualified != null) add(qualified)
+                }
+                (cmd.triggers + cmd.conditions + cmd.actions).allItems().count { item ->
+                    tokens.any { item.parameter.contains(it) }
+                }
             }
         }
     }

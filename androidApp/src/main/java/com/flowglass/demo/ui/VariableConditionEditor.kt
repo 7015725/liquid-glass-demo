@@ -107,7 +107,7 @@ internal fun VariableConditionEditor(
 
     if (picker) {
         VariableListDialog(variables, onDismiss = { picker = false }) { option ->
-            update("left", "{${option.name}}")
+            update("left", option.templateReference())
             picker = false
         }
     }

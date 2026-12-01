@@ -51,6 +51,15 @@ private val durationUnits = listOf("毫秒", "秒", "分钟")
 private val durationPresets = listOf("1 秒", "5 秒", "30 秒", "1 分钟")
 private val durationSpec = ParamSpec("duration", "时长", ParamType.DURATION)
 
+internal val VariableOption.referenceName: String
+    get() = when (scope) {
+        VariableScope.LOCAL -> "rule.$name"
+        VariableScope.GLOBAL -> "global.$name"
+        VariableScope.BUILTIN, VariableScope.OUTPUT -> name
+    }
+
+internal fun VariableOption.templateReference(): String = "{$referenceName}"
+
 @Composable
 internal fun VariableTextField(
     value: String,
@@ -110,7 +119,7 @@ internal fun VariableTextField(
     }
     if (menu) {
         VariableListDialog(variables, onDismiss = { menu = false }) { option ->
-            val snippet = "{" + option.name + "}"
+            val snippet = option.templateReference()
             val start = field.selection.min.coerceIn(0, field.text.length)
             val end = field.selection.max.coerceIn(start, field.text.length)
             val next = field.text.substring(0, start) + snippet + field.text.substring(end)
@@ -149,7 +158,7 @@ internal fun VariableListDialog(variables: List<VariableOption>, onDismiss: () -
                                         .pressable { onPick(option) }.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    T("{${option.name}}", 13.sp, FontWeight.SemiBold)
+                                    T(option.templateReference(), 13.sp, FontWeight.SemiBold)
                                     val detail = buildString {
                                         append(VariableCatalog.typeLabel(option.type))
                                         if (option.ownerTitle.isNotBlank()) append(" · ${option.ownerTitle}")
