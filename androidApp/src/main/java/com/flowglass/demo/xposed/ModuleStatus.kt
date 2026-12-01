@@ -1,6 +1,7 @@
 package com.flowglass.demo.xposed
 
 import android.content.Context
+import com.flowglass.demo.system.trigger.TriggerService
 
 /**
  * Replaced by [XposedEntry] when the classic module is enabled in LSPosed. The modern API101
@@ -63,6 +64,7 @@ object ModuleStatus {
         modernFrameworkVersionCode = frameworkVersionCode
         modernScope = scope
         modernActive = true
+        TriggerService.notifySystemHookReadinessChanged()
     }
 
     @JvmStatic
@@ -73,6 +75,7 @@ object ModuleStatus {
         modernFrameworkVersion = ""
         modernFrameworkVersionCode = 0L
         modernScope = emptyList()
+        TriggerService.notifySystemHookReadinessChanged()
     }
 
     // prevents the compiler/R8 from constant-folding the methods above

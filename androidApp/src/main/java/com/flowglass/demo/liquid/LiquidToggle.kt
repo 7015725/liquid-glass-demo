@@ -1,32 +1,47 @@
 // Adapted from Kyant0/AndroidLiquidGlass (Apache-2.0): components/LiquidToggle.kt
 package com.flowglass.demo.liquid
 
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewTreeObserver
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -50,13 +65,17 @@ import com.flowglass.demo.ui.themedLensX
 import com.flowglass.demo.ui.themedLensY
 import com.flowglass.demo.ui.themedVibrancy
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+private data class ToggleKey(val keyCode: Int, val deviceId: Int, val source: Int, val scanCode: Int)
 
 @Composable
 fun LiquidToggle(
     selected: () -> Boolean,
     onSelect: (Boolean) -> Unit,
     backdrop: Backdrop,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    label: String? = null
 ) {
     val accentColor = C.Primary
     val trackColor = C.ToggleTrack
@@ -71,6 +90,47 @@ fun LiquidToggle(
     val currentDragWidth by rememberUpdatedState(dragWidth)
     var didDrag by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(if (currentSelected()) 1f else 0f) }
+    var gestureGeneration by remember { mutableLongStateOf(0L) }
+    val view = LocalView.current
+    // Keep only the latest downTime per native key; Compose can drop a second logical UP.
+    val pressedKeys = remember(view) { mutableMapOf<ToggleKey, Long>() }
+    DisposableEffect(view) {
+        // Window focus can leave and return without changing the focused Compose node.
+        val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (!focused) pressedKeys.clear()
+        }
+        var observer: ViewTreeObserver? = null
+        fun detach() {
+            observer?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(listener)
+            observer = null
+            pressedKeys.clear()
+        }
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                observer = v.viewTreeObserver.also { it.addOnWindowFocusChangeListener(listener) }
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = detach()
+        }
+        view.addOnAttachStateChangeListener(attachListener)
+        if (view.isAttachedToWindow) attachListener.onViewAttachedToWindow(view)
+        onDispose {
+            view.removeOnAttachStateChangeListener(attachListener)
+            detach()
+        }
+    }
+
+    fun settleAfterRelease(generation: Long, preview: Boolean? = null) {
+        // Give the host two frames to publish the real value (it may refuse or defer).
+        animationScope.launch {
+            withFrameNanos { }
+            withFrameNanos { }
+            if (generation != gestureGeneration) return@launch
+            val committed = currentSelected()
+            if (committed != preview) fraction = if (committed) 1f else 0f
+        }
+    }
+
     val dampedDragAnimation = remember(animationScope) {
         DampedDragAnimation(
             animationScope = animationScope,
@@ -80,6 +140,7 @@ fun LiquidToggle(
             initialScale = 1f,
             pressedScale = 1.5f,
             onDragStarted = {
+                gestureGeneration++ // Any pending feedback belongs to an older gesture.
                 // Every gesture starts from the state the parent actually holds, so a preview
                 // left behind by an earlier cancelled press can never leak into this one.
                 didDrag = false
@@ -93,10 +154,24 @@ fun LiquidToggle(
                 fraction = if (currentSelected()) 1f else 0f
             },
             onDragStopped = {
-                val next = if (didDrag) fraction >= 0.5f else !currentSelected()
-                didDrag = false
-                fraction = if (next) 1f else 0f
-                currentOnSelect(next)
+                val generation = gestureGeneration
+                val latest = currentSelected()
+                if (didDrag) {
+                    val desired = fraction >= 0.5f
+                    didDrag = false
+                    if (desired == latest) {
+                        // Returning to the endpoint the switch already sits on is not a toggle.
+                        fraction = if (latest) 1f else 0f
+                    } else {
+                        fraction = if (desired) 1f else 0f
+                        currentOnSelect(desired)
+                        settleAfterRelease(generation, preview = desired)
+                    }
+                } else {
+                    didDrag = false
+                    currentOnSelect(!latest)
+                    settleAfterRelease(generation)
+                }
             },
             onDrag = { _, dragAmount ->
                 // Only a confirmed horizontal drag reaches this callback; the gesture inspector
@@ -119,7 +194,8 @@ fun LiquidToggle(
         snapshotFlow { currentSelected() }
             .collectLatest { isSelected ->
                 val target = if (isSelected) 1f else 0f
-                if (target != fraction) {
+                // A held drag owns the preview; release/cancel reconciles against live selection.
+                if (!didDrag && target != fraction) {
                     fraction = target
                     dampedDragAnimation.animateToValue(target)
                 }
@@ -128,8 +204,50 @@ fun LiquidToggle(
 
     val trackBackdrop = rememberLayerBackdrop()
 
+    fun activate() {
+        currentOnSelect(!currentSelected())
+    }
+
     Box(
-        modifier,
+        modifier
+            .onKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                when (native.keyCode) {
+                    KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+                    KeyEvent.KEYCODE_DPAD_CENTER -> Unit
+                    else -> return@onKeyEvent false
+                }
+                if (native.action != KeyEvent.ACTION_DOWN && native.action != KeyEvent.ACTION_UP) {
+                    return@onKeyEvent false
+                }
+                if (!view.hasWindowFocus()) {
+                    pressedKeys.clear()
+                    return@onKeyEvent true
+                }
+                val key = ToggleKey(native.keyCode, native.deviceId, native.source, native.scanCode)
+                if (native.action == KeyEvent.ACTION_DOWN) {
+                    if (native.isCanceled) {
+                        pressedKeys.remove(key, native.downTime)
+                    } else if (native.repeatCount == 0) {
+                        pressedKeys[key] = native.downTime
+                    }
+                } else if (pressedKeys.remove(key, native.downTime) && !native.isCanceled) {
+                    activate()
+                }
+                // Consume invalid/canceled activation events as well, so a parent cannot act on them.
+                true
+            }
+            .onFocusChanged { if (!it.isFocused) pressedKeys.clear() }
+            .focusable()
+            .semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = if (currentSelected()) ToggleableState.On else ToggleableState.Off
+                if (label != null) contentDescription = label
+                onClick {
+                    activate()
+                    true
+                }
+            },
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
@@ -145,15 +263,13 @@ fun LiquidToggle(
 
         Box(
             Modifier
+                .testTag("liquid-toggle-thumb")
                 .graphicsLayer {
                     val fraction = dampedDragAnimation.value
                     val padding = 2f.dp.toPx()
                     translationX =
                         if (isLtr) lerp(padding, padding + dragWidth, fraction)
                         else lerp(-padding, -(padding + dragWidth), fraction)
-                }
-                .semantics {
-                    role = Role.Switch
                 }
                 .then(dampedDragAnimation.modifier)
                 .drawBackdrop(

@@ -1,6 +1,7 @@
 package com.flowglass.demo.system.clipboard
 
 import android.content.Context
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,7 +31,7 @@ class ClipboardArchiveTest {
             truncated = false,
         )
 
-        assertTrue(ClipboardArchive.recordForTest(payload, store))
+        assertTrue(runBlocking { ClipboardArchive.recordForTest(payload, store) })
         val row = store.query(ClipboardQuery(limit = 1)).rows.single()
         assertEquals("全局内容", row.content)
         assertEquals("com.android.chrome", row.packageName)
@@ -50,7 +51,7 @@ class ClipboardArchiveTest {
             atEpochMs = System.currentTimeMillis(), truncated = false,
         )
         ClipboardArchive.suppressNextForTest("来自浮窗的复制")
-        assertFalse(ClipboardArchive.recordForTest(payload, store))
+        assertFalse(runBlocking { ClipboardArchive.recordForTest(payload, store) })
         assertTrue(store.query(ClipboardQuery(limit = 10)).rows.isEmpty())
         store.close()
     }

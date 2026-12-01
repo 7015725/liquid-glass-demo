@@ -44,6 +44,7 @@ import com.flowglass.engine.ParamType
 import com.flowglass.engine.ParameterCodec
 import com.flowglass.engine.VariableScope
 import com.kyant.shapes.RoundedRectangle
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val durationUnits = listOf("毫秒", "秒", "分钟")
@@ -218,8 +219,10 @@ private fun TimePickerDialog(initial: String, onDismiss: () -> Unit, onConfirm: 
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EditorPill("取消", "取消时间选择", action = onDismiss, modifier = Modifier.weight(1f))
-                    EditorPill("确定", "确定时间", action = { onConfirm("%02d:%02d".format(hour, minute)) },
-                        modifier = Modifier.weight(1f))
+                    EditorPill("确定", "确定时间", action = {
+                        // The parameter codec expects ASCII digits; only the wheel labels are localized.
+                        onConfirm(String.format(Locale.ROOT, "%02d:%02d", hour, minute))
+                    }, modifier = Modifier.weight(1f))
                 }
             }
         }

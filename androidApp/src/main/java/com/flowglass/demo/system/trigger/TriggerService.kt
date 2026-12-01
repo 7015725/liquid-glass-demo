@@ -319,7 +319,15 @@ class TriggerService : Service() {
             action: String = ACTION_START,
             allowLocationUpgrade: Boolean = false,
             configure: Intent.() -> Unit = { },
-        ): Boolean = startIntent(context, intent(context, action, allowLocationUpgrade, configure))
+        ): Boolean = if (action == ACTION_SYSTEM_HOOK_READY) notifySystemHookReadinessChanged()
+            else startIntent(context, intent(context, action, allowLocationUpgrade, configure))
+
+        /** A readiness notification can only reach an already running, in-process host. */
+        internal fun notifySystemHookReadinessChanged(): Boolean {
+            val runningHost = current?.host?.takeIf { it.isRunning } ?: return false
+            runningHost.refreshAppSource()
+            return true
+        }
 
         /** Returns false when the background service start was rejected by the system. */
         fun startIntent(context: Context, intent: Intent): Boolean = try {

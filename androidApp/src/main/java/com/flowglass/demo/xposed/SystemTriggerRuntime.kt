@@ -49,6 +49,8 @@ internal class SystemTriggerRuntime(
         // Key gestures are already debounced by the gesture tracker; a second window would eat
         // legitimate repeats such as a double press.
         debounceMs = 0,
+        // Windows/debounce must not follow a wall clock that the user or NTP can move backwards.
+        uptime = Clock { elapsedMs() },
     )
 
     private val recent = HashMap<String, Long>()
@@ -125,11 +127,16 @@ internal class SystemTriggerRuntime(
         keyCode: Int,
         second: Int?,
         pressTimes: Int,
-        nowEpochMs: Long = clock.nowEpochMs(),
+        nowEpochMs: Long = elapsedMs(),
     ): Boolean = synchronized(recentLock) {
         val signature = "$kind|$keyCode|${second ?: 0}|$pressTimes"
         val previous = recent[signature]
-        if (previous != null && nowEpochMs - previous < DEDUPE_WINDOW_MS) return false
+        if (previous != null) {
+            val since = nowEpochMs - previous
+            // A backwards jump cannot prove a duplicate; forget the stale record instead of
+            // blocking this key until the wall clock catches up again.
+            if (since in 0 until DEDUPE_WINDOW_MS) return false
+        }
         recent[signature] = nowEpochMs
         if (recent.size > MAX_RECENT) {
             val cutoff = nowEpochMs - DEDUPE_WINDOW_MS

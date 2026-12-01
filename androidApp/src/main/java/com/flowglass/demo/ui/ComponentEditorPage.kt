@@ -226,10 +226,7 @@ private fun ComponentEditorPage(
             onParameter = { value -> state.updateComponentDraft(item.copy(parameter = value)) },
             onDone = ::save,
             commandTitle = cmd.title,
-            onAuthorization = { destination ->
-                state.cancelComponentDraft()
-                onAuthorization(destination)
-            },
+            onAuthorization = onAuthorization,
             targets = (state.autoCmds + state.oneTaps).map { it.title },
             variables = parameterVariables(state, cmd, draft),
             showDone = false,

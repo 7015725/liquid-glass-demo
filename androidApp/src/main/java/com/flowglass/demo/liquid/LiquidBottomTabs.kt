@@ -4,7 +4,6 @@ package com.flowglass.demo.liquid
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -12,24 +11,23 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -42,8 +40,6 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.flowglass.demo.liquid.DampedDragAnimation
-import com.flowglass.demo.liquid.InteractiveHighlight
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -57,7 +53,6 @@ import com.flowglass.demo.ui.themedLensY
 import com.flowglass.demo.ui.themedVibrancy
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
@@ -99,11 +94,6 @@ fun LiquidBottomTabs(
 
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
-        val currentTabWidth by rememberUpdatedState(tabWidth)
-        val currentIsLtr by rememberUpdatedState(isLtr)
-        var currentIndex by remember {
-            mutableIntStateOf(currentSelectedTabIndex())
-        }
         val dampedDragAnimation = remember(animationScope, tabsCount) {
             DampedDragAnimation(
                 animationScope = animationScope,
@@ -113,40 +103,17 @@ fun LiquidBottomTabs(
                 initialScale = 1f,
                 pressedScale = 78f / 56f,
                 onDragStarted = {},
-                onDragStopped = {
-                    val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                    currentIndex = targetIndex
-                    animateToValue(targetIndex.toFloat())
-                    animationScope.launch {
-                        offsetAnimation.animateTo(
-                            0f,
-                            spring(1f, 300f, 0.5f)
-                        )
-                    }
-                },
-                onDrag = { _, dragAmount ->
-                    updateValue(
-                        (targetValue + dragAmount.x / currentTabWidth * if (currentIsLtr) 1f else -1f)
-                            .fastCoerceIn(0f, (tabsCount - 1).toFloat())
-                    )
-                    animationScope.launch {
-                        offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
-                    }
-                }
+                onDragStopped = {},
+                onDrag = { _, _ -> },
             )
         }
+        // External navigation only moves the glass; never turn it into a user selection.
         LaunchedEffect(dampedDragAnimation) {
             snapshotFlow { currentSelectedTabIndex() }
                 .collectLatest { index ->
-                    currentIndex = index
-                }
-        }
-        LaunchedEffect(dampedDragAnimation) {
-            snapshotFlow { currentIndex }
-                .drop(1)
-                .collectLatest { index ->
-                    dampedDragAnimation.animateToValue(index.toFloat())
-                    currentOnTabSelected(index)
+                    if (dampedDragAnimation.targetValue != index.toFloat()) {
+                        dampedDragAnimation.animateToValue(index.toFloat())
+                    }
                 }
         }
 
@@ -163,8 +130,60 @@ fun LiquidBottomTabs(
             )
         }
 
+        // Listen on the interactive row so a tap on the indicator can still reach its tab.
+        val dragInput = Modifier.pointerInput(dampedDragAnimation, tabWidth, isLtr) {
+            var startIndex: Int? = null
+            var distance = Offset.Zero
+            var dragging = false
+            fun target(from: Int): Float =
+                (from + distance.x / tabWidth * if (isLtr) 1f else -1f)
+                    .fastCoerceIn(0f, (tabsCount - 1).toFloat())
+            fun finish(completed: Boolean) {
+                val from = startIndex ?: return
+                startIndex = null
+                val selected = currentSelectedTabIndex()
+                val next = if (completed && dragging && from == selected) target(from).fastRoundToInt() else selected
+                dampedDragAnimation.animateToValue(next.toFloat())
+                animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f)) }
+                if (next != selected) currentOnTabSelected(next)
+            }
+            inspectDragGestures(
+                onDragStart = { down ->
+                    val inset = 4.dp.toPx()
+                    val x = dampedDragAnimation.value * tabWidth
+                    val left = panelOffset + if (isLtr) inset + x else size.width - inset - x - tabWidth
+                    if (tabWidth > 0f && down.position.x in left..(left + tabWidth) &&
+                        down.position.y in inset..(size.height - inset)) {
+                        startIndex = currentSelectedTabIndex()
+                        distance = Offset.Zero
+                        dragging = false
+                        dampedDragAnimation.press()
+                    }
+                },
+                onDragEnd = { finish(completed = true) },
+                onDragCancel = { finish(completed = false) },
+            ) { change, amount ->
+                val from = startIndex
+                if (from != null && from == currentSelectedTabIndex()) {
+                    distance += amount
+                    if (abs(distance.x) >= viewConfiguration.touchSlop && abs(distance.x) > abs(distance.y)) {
+                        dragging = true
+                    }
+                    if (dragging) {
+                        // Claim only horizontal movement; leave taps to the selectable tab.
+                        change.consume()
+                        dampedDragAnimation.updateValue(target(from))
+                        val offset = distance.x
+                        animationScope.launch { offsetAnimation.snapTo(offset) }
+                    }
+                }
+            }
+        }
+
         Row(
             Modifier
+                .selectableGroup()
+                .then(dragInput)
                 .graphicsLayer {
                     translationX = panelOffset
                 }
@@ -185,6 +204,7 @@ fun LiquidBottomTabs(
                     onDrawSurface = { drawRect(containerColor) }
                 )
                 .then(interactiveHighlight.modifier)
+                .then(interactiveHighlight.gestureModifier)
                 .height(64f.dp)
                 .fillMaxWidth()
                 .padding(4f.dp),
@@ -195,7 +215,8 @@ fun LiquidBottomTabs(
         CompositionLocalProvider(
             LocalLiquidBottomTabScale provides {
                 lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
-            }
+            },
+            LocalLiquidBottomTabDecorative provides true,
         ) {
             Row(
                 Modifier
@@ -241,8 +262,6 @@ fun LiquidBottomTabs(
                         if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
                         else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
                 }
-                .then(interactiveHighlight.gestureModifier)
-                .then(dampedDragAnimation.modifier)
                 .drawBackdrop(
                     backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
                     shape = { Capsule() },

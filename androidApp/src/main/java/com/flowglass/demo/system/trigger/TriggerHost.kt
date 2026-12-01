@@ -25,6 +25,7 @@ import com.flowglass.demo.ui.AppRuntime
 import com.flowglass.demo.ui.AppState
 import com.flowglass.demo.ui.Cmd
 import com.flowglass.demo.ui.snapshot
+import com.flowglass.demo.xposed.ModuleStatus
 import com.flowglass.demo.xposed.method.MethodHookEventSink
 import com.flowglass.engine.log.TraceKind
 import com.flowglass.engine.log.TraceLevel
@@ -32,6 +33,7 @@ import com.flowglass.engine.log.TraceStatus
 import com.flowglass.engine.methodhook.AppMethodCall
 import com.flowglass.engine.methodhook.MethodHookVariables
 import com.flowglass.engine.Clock
+import com.flowglass.engine.ExecutionLayer
 import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.TriggerBinding
 import com.flowglass.engine.trigger.TriggerDispatcher
@@ -213,8 +215,11 @@ internal class TriggerHost(
         },
         trace = AppRuntime.of(context).logStore,
         includeRawEvents = { LogSettings(context).includeRawEvents },
+        // Debounce/window history must survive manual or automatic wall-clock corrections; the
+        // alarm and user-visible timestamps above still use the wall clock.
+        uptime = Clock { android.os.SystemClock.elapsedRealtime() },
     )
-    private val sourceRegistry = TriggerSourceRegistry(::installSource, ::uninstallSource)
+    private val sourceRegistry = TriggerSourceRegistry({ installSource(it) }, ::uninstallSource)
     private fun traceSource(
         source: TriggerSource,
         status: TraceStatus,
@@ -290,6 +295,12 @@ internal class TriggerHost(
     private var alarmSignature: String? = null
     @Volatile private var lastRules: List<TriggerRule> = emptyList()
     private var lastBlockedSources: Set<TriggerSource> = emptySet()
+    // Only the worker changes the selected layer. The small lock coalesces notifications from
+    // broadcasts, settings and the module binder before they wake the worker.
+    private var appForegroundLayer: ExecutionLayer? = null
+    private val hookReadinessLock = Any()
+    private var lastReconciledHookReady: Boolean? = null
+    private var pendingHookRefresh: Int? = null
     private val eventSeq = java.util.concurrent.atomic.AtomicLong(0)
 
     /** Routes a verified target-process event into the normal trigger dispatcher. */
@@ -452,23 +463,51 @@ internal class TriggerHost(
         }
     }
 
-    /** Rebuild the foreground source after the system hook's first heartbeat. */
+    /** Resample the input to the APP layer selector, not the last persisted heartbeat payload. */
+    private fun hookReadyForForeground(): Boolean =
+        SystemHookSettings.isAlive(context) && ModuleStatus.isActive()
+
     fun refreshAppSource() {
-        if (!started) return
-        // The source registry and the watchers belong to the worker: rebuilding them from the main
-        // thread would race the reconcile that is installing or clearing the same sources.
+        val session = generation.get()
+        synchronized(hookReadinessLock) {
+            if (!started || generation.get() != session || pendingHookRefresh == session ||
+                lastReconciledHookReady == hookReadyForForeground()
+            ) return
+            pendingHookRefresh = session
+        }
         TriggerWorker.scope.launch {
-            if (!started) return@launch
+            synchronized(hookReadinessLock) {
+                if (pendingHookRefresh == session) pendingHookRefresh = null
+                if (!started || generation.get() != session) return@launch
+                if (lastReconciledHookReady == hookReadyForForeground()) return@launch
+            }
             SystemHookSettings.broadcastConfig(
                 context,
                 SystemHookSubscriptions.requiredFamilies(lastRules),
                 SystemHookSubscriptions.watchedPackages(lastRules),
                 SystemHookSubscriptions.requiredKeys(lastRules),
             )
-            if (TriggerSource.APP !in sourceRegistry.registered) return@launch
-            uninstallSource(TriggerSource.APP)
-            installSource(TriggerSource.APP)
+            reconcileAppForegroundSource()
+            rememberAppliedHookReadiness()
         }
+    }
+
+    private fun rememberAppliedHookReadiness() {
+        synchronized(hookReadinessLock) {
+            lastReconciledHookReady = appForegroundLayer?.let { it == ExecutionLayer.XPOSED }
+                ?: hookReadyForForeground()
+        }
+        // A change racing selection/install could have compared equal to the previous layer;
+        // recheck after publishing the layer actually applied so that edge is not lost.
+        refreshAppSource()
+    }
+
+    private fun reconcileAppForegroundSource() {
+        if (TriggerSource.APP !in sourceRegistry.registered) return
+        val layer = TriggerLayers.appForegroundLayer(context)
+        if (appForegroundLayer == layer) return
+        uninstallSource(TriggerSource.APP)
+        installSource(TriggerSource.APP, layer)
     }
 
     private fun reconcile(input: TriggerInput) {
@@ -500,7 +539,10 @@ internal class TriggerHost(
             rule.triggers.any { TriggerTypes.sourceOf(it.typeId) != null }
         }
         val required = TriggerPlan.requiredSources(eligible)
+        val appAlreadyRegistered = TriggerSource.APP in sourceRegistry.registered
         sourceRegistry.update(required)
+        if (appAlreadyRegistered) reconcileAppForegroundSource()
+        rememberAppliedHookReadiness()
         if (TriggerSource.BROADCAST in sourceRegistry.registered) {
             systemBroadcastSource.sync(eligible)
         }
@@ -565,7 +607,7 @@ internal class TriggerHost(
         alarmSignature = signature
     }
 
-    private fun installSource(source: TriggerSource) {
+    private fun installSource(source: TriggerSource, appLayer: ExecutionLayer? = null) {
         try {
         when (source) {
             TriggerSource.SCREEN -> register(TriggerSource.SCREEN, screenReceiver, IntentFilter().apply {
@@ -586,14 +628,18 @@ internal class TriggerHost(
             TriggerSource.WIFI -> wifiWatcher.start()
             TriggerSource.BLUETOOTH -> bluetoothWatcher.start()
             TriggerSource.NOTIFICATION -> NotificationEvents.add(notificationListener)
-            TriggerSource.APP -> when (TriggerLayers.appForegroundLayer(context)) {
-                com.flowglass.engine.ExecutionLayer.XPOSED -> Unit
-                com.flowglass.engine.ExecutionLayer.ROOT -> {
-                    // Normal watcher keeps main-app events; Root polls clones only.
-                    appWatcher.start()
-                    rootAppWatcher.start(::hasCloneTarget)
+            TriggerSource.APP -> {
+                val layer = appLayer ?: TriggerLayers.appForegroundLayer(context)
+                appForegroundLayer = layer
+                when (layer) {
+                    ExecutionLayer.XPOSED -> Unit
+                    ExecutionLayer.ROOT -> {
+                        // Normal watcher keeps main-app events; Root polls clones only.
+                        appWatcher.start()
+                        rootAppWatcher.start(::hasCloneTarget)
+                    }
+                    ExecutionLayer.NORMAL -> appWatcher.start()
                 }
-                com.flowglass.engine.ExecutionLayer.NORMAL -> appWatcher.start()
             }
             TriggerSource.HEADSET -> headsetWatcher.start()
             TriggerSource.LOCATION -> locationWatcher.start()
@@ -630,6 +676,7 @@ internal class TriggerHost(
             TriggerSource.BLUETOOTH -> bluetoothWatcher.stop()
             TriggerSource.NOTIFICATION -> NotificationEvents.remove(notificationListener)
             TriggerSource.APP -> {
+                appForegroundLayer = null
                 appWatcher.stop()
                 rootAppWatcher.stop()
             }

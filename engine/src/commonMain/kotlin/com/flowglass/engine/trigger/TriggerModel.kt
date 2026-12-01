@@ -123,6 +123,16 @@ data class TriggerComponent(
     val itemId: Long = 0,
 )
 
+/**
+ * Matching-relevant identity of one trigger instance. Dispatcher history (window timestamps, edge
+ * baselines, debounce) is keyed by the stable component id plus this fingerprint, so replacing a
+ * trigger at the same array index, reordering it, or changing a filter cannot inherit old hits.
+ */
+fun TriggerComponent.matchFingerprint(): String {
+    val params = this.params.keys.sorted().joinToString(";") { key -> "$key=${this.params.getValue(key)}" }
+    return "$typeId|$itemId|$params"
+}
+
 const val DEFAULT_HTTP_TRIGGER_PORT = 8765
 
 /** An omitted rule port uses the historical default; an explicit invalid port cannot match. */
@@ -154,6 +164,21 @@ data class TriggerBinding(
     val source: TriggerSource?,
 ) {
     val key: String get() = "${rule.id}#$triggerIndex"
+
+    /**
+     * Key for window timestamps, state baselines and debounce. It includes the position, the
+     * stable component id and the matching-relevant parameters, so an edited trigger never
+     * inherits the previous trigger's history at the same index.
+     */
+    val stateKey: String get() = "$key#${component.matchFingerprint()}"
+}
+
+/** One ALL-rule conjunction identity; replacing or reordering any trigger changes it. */
+fun TriggerRule.conjunctionKey(): String = buildString {
+    append(id).append("#all")
+    triggers.forEachIndexed { index, component ->
+        append('|').append(index).append(':').append(component.matchFingerprint())
+    }
 }
 
 object TriggerPlan {
@@ -330,6 +355,8 @@ object TriggerMatcher {
         event: TriggerEvent,
         states: TriggerStateStore,
         batteryPercent: Int? = null,
+        /** Uptime timestamp for event-level cooldowns; wall time otherwise only describes the event. */
+        nowMs: Long = event.atEpochMs,
     ): Boolean {
         if (binding.source == null) return false
         return when (event.kind) {
@@ -342,7 +369,7 @@ object TriggerMatcher {
             TriggerKinds.POWER_DISCONNECTED -> binding.component.typeId == TriggerTypes.POWER_DISCONNECTED ||
                 (binding.component.typeId == TriggerTypes.CHARGING_LEGACY &&
                     binding.component.params["state"]?.stringValue() == "stopped")
-            TriggerKinds.BATTERY -> matchesBattery(binding, event, states, batteryPercent)
+            TriggerKinds.BATTERY -> matchesBattery(binding, event, states, batteryPercent, nowMs)
             TriggerKinds.BOOT_COMPLETED -> binding.component.typeId == TriggerTypes.BOOT_COMPLETED
             TriggerKinds.TIME -> matchesTime(binding, event)
             TriggerKinds.WIFI -> matchesWifi(binding, event, states)
@@ -374,7 +401,7 @@ object TriggerMatcher {
             TriggerKinds.BATTERY_FULL -> matchesBatteryFull(binding, event, states)
             TriggerKinds.BATTERY_OVERHEAT -> matchesBatteryOverheat(binding, event, states)
             TriggerKinds.SHUTDOWN -> binding.component.typeId == TriggerTypes.SHUTDOWN
-            TriggerKinds.STORAGE_LOW -> matchesStorageLow(binding, event, states)
+            TriggerKinds.STORAGE_LOW -> matchesStorageLow(binding, event, states, nowMs)
             TriggerKinds.LOCALE_CHANGED -> binding.component.typeId == TriggerTypes.LOCALE_CHANGED
             TriggerKinds.PACKAGE_CHANGE -> matchesFamily(
                 binding, TriggerTypes.PACKAGE_CHANGE, event, "event",
@@ -424,17 +451,20 @@ object TriggerMatcher {
             TriggerTypes.WIFI -> {
                 val connected = environment.networkType() == NetworkType.WIFI
                 val wanted = binding.component.params["ssid"]?.stringValue().orEmpty().trim()
+                val mode = binding.component.params["matchMode"]?.stringValue().orEmpty().ifEmpty { "exact" }
                 val current = if (connected) environment.wifiSsid().orEmpty().trim() else ""
                 // Without a readable SSID a connected network cannot be confirmed as the wanted one,
                 // and it cannot be confirmed as disconnected either.
                 val known = wanted.isEmpty() || !connected || current.isNotEmpty()
+                val matches = wanted.isEmpty() || textMatches(wanted, current, mode)
                 when (binding.component.params["state"]?.stringValue()) {
-                    "connected" -> connected && known &&
-                        (wanted.isEmpty() || current.equals(wanted, ignoreCase = true))
+                    "connected" -> connected && known && matches
                     "disconnected" -> if (wanted.isEmpty()) {
                         !connected
                     } else {
-                        known && !current.equals(wanted, ignoreCase = true)
+                        // Not being connected to any Wi-Fi is always "disconnected from the filter";
+                        // while connected, only a different network counts.
+                        !connected || (known && !matches)
                     }
                     else -> false
                 }
@@ -472,8 +502,8 @@ object TriggerMatcher {
         val wanted = binding.component.params["ssid"]?.stringValue().orEmpty().trim()
         val mode = binding.component.params["matchMode"]?.stringValue().orEmpty().ifEmpty { "exact" }
         val current = if (connected) event.data["ssid"].orEmpty().trim() else ""
-        val previous = states.text(binding.key)
-        states.putText(binding.key, current)
+        val previous = states.text(binding.stateKey)
+        states.putText(binding.stateKey, current)
         if (previous == null) return false
         val matches = wanted.isEmpty() || textMatches(wanted, current, mode)
         return when (binding.component.params["state"]?.stringValue()) {
@@ -496,8 +526,8 @@ object TriggerMatcher {
         val actual = event.data["name"].orEmpty()
         if (wanted.isNotEmpty() && !textMatches(wanted, actual, mode)) return false
         val current = if (connected) actual.ifEmpty { "connected" } else ""
-        val previous = states.text(binding.key)
-        states.putText(binding.key, current)
+        val previous = states.text(binding.stateKey)
+        states.putText(binding.stateKey, current)
         if (previous == null) return false
         return when (binding.component.params["state"]?.stringValue()) {
             "connected" -> connected && previous != current && current.isNotEmpty()
@@ -519,7 +549,7 @@ object TriggerMatcher {
         val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
         if (target.isEmpty()) return false
         val foreground = event.data["app"].orEmpty() == target
-        val changed = states.changed(binding.key, foreground)
+        val changed = states.changed(binding.stateKey, foreground)
         if (!changed) return false
         return when (binding.component.params["state"]?.stringValue()) {
             "foreground" -> foreground
@@ -634,7 +664,7 @@ object TriggerMatcher {
         val actual = event.data["kind"].orEmpty()
         if (kind != "any" && kind != actual) return false
         val plugged = event.data["state"] == "plugged"
-        val changed = states.changed(binding.key, plugged)
+        val changed = states.changed(binding.stateKey, plugged)
         val expected = when (binding.component.params["state"]?.stringValue()) {
             "plugged" -> true
             "unplugged" -> false
@@ -658,7 +688,7 @@ object TriggerMatcher {
         val radius = binding.component.params["radius"]?.intValueOrNull() ?: 500
         if (radius !in 100..5000) return false
         val inside = distanceMeters(latitude, longitude, target.first, target.second) <= radius
-        if (!states.changed(binding.key, inside)) return false
+        if (!states.changed(binding.stateKey, inside)) return false
         return if (type == TriggerTypes.LOCATION_ENTER) inside else !inside
     }
 
@@ -685,6 +715,7 @@ object TriggerMatcher {
         event: TriggerEvent,
         states: TriggerStateStore,
         fallback: Int?,
+        nowMs: Long,
     ): Boolean {
         val type = binding.component.typeId
         if (type != TriggerTypes.BATTERY_LEVEL && type != TriggerTypes.BATTERY_LOW_LEGACY) return false
@@ -692,7 +723,7 @@ object TriggerMatcher {
         if (type == TriggerTypes.BATTERY_LEVEL &&
             binding.component.params["direction"]?.stringValue() == BATTERY_ANY
         ) {
-            return states.cooldown(binding.key, event.atEpochMs, BATTERY_ANY_WINDOW_MS)
+            return states.cooldown(binding.stateKey, nowMs, BATTERY_ANY_WINDOW_MS)
         }
         val threshold = binding.component.params["threshold"]?.intValueOrNull() ?: return false
         val below = when (type) {
@@ -703,7 +734,7 @@ object TriggerMatcher {
             }
         }
         val satisfied = if (below) level < threshold else level > threshold
-        return states.crossed(binding.key, satisfied)
+        return states.crossed(binding.stateKey, satisfied)
     }
 
     /** Family triggers share one type id and differ only by the `event` parameter. */
@@ -732,7 +763,7 @@ object TriggerMatcher {
         states: TriggerStateStore,
     ): Boolean {
         if (binding.component.typeId != TriggerTypes.BATTERY_FULL) return false
-        return states.crossed(binding.key, event.data["full"] == "true")
+        return states.crossed(binding.stateKey, event.data["full"] == "true")
     }
 
     private fun matchesBatteryOverheat(
@@ -743,20 +774,21 @@ object TriggerMatcher {
         if (binding.component.typeId != TriggerTypes.BATTERY_OVERHEAT) return false
         val temperature = event.data["battery.temperature"]?.toIntOrNull() ?: return false
         val threshold = binding.component.params["temperature"]?.intValueOrNull() ?: return false
-        return states.crossed(binding.key, temperature >= threshold)
+        return states.crossed(binding.stateKey, temperature >= threshold)
     }
 
     private fun matchesStorageLow(
         binding: TriggerBinding,
         event: TriggerEvent,
         states: TriggerStateStore,
+        nowMs: Long,
     ): Boolean {
         if (binding.component.typeId != TriggerTypes.STORAGE_LOW) return false
         val free = event.data["storage.freePercent"]?.toIntOrNull() ?: return false
         val threshold = binding.component.params["threshold"]?.intValueOrNull() ?: return false
         // The periodic host check re-samples a level, so a cooldown is more useful than an edge:
         // a device that is already low when automation starts still gets one alert.
-        return free < threshold && states.cooldown(binding.key, event.atEpochMs, STORAGE_LOW_WINDOW_MS)
+        return free < threshold && states.cooldown(binding.stateKey, nowMs, STORAGE_LOW_WINDOW_MS)
     }
 
     private fun matchesIntent(binding: TriggerBinding, event: TriggerEvent): Boolean {

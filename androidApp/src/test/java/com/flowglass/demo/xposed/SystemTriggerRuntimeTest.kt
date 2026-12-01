@@ -189,15 +189,51 @@ class SystemTriggerRuntimeTest {
 
     @Test
     fun sameGestureIsOnlyClaimedOnce() {
+        var elapsed = 1_000L
         val runner = RecordingRunner(SystemActionCatalog.supported)
-        val runtime = runtime(storeWith(keyRule()), runner)
+        val runtime = SystemTriggerRuntime(
+            log = { logs += it }, store = storeWith(keyRule()), actions = runner,
+            environment = environment, clock = Clock { now }, report = { reports += it },
+            worker = direct, elapsedMs = { elapsed },
+        )
 
         runtime.onKey(plain())
+        elapsed += 500
         runtime.onKey(plain())
 
         assertEquals(listOf("action.delay", "action.vibrate"), runner.ran)
-        assertFalse(runtime.claim("PLAIN", 24, null, 1, nowEpochMs = now + 500))
-        assertTrue(runtime.claim("PLAIN", 25, null, 1, nowEpochMs = now + 500))
+        assertFalse(runtime.claim("PLAIN", 24, null, 1, nowEpochMs = elapsed + 100))
+        assertTrue(runtime.claim("PLAIN", 25, null, 1, nowEpochMs = elapsed + 100))
+    }
+
+    @Test
+    fun wallClockRollbackDoesNotSilenceTheSameKeyForever() {
+        var elapsed = 10_000L
+        val runner = RecordingRunner(SystemActionCatalog.supported)
+        val runtime = SystemTriggerRuntime(
+            log = { logs += it },
+            store = storeWith(keyRule(actions = listOf(SystemComponentEntry("action.vibrate", "提示")))),
+            actions = runner, environment = environment, clock = Clock { now },
+            report = { reports += it }, worker = direct, elapsedMs = { elapsed },
+        )
+
+        runtime.onKey(plain())
+        assertEquals(1, reports.size)
+
+        // 墙钟回拨不应提前结束去重；单调时间只过了半秒。
+        now -= 3_600_000
+        elapsed += 500
+        runtime.onKey(plain())
+        assertEquals("回拨后去重窗口内的同一按键仍只执行一次", 1, reports.size)
+
+        // 墙钟未追上，但单调时间已到去重窗口边界。
+        elapsed += 500
+        runtime.onKey(plain())
+        assertEquals("回拨后同一按键不能一直被判为重复而静默", 2, reports.size)
+
+        elapsed += 500
+        runtime.onKey(plain())
+        assertEquals("窗口重新开始后仍去重", 2, reports.size)
     }
 
     @Test

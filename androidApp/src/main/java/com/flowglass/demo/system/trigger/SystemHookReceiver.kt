@@ -16,6 +16,7 @@ import com.flowglass.demo.system.clipboard.ClipboardArchive
 import com.flowglass.demo.system.clipboard.ClipboardCaptureSource
 import com.flowglass.demo.system.clipboard.ClipboardPayload
 import com.flowglass.demo.system.clipboard.ClipboardTriggerDispatch
+import com.flowglass.demo.system.clipboard.UNKNOWN_CLIP_ORIGINAL_LENGTH
 import com.flowglass.demo.xposed.SystemHookProtocol
 
 /**
@@ -46,9 +47,7 @@ class SystemHookReceiver : BroadcastReceiver() {
                 SystemHookProtocol.EXTRA_AVAILABLE_FAMILIES,
                 com.flowglass.demo.xposed.SystemHookFamily.defaultMask,
             )
-            if (SystemHookSettings.markHeartbeat(context, hookCount, families)) {
-                TriggerService.start(context, TriggerService.ACTION_SYSTEM_HOOK_READY)
-            }
+            SystemHookSettings.markHeartbeat(context, hookCount, families)
             return
         }
         if (intent.action == SystemHookProtocol.ACTION_RUNTIME_STATUS) {
@@ -124,9 +123,13 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (event == SystemHookProtocol.EVENT_CLIPBOARD_CHANGED) {
             val text = intent.getStringExtra(SystemHookProtocol.EXTRA_CLIP_TEXT) ?: return
             if (text.isBlank()) return
+            // Older loaded hooks send neither field. Keep that distinct from confirmed completeness.
+            val originalLength = intent.getIntExtra(
+                SystemHookProtocol.EXTRA_CLIP_ORIGINAL_LENGTH, UNKNOWN_CLIP_ORIGINAL_LENGTH,
+            ).takeIf { it >= text.length } ?: UNKNOWN_CLIP_ORIGINAL_LENGTH
             val payload = ClipboardPayload(
                 content = text,
-                originalLength = text.length,
+                originalLength = originalLength,
                 packageName = intent.getStringExtra(SystemHookProtocol.EXTRA_PACKAGE).orEmpty(),
                 userId = intent.getIntExtra(SystemHookProtocol.EXTRA_USER, 0).coerceIn(0, 999_999),
                 mimeType = intent.getStringExtra(SystemHookProtocol.EXTRA_CLIP_MIME).orEmpty()
@@ -137,7 +140,8 @@ class SystemHookReceiver : BroadcastReceiver() {
                     SystemHookProtocol.EXTRA_TIME,
                     System.currentTimeMillis(),
                 ),
-                truncated = false,
+                truncated = originalLength != UNKNOWN_CLIP_ORIGINAL_LENGTH &&
+                    (originalLength > text.length || intent.getBooleanExtra(SystemHookProtocol.EXTRA_CLIP_TRUNCATED, false)),
             )
             val pending = goAsync()
             ClipboardArchive.recordFromSystem(context, payload) { recorded ->

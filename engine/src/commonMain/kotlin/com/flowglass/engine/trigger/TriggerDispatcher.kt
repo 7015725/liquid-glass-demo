@@ -169,6 +169,13 @@ class TriggerDispatcher(
     private val skipLogIntervalMs: Long = 60_000,
     private val trace: TraceSink = NoopTraceSink,
     private val includeRawEvents: () -> Boolean = { true },
+    /**
+     * Monotonic/uptime source for debounce, skip-log throttling and ALL-mode event windows.
+     * Wall time ([clock]) stays for user-visible timestamps and condition evaluation, so a manual
+     * or automatic clock correction cannot silence a rule for the length of the jump. Defaults to
+     * the wall clock so existing pure-JVM hosts keep their injected-clock semantics.
+     */
+    private val uptime: Clock = clock,
 ) {
     private val lastFired = mutableMapOf<String, Long>()
     private val lastSkipLog = mutableMapOf<String, Long>()
@@ -178,6 +185,8 @@ class TriggerDispatcher(
 
     fun dispatch(event: TriggerEvent, rules: List<TriggerRule>): DispatchOutcome {
         val now = clock.nowEpochMs()
+        // All rate limits and windows use uptime; only user-visible times use the wall clock.
+        val monotonicNow = uptime.nowEpochMs()
         val traceId = event.traceId.ifBlank { newTraceId() }
         trace.record(
             TraceEvent(
@@ -194,8 +203,8 @@ class TriggerDispatcher(
         val offset = environment.zoneOffsetMinutes(now)
         val enabled = rules.filter { it.enabled }
         val allBindings = enabled.flatMap { TriggerPlan.bindings(it) }
-        val keys = allBindings.map { it.key }.toSet()
-        val debounceKeys = keys + enabled.map { "${it.id}#all" }
+        val keys = allBindings.map { it.stateKey }.toSet()
+        val debounceKeys = keys + enabled.map { it.conjunctionKey() }
         states.removeMissing(keys)
         lastFired.keys.retainAll(debounceKeys)
         lastSkipLog.keys.retainAll(enabled.map { it.id }.toSet())
@@ -204,9 +213,9 @@ class TriggerDispatcher(
 
         val bindings = allBindings.filter { it.source == event.source }
         val matched = bindings.filter {
-            TriggerMatcher.matches(it, event, states, environment.batteryPercent())
+            TriggerMatcher.matches(it, event, states, environment.batteryPercent(), monotonicNow)
         }
-        matched.forEach { lastEvents[it.key] = now }
+        matched.forEach { lastEvents[it.stateKey] = monotonicNow }
 
         val executions = mutableListOf<TriggerExecution>()
         val skips = mutableListOf<TriggerSkip>()
@@ -222,13 +231,14 @@ class TriggerDispatcher(
             // A cached ALL window cannot supply the receiving binding for a different HTTP event.
             if (event.source == TriggerSource.HTTP && currentMatch == null) continue
             val binding = if (rule.triggerMatch.mode == MatchMode.ALL) {
-                if (!allTriggersSatisfied(ruleBindings, rule.triggerMatch.windowSeconds, now)) continue
+                if (!allTriggersSatisfied(ruleBindings, rule.triggerMatch.windowSeconds, monotonicNow)) continue
                 currentMatch ?: eventBindings.first()
             } else {
                 currentMatch ?: continue
             }
-            val debounceKey = if (rule.triggerMatch.mode == MatchMode.ALL) "${rule.id}#all" else binding.key
-            if (!allowsDebounce(debounceKey, now)) {
+            val debounceKey = if (rule.triggerMatch.mode == MatchMode.ALL) rule.conjunctionKey() else binding.stateKey
+            if (!allowsDebounce(debounceKey, monotonicNow)) {
+                // The debounce key contains trigger parameters and is only for in-memory state.
                 trace.record(
                     TraceEvent(
                         traceId = traceId,
@@ -241,7 +251,6 @@ class TriggerDispatcher(
                         ruleName = rule.name,
                         componentTypeId = binding.component.typeId,
                         message = "触发被防抖",
-                        detail = debounceKey,
                     ),
                 )
                 debounced += ruleBindings.size
@@ -279,8 +288,8 @@ class TriggerDispatcher(
             if (!conditions.passed) {
                 val detail = conditions.detail
                 val previous = lastSkipLog[rule.id]
-                if (previous == null || now - previous >= skipLogIntervalMs) {
-                    lastSkipLog[rule.id] = now
+                if (previous == null || monotonicNow < previous || monotonicNow - previous >= skipLogIntervalMs) {
+                    lastSkipLog[rule.id] = monotonicNow
                     val skip = TriggerSkip(rule, reasonFor(binding), detail)
                     skips += skip
                     skipRecorder.record(rule, skip.reason, detail, now)
@@ -365,7 +374,7 @@ class TriggerDispatcher(
                     continue
                 }
             }
-            lastFired[debounceKey] = now
+            lastFired[debounceKey] = monotonicNow
             trace.record(
                 TraceEvent(
                     traceId = traceId,
@@ -382,7 +391,7 @@ class TriggerDispatcher(
             )
             if (rule.triggerMatch.mode == MatchMode.ALL) {
                 // A conjunction is consumed by one execution; require fresh events next time.
-                ruleBindings.forEach { lastEvents.remove(it.key) }
+                ruleBindings.forEach { lastEvents.remove(it.stateKey) }
             }
             if (executor.executeTraced(rule, binding, reason, variables, readOnlyNames, traceId)) {
                 executions += TriggerExecution(rule, binding, reason, variables, readOnlyNames, traceId)
@@ -436,8 +445,10 @@ class TriggerDispatcher(
         if (TriggerMatcher.isStateful(binding)) {
             TriggerMatcher.matchesState(binding, environment)
         } else {
-            val at = lastEvents[binding.key] ?: return@all false
-            now - at <= windowSeconds.coerceAtLeast(0) * 1_000L
+            val at = lastEvents[binding.stateKey] ?: return@all false
+            val elapsed = now - at
+            // A backwards jump means the recorded timestamp is stale, never "just now".
+            elapsed >= 0 && elapsed <= windowSeconds.coerceAtLeast(0) * 1_000L
         }
     }
 
@@ -452,9 +463,9 @@ class TriggerDispatcher(
 
     /** Drops state for rules that are no longer listening, so a re-enable starts from a baseline. */
     fun prune(rules: List<TriggerRule>) {
-        val keys = rules.flatMap { TriggerPlan.bindings(it) }.map { it.key }.toSet()
+        val keys = rules.flatMap { TriggerPlan.bindings(it) }.map { it.stateKey }.toSet()
         states.removeMissing(keys)
-        lastFired.keys.retainAll(keys + rules.map { "${it.id}#all" })
+        lastFired.keys.retainAll(keys + rules.map { it.conjunctionKey() })
         lastSkipLog.keys.retainAll(rules.map { it.id }.toSet())
         lastEvents.keys.retainAll(keys)
         val ruleIds = rules.map { it.id }.toSet()
@@ -463,6 +474,9 @@ class TriggerDispatcher(
 
     private fun allowsDebounce(key: String, now: Long): Boolean {
         val previous = lastFired[key] ?: return true
+        // A wall-clock (or misbehaving uptime) jump backwards cannot prove a recent run; forgetting
+        // the record is safer than suppressing triggers until the clock catches up.
+        if (now < previous) return true
         return now - previous >= debounceMs
     }
 

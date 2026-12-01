@@ -200,6 +200,8 @@ internal object SystemHook {
                         text = payload.text,
                         mimeType = payload.mimeType,
                         label = payload.label,
+                        clipOriginalLength = payload.originalLength,
+                        clipTruncated = payload.truncated,
                     ),
                 )
             }
@@ -707,6 +709,10 @@ internal object SystemHook {
         event.text?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_TEXT, it) }
         event.mimeType?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_MIME, it) }
         event.label?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_LABEL, it) }
+        event.clipOriginalLength?.let {
+            intent.putExtra(SystemHookProtocol.EXTRA_CLIP_ORIGINAL_LENGTH, it)
+            intent.putExtra(SystemHookProtocol.EXTRA_CLIP_TRUNCATED, event.clipTruncated)
+        }
         event.keyCode?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_CODE, it) }
         event.keyCode2?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_CODE2, it) }
         event.gesture?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_GESTURE, it) }

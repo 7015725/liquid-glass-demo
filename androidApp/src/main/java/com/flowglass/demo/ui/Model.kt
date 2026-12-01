@@ -1,5 +1,7 @@
 package com.flowglass.demo.ui
 
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -10,10 +12,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import com.flowglass.demo.system.RootInfo
+import com.flowglass.demo.system.exec.JavaCodeGate
+import com.flowglass.engine.ParameterCodec
 import com.flowglass.engine.RunRuleParameter
+import com.flowglass.engine.VariableName
+import com.flowglass.engine.VariableScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.mozilla.javascript.CompilerEnvirons
+import org.mozilla.javascript.Context as RhinoContext
+import org.mozilla.javascript.Parser as RhinoParser
+import org.mozilla.javascript.Token as RhinoToken
+import org.mozilla.javascript.ast.FunctionCall
+import org.mozilla.javascript.ast.Name
+import org.mozilla.javascript.ast.NewExpression
+import org.mozilla.javascript.ast.ObjectProperty
+import org.mozilla.javascript.ast.PropertyGet
+import org.mozilla.javascript.ast.RegExpLiteral
+import org.mozilla.javascript.ast.StringLiteral
+import org.mozilla.javascript.ast.WithStatement
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -180,16 +201,19 @@ internal fun Cmd.categoryName(): String? =
 private data class ComponentEditSession(
     val draft: ComponentDraft,
     val rawParameters: MultiParameterDraft = MultiParameterDraft(),
+    val authorizationPage: Int? = null,
 )
 
 @Stable
 class AppState internal constructor(saved: PersistedAppState?) {
     constructor() : this(null)
     private var executionEngine: com.flowglass.demo.system.exec.ExecutionEngine? = null
+    private var variableRenameContext: Context? = null
     fun bindExecutionContext(
         context: android.content.Context,
         traceSink: com.flowglass.engine.log.TraceSink? = null,
     ) {
+        variableRenameContext = context.applicationContext
         val engine = com.flowglass.demo.system.exec.ExecutionRuntime.engine(context)
         if (traceSink != null) engine.traceSink = traceSink
         bindExecutionEngine(engine)
@@ -198,19 +222,22 @@ class AppState internal constructor(saved: PersistedAppState?) {
     /** Persisted rule locals plus globals, keyed by name; the trigger host evaluates conditions before a run. */
     internal fun persistedVariablesFor(engineRuleId: String): Map<String, Any?> {
         val rule = engineRules.firstOrNull { it.id == engineRuleId } ?: return emptyMap()
-        val values = LinkedHashMap<String, Any?>()
+        val globals = LinkedHashMap<String, Any?>()
         // Globals first: a same-named local shadows them, matching RunScopes.flattened().
         for ((name, json) in engineGlobals) {
             val type = com.flowglass.engine.VariableType.fromStorage(engineGlobalMeta[name]?.type) ?: continue
             // A value that does not match its declared type must not abort trigger dispatch for every rule.
-            values[name] = runCatching { com.flowglass.engine.VariableValues.fromJson(json, type) }.getOrNull() ?: continue
+            globals[name] = runCatching { com.flowglass.engine.VariableValues.fromJson(json, type) }.getOrNull() ?: continue
         }
+        val locals = LinkedHashMap<String, Any?>()
         for (local in rule.locals) {
             val type = com.flowglass.engine.VariableType.fromStorage(local.type) ?: continue
-            values[local.name] = runCatching { com.flowglass.engine.VariableValues.fromJson(local.initial, type) }
+            locals[local.name] = runCatching { com.flowglass.engine.VariableValues.fromJson(local.initial, type) }
                 .getOrNull() ?: continue
         }
-        return values
+        // Same projection the rule body uses: bare names (local shadows global) plus explicit
+        // `global.` / `rule.` aliases, so a top-level condition can use either spelling.
+        return com.flowglass.engine.VariableScopes.persisted(globals, locals)
     }
 
     internal fun bindExecutionEngine(engine: com.flowglass.demo.system.exec.ExecutionEngine) {
@@ -341,6 +368,10 @@ class AppState internal constructor(saved: PersistedAppState?) {
         set(value) { componentEditSession = value?.let { ComponentEditSession(it) } }
     internal val componentRawParameters: MultiParameterDraft?
         get() = componentEditSession?.rawParameters
+    /** The authorization detour belongs to the open (in-memory only) editor session. */
+    internal var componentAuthorizationPage: Int?
+        get() = componentEditSession?.authorizationPage
+        set(value) { componentEditSession = componentEditSession?.copy(authorizationPage = value) }
     /** 指令编辑页里正在配置输出变量的动作 id；null 表示未打开。 */
     var outputItemId by mutableStateOf<Long?>(null)
     var storageError by mutableStateOf<String?>(null)
@@ -814,11 +845,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
     internal fun ruleIdFor(cmdId: Long): String? =
         engineUi.presentation.entries.firstOrNull { it.value.legacyId == cmdId }?.key
 
-    /**
-     * A command created in this process has no canonical rule until the first save, so local
-     * variables cannot be attached to it. Materialize the same rule/presentation the mapper would
-     * create, keyed by the stable legacy id, before editing its locals.
-     */
+    /** Materializes the canonical owner for a live command using the mapper's stable rule ID. */
     private fun ensureEngineRule(cmd: Cmd): String {
         ruleIdFor(cmd.id)?.let { return it }
         val ruleId = com.flowglass.engine.LegacyCommandMigration.uuidForLegacyId(cmd.id)
@@ -862,30 +889,24 @@ class AppState internal constructor(saved: PersistedAppState?) {
 
     fun renameVariable(ownerId: Long?, oldName: String, newName: String, scope: com.flowglass.engine.VariableScope) {
         if (oldName == newName) return
-        if (scope == com.flowglass.engine.VariableScope.BUILTIN) return
-        val ownerRuleId = if (scope == com.flowglass.engine.VariableScope.LOCAL) {
+        if (scope != VariableScope.LOCAL && scope != VariableScope.GLOBAL) return
+        val ownerRuleId = if (scope == VariableScope.LOCAL) {
             ownerId?.let(::ruleIdFor) ?: return
         } else null
         // Rewrite only what actually resolves to this definition: a local belongs to one rule, a
         // global is shadowed by a same-named local, and explicit `rule.`/`global.` prefixes must
-        // follow the rename even when the bare form does not point at it.
+        // follow the rename even when the bare form does not point at it. action.set_var.name is
+        // a semantic write target, not a `{token}` read, so it is handled separately below.
+        var unresolved = false
         for (list in arrayOf(autoCmds, oneTaps)) {
             for (index in list.indices) {
                 val cmd = list[index]
                 val ruleId = ruleIdFor(cmd.id)
-                val shadowed = engineRules.firstOrNull { it.id == ruleId }
-                    ?.locals.orEmpty().any { it.name == oldName }
-                val pairs = when (scope) {
-                    com.flowglass.engine.VariableScope.LOCAL -> if (ruleId == ownerRuleId) {
-                        listOf("{rule.$oldName}" to "{rule.$newName}", "{$oldName}" to "{$newName}")
-                    } else emptyList()
-                    com.flowglass.engine.VariableScope.GLOBAL -> buildList {
-                        add("{global.$oldName}" to "{global.$newName}")
-                        if (!shadowed) add("{$oldName}" to "{$newName}")
-                    }
-                    else -> emptyList()
-                }
-                if (pairs.isNotEmpty()) list[index] = renameTokens(cmd, pairs)
+                if (scope == VariableScope.LOCAL && ruleId != ownerRuleId) continue
+                val locals = engineRules.firstOrNull { it.id == ruleId }?.locals.orEmpty()
+                list[index] = renameTokens(cmd, oldName, newName, scope,
+                    locals.any { it.name == oldName }, locals.any { it.name == newName },
+                    onUnresolved = { unresolved = true })
             }
         }
         if (ownerRuleId != null) {
@@ -897,6 +918,9 @@ class AppState internal constructor(saved: PersistedAppState?) {
         } else if (scope == com.flowglass.engine.VariableScope.GLOBAL) {
             engineGlobals = engineGlobals.mapKeys { if (it.key == oldName) newName else it.key }
             engineGlobalMeta = engineGlobalMeta.mapKeys { if (it.key == oldName) newName else it.key }
+        }
+        if (unresolved) variableRenameContext?.let { context ->
+            Toast.makeText(context, "已改名；无法确定的变量引用保留原样，请手动核对裸名和脚本。", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1012,16 +1036,117 @@ class AppState internal constructor(saved: PersistedAppState?) {
         return null
     }
 
-    private fun renameTokens(cmd: Cmd, tokens: List<Pair<String, String>>): Cmd {
-        fun replace(text: String): String = tokens.fold(text) { acc, (from, to) -> acc.replace(from, to) }
-        fun item(value: CommandItem): CommandItem = value.copy(
-            parameter = replace(value.parameter),
-            children = value.children.map(::item),
-            conditions = value.conditions.map(::item),
-            branches = value.branches.map { branch ->
-                branch.copy(children = branch.children.map(::item), conditions = branch.conditions.map(::item))
-            },
-        )
+    private fun renameTokens(
+        cmd: Cmd,
+        oldName: String,
+        newName: String,
+        scope: VariableScope,
+        oldNameIsLocal: Boolean,
+        newNameIsLocal: Boolean,
+        onUnresolved: () -> Unit,
+    ): Cmd {
+        // Runtime locals can be introduced inside a branch, in a loop, or by either script host.
+        // Do not infer execution order from a tree walk. Calls to another rule have their own scopes.
+        val actions = if (scope == VariableScope.GLOBAL) cmd.actions.allItems() else emptyList()
+        val hasScript = actions.any { it.typeId == "action.script" || it.typeId == "action.java_code" }
+        val runtimeLocals = actions.mapNotNull { action ->
+            if (action.typeId != "action.set_var") return@mapNotNull null
+            val meta = CommandCatalog.meta(action.typeId) ?: return@mapNotNull null
+            val name = runCatching { ParameterCodec.parseComponent(meta, action.parameter)["name"] as? JsonPrimitive }
+                .getOrNull()?.content ?: return@mapNotNull null
+            val cleaned = name.trim().removeSurrounding("{", "}")
+            cleaned.takeIf { it.startsWith("rule.") }?.removePrefix("rule.")
+        }.toSet()
+        val oldMayBeLocal = hasScript || oldName in runtimeLocals
+        val newMayBeLocal = hasScript || newName in runtimeLocals
+        val bareReplacement = if (scope == VariableScope.GLOBAL && newNameIsLocal) "global.$newName" else newName
+        fun resolve(raw: String): String? = when (scope) {
+            VariableScope.LOCAL -> when (raw) {
+                oldName -> newName
+                "rule.$oldName" -> "rule.$newName"
+                else -> null
+            }
+            VariableScope.GLOBAL -> when {
+                raw == "global.$oldName" -> "global.$newName"
+                raw == oldName && !oldNameIsLocal -> bareReplacement
+                else -> null
+            }
+            else -> null
+        }
+        fun renameName(raw: String, actionTarget: Boolean, exactRead: Boolean = false): String {
+            // Mirrors RunScopes.setNamed: explicit scopes first, otherwise an existing local
+            // shadows the global even when the action's fallback creation scope is global.
+            val trimmed = if (exactRead) raw else raw.trim()
+            val name = if (exactRead) raw else trimmed.removeSurrounding("{", "}")
+            val prefix = when {
+                name.startsWith("global.") -> "global."
+                name.startsWith("rule.") -> "rule."
+                actionTarget && name.startsWith("run.") -> "run."
+                else -> ""
+            }
+            if (name.removePrefix(prefix) != oldName) return raw
+            val isLocal = when (prefix) {
+                "global." -> false
+                "rule." -> true
+                else -> oldNameIsLocal
+            }
+            if (isLocal != (scope == VariableScope.LOCAL)) return raw
+            val bare = prefix.isEmpty() || prefix == "run."
+            if (scope == VariableScope.GLOBAL && bare && (!actionTarget || oldMayBeLocal)) {
+                onUnresolved()
+                return raw
+            }
+            val replacement = if (scope == VariableScope.GLOBAL && bare && (newNameIsLocal || newMayBeLocal))
+                "global.$newName" else prefix + newName
+            val start = raw.indexOf(trimmed) + if (trimmed == name) 0 else 1
+            return raw.replaceRange(start, start + name.length, replacement)
+        }
+        fun actionValue(name: String): String? {
+            if (scope == VariableScope.GLOBAL && name == oldName && !oldNameIsLocal && oldMayBeLocal) {
+                onUnresolved()
+                return null
+            }
+            if (scope == VariableScope.GLOBAL && name == oldName && !oldNameIsLocal && newMayBeLocal) {
+                return "global.$newName"
+            }
+            return resolve(name)
+        }
+        fun javascript(source: String): String = rewriteJavaScriptVariableNames(source, ::resolve,
+            rename = { renameName(it, actionTarget = false) }, onUnresolved = onUnresolved)
+        fun java(source: String): String {
+            val context = variableRenameContext
+            // A new source hash would otherwise treat pending imported Java as user-authored.
+            if (context == null || JavaCodeGate.isPending(context, source.trim())) {
+                if (oldName in source) onUnresolved()
+                return source
+            }
+            return rewriteJavaHostVariableNames(source,
+                rename = { raw, read -> renameName(raw, actionTarget = false, exactRead = read) },
+                isUncertainRead = { it != it.trim().removeSurrounding("{", "}") &&
+                    (it.trim().removeSurrounding("{", "}").let { name -> name == oldName ||
+                        name == "global.$oldName" || name == "rule.$oldName" }) },
+                onUnresolved = onUnresolved)
+        }
+        fun item(value: CommandItem): CommandItem {
+            val parameter = when (value.typeId) {
+                "action.set_var" -> renameSetVariableParameter(value.parameter,
+                    { renameName(it, actionTarget = true) }, ::actionValue)
+                "action.script" -> rewriteJsonStrings(value.parameter, mapOf("script" to ::javascript))
+                    ?: javascript(value.parameter)
+                "action.root_shell" -> rewriteVariableTokens(value.parameter, ::resolve, RenameTokenMode.SHELL)
+                "action.java_code" -> rewriteJsonStrings(value.parameter, mapOf("code" to ::java))
+                    ?: java(value.parameter)
+                else -> rewriteVariableTokens(value.parameter, ::resolve)
+            }
+            return value.copy(
+                parameter = parameter,
+                children = value.children.map(::item),
+                conditions = value.conditions.map(::item),
+                branches = value.branches.map { branch ->
+                    branch.copy(children = branch.children.map(::item), conditions = branch.conditions.map(::item))
+                },
+            )
+        }
         return cmd.copy(
             triggers = cmd.triggers.map(::item),
             conditions = cmd.conditions.map(::item),
@@ -1030,7 +1155,10 @@ class AppState internal constructor(saved: PersistedAppState?) {
     }
 
     fun setLocal(cmdId: Long, name: String, value: String, type: String = "text") {
-        val id = ruleIdFor(cmdId) ?: run {
+        // The editor's add button materializes the rule, but a live command may still reach this
+        // path after being built directly or loaded without its sidecar. Resolve by the stable id
+        // instead of refusing the edit; only a missing command keeps the user-facing notice.
+        val id = ruleIdFor(cmdId) ?: find(cmdId)?.let(::ensureEngineRule) ?: run {
             editorNotice = "这条指令还没有存档，先返回列表再进来就能编辑变量"
             return
         }
@@ -1572,6 +1700,11 @@ class AppState internal constructor(saved: PersistedAppState?) {
             actions = emptyList(), enabled = !auto, descriptionEdited = false)
         listFor(auto).add(0, c)
         newCommandId = c.id
+        // A command created in this process is a live document entry from this moment, not only
+        // after the next load. Materialize the same canonical rule/presentation the mapper would
+        // create, so local-variable add/edit and a run's write-back have an owner before the first
+        // save. This never resurrects a deleted command: create() only runs for a new live entry.
+        ensureEngineRule(c)
         return c
     }
 
@@ -1727,4 +1860,357 @@ private fun internalErrorDetail(failure: Throwable): String {
     val name = failure.javaClass.simpleName.ifBlank { failure.javaClass.name }
     val message = failure.message?.takeIf { it.isNotBlank() } ?: "无消息"
     return "内部错误：$name: $message"
+}
+
+private val variableTokenScopes = setOf("rule", "global", "run", "event")
+
+/** Edit only the meaning-bearing fields; don't reformat compact enums or touch unrelated values. */
+private fun renameSetVariableParameter(
+    parameter: String,
+    renameTarget: (String) -> String,
+    resolve: (String) -> String?,
+): String {
+    fun renameValue(value: String) = rewriteVariableTokens(value, resolve)
+    rewriteJsonStrings(parameter, mapOf("name" to renameTarget, "value" to ::renameValue))?.let { return it }
+    val fields = parameter.split('|').toMutableList()
+    if (fields.size != 3 && fields.size != 6) return parameter
+    // Both legacy name|op|value and current name|type|value|op|scope|retain use these indices.
+    fields[0] = renameTarget(fields[0])
+    fields[2] = renameValue(fields[2])
+    return fields.joinToString("|")
+}
+
+private fun rewriteJsonStrings(parameter: String, fields: Map<String, (String) -> String>): String? {
+    if (!parameter.trimStart().startsWith('{')) return null
+    val json = runCatching { Json.parseToJsonElement(parameter) as? JsonObject }.getOrNull() ?: return null
+    if (!json.containsKey(fields.keys.first())) return null
+    var updated = json.toMap()
+    for ((key, transform) in fields) {
+        val value = (json[key] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+        val next = transform(value)
+        if (next != value) updated = updated + (key to JsonPrimitive(next))
+    }
+    return if (updated == json) parameter else JsonObject(updated).toString()
+}
+
+private enum class RenameTokenMode { PLAIN, JAVASCRIPT, SHELL }
+private enum class RenameJsState { CODE, SINGLE, DOUBLE, COMMENT, BLOCK_COMMENT, TEMPLATE }
+private data class RenameHeredoc(val delimiter: String, val stripTabs: Boolean, val quoted: Boolean)
+private val renameHeredoc = Regex("""<<(-)?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|([^\s;|&()<>]+))""")
+private data class ScriptNameEdit(val start: Int, val end: Int, val source: String)
+private val jsVariableApis = setOf("get", "set")
+private val jsDynamicBindings = setOf("eval", "Function", "globalThis", "__parent__", "__proto__", "constructor", "Packages", "java", "context")
+
+/** Syntax only: use Rhino's AST, never evaluate the script during a rename. */
+private fun rewriteJavaScriptVariableNames(
+    source: String,
+    resolve: (String) -> String?,
+    rename: (String) -> String,
+    onUnresolved: () -> Unit,
+): String {
+    fun parse(code: String) = runCatching {
+        RhinoParser(CompilerEnvirons().apply { languageVersion = RhinoContext.VERSION_ES6 }).parse(code, "rename.js", 1)
+    }.getOrNull()
+    val root = if (source.length > 64 * 1024) null else parse(source) ?: parse(
+        rewriteVariableTokens(source, resolve, RenameTokenMode.JAVASCRIPT, maskJavaScriptTokens = true),
+    )
+    if (root == null) {
+        onUnresolved()
+        return rewriteVariableTokens(source, resolve, RenameTokenMode.JAVASCRIPT)
+    }
+    val calls = mutableListOf<FunctionCall>()
+    val shadowed = mutableSetOf<String>()
+    val edits = mutableMapOf<Int, ScriptNameEdit>()
+    var dynamic = false
+    root.visit { node ->
+        when (node) {
+            is WithStatement -> dynamic = true
+            is RegExpLiteral -> {
+                val start = node.absolutePosition
+                val end = start + node.length
+                if (start >= 0 && end <= source.length) edits[start] = ScriptNameEdit(start, end, source.substring(start, end))
+            }
+            is Name -> {
+                val parent = node.parent
+                val direct = parent is FunctionCall && parent !is NewExpression &&
+                    parent.target === node && !parent.isOptionalCall
+                val property = (parent is PropertyGet && parent.property === node) ||
+                    (parent is ObjectProperty && parent.key === node)
+                if (node.identifier in jsDynamicBindings) dynamic = true
+                if (node.identifier in jsVariableApis && !property) {
+                    if (direct) calls += parent as FunctionCall else shadowed += node.identifier
+                }
+            }
+        }
+        if (node.type == RhinoToken.THIS) dynamic = true
+        true
+    }
+    if (dynamic || shadowed.isNotEmpty()) onUnresolved()
+    for (call in calls) {
+        val name = (call.target as Name).identifier
+        if (dynamic || name in shadowed) continue
+        val literal = call.arguments.firstOrNull() as? StringLiteral
+        if (literal == null) {
+            onUnresolved()
+            continue
+        }
+        val start = literal.absolutePosition
+        val end = start + literal.length
+        val quote = literal.quoteCharacter
+        if (start < 0 || end > source.length || source.substring(start, end) != "$quote${literal.value}$quote") {
+            onUnresolved() // Leave escapes and any position not mapped to the original text alone.
+            continue
+        }
+        val next = rename(literal.value)
+        if (next != literal.value) edits[start] = ScriptNameEdit(start, end, "$quote$next$quote")
+    }
+    return rewriteVariableTokens(source, resolve, RenameTokenMode.JAVASCRIPT, edits = edits)
+}
+
+private val javaVariableApis = setOf("getVariable", "setVariable", "clearVariable")
+private val javaDynamicBindings = setOf("this", "super", "global", "eval", "source", "namespace", "bsh", "getClass")
+private val scriptLineBreak = Regex("\r\n?|\n")
+
+/** BeanShell's own lexer locates literals without treating comments or arbitrary strings as code. */
+private fun rewriteJavaHostVariableNames(
+    source: String,
+    rename: (String, Boolean) -> String,
+    isUncertainRead: (String) -> Boolean,
+    onUnresolved: () -> Unit,
+): String {
+    if (source.length > 64 * 1024 || "\\u" in source) {
+        onUnresolved()
+        return source
+    }
+    val tokens = runCatching {
+        // A tab has an expanded column in JavaCharStream; lex equal-length spaces for offsets.
+        val lexer = bsh.ParserTokenManager(bsh.JavaCharStream(source.replace('\t', ' ').reader()))
+        generateSequence { lexer.nextToken }.takeWhile { it.kind != bsh.ParserConstants.EOF }
+            .filterNot { it.kind == bsh.ParserConstants.FORMAL_COMMENT }.toList()
+    }.getOrNull()
+    if (tokens == null || tokens.any { it.image in javaDynamicBindings }) {
+        onUnresolved()
+        return source
+    }
+    val lines = listOf(0) + scriptLineBreak.findAll(source).map { it.range.last + 1 }.toList()
+    val edits = mutableListOf<ScriptNameEdit>()
+    for (i in tokens.indices) {
+        if (tokens[i].image != "host") continue
+        fun token(offset: Int) = tokens.getOrNull(i + offset)?.image
+        if (token(-1) == "." || token(1) != "." || token(3) != "(") {
+            onUnresolved() // `host` may be reassigned, shadowed or aliased.
+            return source
+        }
+        val method = token(2)
+        if (method !in javaVariableApis) continue
+        val literal = tokens.getOrNull(i + 4)
+        if (literal?.kind != bsh.ParserConstants.STRING_LITERAL ||
+            token(5) != if (method == "setVariable") "," else ")") {
+            onUnresolved()
+            continue
+        }
+        val start = lines[literal.beginLine - 1] + literal.beginColumn - 1
+        val end = start + literal.image.length
+        val name = literal.image.removeSurrounding("\"")
+        if ('\\' in name || start < 0 || end > source.length || source.substring(start, end) != literal.image) {
+            onUnresolved()
+            continue
+        }
+        val read = method == "getVariable"
+        // BeanShell reads the exact key in its snapshot or staged writes. Only the writes are
+        // cleaned by RunScopes after this action. Do not split a possibly paired staged read/write.
+        if (read && isUncertainRead(name)) {
+            onUnresolved()
+            return source
+        }
+        val next = rename(name, read)
+        if (next != name) edits += ScriptNameEdit(start, end, "\"$next\"")
+    }
+    return if (edits.isEmpty()) source else StringBuilder(source).apply {
+        edits.asReversed().forEach { replace(it.start, it.end, it.source) }
+    }.toString()
+}
+
+/** Find a token's closing brace without searching through arbitrary surrounding text. */
+private fun variableNameEnd(text: String, start: Int): Int? {
+    var end = start
+    while (end < text.length) {
+        val c = text[end]
+        if (c == '}') break
+        if (!c.isLetterOrDigit() && c != '_' && c != '-' && c != '.') return null
+        end++
+    }
+    if (end == start || end == text.length) return null
+    val name = text.substring(start, end)
+    if (VariableName.isValid(name)) return end
+    val dot = name.indexOf('.')
+    return end.takeIf { dot > 0 && name.substring(0, dot) in variableTokenScopes &&
+        VariableName.isValid(name.substring(dot + 1)) }
+}
+
+/**
+ * Like the runtime scanners, only rename FlowGlass reads, leaving escaped and language-native
+ * text in place. Unlike expansion this preserves the original spelling and all literal braces.
+ */
+private fun rewriteVariableTokens(
+    text: String,
+    resolve: (String) -> String?,
+    mode: RenameTokenMode = RenameTokenMode.PLAIN,
+    maskJavaScriptTokens: Boolean = false,
+    edits: Map<Int, ScriptNameEdit> = emptyMap(),
+): String {
+    if ('{' !in text && edits.isEmpty()) return text
+    val out = StringBuilder(text.length)
+    var index = 0
+    var js = RenameJsState.CODE
+    val expressions = ArrayDeque<Int>()
+    var shellQuote: Char? = null
+    var heredoc: RenameHeredoc? = null
+    val shellQuotes = ArrayDeque<Char?>()
+    var parenDepth = 0
+    var backtick = false
+
+    fun copy(count: Int) {
+        val end = minOf(text.length, index + count)
+        out.append(text, index, end)
+        index = end
+    }
+    while (index < text.length) {
+        val edit = edits[index]
+        if (edit != null && js == RenameJsState.CODE) {
+            out.append(edit.source)
+            index = edit.end
+            continue
+        }
+        val c = text[index]
+        val next = text.getOrNull(index + 1)
+        if (mode == RenameTokenMode.JAVASCRIPT) {
+            when (js) {
+                RenameJsState.SINGLE, RenameJsState.DOUBLE -> {
+                    if (c == '\\') { copy(2); continue }
+                    if (c == (if (js == RenameJsState.SINGLE) '\'' else '"')) js = RenameJsState.CODE
+                    copy(1)
+                    continue
+                }
+                RenameJsState.COMMENT -> {
+                    if (c == '\n') js = RenameJsState.CODE
+                    copy(1)
+                    continue
+                }
+                RenameJsState.BLOCK_COMMENT -> {
+                    if (c == '*' && next == '/') { js = RenameJsState.CODE; copy(2) } else copy(1)
+                    continue
+                }
+                RenameJsState.TEMPLATE -> {
+                    when {
+                        c == '\\' -> copy(2)
+                        c == '`' -> { js = RenameJsState.CODE; copy(1) }
+                        c == '$' && next == '{' -> { expressions.addLast(1); js = RenameJsState.CODE; copy(2) }
+                        else -> copy(1)
+                    }
+                    continue
+                }
+                RenameJsState.CODE -> when {
+                    c == '/' && next == '/' -> { js = RenameJsState.COMMENT; copy(2); continue }
+                    c == '/' && next == '*' -> { js = RenameJsState.BLOCK_COMMENT; copy(2); continue }
+                    c == '\'' -> { js = RenameJsState.SINGLE; copy(1); continue }
+                    c == '"' -> { js = RenameJsState.DOUBLE; copy(1); continue }
+                    c == '`' -> { js = RenameJsState.TEMPLATE; copy(1); continue }
+                    else -> Unit
+                }
+            }
+        }
+        if (c == '{' && next == '{') {
+            val end = variableNameEnd(text, index + 2)
+            if (end != null && text.getOrNull(end + 1) == '}') {
+                copy(end + 2 - index)
+                continue
+            }
+        }
+        val start = when {
+            c == '%' && next == '{' -> index + 2
+            c == '{' && next != '{' && text.getOrNull(index - 1) != '$' -> index + 1
+            else -> null
+        }
+        val end = start?.let { variableNameEnd(text, it) }
+        if (start != null && end != null) {
+            if (maskJavaScriptTokens) {
+                out.append('x').append(" ".repeat(end - index))
+                index = end + 1
+                continue
+            }
+            val replacement = resolve(text.substring(start, end))
+            if (replacement == null) copy(end + 1 - index)
+            else { out.append(text, index, start).append(replacement).append('}'); index = end + 1 }
+            continue
+        }
+        if (mode == RenameTokenMode.JAVASCRIPT && expressions.isNotEmpty()) {
+            if (c == '{') expressions.addLast(expressions.removeLast() + 1)
+            if (c == '}') {
+                val depth = expressions.removeLast() - 1
+                if (depth == 0) js = RenameJsState.TEMPLATE else expressions.addLast(depth)
+            }
+        }
+        if (mode == RenameTokenMode.SHELL) {
+            if (shellQuote == null && c == '<' && next == '<' &&
+                (index == 0 || text[index - 1].isWhitespace() || text[index - 1] in ";|&()")) {
+                val match = renameHeredoc.matchAt(text, index)
+                if (match != null) {
+                    val quoted = match.groups[2]?.value ?: match.groups[3]?.value
+                    val delimiter = quoted ?: match.groups[4]?.value?.takeUnless { it.first() in "'\"" }
+                    if (delimiter != null) {
+                        heredoc = RenameHeredoc(delimiter, match.groups[1] != null, quoted != null)
+                        copy(match.value.length)
+                        continue
+                    }
+                }
+            }
+            val pending = heredoc
+            if (shellQuote == null && c == '\n' && pending != null) {
+                copy(1)
+                while (index < text.length) {
+                    val lineEnd = text.indexOf('\n', index).let { if (it < 0) text.length else it }
+                    val line = text.substring(index, lineEnd)
+                    if ((if (pending.stripTabs) line.trimStart('\t') else line) == pending.delimiter) {
+                        copy(lineEnd + 1 - index)
+                        break
+                    }
+                    if (pending.quoted) copy(lineEnd + 1 - index) else {
+                        out.append(rewriteVariableTokens(line, resolve))
+                        index = lineEnd
+                        if (index < text.length) copy(1)
+                    }
+                }
+                heredoc = null
+                continue
+            }
+            if (shellQuote != '\'') {
+                if (!backtick && c == '$' && next == '(') {
+                    shellQuotes.addLast(shellQuote)
+                    shellQuote = null
+                    parenDepth++
+                    copy(2)
+                    continue
+                }
+                if (c == '`') {
+                    if (backtick) shellQuote = shellQuotes.removeLast() else {
+                        shellQuotes.addLast(shellQuote)
+                        shellQuote = null
+                    }
+                    backtick = !backtick
+                    copy(1)
+                    continue
+                }
+                if (parenDepth > 0 && shellQuote == null) {
+                    if (c == '(') parenDepth++
+                    if (c == ')' && --parenDepth == 0) shellQuote = shellQuotes.removeLast()
+                }
+                if (c == '\\') { copy(2); continue }
+            }
+            if (c == shellQuote) shellQuote = null
+            else if (shellQuote == null && c in "'\"") shellQuote = c
+        }
+        copy(1)
+    }
+    return out.toString()
 }

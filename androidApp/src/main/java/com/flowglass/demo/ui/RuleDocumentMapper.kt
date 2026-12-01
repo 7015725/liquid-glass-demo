@@ -169,7 +169,11 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
     fun claimId(candidate: Long?): Long? =
         candidate?.takeIf { it in 1L until Long.MAX_VALUE && seenComponentIds.add(it) }
     val normalizedPresentation = metadata.presentation.toMutableMap()
-    val rules = this.rules.map { rule ->
+    // Normalize the legacy else-if representation once. The UI projection and the canonical rule
+    // kept for the next save must walk the same tree; otherwise withIds pairs a branch step with
+    // the new wrapper if and the first save rebuilds that step without its extension params.
+    val normalizedActions = this.rules.map { rule -> rule.actions.map { it.normalizeElseIfBranches() } }
+    val rules = this.rules.mapIndexed { ruleIndex, rule ->
         val sidecar = metadata.presentation[rule.id] ?: RulePresentation()
         val commandId = sidecar.legacyId ?: allocateId()
         val auto = rule.type == RuleType.AUTO
@@ -181,7 +185,7 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
         }
         val triggers = items(rule.triggers, sidecar.triggers)
         val conditions = items(rule.conditions, sidecar.conditions)
-        val actions = items(rule.actions.map { it.normalizeElseIfBranches() }, sidecar.actions)
+        val actions = items(normalizedActions[ruleIndex], sidecar.actions)
         val command = Cmd(
             id = commandId,
             auto = auto,
@@ -214,7 +218,7 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
     require(rules.map { it.id }.distinct().size == rules.size) { "规则兼容标识重复" }
     // Components carry the same UI ids as their CommandItem counterparts, so the next save can
     // pair old and new by id instead of position (and keep unknown extension params).
-    val annotatedRules = this.rules.zip(rules).map { (rule, command) ->
+    val annotatedRules = this.rules.zip(rules).mapIndexed { ruleIndex, (rule, command) ->
         rule.copy(
             triggers = rule.triggers.mapIndexed { index, component ->
                 command.triggers.getOrNull(index)?.let(component::withIds) ?: component
@@ -222,7 +226,7 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
             conditions = rule.conditions.mapIndexed { index, component ->
                 command.conditions.getOrNull(index)?.let(component::withIds) ?: component
             },
-            actions = rule.actions.mapIndexed { index, component ->
+            actions = normalizedActions[ruleIndex].mapIndexed { index, component ->
                 command.actions.getOrNull(index)?.let(component::withIds) ?: component
             },
         )

@@ -159,9 +159,32 @@ fun FlowGlassApp() {
         }
     }
     val scrolls = remember { mutableMapOf<Int, ScrollState>() }
+    fun scrollOf(key: Int) = scrolls.getOrPut(key) { ScrollState(0) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    PermissionResumeEffect(state)
+
+    // A component's permission page is a detour, not a tab change. Neither editor is mounted
+    // here: otherwise it would still own system Back and cover the settings content.
+    val authorizationPage = state.componentAuthorizationPage
+    if (authorizationPage != null) {
+        val closeAuthorization = { state.componentAuthorizationPage = null }
+        BackHandler(onBack = closeAuthorization)
+        Box(Modifier.fillMaxSize().background(C.Bg)) {
+            PageColumn(
+                scrollOf(30 + authorizationPage), statusTop, navBottom, SettingsPage.title(authorizationPage),
+                collapse = { 0f },
+                onBack = closeAuthorization,
+            ) {
+                SettingsHost(state, authorizationPage)
+            }
+            PermissionPromptHost(state)
+        }
+        return
+    }
+
     // settings sub pages get their own page key so each keeps its own scroll position
     val pageKey = if (tab == 3) 30 + state.settingsPage else tab
-    fun scrollOf(key: Int) = scrolls.getOrPut(key) { ScrollState(0) }
     fun titleOf(key: Int) = if (key >= 30) SettingsPage.title(key - 30) else Dests[key].title
     BackHandler(enabled = tab == 3 && state.settingsPage != 0) { state.settingsPage = 0 }
     BackHandler(enabled = state.query != null) { state.query = null }
@@ -170,8 +193,6 @@ fun FlowGlassApp() {
         state.renaming = null
     }
     val density = LocalDensity.current
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // bottom bar sinks on scroll-down, floats back on scroll-up
     var navVisible by remember { mutableStateOf(true) }
@@ -313,14 +334,24 @@ fun FlowGlassApp() {
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
         ) {
+            fun selectBottomTab(index: Int) {
+                if (index == tab && index == 3) state.settingsPage = SettingsPage.Main
+                setTab(index)
+            }
             LiquidBottomTabs(
                 selectedTabIndex = { tab },
-                onTabSelected = { if (it == tab && it == 3) state.settingsPage = 0; setTab(it) },
+                onTabSelected = ::selectBottomTab,
                 backdrop = backdrop,
                 tabsCount = Dests.size,
             ) {
                 Dests.forEachIndexed { i, d ->
-                    LiquidBottomTab({ setTab(i) }) {
+                    LiquidBottomTab(
+                        selected = tab == i,
+                        onClick = { selectBottomTab(i) },
+                        reselectActionLabel = "返回设置首页".takeIf {
+                            i == 3 && state.settingsPage != SettingsPage.Main
+                        },
+                    ) {
                         NavIcon(d.ic, selected = tab == i)
                         T(d.label, 12.sp, FontWeight.Medium, C.OnSurfaceVar)
                     }
@@ -336,13 +367,10 @@ fun FlowGlassApp() {
             setTab(3)
         }
         ComponentEditorHost(state) { destination ->
-            state.cancelComponentDraft()
-            state.settingsPage = destination
-            setTab(3)
+            state.componentAuthorizationPage = destination
         }
         if (state.historyOpen) HistoryPanel(state) { state.historyOpen = false }
         PermissionPromptHost(state)
-        PermissionResumeEffect(state)
 
         // ---------------- undo bar, long-press menu and rename dialog float above everything
         UndoBar(

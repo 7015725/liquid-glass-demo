@@ -189,7 +189,7 @@ internal fun A11yManagerPage() {
                 }
                 A11yKeepAliveSettings.broadcastConfig(ctx)
                 scope.launch { runCatching { syncRootConfig() } }
-            }, bd)
+            }, bd, label = "启用无障碍保活")
         }
     }
     // Sideloaded builds cannot flip this switch in Settings ("restricted settings") and every

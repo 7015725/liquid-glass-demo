@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.edit
+import com.flowglass.demo.system.trigger.TriggerService
 import com.flowglass.demo.xposed.BroadcastRateLimiter
 import com.flowglass.demo.xposed.HookIdentityReader
 import com.flowglass.demo.xposed.SystemHookFamily
@@ -211,43 +212,49 @@ object SystemHookSettings {
     ) {
         val store = prefs(context)
         val families = availableFamilies and knownFamilyMask()
-        if (store.getBoolean(KEY_LOADED, false) &&
-            store.getInt(KEY_HOOKS, -1) == hookCount &&
-            store.getInt(KEY_AVAILABLE_FAMILIES, SystemHookFamily.defaultMask) == families
-        ) return
-        store.edit {
-            putBoolean(KEY_LOADED, true)
-            putInt(KEY_HOOKS, hookCount)
-            putInt(KEY_AVAILABLE_FAMILIES, families)
+        if (!store.getBoolean(KEY_LOADED, false) ||
+            store.getInt(KEY_HOOKS, -1) != hookCount ||
+            store.getInt(KEY_AVAILABLE_FAMILIES, SystemHookFamily.defaultMask) != families
+        ) {
+            store.edit {
+                putBoolean(KEY_LOADED, true)
+                putInt(KEY_HOOKS, hookCount)
+                putInt(KEY_AVAILABLE_FAMILIES, families)
+            }
         }
+        TriggerService.notifySystemHookReadinessChanged()
     }
 
-    /** Returns true when this heartbeat changed the stored state and is worth acting on. */
+    /** The write throttle is independent of the active host's applied readiness. */
     fun markHeartbeat(
         context: Context,
         hookCount: Int,
         availableFamilies: Int = SystemHookFamily.defaultMask,
     ): Boolean {
         val store = prefs(context)
-        val now = System.currentTimeMillis()
+        val now = clock()
         val families = availableFamilies and knownFamilyMask()
         val last = store.getLong(KEY_HEARTBEAT, 0L)
-        if (store.getBoolean(KEY_LOADED, false) &&
-            store.getInt(KEY_HOOKS, -1) == hookCount &&
-            store.getInt(KEY_AVAILABLE_FAMILIES, SystemHookFamily.defaultMask) == families &&
-            now - last in 0 until HEARTBEAT_MIN_WRITE_MS
-        ) return false
-        store.edit {
-            putBoolean(KEY_LOADED, true)
-            putLong(KEY_HEARTBEAT, now)
-            putInt(KEY_HOOKS, hookCount)
-            putInt(KEY_AVAILABLE_FAMILIES, families)
+        val heartbeatChanged = !store.getBoolean(KEY_LOADED, false) ||
+            store.getInt(KEY_HOOKS, -1) != hookCount ||
+            store.getInt(KEY_AVAILABLE_FAMILIES, SystemHookFamily.defaultMask) != families ||
+            !heartbeatFresh(last, now)
+        if (heartbeatChanged || now - last !in 0 until HEARTBEAT_MIN_WRITE_MS) {
+            store.edit {
+                putBoolean(KEY_LOADED, true)
+                putLong(KEY_HEARTBEAT, now)
+                putInt(KEY_HOOKS, hookCount)
+                putInt(KEY_AVAILABLE_FAMILIES, families)
+            }
         }
-        return true
+        // LOADED, the user switch or module activation may already have changed the inputs.
+        // Only the running host can tell if the effective layer still needs to be applied.
+        TriggerService.notifySystemHookReadinessChanged()
+        return heartbeatChanged
     }
 
-    private fun heartbeatFresh(last: Long): Boolean =
-        last > 0L && System.currentTimeMillis() - last in 0..HEARTBEAT_TTL_MS
+    private fun heartbeatFresh(last: Long, now: Long = clock()): Boolean =
+        last > 0L && now - last in 0..HEARTBEAT_TTL_MS
 
     fun setEnabled(context: Context, enabled: Boolean) {
         val store = prefs(context)
@@ -260,6 +267,7 @@ object SystemHookSettings {
             }
         }
         broadcastState(context)
+        TriggerService.notifySystemHookReadinessChanged()
     }
 
     /**
@@ -295,6 +303,7 @@ object SystemHookSettings {
         val current = store.getInt(KEY_AUXILIARY_FAMILIES, 0)
         val next = if (enabled) current or family.mask else current and family.mask.inv()
         store.edit { putInt(KEY_AUXILIARY_FAMILIES, next and knownFamilyMask()) }
+        TriggerService.notifySystemHookReadinessChanged()
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             (next and knownFamilyMask())) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())

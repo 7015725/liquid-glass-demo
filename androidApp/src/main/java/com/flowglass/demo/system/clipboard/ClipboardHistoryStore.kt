@@ -10,6 +10,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+// Internal payload marker; never shown as a length. An old hook only knows its retained prefix.
+internal const val UNKNOWN_CLIP_ORIGINAL_LENGTH = -1
+
 internal class ClipboardDatabase(
     context: Context,
     name: String = DB_NAME,
@@ -57,32 +60,55 @@ internal class ClipboardHistoryStore(
 
     fun record(entry: ClipboardEntry, dedupeWindowMs: Long = 1_200L): Long? {
         val db = database.writableDatabase
-        val hash = sha256(entry.content)
-        val existing = db.rawQuery(
-            "SELECT id, changed_at, package_name FROM clipboard_entries " +
-                "WHERE content_hash = ? ORDER BY changed_at DESC LIMIT 1",
-            arrayOf(hash),
-        ).use { cursor ->
-            if (cursor.moveToFirst()) {
-                Triple(cursor.getLong(0), cursor.getLong(1), cursor.getString(2))
-            } else null
+        // Both reports can arrive on different IO workers. Match, enrich and insert atomically.
+        db.beginTransaction()
+        try {
+            val id = db.recordEntry(entry, dedupeWindowMs)
+            db.setTransactionSuccessful()
+            return id
+        } finally {
+            db.endTransaction()
         }
-        if (existing != null && entry.changedAt - existing.second in 0 until dedupeWindowMs) {
-            // A normal listener may see the copy first and report an empty package; when the
-            // system hook delivers the same content moments later, fill in the source package.
-            if (entry.packageName.isNotBlank() && existing.third.isBlank()) {
-                db.update(
-                    "clipboard_entries",
-                    ContentValues().apply {
+    }
+
+    private fun SQLiteDatabase.recordEntry(entry: ClipboardEntry, dedupeWindowMs: Long): Long? {
+        val hash = sha256(entry.content)
+        val state = when {
+            entry.contentLength == UNKNOWN_CLIP_ORIGINAL_LENGTH -> LENGTH_UNKNOWN
+            entry.truncated -> LENGTH_TRUNCATED
+            else -> LENGTH_COMPLETE
+        }
+        val length = if (state == LENGTH_UNKNOWN) entry.content.length else entry.contentLength
+        if (dedupeWindowMs > 0) {
+            val radius = dedupeWindowMs - 1
+            val start = entry.changedAt.coerceAtLeast(Long.MIN_VALUE + radius) - radius
+            val exact = findMatch(hash, start, entry.changedAt,
+                "content_length = ? AND truncated = ?", arrayOf(length.toString(), state.toString()))
+            // Only the old hook lacks the fields. Two known observations still require exact metadata.
+            val legacyTwin = if (exact == null) {
+                val end = entry.changedAt.coerceAtMost(Long.MAX_VALUE - radius) + radius
+                findLegacyTwin(hash, start, end, state, entry)
+            } else null
+            val existing = exact ?: legacyTwin
+            if (existing != null) {
+                val updates = ContentValues().apply {
+                    if (entry.packageName.isNotBlank() && existing.packageName.isBlank()) {
                         put("package_name", entry.packageName)
                         put("user_id", entry.userId)
+                        if (legacyTwin == null) put("source", entry.source.name)
+                    }
+                    if (legacyTwin != null && state != LENGTH_UNKNOWN) {
+                        put("content_length", length)
+                        put("truncated", state)
+                        // Preserve the source of the trusted length; keep any hook attribution above.
                         put("source", entry.source.name)
-                    },
-                    "id = ?",
-                    arrayOf(existing.first.toString()),
+                    }
+                }
+                if (updates.size() > 0) update(
+                    "clipboard_entries", updates, "id = ?", arrayOf(existing.id.toString()),
                 )
+                return null
             }
-            return null
         }
         val values = ContentValues().apply {
             put("changed_at", entry.changedAt)
@@ -92,12 +118,56 @@ internal class ClipboardHistoryStore(
             put("mime_type", entry.mimeType)
             put("label", entry.label)
             put("content", entry.content)
-            put("content_length", entry.contentLength)
+            put("content_length", length)
             put("source", entry.source.name)
             put("content_hash", hash)
-            put("truncated", if (entry.truncated) 1 else 0)
+            put("truncated", state)
         }
-        return db.insert("clipboard_entries", null, values).takeIf { it >= 0L }
+        return insert("clipboard_entries", null, values).takeIf { it >= 0L }
+    }
+
+    private fun SQLiteDatabase.findLegacyTwin(
+        hash: String,
+        start: Long,
+        end: Long,
+        state: Int,
+        entry: ClipboardEntry,
+    ): Duplicate? {
+        val retained = entry.content.length
+        val atCap = retained == ClipboardPayloadReader.MAX_CONTENT_CHARS
+        return when {
+            state == LENGTH_UNKNOWN && entry.source == ClipboardCaptureSource.SYSTEM_HOOK -> {
+                // The old hook could only have cut the text if it reached the existing cap.
+                val truncatedPrefix = if (atCap) " OR (truncated = $LENGTH_TRUNCATED AND content_length > ?)" else ""
+                val lengths = if (atCap) arrayOf(retained.toString(), retained.toString()) else arrayOf(retained.toString())
+                findMatch(hash, start, end,
+                    "source = ? AND ((truncated = $LENGTH_COMPLETE AND content_length = ?)$truncatedPrefix)",
+                    arrayOf(ClipboardCaptureSource.FOREGROUND.name) + lengths, entry.changedAt)
+            }
+            entry.source == ClipboardCaptureSource.FOREGROUND &&
+                (state == LENGTH_COMPLETE || state == LENGTH_TRUNCATED && atCap) ->
+                findMatch(hash, start, end, "source = ? AND truncated = $LENGTH_UNKNOWN AND content_length = ?",
+                    arrayOf(ClipboardCaptureSource.SYSTEM_HOOK.name, retained.toString()), entry.changedAt)
+            else -> null
+        }
+    }
+
+    private fun SQLiteDatabase.findMatch(
+        hash: String,
+        start: Long,
+        end: Long,
+        predicate: String,
+        matchArgs: Array<String>,
+        nearestTo: Long? = null,
+    ): Duplicate? {
+        // Legacy reports may arrive out of timestamp order. Use the nearest candidate in that window.
+        val order = if (nearestTo == null) "" else "ABS(changed_at - ?), "
+        val args = arrayOf(hash, start.toString(), end.toString()) + matchArgs
+        return rawQuery(
+            "SELECT id, package_name FROM clipboard_entries WHERE content_hash = ? " +
+                "AND changed_at BETWEEN ? AND ? AND ($predicate) ORDER BY ${order}changed_at DESC, id DESC LIMIT 1",
+            if (nearestTo == null) args else args + nearestTo.toString(),
+        ).use { if (it.moveToFirst()) Duplicate(it.getLong(0), it.getString(1)) else null }
     }
 
     fun query(query: ClipboardQuery): ClipboardPage {
@@ -159,7 +229,7 @@ internal class ClipboardHistoryStore(
         source = runCatching {
             ClipboardCaptureSource.valueOf(getString(getColumnIndexOrThrow("source")))
         }.getOrDefault(ClipboardCaptureSource.UNKNOWN),
-        truncated = getInt(getColumnIndexOrThrow("truncated")) != 0,
+        truncated = getInt(getColumnIndexOrThrow("truncated")) == LENGTH_TRUNCATED,
     )
 
     private fun sha256(text: String): String =
@@ -169,4 +239,13 @@ internal class ClipboardHistoryStore(
 
     private fun formatTime(epochMs: Long): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(epochMs))
+
+    private data class Duplicate(val id: Long, val packageName: String)
+
+    private companion object {
+        // Tri-state in the existing INTEGER column; old 0/1 rows keep their original meaning.
+        const val LENGTH_UNKNOWN = -1
+        const val LENGTH_COMPLETE = 0
+        const val LENGTH_TRUNCATED = 1
+    }
 }

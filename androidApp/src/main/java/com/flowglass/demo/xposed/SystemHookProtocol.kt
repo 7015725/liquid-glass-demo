@@ -40,6 +40,8 @@ object SystemHookProtocol {
     const val EXTRA_CLIP_TEXT = "clip_text"
     const val EXTRA_CLIP_MIME = "clip_mime"
     const val EXTRA_CLIP_LABEL = "clip_label"
+    const val EXTRA_CLIP_ORIGINAL_LENGTH = "clip_original_length"
+    const val EXTRA_CLIP_TRUNCATED = "clip_truncated"
 
     /** Event names carried by [ACTION_EVENT]. */
     const val EVENT_FOREGROUND = "foreground"

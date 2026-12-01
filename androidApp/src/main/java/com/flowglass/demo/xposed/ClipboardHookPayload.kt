@@ -9,7 +9,10 @@ internal data class ClipboardHookPayload(
     val userId: Int,
     val mimeType: String,
     val label: String,
-)
+    val originalLength: Int,
+) {
+    val truncated: Boolean get() = originalLength > text.length
+}
 
 /**
  * Reads only plain values from the hooked method's arguments. The system hook must never retain
@@ -45,6 +48,7 @@ internal object ClipboardHookPayloadReader {
             userId = userId,
             mimeType = clip.description?.getMimeType(0)?.takeIf { it.isNotBlank() } ?: "text/plain",
             label = clip.description?.label?.toString().orEmpty().take(200),
+            originalLength = raw.length,
         )
     }
 }

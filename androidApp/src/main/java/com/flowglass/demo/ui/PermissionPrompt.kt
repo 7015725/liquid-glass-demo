@@ -49,8 +49,9 @@ internal object PermissionGate {
     var pending by mutableStateOf<Pending?>(null)
         private set
 
-    fun request(state: AppState, cmd: Cmd, context: android.content.Context) {
-        if (cmd.enabled) {
+    fun request(state: AppState, cmd: Cmd, context: android.content.Context, desired: Boolean = !cmd.enabled) {
+        if (cmd.enabled == desired) return
+        if (!desired) {
             state.setEnabled(cmd.id, false)
             return
         }

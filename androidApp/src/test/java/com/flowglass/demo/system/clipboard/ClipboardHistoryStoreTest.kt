@@ -88,6 +88,22 @@ class ClipboardHistoryStoreTest {
     }
 
     @Test
+    fun aTruncatedPrefixDoesNotMergeIntoAnEarlierCompleteCopy() {
+        val store = store("dedupe-prefix")
+        try {
+            val complete = entry(content = "示例", at = 1_000)
+            val truncated = complete.copy(changedAt = 1_100, contentLength = 3, truncated = true)
+            assertNotNull(store.record(complete))
+            assertNotNull("前缀相同的截断记录不应合并为完整记录", store.record(truncated))
+            assertNull(store.record(truncated.copy(changedAt = 1_200)))
+            assertEquals(listOf(3 to true, 2 to false), store.query(ClipboardQuery()).rows
+                .map { it.contentLength to it.truncated })
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
     fun trimsByRetentionAndMaximumRows() {
         val store = store("trim")
         repeat(5) { index ->

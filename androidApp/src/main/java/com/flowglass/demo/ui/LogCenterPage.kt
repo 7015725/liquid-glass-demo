@@ -216,7 +216,7 @@ internal fun LogCenterPage(
                 settings.enabled = next
                 if (!old && next) store.recordConfig("启用日志记录", old, next)
                 refresh++
-            }, bd)
+            }, bd, label = "启用日志记录")
         }
         ListRow(
             Row1(
@@ -248,7 +248,7 @@ internal fun LogCenterPage(
                 raw = next
                 settings.includeRawEvents = next
                 store.recordConfig("记录事件正文", old, next)
-            }, bd)
+            }, bd, label = "记录事件正文")
         }
         ListRow(
             Row1(

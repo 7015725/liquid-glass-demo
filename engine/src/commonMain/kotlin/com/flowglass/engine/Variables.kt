@@ -47,6 +47,27 @@ data class VariableDefinition(
 )
 
 /**
+ * Scope projection shared by the trigger host (top-level conditions run before a rule) and
+ * [com.flowglass.engine.RunScopes.flattened]. Globals are published first, then rule locals shadow
+ * same-named globals; every value also gets its explicit `global.` / `rule.` alias so
+ * `{global.名字}` keeps working even when a local shadows `名字`. Callers overlay event outputs.
+ */
+object VariableScopes {
+    fun persisted(globals: Map<String, Any?>, locals: Map<String, Any?>): Map<String, Any?> {
+        val values = LinkedHashMap<String, Any?>()
+        globals.forEach { (name, value) ->
+            values[name] = value
+            values["global.$name"] = value
+        }
+        locals.forEach { (name, value) ->
+            values[name] = value
+            values["rule.$name"] = value
+        }
+        return values
+    }
+}
+
+/**
  * Naming rules for user-defined variables. These are deliberately independent from the legacy
  * `%{...}` scanner so old names keep working while the new UI only offers `{名字}`.
  */

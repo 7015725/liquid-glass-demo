@@ -289,9 +289,14 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
             if (cmd.auto) {
                 val blocked = state.validationIssues(cmd)
                 Box(Modifier.graphicsLayer { alpha = if (blocked.isNotEmpty() && !cmd.enabled) 0.4f else 1f }) {
-                LiquidToggle({ cmd.enabled }, {
-                    if (!cmd.enabled && blocked.isNotEmpty()) state.editorNotice = blocked.first()
-                    else PermissionGate.request(state, cmd, context)
+                LiquidToggle({ cmd.enabled }, { desired ->
+                    if (desired == cmd.enabled) return@LiquidToggle
+                    if (desired) {
+                        if (blocked.isNotEmpty()) state.editorNotice = blocked.first()
+                        else PermissionGate.request(state, cmd, context, true)
+                    } else {
+                        PermissionGate.request(state, cmd, context, false)
+                    }
                 }, cardBackdrop,
                     Modifier.testTag("command-toggle-${cmd.id}")
                         // The liquid thumb observes gestures without consuming them. Consume on
@@ -304,16 +309,8 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
                                     event.changes.forEach { it.consume() }
                                 } while (event.changes.any { it.pressed })
                             }
-                        }.semantics(mergeDescendants = true) {
-                        role = Role.Switch
-                        contentDescription = "启用${cmd.title}"
-                        toggleableState = if (cmd.enabled) ToggleableState.On else ToggleableState.Off
-                        onClick {
-                            if (!cmd.enabled && blocked.isNotEmpty()) state.editorNotice = blocked.first()
-                            else PermissionGate.request(state, cmd, context)
-                            true
-                        }
-                    })
+                        },
+                    label = "启用${cmd.title}")
                 }
             } else {
                 ExecButton(exec, Modifier.testTag("command-execute-${cmd.id}"),

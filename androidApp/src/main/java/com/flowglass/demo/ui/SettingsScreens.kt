@@ -435,13 +435,13 @@ private fun KeepAlivePage() {
     GroupTitle("常驻策略", k++)
     GroupCard(k++) { bd ->
         ListRow(Row1(Ic.Bell, "前台服务常驻", sub = "显示常驻通知，提升进程优先级"), true) {
-            LiquidToggle({ fgs }, { fgs = it; KeepAlive.set(ctx, KeepAlive.KEY_FGS, it) }, bd)
+            LiquidToggle({ fgs }, { fgs = it; KeepAlive.set(ctx, KeepAlive.KEY_FGS, it) }, bd, label = "前台服务常驻")
         }
         ListRow(Row1(Ic.Refresh, "开机自启", sub = "设备重启后自动恢复常驻服务"), true) {
-            LiquidToggle({ boot }, { boot = it; KeepAlive.set(ctx, KeepAlive.KEY_BOOT, it) }, bd)
+            LiquidToggle({ boot }, { boot = it; KeepAlive.set(ctx, KeepAlive.KEY_BOOT, it) }, bd, label = "开机自启")
         }
         ListRow(Row1(Ic.Timer, "定时巡检", sub = "每 15 分钟检查一次，服务被杀后重新拉起"), false) {
-            LiquidToggle({ job }, { job = it; KeepAlive.set(ctx, KeepAlive.KEY_JOB, it) }, bd)
+            LiquidToggle({ job }, { job = it; KeepAlive.set(ctx, KeepAlive.KEY_JOB, it) }, bd, label = "定时巡检")
         }
     }
     GroupTitle("系统白名单", k++)
@@ -702,7 +702,7 @@ private fun LSPosedPage() {
             LiquidToggle({ hookEnabled }, {
                 hookEnabled = it
                 SystemHookSettings.setEnabled(ctx, it)
-            }, bd)
+            }, bd, label = "系统框架前台事件")
         }
         ListRow(
             Row1(

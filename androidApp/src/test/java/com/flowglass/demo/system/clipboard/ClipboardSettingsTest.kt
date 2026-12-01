@@ -1,6 +1,7 @@
 package com.flowglass.demo.system.clipboard
 
 import android.content.Context
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,7 +33,7 @@ class ClipboardSettingsTest {
     fun valuesPersistAndAreClamped() {
         val settings = ClipboardSettings(context)
         settings.enabled = false
-        settings.retentionDays = 200
+        runBlocking { settings.changeRetention(200, shownDays = settings.retentionDays) }
         settings.maxEntries = 10
         assertEquals(false, settings.enabled)
         assertEquals(90, settings.retentionDays)

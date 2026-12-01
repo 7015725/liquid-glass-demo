@@ -28,22 +28,36 @@ class AppLogStore(
     private val settings: LogSettings = LogSettings(context),
     private val cleanupIntervalMs: Long = DEFAULT_CLEANUP_MS,
 ) : TraceSink {
+    private data class QueuedEvent(val generation: Long, val event: TraceEvent)
+
     private val database = LogDatabase(context)
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val queue = Channel<TraceEvent>(
+    private val queue = Channel<QueuedEvent>(
         capacity = 2_048,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
+    private val queueLock = Any()
+    private val writeLock = Any()
+    // Clear advances the generation with both locks held. Each reader holds one of them.
+    private var generation = 0L
     private val storageFailureReported = AtomicBoolean(false)
     private var insertedSinceTrim = 0
+
+    /** Test seam: invoked after dequeue, before the write boundary. */
+    @Volatile internal var beforeWrite: (TraceEvent) -> Unit = {}
 
     init {
         writer.launch {
             runCatching { trimIfNeeded(database.writableDatabase) }
                 .onFailure { reportStorageFailure("启动清理", it) }
-            for (event in queue) {
-                runCatching { insert(event) }
-                    .onFailure { reportStorageFailure("写入", it) }
+            for (queued in queue) {
+                beforeWrite(queued.event)
+                synchronized(writeLock) {
+                    if (queued.generation == generation) {
+                        runCatching { insert(queued.event) }
+                            .onFailure { reportStorageFailure("写入", it) }
+                    }
+                }
             }
         }
         // Insert-count cleanup covers active logging; this timer also covers a long idle period.
@@ -58,9 +72,13 @@ class AppLogStore(
 
     override fun record(event: TraceEvent) {
         if (!settings.accepts(event.level)) return
-        if (queue.trySend(event).isFailure) {
+        if (!enqueue(event)) {
             Log.w(TAG, "log queue is full; dropping ${event.kind}")
         }
+    }
+
+    private fun enqueue(event: TraceEvent): Boolean = synchronized(queueLock) {
+        queue.trySend(QueuedEvent(generation, event)).isSuccess
     }
 
     /** Writes a CONFIG trace when the user changes a logging setting. */
@@ -117,8 +135,13 @@ class AppLogStore(
     }
 
     fun clear() {
-        runCatching { database.writableDatabase.delete("trace_events", null, null) }
-            .onFailure { reportStorageFailure("清空", it) }
+        val result = synchronized(writeLock) {
+            // Finish an in-flight insert before deleting. New records can enqueue while deleting,
+            // but the writer cannot insert them until the delete completes.
+            synchronized(queueLock) { generation++ }
+            runCatching { database.writableDatabase.delete("trace_events", null, null) }
+        }
+        result.onFailure { reportStorageFailure("清空", it) }
     }
 
     fun close() {
@@ -201,7 +224,7 @@ class AppLogStore(
     private fun reportStorageFailure(stage: String, error: Throwable) {
         Log.e(TAG, "log storage $stage failed", error)
         if (!storageFailureReported.compareAndSet(false, true)) return
-        queue.trySend(
+        enqueue(
             TraceEvent(
                 traceId = newTraceId(),
                 atEpochMs = System.currentTimeMillis(),

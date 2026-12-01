@@ -1142,19 +1142,17 @@ private fun AutoEnableToggle(state: AppState, cmd: Cmd, context: android.content
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             T(if (cmd.enabled) "已开启" else "已关闭", 12.sp, color = C.OnSurfaceVar)
             Spacer(Modifier.width(6.dp))
-            LiquidToggle({ cmd.enabled }, {
-                if (!cmd.enabled && issues.isNotEmpty()) state.editorNotice = issues.first()
-                else PermissionGate.request(state, cmd, context)
+            LiquidToggle({ cmd.enabled }, { desired ->
+                if (desired == cmd.enabled) return@LiquidToggle
+                if (desired) {
+                    if (issues.isNotEmpty()) state.editorNotice = issues.first()
+                    else PermissionGate.request(state, cmd, context, true)
+                } else {
+                    PermissionGate.request(state, cmd, context, false)
+                }
             }, toggleBackdrop,
-                Modifier.testTag("editor-toggle").semantics {
-                    contentDescription = "启用指令"
-                    toggleableState = if (cmd.enabled) ToggleableState.On else ToggleableState.Off
-                    onClick {
-                        if (!cmd.enabled && issues.isNotEmpty()) state.editorNotice = issues.first()
-                        else PermissionGate.request(state, cmd, context)
-                        true
-                    }
-                })
+                Modifier.testTag("editor-toggle"),
+                label = "启用指令")
         }
     }
 }

@@ -69,10 +69,7 @@ internal object ClipboardArchive {
         val settings = ClipboardSettings(context)
         scope.launch {
             runCatching {
-                store(context).trim(
-                    retentionDays = settings.retentionDays,
-                    maxEntries = settings.maxEntries,
-                )
+                settings.trimHistory(store(context))
             }
         }
     }
@@ -109,7 +106,7 @@ internal object ClipboardArchive {
         }
     }
 
-    internal fun recordForTest(payload: ClipboardPayload, store: ClipboardHistoryStore): Boolean {
+    internal suspend fun recordForTest(payload: ClipboardPayload, store: ClipboardHistoryStore): Boolean {
         val now = System.currentTimeMillis()
         val suppress = suppressed.get()
         if (suppress != null && suppress.first == payload.content && now - suppress.second < 1_000L) {
@@ -131,12 +128,7 @@ internal object ClipboardArchive {
         )
         val id = store.record(entry) ?: return false
         val settings = appContext.get()?.let(::ClipboardSettings)
-        if (settings != null) {
-            store.trim(
-                retentionDays = settings.retentionDays,
-                maxEntries = settings.maxEntries,
-            )
-        }
+        settings?.trimHistory(store)
         return id > 0
     }
 

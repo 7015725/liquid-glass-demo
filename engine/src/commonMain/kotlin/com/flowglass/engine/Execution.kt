@@ -194,8 +194,9 @@ internal class RunScopes(
         run.forEach { (k, v) -> put("run.$k", v) }
         outputs.forEach { (k, v) -> put(k, v) }
         putAll(builtins)
-        global.forEach { (k, v) -> put(k, v); put("global.$k", v) }
-        ruleVars.forEach { (k, v) -> put(k, v); put("rule.$k", v) }
+        // Same projection the trigger host publishes before a run: globals then locals (shadowing),
+        // each with its explicit `global.` / `rule.` alias.
+        putAll(VariableScopes.persisted(global, ruleVars))
         event.forEach { (k, v) -> put("event.$k", v) }
     }
 
