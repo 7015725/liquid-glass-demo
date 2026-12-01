@@ -51,13 +51,11 @@ import com.flowglass.engine.trigger.TriggerSourceRegistry
 import com.flowglass.engine.trigger.TriggerTypes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -131,7 +129,7 @@ internal fun canScheduleExactAlarms(context: Context): Boolean =
         context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
 /**
- * Owns everything that must live as long as the foreground service: the shared event flow,
+ * Owns everything that must live as long as the foreground service: the bounded event mailbox,
  * the reference-counted receiver set, the alarms and the dispatcher.
  */
 internal class TriggerHost(
@@ -143,10 +141,17 @@ internal class TriggerHost(
     alarmClock: () -> Long = System::currentTimeMillis,
 ) {
     private val environment = AndroidTriggerEnvironment(context) { ruleId -> state.persistedVariablesFor(ruleId) }
-    private val events = MutableSharedFlow<TriggerEvent>(
-        extraBufferCapacity = 64,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+
+    /**
+     * Producers on binder, broadcast and sensor threads append to one bounded queue; a single
+     * drain job runs on the serial worker. Launching one coroutine per event into the executor's
+     * unbounded task queue bypassed every downstream limit, so the old 64-slot flow never bounded
+     * a real backlog. Control commands have their own queue and are always drained first.
+     */
+    private val mailboxLock = Any()
+    private val inbox = ArrayDeque<TriggerEvent>()
+    private val controlCommands = ArrayDeque<() -> Unit>()
+    private var drainScheduled = false // Guarded by mailboxLock, including across worker yields.
     private val engine = ExecutionRuntime.engine(context)
     private val executor = object : TriggerExecutor {
         override fun isRunning(rule: TriggerRule): Boolean = state.activeExecutionCount(rule.cmdId) > 0
@@ -241,11 +246,13 @@ internal class TriggerHost(
         )
     }
     private val alarms = AlarmScheduler(context, clock = alarmClock)
+    /** Repairs one-shot schedules whose TIME event was evicted before the worker saw it. */
+    private val alarmRecovery = EvictedAlarms(context)
     private val alarmClockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != Intent.ACTION_TIME_CHANGED && intent.action != Intent.ACTION_TIMEZONE_CHANGED) return
             val session = generation.get()
-            TriggerWorker.scope.launch {
+            postControl(session) {
                 if (started && generation.get() == session) {
                     syncAlarms(lastRules, canScheduleExactAlarms(context), force = true)
                 }
@@ -291,7 +298,6 @@ internal class TriggerHost(
     /** Bumped when a session starts or a teardown is queued, so a stale teardown cannot apply. */
     private val generation = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var pendingCancelAlarms = false
-    private val pendingEvents = ArrayDeque<TriggerEvent>()
     private var alarmSignature: String? = null
     @Volatile private var lastRules: List<TriggerRule> = emptyList()
     private var lastBlockedSources: Set<TriggerSource> = emptySet()
@@ -301,7 +307,6 @@ internal class TriggerHost(
     private val hookReadinessLock = Any()
     private var lastReconciledHookReady: Boolean? = null
     private var pendingHookRefresh: Int? = null
-    private val eventSeq = java.util.concurrent.atomic.AtomicLong(0)
 
     /** Routes a verified target-process event into the normal trigger dispatcher. */
     private val methodHookSink: (String, Map<String, String>) -> Unit = { hookId, variables ->
@@ -343,40 +348,46 @@ internal class TriggerHost(
         val initial = state.triggerInput()
         lastRules = eligibleRules(initial.rules)
         val session = generation.incrementAndGet()
-        pendingCancelAlarms = false
+        if (pendingCancelAlarms) {
+            // A start can overtake the teardown that was supposed to cancel the old schedule.
+            // Drop the signature so the reconcile below performs a full sync instead of returning
+            // early, and let the sync replace the cancelled alarms.
+            pendingCancelAlarms = false
+            alarmSignature = null
+        }
         collectJob = TriggerWorker.scope.launch {
             if (!started || generation.get() != session) return@launch
-            collectorReady = true
             // Reconcile on the worker that will evaluate events: a blocking file condition inside a
             // rule must never stall the UI, and the dispatcher queue has exactly one owner.
             reconcile(initial)
-            if (!started) return@launch
-            while (pendingEvents.isNotEmpty()) handle(pendingEvents.removeFirst())
-            var lastSeq = 0L
-            events.collect { event ->
-                if (event.seq > 0L) {
-                    if (lastSeq > 0L && event.seq > lastSeq + 1) {
-                        val dropped = (event.seq - lastSeq - 1).toInt()
-                        TriggerStatus.droppedEvents += dropped
-                        TriggerStatus.recordDrop(event.source, dropped)
-                    }
-                    lastSeq = event.seq
+            if (!started || generation.get() != session) return@launch
+            val opened = synchronized(mailboxLock) {
+                if (!started || generation.get() != session) {
+                    false
+                } else {
+                    collectorReady = true
+                    scheduleDrainLocked()
+                    true
                 }
-                handle(event)
             }
+            if (!opened) return@launch
         }
         TriggerWorker.scope.launch {
             snapshotFlow { state.triggerInput() }.collect { input ->
                 if (generation.get() != session) return@collect
-                lastRules = eligibleRules(input.rules)
-                reconcile(input)
-                // Hand the same rule set to the system-side runtime; no-op when unchanged.
-                SystemRulePublisher.publish(context, state)
+                // Rule changes are control commands: they jump ahead of queued ordinary events.
+                postControl(session) {
+                    lastRules = eligibleRules(input.rules)
+                    reconcile(input)
+                    // Hand the same rule set to the system-side runtime; no-op when unchanged.
+                    SystemRulePublisher.publish(context, state)
+                }
             }
         }.also { snapshotJob = it }
     }
 
     private fun handle(event: TriggerEvent) {
+        alarmRecovery.forget(event.alarmTargetKey())
         val outcome = dispatcher.dispatch(event, lastRules)
         if (event.kind == TriggerKinds.TIME) {
             // A one-shot alarm must arm its next occurrence after this run. Only re-arm the
@@ -396,67 +407,161 @@ internal class TriggerHost(
         }
     }
 
-    fun prime(events: List<TriggerEvent>) {
-        if (!started) pendingEvents.addAll(events)
+    /** Cold-start replay; shares the producer mailbox and is bounded like any other ingress. */
+    fun prime(events: Collection<TriggerEvent>) {
+        val evicted = mutableListOf<TriggerEvent>()
+        synchronized(mailboxLock) {
+            if (started) return
+            for (event in events) offerLocked(event, MAX_COLD_EVENTS)?.let(evicted::add)
+        }
+        recordDrops(evicted)
     }
 
+    /** Synchronous producer entry: never spawns a worker task per event. */
     fun emit(event: TriggerEvent) {
-        // Callers arrive on binder, sensor and broadcast threads; the pending queue and the shared
-        // flow belong to the worker, so hand the event over instead of touching them here.
-        TriggerWorker.scope.launch { deliver(event) }
+        val evicted = synchronized(mailboxLock) {
+            offerLocked(event, if (collectorReady) MAX_QUEUED_EVENTS else MAX_COLD_EVENTS)
+        }
+        evicted?.let { recordDrops(listOf(it)) }
     }
 
-    private fun deliver(event: TriggerEvent) {
-        if (!started) {
-            // Keep an event that arrives between stopSelf and the queued restart; the start
-            // path drains this queue. Bound it so an engine-off period cannot grow forever.
-            if (pendingEvents.size < 16) pendingEvents.addLast(event)
-            else {
-                TriggerStatus.droppedEvents += 1
-                TriggerStatus.recordDrop(event.source)
-            }
-            return
+    /** Observable backlog for tests and diagnostics; never used to drive dispatch. */
+    internal fun queuedEventCount(): Int = synchronized(mailboxLock) { inbox.size }
+
+    /** Adds [event], evicting the oldest entry when [capacity] is reached. */
+    private fun offerLocked(event: TriggerEvent, capacity: Int): TriggerEvent? {
+        val evicted = if (inbox.size >= capacity) inbox.removeFirst() else null
+        evicted?.let(alarmRecovery::record)
+        inbox.addLast(event)
+        scheduleDrainLocked()
+        return evicted
+    }
+
+    private fun recordDrops(events: List<TriggerEvent>) {
+        if (events.isEmpty()) return
+        TriggerStatus.droppedEvents += events.size
+        events.groupingBy { it.source }.eachCount().forEach { (source, count) ->
+            TriggerStatus.recordDrop(source, count)
         }
-        // Both windows share one bound: a start-up burst must not grow the queue without limit.
-        if (!collectorReady) {
-            if (pendingEvents.size < 16) pendingEvents.addLast(event)
-            else {
-                TriggerStatus.droppedEvents += 1
-                TriggerStatus.recordDrop(event.source)
-            }
-        } else {
-            events.tryEmit(event.copy(seq = eventSeq.incrementAndGet()))
+    }
+
+    /** Runs [action] on the worker before any further ordinary event. */
+    private fun postControl(session: Int, action: () -> Unit) {
+        val guarded = {
+            if (started && generation.get() == session) action()
         }
+        val direct = synchronized(mailboxLock) {
+            if (!started || generation.get() != session) return
+            if (collectorReady) {
+                controlCommands.addLast(guarded)
+                scheduleDrainLocked()
+                false
+            } else {
+                // The start coroutine was launched first, so FIFO keeps the initial reconcile
+                // ahead of this control command even before the mailbox opens.
+                true
+            }
+        }
+        if (direct) TriggerWorker.scope.launch { guarded() }
+    }
+
+    /** Adds one drain job at most, never one worker task per event or per yield. */
+    private fun scheduleDrainLocked() {
+        if (!collectorReady || drainScheduled) return
+        if (inbox.isEmpty() && controlCommands.isEmpty() && !alarmRecovery.hasPending()) return
+        drainScheduled = true
+        val session = generation.get()
+        TriggerWorker.scope.launch {
+            try {
+                drainMailbox(session)
+            } finally {
+                synchronized(mailboxLock) {
+                    drainScheduled = false
+                    // No lost wakeup across an empty mailbox, a stop or a restart.
+                    scheduleDrainLocked()
+                }
+            }
+        }
+    }
+
+    /** Runs on the serial worker; yields after every item so control commands are not starved. */
+    private suspend fun drainMailbox(session: Int) {
+        while (true) {
+            val control = synchronized(mailboxLock) {
+                if (!collectorReady || generation.get() != session) return
+                controlCommands.removeFirstOrNull()
+            }
+            if (control != null) {
+                control()
+                yield()
+                continue
+            }
+            val rearm = synchronized(mailboxLock) {
+                if (!collectorReady || generation.get() != session) return
+                alarmRecovery.take()
+            }
+            if (rearm != null) {
+                if (collectorReady && generation.get() == session) rearmEvictedAlarm(rearm)
+                yield()
+                continue
+            }
+            val event = synchronized(mailboxLock) {
+                if (!collectorReady || generation.get() != session) return
+                inbox.removeFirstOrNull()
+            } ?: return
+            handle(event)
+            yield()
+        }
+    }
+
+    /** Re-arms exactly the evicted binding; never re-plans an undelivered sibling. */
+    private fun rearmEvictedAlarm(key: String) {
+        val binding = TriggerPlan.timeBindings(lastRules).firstOrNull { it.key == key } ?: return
+        alarms.scheduleNext(binding, canScheduleExactAlarms(context))
     }
 
     fun stop(cancelAlarms: Boolean) {
-        val wasStarted = started
-        // Only the flags are touched here: everything below belongs to the serial worker, which may
-        // still be inside a blocking condition. Clearing its maps from this thread would corrupt
-        // them, so the teardown is queued behind that work instead.
-        started = false
-        collectorReady = false
-        MethodHookEventSink.listener = null
-        // Cancelling a job is safe from any thread; a run already inside a blocking condition keeps
-        // the worker busy, so the collection teardown below still has to wait its turn.
-        collectJob?.cancel()
-        collectJob = null
-        snapshotJob?.cancel()
-        snapshotJob = null
-        if (cancelAlarms) pendingCancelAlarms = true
-        // A later stop (onDestroy right after ACTION_STOP) must not invalidate a teardown that is
-        // still waiting behind a blocking run: only the session that was running owns the token.
-        if (!wasStarted && !cancelAlarms) return
-        val teardown = if (wasStarted) generation.incrementAndGet() else generation.get()
+        var teardown = -1
+        synchronized(mailboxLock) {
+            val wasStarted = started
+            // Only the flags and the mailbox are touched here: everything below belongs to the
+            // serial worker, which may still be inside a blocking condition.
+            started = false
+            collectorReady = false
+            MethodHookEventSink.listener = null
+            // Cancelling a job is safe from any thread; a run already inside a blocking condition
+            // keeps the worker busy, so the collection teardown below still has to wait its turn.
+            collectJob?.cancel()
+            collectJob = null
+            snapshotJob?.cancel()
+            snapshotJob = null
+            if (cancelAlarms) {
+                pendingCancelAlarms = true
+            }
+            // A later stop (onDestroy right after ACTION_STOP) must not invalidate a teardown that
+            // is still waiting behind a blocking run: only the session that was running owns it.
+            if (!wasStarted && !cancelAlarms) return
+            teardown = if (wasStarted) generation.incrementAndGet() else generation.get()
+            // The old session's backlog must never leak into a restart. A timed alarm that already
+            // fired cannot replay its action, but its next occurrence still needs re-arming; keep
+            // the obligation even when the teardown will cancel the current schedule, because a
+            // start can overtake that teardown.
+            inbox.forEach(alarmRecovery::record)
+            inbox.clear()
+            controlCommands.clear()
+        }
         TriggerWorker.scope.launch {
             if (generation.get() != teardown || started) return@launch
-            pendingEvents.clear()
             sourceRegistry.clear()
             if (pendingCancelAlarms) {
                 pendingCancelAlarms = false
                 alarms.cancelAll()
+                // cancelAll just removed every scheduled repair target.
+                alarmRecovery.clear()
+                // Only a real cancellation invalidates the schedule signature; a plain restart
+                // reuses it so an undelivered sibling alarm is not replaced.
+                alarmSignature = null
             }
-            alarmSignature = null
             dispatcher.reset()
             TriggerStatus.reset()
             lastRules = emptyList()
@@ -475,11 +580,11 @@ internal class TriggerHost(
             ) return
             pendingHookRefresh = session
         }
-        TriggerWorker.scope.launch {
+        postControl(session) {
             synchronized(hookReadinessLock) {
                 if (pendingHookRefresh == session) pendingHookRefresh = null
-                if (!started || generation.get() != session) return@launch
-                if (lastReconciledHookReady == hookReadyForForeground()) return@launch
+                if (!started || generation.get() != session) return@postControl
+                if (lastReconciledHookReady == hookReadyForForeground()) return@postControl
             }
             SystemHookSettings.broadcastConfig(
                 context,
@@ -599,6 +704,8 @@ internal class TriggerHost(
 
     private fun syncAlarms(rules: List<TriggerRule>, exact: Boolean, force: Boolean = false) {
         val bindings = TriggerPlan.timeBindings(rules)
+        // A repair obligation only survives while its binding is still in the active plan.
+        alarmRecovery.retain(bindings.map { it.key }.toSet())
         val signature = bindings.joinToString("|") { binding ->
             "${binding.key}:${binding.component.params["time"]}:${binding.component.params["days"]}"
         } + "#$exact#${ZoneId.systemDefault().id}"
@@ -772,7 +879,72 @@ internal class TriggerHost(
             }
         }
     }
+
+    companion object {
+        /** Ordinary-event ceiling once the worker owns the rule snapshot. */
+        const val MAX_QUEUED_EVENTS = 64
+
+        /** Startup/stopped ceiling, shared by warm-up producers and the service's cold queue. */
+        const val MAX_COLD_EVENTS = 16
+    }
 }
+
+/**
+ * Repair markers for one-shot alarms whose TIME event was evicted before dispatch.
+ *
+ * Only binding keys are stored, never event payloads, so an evicted alarm can be re-armed
+ * without replaying its action. Persisted so a same-process service rebuild also repairs.
+ */
+internal class EvictedAlarms(context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private var pending: MutableSet<String> =
+        prefs.getStringSet(KEY, emptySet()).orEmpty().toMutableSet()
+
+    @Synchronized fun record(event: TriggerEvent) {
+        val key = event.alarmTargetKey() ?: return
+        if (pending.add(key)) persist()
+    }
+
+    @Synchronized fun take(): String? = pending.firstOrNull()?.also {
+        pending.remove(it)
+        persist()
+    }
+
+    @Synchronized fun forget(key: String?) {
+        if (key != null && pending.remove(key)) persist()
+    }
+
+    @Synchronized fun retain(keys: Set<String>) {
+        if (pending.retainAll(keys)) persist()
+    }
+
+    @Synchronized fun hasPending(): Boolean = pending.isNotEmpty()
+
+    @Synchronized fun clear() {
+        if (pending.isNotEmpty()) {
+            pending.clear()
+            persist()
+        }
+    }
+
+    private fun persist() {
+        prefs.edit().putStringSet(KEY, pending.toSet()).apply()
+    }
+
+    companion object {
+        private const val PREFS = "trigger_evicted_alarms"
+        private const val KEY = "pending"
+    }
+}
+
+private fun TriggerEvent.alarmTargetKey(): String? =
+    if (kind == TriggerKinds.TIME && source == TriggerSource.TIME &&
+        targetRuleId != null && targetTriggerIndex != null
+    ) {
+        "$targetRuleId#$targetTriggerIndex"
+    } else {
+        null
+    }
 
 /** Per-trigger exact/inexact alarms; the persisted key set lets a restart cancel stale alarms. */
 internal class AlarmScheduler(

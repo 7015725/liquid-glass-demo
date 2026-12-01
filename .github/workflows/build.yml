@@ -88,12 +88,22 @@ jobs:
           FLOWGLASS_KEYSTORE_PASSWORD=android FLOWGLASS_KEY_ALIAS=androiddebugkey FLOWGLASS_KEY_PASSWORD=android \
             ./gradlew :androidApp:assembleRelease --stacktrace --no-configuration-cache --no-build-cache
 
+      # 用仓库内的上一正式发布基线校验真实 AGP 产物；失败会阻断上传、签名和发布。
+      - name: Enforce release version baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          python3 .github/scripts/check_release_version.py \
+            --baseline .github/release-baseline.json \
+            androidApp/build/outputs/apk/release/output-metadata.json
+
       - name: Transfer signer input (not for distribution)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-signing-input
-          path: androidApp/build/outputs/apk/release/flowglass-*.apk
+          path: |
+            androidApp/build/outputs/apk/release/flowglass-*.apk
+            androidApp/build/outputs/apk/release/output-metadata.json
           if-no-files-found: error
           retention-days: 1
 
@@ -154,10 +164,18 @@ jobs:
           echo "release certificate sha256: $CERT"
           test "$CERT" = "801316ba3da40cfb6700b3224d13f5ee786c609e3cc2369fa4768b9a5efdaee6"
 
+      - name: Stage checked release metadata for publish
+        run: |
+          set -euo pipefail
+          test -f input/output-metadata.json
+          cp input/output-metadata.json out/output-metadata.json
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: LiquidGlassDemo-apk
-          path: out/flowglass-*.apk
+          path: |
+            out/flowglass-*.apk
+            out/output-metadata.json
           if-no-files-found: error
 
   publish:
@@ -172,6 +190,29 @@ jobs:
         with:
           name: LiquidGlassDemo-apk
           path: out
+
+      # 发布使用固定 latest 标签，没有版本 tag；在上传前断言签名产物与构建时已校验的 metadata 一致。
+      - name: Verify signed APK matches release metadata
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          metadata = json.loads(Path("out/output-metadata.json").read_text(encoding="utf-8"))
+          elements = metadata.get("elements")
+          if not isinstance(elements, list) or len(elements) != 1:
+              raise SystemExit("发布元数据不是单一 APK 输出")
+          element = elements[0]
+          version_name = element.get("versionName")
+          output_file = element.get("outputFile")
+          expected = f"flowglass-{version_name}.apk"
+          actual = sorted(path.name for path in Path("out").glob("flowglass-*.apk"))
+          if output_file != expected or actual != [output_file]:
+              raise SystemExit(
+                  f"发布 APK 与元数据不一致：{actual} != {[expected]}（metadata outputFile={output_file!r}）"
+              )
+          print(f"发布 APK 与版本元数据一致：{output_file}（{element.get('versionCode')} / {version_name}）")
+          PY
 
       - name: Publish to "latest" release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2

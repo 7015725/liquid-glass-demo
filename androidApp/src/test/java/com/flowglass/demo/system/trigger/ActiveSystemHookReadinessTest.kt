@@ -198,8 +198,17 @@ class ActiveSystemHookReadinessTest {
 
     private fun assertSource(message: String, fallback: Boolean, starts: Int, stops: Int) {
         drainWorker()
-        val listeners = ReflectionHelpers.getStaticField<List<*>>(FlowAccessibilityService::class.java, "foregroundListeners")
-        assertEquals(message, if (fallback) 1 else 0, listeners.size)
+        val expectedListeners = if (fallback) 1 else 0
+        val listenerDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        var listeners = ReflectionHelpers.getStaticField<List<*>>(FlowAccessibilityService::class.java, "foregroundListeners")
+        // The source switch is posted from the snapshot flow; under a loaded suite it can land
+        // after the worker barrier. Wait for the expected listener set, then assert it.
+        while (listeners.size != expectedListeners && System.nanoTime() < listenerDeadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+            listeners = ReflectionHelpers.getStaticField(FlowAccessibilityService::class.java, "foregroundListeners")
+        }
+        assertEquals(message, expectedListeners, listeners.size)
         // The log sink has a FIFO writer; observe a marker queued after the worker barrier before
         // counting the actual start/stop diagnostics (also distinguishes XPOSED -> XPOSED churn).
         val marker = "fg-ev12-fixture-${++markerId}"

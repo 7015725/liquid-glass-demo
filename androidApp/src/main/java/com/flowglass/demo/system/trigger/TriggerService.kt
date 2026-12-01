@@ -67,7 +67,8 @@ class TriggerService : Service() {
     private var starting = false
     private var lastStartId = 0
     private var locationUpgradeJob: Job? = null
-    private val pending = mutableListOf<TriggerEvent>()
+    private val pending = ArrayDeque<TriggerEvent>()
+    private val alarmRecovery by lazy { EvictedAlarms(this) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -125,11 +126,22 @@ class TriggerService : Service() {
     private fun deliver(event: TriggerEvent) {
         val existing = host
         if (existing == null) {
-            pending += event
+            queuePending(event)
             return
         }
         if (!existing.isRunning) existing.start()
-        if (existing.isRunning) existing.emit(event) else pending += event
+        if (existing.isRunning) existing.emit(event) else queuePending(event)
+    }
+
+    /** The cold-start queue is bounded: a long engine-off period must not grow without limit. */
+    private fun queuePending(event: TriggerEvent) {
+        val evicted = if (pending.size >= TriggerHost.MAX_COLD_EVENTS) pending.removeFirst() else null
+        pending.addLast(event)
+        if (evicted != null) {
+            alarmRecovery.record(evicted)
+            TriggerStatus.droppedEvents += 1
+            TriggerStatus.recordDrop(evicted.source)
+        }
     }
 
     private fun drainPendingEvents() {
