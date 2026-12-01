@@ -249,13 +249,11 @@ internal object SystemHook {
             else -> return
         }
         val event = args.getOrNull(index) ?: return
-        val code = (bridge().callMethod(event, "getKeyCode") as? Number)?.toInt() ?: return
-        if (code !in 1..KeySubscriptionSpec.MAX_CODE) return
-        if (subscribedKeys.get()[code] == null) return
-        val action = (bridge().callMethod(event, "getAction") as? Number)?.toInt() ?: return
-        val repeat = (bridge().callMethod(event, "getRepeatCount") as? Number)?.toInt() ?: 0
+        val delivery = KeyEventExtractor.observation(event, { target, name -> bridge().callMethod(target, name) }) { code ->
+            code in 1..KeySubscriptionSpec.MAX_CODE && subscribedKeys.get()[code] != null
+        } ?: return
         synchronized(keyLock) {
-            keyTracker.onKey(code, action, repeat)
+            keyTracker.onDelivery(delivery)
             scheduleKeyTimerLocked()
         }
     }

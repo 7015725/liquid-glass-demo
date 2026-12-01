@@ -13,7 +13,6 @@ import com.flowglass.engine.trigger.TriggerKinds
 import com.flowglass.engine.trigger.TriggerTypes
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -188,7 +187,7 @@ class SystemTriggerRuntimeTest {
     }
 
     @Test
-    fun sameGestureIsOnlyClaimedOnce() {
+    fun alreadyRecognizedGesturesAreNotThrottledByShape() {
         var elapsed = 1_000L
         val runner = RecordingRunner(SystemActionCatalog.supported)
         val runtime = SystemTriggerRuntime(
@@ -201,13 +200,14 @@ class SystemTriggerRuntimeTest {
         elapsed += 500
         runtime.onKey(plain())
 
-        assertEquals(listOf("action.delay", "action.vibrate"), runner.ran)
-        assertFalse(runtime.claim("PLAIN", 24, null, 1, nowEpochMs = elapsed + 100))
-        assertTrue(runtime.claim("PLAIN", 25, null, 1, nowEpochMs = elapsed + 100))
+        assertEquals(
+            listOf("action.delay", "action.vibrate", "action.delay", "action.vibrate"),
+            runner.ran,
+        )
     }
 
     @Test
-    fun wallClockRollbackDoesNotSilenceTheSameKeyForever() {
+    fun wallClockRollbackDoesNotSilenceTheSameKey() {
         var elapsed = 10_000L
         val runner = RecordingRunner(SystemActionCatalog.supported)
         val runtime = SystemTriggerRuntime(
@@ -220,30 +220,24 @@ class SystemTriggerRuntimeTest {
         runtime.onKey(plain())
         assertEquals(1, reports.size)
 
-        // 墙钟回拨不应提前结束去重；单调时间只过了半秒。
+        // 墙钟回拨不影响实体事件去重：每次新的物理按压都必须执行，不能被形状窗口静默。
         now -= 3_600_000
         elapsed += 500
         runtime.onKey(plain())
-        assertEquals("回拨后去重窗口内的同一按键仍只执行一次", 1, reports.size)
-
-        // 墙钟未追上，但单调时间已到去重窗口边界。
-        elapsed += 500
-        runtime.onKey(plain())
-        assertEquals("回拨后同一按键不能一直被判为重复而静默", 2, reports.size)
+        assertEquals("回拨后独立按键不能被静默", 2, reports.size)
 
         elapsed += 500
         runtime.onKey(plain())
-        assertEquals("窗口重新开始后仍去重", 2, reports.size)
+        assertEquals(3, reports.size)
     }
 
     @Test
-    fun aDifferentKeyCodeIsNotDeduped() {
+    fun differentKeyCodesAreNotMerged() {
         val runner = RecordingRunner(SystemActionCatalog.supported)
         val runtime = runtime(storeWith(keyRule()), runner)
         runtime.onKey(plain(24))
-        runtime.onKey(plain(25)) // matches no rule, but must not be deduped against key 24
+        runtime.onKey(plain(25)) // matches no rule, but must not be merged with key 24
         assertEquals(2, runner.ran.size)
-        assertTrue(runtime.claim("PLAIN", 26, null, 1, nowEpochMs = now + 100))
     }
 
     @Test

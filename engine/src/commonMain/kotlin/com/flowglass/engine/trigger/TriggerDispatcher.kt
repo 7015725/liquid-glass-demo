@@ -339,6 +339,9 @@ class TriggerDispatcher(
                     } else {
                         queue.addLast(TriggerExecution(rule, binding, reason, variables, readOnlyNames, traceId))
                         queued++
+                        // A successful enqueue is an accepted trigger: it starts the debounce and
+                        // consumes the ALL window exactly like a successful start does.
+                        acceptTrigger(debounceKey, rule, monotonicNow, ruleBindings)
                         trace.record(
                             TraceEvent(
                                 traceId = traceId,
@@ -374,7 +377,6 @@ class TriggerDispatcher(
                     continue
                 }
             }
-            lastFired[debounceKey] = monotonicNow
             trace.record(
                 TraceEvent(
                     traceId = traceId,
@@ -389,11 +391,10 @@ class TriggerDispatcher(
                     detail = reasonFor(binding),
                 ),
             )
-            if (rule.triggerMatch.mode == MatchMode.ALL) {
-                // A conjunction is consumed by one execution; require fresh events next time.
-                ruleBindings.forEach { lastEvents.remove(it.stateKey) }
-            }
             if (executor.executeTraced(rule, binding, reason, variables, readOnlyNames, traceId)) {
+                // Only a start the executor accepted consumes the debounce/window. A rejection
+                // must leave the next event free to retry.
+                acceptTrigger(debounceKey, rule, monotonicNow, ruleBindings)
                 executions += TriggerExecution(rule, binding, reason, variables, readOnlyNames, traceId)
             } else {
                 trace.record(
@@ -478,6 +479,23 @@ class TriggerDispatcher(
         // the record is safer than suppressing triggers until the clock catches up.
         if (now < previous) return true
         return now - previous >= debounceMs
+    }
+
+    /**
+     * One accepted trigger: a successful start and a successful enqueue both update the debounce
+     * time and consume the ALL window. Drops, a full queue and executor rejections do neither.
+     */
+    private fun acceptTrigger(
+        debounceKey: String,
+        rule: TriggerRule,
+        now: Long,
+        ruleBindings: List<TriggerBinding>,
+    ) {
+        lastFired[debounceKey] = now
+        if (rule.triggerMatch.mode == MatchMode.ALL) {
+            // A conjunction is consumed by one execution; require fresh events next time.
+            ruleBindings.forEach { lastEvents.remove(it.stateKey) }
+        }
     }
 
     private fun reasonFor(binding: TriggerBinding): String = "触发：${binding.component.name}"

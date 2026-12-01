@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -351,21 +352,29 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     if (outputTarget != null) {
         // 覆盖层而不是替换整页：下层列表保持组合，返回时滚动位置不会回到顶部。
         val (outputItem, outputSection) = outputTarget
-        Box(
-            Modifier.fillMaxSize().zIndex(3f)
-                .pointerInput(Unit) { detectTapGestures { } },
-        ) {
-            ComponentOutputPage(
-                item = outputItem,
-                section = outputSection,
-                cmdTitle = cmd.title,
-                onBack = { state.outputItemId = null },
-                onSave = { outputs ->
-                    state.updateItemOutputs(cmd.id, outputSection, outputItem.id, outputs)
-                    state.outputItemId = null
-                },
-                validateName = { name -> state.validateOutputName(cmd.id, outputItem.id, name) },
-            )
+        key(cmd.id, outputItem.id) {
+            Box(
+                Modifier.fillMaxSize().zIndex(3f)
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                ComponentOutputPage(
+                    item = outputItem,
+                    section = outputSection,
+                    cmdTitle = cmd.title,
+                    onBack = { state.outputItemId = null },
+                    onSave = { outputs ->
+                        state.updateItemOutputs(cmd.id, outputSection, outputItem.id, outputs)
+                        state.outputItemId = null
+                    },
+                    validateName = { name ->
+                        VariableCatalog.validateName(
+                            state, name, cmd.id, com.flowglass.engine.VariableScope.OUTPUT,
+                            ignoreOwner = cmd.id,
+                            ignoreItem = outputItem.id,
+                        )
+                    },
+                )
+            }
         }
     }
     }
@@ -386,7 +395,7 @@ private fun BlockPage(
 ) {
     val meta = block.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
     val kind = meta?.block
-    var outputPage by remember(block.id) { mutableStateOf(false) }
+    var outputPage by rememberSaveable(block.id) { mutableStateOf(false) }
     if (outputPage && meta != null) {
         val closeOutputs: () -> Unit = { outputPage = false }
         BackHandler(enabled = state.editing == cmd.id, onBack = closeOutputs)

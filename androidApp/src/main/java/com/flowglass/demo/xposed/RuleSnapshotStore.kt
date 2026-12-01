@@ -1,8 +1,15 @@
 package com.flowglass.demo.xposed
 
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
+import com.flowglass.engine.trigger.SystemRuleEntry
 import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.triggerRules
+
+internal data class RuleSetSnapshot(
+    val version: Long,
+    val rules: List<TriggerRule>,
+    val entries: Map<String, SystemRuleEntry>,
+)
 
 /**
  * Parsed view of the rule snapshot the app publishes into `SharedPreferences("system_runtime")`.
@@ -15,22 +22,17 @@ import com.flowglass.engine.trigger.triggerRules
 internal class RuleSnapshotStore {
 
     @Volatile
-    private var rules: List<TriggerRule> = emptyList()
-
-    @Volatile
-    private var entries: Map<String, com.flowglass.engine.trigger.SystemRuleEntry> = emptyMap()
-
-    @Volatile
-    private var appliedVersion: Long = -1L
+    var snapshot = RuleSetSnapshot(-1L, emptyList(), emptyMap())
+        private set
 
     private var appliedHash: String? = null
 
-    val currentRules: List<TriggerRule> get() = rules
+    val currentRules: List<TriggerRule> get() = snapshot.rules
 
     /** Snapshot entries (with actions) keyed by rule id, used by the system-side executor. */
-    val entryById: Map<String, com.flowglass.engine.trigger.SystemRuleEntry> get() = entries
+    val entryById: Map<String, SystemRuleEntry> get() = snapshot.entries
 
-    val version: Long get() = appliedVersion
+    val version: Long get() = snapshot.version
 
     /** @return true when a new snapshot was applied. */
     fun refresh(prefs: Map<String, String>, log: (String) -> Unit): Boolean = synchronized(this) {
@@ -42,9 +44,7 @@ internal class RuleSnapshotStore {
             return false
         }
         val next = parsed.triggerRules()
-        rules = next
-        entries = parsed.rules.associateBy { it.id }
-        appliedVersion = parsed.version
+        snapshot = RuleSetSnapshot(parsed.version, next, parsed.rules.associateBy { it.id })
         appliedHash = hash
         log("system-runtime snapshot v=${parsed.version} rules=${next.size}")
         return true

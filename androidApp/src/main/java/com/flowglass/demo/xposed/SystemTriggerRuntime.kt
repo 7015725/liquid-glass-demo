@@ -53,19 +53,22 @@ internal class SystemTriggerRuntime(
         uptime = Clock { elapsedMs() },
     )
 
-    private val recent = HashMap<String, Long>()
-    private val recentLock = Any()
+    private val dispatchSnapshot = ThreadLocal<RuleSetSnapshot>()
 
     fun onKey(gesture: KeyGestureTracker.KeyGesture) {
-        val rules = store.currentRules
-        if (rules.isEmpty()) return
-        if (!claim(gesture.kind.name, gesture.keyCode, gesture.secondKeyCode, gesture.pressTimes)) return
+        val snapshot = store.snapshot
+        if (snapshot.rules.isEmpty()) return
         val event = keyEvent(gesture)
         worker.execute {
             HookFailureGuard.run("system runtime key", log) {
-                val outcome = dispatcher.dispatch(event, rules)
-                if (outcome.executions.isNotEmpty()) {
-                    log("system runtime ran ${outcome.executions.size} rule(s) for ${event.data["key.name"]}")
+                dispatchSnapshot.set(snapshot)
+                try {
+                    val outcome = dispatcher.dispatch(event, snapshot.rules)
+                    if (outcome.executions.isNotEmpty()) {
+                        log("system runtime ran ${outcome.executions.size} rule(s) for ${event.data["key.name"]} snapshot=v${snapshot.version}")
+                    }
+                } finally {
+                    dispatchSnapshot.remove()
                 }
             }
         }
@@ -118,33 +121,6 @@ internal class SystemTriggerRuntime(
         }
     }
 
-    /**
-     * The same physical key can reach us through both the power-window and the input-service
-     * candidate; one gesture must only run once.
-     */
-    internal fun claim(
-        kind: String,
-        keyCode: Int,
-        second: Int?,
-        pressTimes: Int,
-        nowEpochMs: Long = elapsedMs(),
-    ): Boolean = synchronized(recentLock) {
-        val signature = "$kind|$keyCode|${second ?: 0}|$pressTimes"
-        val previous = recent[signature]
-        if (previous != null) {
-            val since = nowEpochMs - previous
-            // A backwards jump cannot prove a duplicate; forget the stale record instead of
-            // blocking this key until the wall clock catches up again.
-            if (since in 0 until DEDUPE_WINDOW_MS) return false
-        }
-        recent[signature] = nowEpochMs
-        if (recent.size > MAX_RECENT) {
-            val cutoff = nowEpochMs - DEDUPE_WINDOW_MS
-            recent.entries.removeAll { it.value < cutoff }
-        }
-        return true
-    }
-
     /** Runs the rule's action chain when every step is supported here. */
     private inner class SystemRuleExecutor : TriggerExecutor {
         override fun isRunning(rule: TriggerRule): Boolean = false
@@ -158,7 +134,7 @@ internal class SystemTriggerRuntime(
         ): Boolean {
             val startedAt = elapsedMs()
             fun durationMs() = (elapsedMs() - startedAt).coerceAtLeast(0L)
-            fun finish(ok: Boolean, steps: Int, detail: String): Boolean {
+            fun finish(ok: Boolean, steps: Int, detail: String) {
                 val at = clock.nowEpochMs()
                 val duration = durationMs()
                 log(
@@ -176,10 +152,9 @@ internal class SystemTriggerRuntime(
                         atEpochMs = at,
                     ),
                 )
-                return ok
             }
 
-            val entry = store.entryById[rule.id] ?: run {
+            val entry = dispatchSnapshot.get()?.entries?.get(rule.id) ?: run {
                 log("system runtime missing snapshot entry for ${rule.name}")
                 return false
             }
@@ -203,28 +178,32 @@ internal class SystemTriggerRuntime(
             // A stored ownership marker can outlive the eligibility policy that produced it.
             // Recheck the complete entry before executing even the first step.
             if (!SystemActionWhitelist.canRunOnSystem(entry)) return false
-            val values = variables.toMutableMap()
-            entry.actions.forEachIndexed { index, action ->
-                val remaining = MAX_RULE_MS - durationMs()
-                if (remaining <= 0L ||
-                    (action.typeId == "action.delay" && SystemActionCatalog.delayDurationMs(action) > remaining)
-                ) {
-                    return finish(false, index, "执行超过 ${MAX_RULE_MS}ms 上限")
+            fun runActions() {
+                val values = variables.toMutableMap()
+                for ((index, action) in entry.actions.withIndex()) {
+                    val remaining = MAX_RULE_MS - durationMs()
+                    if (remaining <= 0L ||
+                        (action.typeId == "action.delay" && SystemActionCatalog.delayDurationMs(action) > remaining)
+                    ) {
+                        return finish(false, index, "执行超过 ${MAX_RULE_MS}ms 上限")
+                    }
+                    val outcome = actions.run(action, values)
+                    // Synchronous platform calls can return late; never report a late success.
+                    if (durationMs() >= MAX_RULE_MS) return finish(false, index + 1, "执行超过 ${MAX_RULE_MS}ms 上限")
+                    if (!outcome.ok) {
+                        return finish(false, index + 1, "${action.typeId}: ${outcome.detail}")
+                    }
                 }
-                val outcome = actions.run(action, values)
-                // Synchronous platform calls can return late; never report a late success.
-                if (durationMs() >= MAX_RULE_MS) return finish(false, index + 1, "执行超过 ${MAX_RULE_MS}ms 上限")
-                if (!outcome.ok) {
-                    return finish(false, index + 1, "${action.typeId}: ${outcome.detail}")
-                }
+                finish(true, entry.actions.size, "")
             }
-            return finish(true, entry.actions.size, "")
+
+            runActions()
+            // The dispatcher consumes the ALL window on acceptance, even when the run failed.
+            return true
         }
     }
 
     private companion object {
-        const val DEDUPE_WINDOW_MS = 1_000L
-        const val MAX_RECENT = 64
         const val MAX_RULE_MS = 15_000L
     }
 }
