@@ -40,12 +40,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.engine.ParamSpec
+import com.flowglass.engine.ParamType
+import com.flowglass.engine.ParameterCodec
 import com.flowglass.engine.VariableScope
 import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
 
 private val durationUnits = listOf("毫秒", "秒", "分钟")
 private val durationPresets = listOf("1 秒", "5 秒", "30 秒", "1 分钟")
+private val durationSpec = ParamSpec("duration", "时长", ParamType.DURATION)
 
 @Composable
 internal fun VariableTextField(
@@ -251,38 +254,65 @@ internal fun parseDuration(value: String): Pair<String, String>? {
     return match.groupValues[1] to match.groupValues[2]
 }
 
+private fun isSerializableDuration(value: String): Boolean = try {
+    ParameterCodec.parse(durationSpec, value)
+    true
+} catch (_: IllegalArgumentException) {
+    false
+}
+
+private data class DurationInput(val number: String, val unit: String) {
+    companion object {
+        fun from(value: String): DurationInput =
+            parseDuration(value)?.let { DurationInput(it.first, it.second) } ?: DurationInput("", "秒")
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DurationField(value: String, tag: String, onValue: (String) -> Unit) {
-    val parsed = parseDuration(value)
-    var number by remember(value) { mutableStateOf(parsed?.first ?: "") }
-    var unit by remember(value) { mutableStateOf(parsed?.second ?: "秒") }
+    var draft by remember { mutableStateOf(DurationInput.from(value)) }
+    var expectedValue by remember { mutableStateOf(value) }
 
-    fun emit(nextNumber: String = number, nextUnit: String = unit) {
-        onValue("${nextNumber.ifBlank { "0" }} $nextUnit")
+    LaunchedEffect(value) {
+        // Only an external replacement resets the local draft; the parent may echo our write.
+        if (value != expectedValue) draft = DurationInput.from(value)
+        expectedValue = value
+    }
+
+    fun edit(next: DurationInput, commitNumber: String = next.number) {
+        draft = next
+        val candidate = "$commitNumber ${next.unit}"
+        if (isSerializableDuration(candidate)) {
+            expectedValue = candidate
+            onValue(candidate)
+        }
     }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
-            number,
-            { next -> number = next; emit(next, unit) },
+            draft.number,
+            { next -> edit(draft.copy(number = next)) },
             Modifier.weight(1f).heightIn(min = 56.dp).testTag(tag).imeAutoScroll()
                 .clip(RoundedRectangle(20.dp)).background(C.Card).padding(12.dp),
             textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp),
             cursorBrush = SolidColor(C.Primary),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
             ),
         )
-        FilterChips(durationUnits, durationUnits.indexOf(unit).coerceAtLeast(0), onSelect = { index ->
-            unit = durationUnits[index]; emit(number, unit)
+        FilterChips(durationUnits, durationUnits.indexOf(draft.unit).coerceAtLeast(0), onSelect = { index ->
+            // Changing units is explicit; use the available integer without erasing a pending dot.
+            edit(draft.copy(unit = durationUnits[index]), commitNumber = draft.number.removeSuffix("."))
         }, modifier = Modifier.width(160.dp))
+    }
+    if (!isSerializableDuration("${draft.number} ${draft.unit}")) {
+        T("请输入完整的时长；输入未完成时保留上次有效值。", 12.sp, color = C.Muted)
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         durationPresets.forEach { preset ->
             EditorPill(preset, "设置时长$preset") {
-                val p = parseDuration(preset) ?: return@EditorPill
-                number = p.first; unit = p.second; emit(p.first, p.second)
+                edit(DurationInput.from(preset))
             }
         }
     }

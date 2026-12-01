@@ -54,31 +54,66 @@ import java.util.Locale
 
 private const val PAGE_SIZE = 100
 
+private data class LogResults(
+    val filter: LogFilter,
+    val generation: Int,
+    val rows: List<TraceEvent>,
+    val total: Int,
+)
+
 /** Full structured log view; reached from Settings -> 日志记录 and the overview card. */
 @Composable
 internal fun LogCenterPage(
     store: AppLogStore,
     state: AppState,
     onBack: (() -> Unit)? = null,
+    // A query seam so the paging cases can hold one page open while the filter changes; the
+    // defaults are the production store, unchanged.
+    queryLogs: suspend (LogFilter) -> List<TraceEvent> = { query ->
+        withContext(Dispatchers.IO) { store.query(query) }
+    },
+    countLogs: (LogFilter) -> Int = { store.count(it) },
+    pageSize: Int = PAGE_SIZE,
 ) {
     val context = LocalContext.current
     val settings = remember { LogSettings(context) }
     val scope = rememberCoroutineScope()
-    var filter by remember { mutableStateOf(LogFilter(limit = PAGE_SIZE, minLevel = settings.level)) }
+    var filter by remember { mutableStateOf(LogFilter(limit = pageSize, minLevel = settings.level)) }
     var search by remember { mutableStateOf("") }
-    var rows by remember { mutableStateOf(emptyList<TraceEvent>()) }
-    var total by remember { mutableIntStateOf(0) }
-    var loadingMore by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<LogResults?>(null) }
+    var pagingFrom by remember { mutableStateOf<LogResults?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var raw by remember { mutableStateOf(settings.includeRawEvents) }
     var detailTraceId by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(filter, refresh) {
-        val query = filter.copy(offset = 0)
-        val result = withContext(Dispatchers.IO) { store.query(query) }
-        val count = withContext(Dispatchers.IO) { store.count(query) }
-        rows = result
-        total = count
+    fun isCurrent(page: LogResults): Boolean =
+        results === page && page.filter == filter && page.generation == refresh
+
+    // A new search invalidates visible results immediately, even while the query is debounced.
+    fun currentCompletedResults(): LogResults? =
+        results?.takeIf { isCurrent(it) && it.filter.search == search }
+
+    fun exportCurrentResults() {
+        // An already dispatched click can outlive the enabled row. Re-read the live snapshot.
+        val completed = currentCompletedResults() ?: return
+        val json = "[${completed.rows.joinToString(",") {
+            TraceJson.format.encodeToString(TraceEvent.serializer(), it)
+        }}]"
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_TEXT, json)
+        }
+        context.startActivity(Intent.createChooser(send, "导出日志"))
+    }
+
+    val firstPage = filter
+    val generation = refresh
+    LaunchedEffect(firstPage, generation) {
+        val result = queryLogs(firstPage)
+        val count = withContext(Dispatchers.IO) { countLogs(firstPage) }
+        if (firstPage == filter && generation == refresh) {
+            results = LogResults(firstPage, generation, result, count)
+        }
     }
 
     // Avoid querying SQLite on every keystroke; the field stays responsive while debounce runs.
@@ -86,6 +121,7 @@ internal fun LogCenterPage(
         delay(250)
         if (filter.search != search) {
             filter = filter.copy(search = search, offset = 0)
+            refresh++
         }
     }
 
@@ -95,6 +131,10 @@ internal fun LogCenterPage(
         return
     }
 
+    val visibleResults = currentCompletedResults()
+    val rows = visibleResults?.rows.orEmpty()
+    val total = visibleResults?.total
+    val loadingMore = visibleResults != null && pagingFrom === visibleResults
     var k = 0
     StatusCard(
         k++,
@@ -102,12 +142,16 @@ internal fun LogCenterPage(
         "日志记录",
         if (settings.enabled) "记录中" else "已关闭",
         settings.enabled,
-        "$total",
+        total?.toString() ?: "—",
         "条匹配日志",
         listOf(
             "保留 ${settings.retentionDays} 天",
             "级别 ${settings.level.name}",
-            if (rows.size < total) "已加载 ${rows.size}" else "全部已加载",
+            when {
+                total == null -> "查询中"
+                rows.size < total -> "已加载 ${rows.size}"
+                else -> "全部已加载"
+            },
         ),
     )
 
@@ -208,17 +252,9 @@ internal fun LogCenterPage(
         }
         ListRow(
             Row1(
-                Ic.Share, "导出当前结果", sub = "通过系统分享发送脱敏后的 JSON",
-                onClick = {
-                    val json = "[${rows.joinToString(",") {
-                        TraceJson.format.encodeToString(TraceEvent.serializer(), it)
-                    }}]"
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/json"
-                        putExtra(Intent.EXTRA_TEXT, json)
-                    }
-                    context.startActivity(Intent.createChooser(send, "导出日志"))
-                },
+                Ic.Share, "导出当前结果",
+                sub = if (visibleResults == null) "查询完成后可导出" else "通过系统分享发送脱敏后的 JSON",
+                onClick = if (visibleResults == null) null else ::exportCurrentResults,
             ),
             true,
         )
@@ -236,7 +272,9 @@ internal fun LogCenterPage(
 
     GroupTitle("日志结果", k++)
     GroupCard(k++) {
-        if (rows.isEmpty()) {
+        if (visibleResults == null) {
+            EmptyState(Ic.Timer, "正在加载日志…", "正在查询当前筛选。")
+        } else if (rows.isEmpty()) {
             EmptyState(
                 Ic.Info,
                 "暂无日志",
@@ -253,21 +291,24 @@ internal fun LogCenterPage(
             }
         }
     }
-    if (rows.size < total) {
+    if (total != null && rows.size < total) {
         Spacer(Modifier.height(10.dp))
         EditorPill(
             if (loadingMore) "正在加载…" else "加载更多（已显示 ${rows.size} / $total）",
             "加载更多日志",
         ) {
-            if (loadingMore) return@EditorPill
-            val pageFilter = filter.copy(offset = rows.size)
-            loadingMore = true
+            val page = visibleResults ?: return@EditorPill
+            if (!isCurrent(page) || pagingFrom === page) return@EditorPill
+            val pageFilter = page.filter.copy(offset = page.rows.size)
+            pagingFrom = page
             scope.launch {
-                val more = withContext(Dispatchers.IO) { store.query(pageFilter) }
-                if (pageFilter.search == filter.search && pageFilter.kinds == filter.kinds) {
-                    rows = rows + more
+                try {
+                    val more = queryLogs(pageFilter)
+                    // Snapshot identity also pins the cursor to the rows that requested this page.
+                    if (isCurrent(page)) results = page.copy(rows = page.rows + more)
+                } finally {
+                    if (pagingFrom === page) pagingFrom = null
                 }
-                loadingMore = false
             }
         }
     }

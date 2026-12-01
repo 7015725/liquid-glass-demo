@@ -60,6 +60,7 @@ internal fun ComponentEditorHost(
     onAuthorization: (Int) -> Unit = {},
 ) {
     val draft = state.componentDraft
+    val rawParameters = state.componentRawParameters
     val legacyCmd = state.actionEditingCmd
     val legacyItem = state.actionEditing
     LaunchedEffect(draft, legacyCmd, legacyItem) {
@@ -73,10 +74,10 @@ internal fun ComponentEditorHost(
     // A plain full-screen slot instead of AnimatedVisibility: the animated container measured
     // its content with unbounded height, so the page background stopped short of the navigation
     // bar and the editor underneath showed through.
-    if (draft != null) {
+    if (draft != null && rawParameters != null) {
         Box(Modifier.fillMaxSize().background(C.Bg)) {
-            key(draft.item.id, draft.isNew) {
-                ComponentEditorPage(state, draft, onAuthorization)
+            key(rawParameters) {
+                ComponentEditorPage(state, draft, rawParameters, onAuthorization)
             }
         }
     }
@@ -90,6 +91,7 @@ internal fun ActionEditorHost(state: AppState) = ComponentEditorHost(state)
 private fun ComponentEditorPage(
     state: AppState,
     draft: ComponentDraft,
+    rawParameters: MultiParameterDraft,
     onAuthorization: (Int) -> Unit,
 ) {
     val cmd = state.find(draft.cmdId) ?: return
@@ -113,12 +115,14 @@ private fun ComponentEditorPage(
     var parameterInvalid by remember(draft.item.id) { mutableStateOf(false) }
 
     fun save() {
-        if (parameterInvalid) return
+        if (parameterInvalid || state.componentRawParameters !== rawParameters) return
         if (state.saveComponentDraft()) discardOpen = false
     }
 
     fun requestClose() {
-        if (draft.dirty) discardOpen = true else state.cancelComponentDraft()
+        if (draft.dirty || (rawParameters.fields != null && rawParameters.error != null)) {
+            discardOpen = true
+        } else state.cancelComponentDraft()
     }
 
     BackHandler(enabled = true) {
@@ -232,6 +236,7 @@ private fun ComponentEditorPage(
             canConfigureOutputs = hasOutputs,
             onConfigureOutputs = { outputPage = true },
             onValidity = { parameterInvalid = it },
+            multiParameterDraft = rawParameters,
         )
         if (draft.section == CommandSection.ACTIONS && !draft.isNew) {
             EditorPill("移动到…", "移动到其他位置") { moveOpen = true }

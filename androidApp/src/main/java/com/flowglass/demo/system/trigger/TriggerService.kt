@@ -8,6 +8,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.os.Process
+import android.provider.Settings
+import android.util.AtomicFile
 import android.util.Log
 import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.demo.system.RunningNotification
@@ -30,6 +32,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 
 private fun Context.triggerServiceTrace(
     status: TraceStatus,
@@ -89,7 +94,7 @@ class TriggerService : Service() {
         }
         // 开机事件可能来自两条路：ROM 的 BOOT_COMPLETED，以及 system_server 的显式拉起。
         // 两条都到齐时只认第一次，避免开机规则跑两遍。
-        if (intent?.action == ACTION_BOOT && !claimBootWindow()) {
+        if (intent?.action == ACTION_BOOT && !claimBootEvent(this)) {
             ensureHost()
             return START_STICKY
         }
@@ -226,21 +231,65 @@ class TriggerService : Service() {
         @Volatile
         private var current: TriggerService? = null
 
-        private const val BOOT_DEDUPE_MS = 60_000L
-        private val bootWindow = java.util.concurrent.atomic.AtomicLong(0L)
+        private val bootClaimLock = Any()
+        private var processBootId: Long? = null
+        private var bootClaimedWithoutId = false
 
-        /** 开机事件去重：窗口内只放行一次。System.currentTimeMillis 可注入以便测试。 */
-        @JvmStatic
-        fun claimBootWindow(now: Long = System.currentTimeMillis()): Boolean {
-            while (true) {
-                val last = bootWindow.get()
-                if (last != 0L && now - last in 0 until BOOT_DEDUPE_MS) return false
-                if (bootWindow.compareAndSet(last, now)) return true
+        /** Both boot receivers reach this same app process; the device-local marker survives restarts. */
+        internal fun claimBootEvent(context: Context): Boolean = synchronized(bootClaimLock) {
+            val currentId = try {
+                Settings.Global.getLong(context.contentResolver, Settings.Global.BOOT_COUNT, -1L)
+            } catch (_: RuntimeException) {
+                -1L
             }
+            if (currentId < 0L) {
+                // Some ROMs do not expose BOOT_COUNT. Do not drop the first real boot event or
+                // attempt to read a privileged source; deduplication then stops at process death.
+                if (processBootId != null || bootClaimedWithoutId) return false
+                bootClaimedWithoutId = true
+                Log.w(ALARM_TAG, "boot count unavailable; using process-only deduplication")
+                return true
+            }
+            if (processBootId == currentId) return false
+            val marker = AtomicFile(File(context.noBackupFilesDir, "trigger-boot-count"))
+            if (tryReadBootCount(marker) == currentId) {
+                processBootId = currentId
+                bootClaimedWithoutId = false
+                return false
+            }
+            val alreadyClaimedWithoutId = bootClaimedWithoutId
+            bootClaimedWithoutId = false
+            processBootId = currentId
+            val bytes = currentId.toString().toByteArray(Charsets.UTF_8)
+            try {
+                val stream = marker.startWrite()
+                try {
+                    stream.write(bytes)
+                    marker.finishWrite(stream)
+                } catch (e: IOException) {
+                    marker.failWrite(stream)
+                    throw e
+                }
+                // finishWrite itself can log a rename/fsync error and still return normally.
+                if (!marker.baseFile.readBytes().contentEquals(bytes)) throw IOException("boot marker not committed")
+            } catch (_: IOException) {
+                Log.w(ALARM_TAG, "boot marker write failed; using process-only deduplication")
+            }
+            !alreadyClaimedWithoutId
         }
 
-        internal fun resetBootWindowForTest() {
-            bootWindow.set(0L)
+        private fun tryReadBootCount(marker: AtomicFile): Long? = try {
+            marker.openRead().bufferedReader().use { it.readLine()?.toLongOrNull() }
+        } catch (_: FileNotFoundException) {
+            null
+        } catch (_: IOException) {
+            Log.w(ALARM_TAG, "boot marker read failed")
+            null
+        }
+
+        internal fun resetProcessBootClaimForTest() = synchronized(bootClaimLock) {
+            processBootId = null
+            bootClaimedWithoutId = false
         }
 
         /** Alarm fast path: true when a live in-process host accepted the event itself. */

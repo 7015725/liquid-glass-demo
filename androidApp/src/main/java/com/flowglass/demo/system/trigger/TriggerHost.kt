@@ -42,7 +42,7 @@ import com.flowglass.engine.trigger.TriggerKinds
 import com.flowglass.engine.trigger.NetworkType
 import com.flowglass.engine.trigger.TriggerPlan
 import com.flowglass.engine.trigger.TriggerRule
-import com.flowglass.engine.trigger.TriggerSchedule
+import com.flowglass.engine.trigger.TriggerMatcher
 import com.flowglass.engine.trigger.TriggerSkipRecorder
 import com.flowglass.engine.trigger.TriggerSource
 import com.flowglass.engine.trigger.TriggerSourceRegistry
@@ -56,6 +56,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 
 internal data class TriggerInput(val running: Boolean, val rules: List<TriggerRule>, val permissionsEpoch: Int)
 
@@ -135,6 +138,7 @@ internal class TriggerHost(
     private val scope: CoroutineScope,
     private val onStatus: (listeningRules: Int, sources: Int) -> Unit,
     private val onShouldStop: () -> Unit,
+    alarmClock: () -> Long = System::currentTimeMillis,
 ) {
     private val environment = AndroidTriggerEnvironment(context) { ruleId -> state.persistedVariablesFor(ruleId) }
     private val events = MutableSharedFlow<TriggerEvent>(
@@ -231,7 +235,18 @@ internal class TriggerHost(
             error = error,
         )
     }
-    private val alarms = AlarmScheduler(context)
+    private val alarms = AlarmScheduler(context, clock = alarmClock)
+    private val alarmClockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_TIME_CHANGED && intent.action != Intent.ACTION_TIMEZONE_CHANGED) return
+            val session = generation.get()
+            TriggerWorker.scope.launch {
+                if (started && generation.get() == session) {
+                    syncAlarms(lastRules, canScheduleExactAlarms(context), force = true)
+                }
+            }
+        }
+    }
     private val wifiWatcher = WifiWatcher(context, scope, ::emitEvent)
     private val bluetoothWatcher = BluetoothWatcher(context, ::emitEvent)
     private val headsetWatcher = HeadsetWatcher(context, ::emitEvent)
@@ -544,7 +559,7 @@ internal class TriggerHost(
         val bindings = TriggerPlan.timeBindings(rules)
         val signature = bindings.joinToString("|") { binding ->
             "${binding.key}:${binding.component.params["time"]}:${binding.component.params["days"]}"
-        } + "#$exact"
+        } + "#$exact#${ZoneId.systemDefault().id}"
         if (!force && signature == alarmSignature) return
         alarms.sync(bindings, exact)
         alarmSignature = signature
@@ -587,10 +602,14 @@ internal class TriggerHost(
             TriggerSource.PHONE -> phoneStateSource.start()
             TriggerSource.CALENDAR -> calendarWatcher.start()
             TriggerSource.MEDIA -> mediaTrackSource.start()
-            // TIME is an AlarmManager schedule, BOOT and SMS are manifest receivers; SYSTEM events
-            // are emitted by the already-installed LSPosed hook. INTENT/TILE/SHARE arrive through
-            // manifest components and need no dynamic listener.
-            TriggerSource.TIME, TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
+            // Time rules must rearm on a clock change even without a system-broadcast rule.
+            TriggerSource.TIME -> register(TriggerSource.TIME, alarmClockReceiver, IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            })
+            // BOOT/SMS/INTENT/TILE/SHARE arrive through manifest components; SYSTEM events
+            // are emitted by the already-installed LSPosed hook.
+            TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
             TriggerSource.INTENT, TriggerSource.TILE, TriggerSource.SHARE, TriggerSource.SMS,
             TriggerSource.CLIPBOARD -> Unit
         }
@@ -621,7 +640,8 @@ internal class TriggerHost(
             TriggerSource.PHONE -> phoneStateSource.stop()
             TriggerSource.CALENDAR -> calendarWatcher.stop()
             TriggerSource.MEDIA -> mediaTrackSource.stop()
-            TriggerSource.TIME, TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
+            TriggerSource.TIME -> unregister(alarmClockReceiver)
+            TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
             TriggerSource.INTENT, TriggerSource.TILE, TriggerSource.SHARE, TriggerSource.SMS,
             TriggerSource.CLIPBOARD -> Unit
         }
@@ -708,7 +728,11 @@ internal class TriggerHost(
 }
 
 /** Per-trigger exact/inexact alarms; the persisted key set lets a restart cancel stale alarms. */
-internal class AlarmScheduler(private val context: Context) {
+internal class AlarmScheduler(
+    private val context: Context,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+) {
     private val prefs = context.getSharedPreferences("trigger_alarms", Context.MODE_PRIVATE)
     private val manager = context.getSystemService(AlarmManager::class.java)
 
@@ -729,12 +753,20 @@ internal class AlarmScheduler(private val context: Context) {
     fun scheduleNext(binding: TriggerBinding, exact: Boolean): Boolean {
         val time = binding.component.params["time"]?.toString()?.trim('"') ?: return false
         val days = binding.component.params["days"]?.toString()?.trim('"')
-        val next = TriggerSchedule.nextOccurrence(
-            System.currentTimeMillis(),
-            java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000,
-            time,
-            days,
-        ) ?: return false
+        val parts = time.split(':')
+        if (parts.size != 2) return false
+        val hour = parts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return false
+        val minute = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return false
+        val weekdays = TriggerMatcher.weekdaySet(days) ?: (1..7).toSet()
+        val now = Instant.ofEpochMilli(clock()).atZone(zone())
+        val localTime = LocalTime.of(hour, minute)
+        // Resolve each target date against its own offset. atZone moves a nonexistent time
+        // forward across a gap and selects the first occurrence in an overlap (once per date).
+        val next = (0L..7L).asSequence()
+            .map { now.toLocalDate().plusDays(it) }
+            .filter { it.dayOfWeek.value in weekdays }
+            .map { it.atTime(localTime).atZone(now.zone) }
+            .firstOrNull { it.isAfter(now) }?.toInstant()?.toEpochMilli() ?: return false
         Log.i(TriggerService.ALARM_TAG, "arming next alarm key=${binding.key} at=$next exact=$exact")
         schedule(binding, next, exact)
         return true

@@ -176,6 +176,12 @@ internal fun Cmd.categoryName(): String? =
         ?.let { CommandCatalog.meta(it)?.category }
         ?: CommandCatalog.legacyCategoryName(category)
 
+/** Per-open editor state; only the CommandItem can reach the saved document on commit. */
+private data class ComponentEditSession(
+    val draft: ComponentDraft,
+    val rawParameters: MultiParameterDraft = MultiParameterDraft(),
+)
+
 @Stable
 class AppState internal constructor(saved: PersistedAppState?) {
     constructor() : this(null)
@@ -328,8 +334,13 @@ class AppState internal constructor(saved: PersistedAppState?) {
     var actionEditingCmd by mutableStateOf<Long?>(null)
     /** 参数页正在编辑的步骤 id。 */
     var actionEditing by mutableStateOf<Long?>(null)
-    /** 统一的组件参数草稿；null 表示参数页关闭。 */
-    var componentDraft by mutableStateOf<ComponentDraft?>(null)
+    private var componentEditSession by mutableStateOf<ComponentEditSession?>(null)
+    /** Assigning a new draft opens a new session; ordinary edits retain its raw form state. */
+    var componentDraft: ComponentDraft?
+        get() = componentEditSession?.draft
+        set(value) { componentEditSession = value?.let { ComponentEditSession(it) } }
+    internal val componentRawParameters: MultiParameterDraft?
+        get() = componentEditSession?.rawParameters
     /** 指令编辑页里正在配置输出变量的动作 id；null 表示未打开。 */
     var outputItemId by mutableStateOf<Long?>(null)
     var storageError by mutableStateOf<String?>(null)
@@ -629,12 +640,13 @@ class AppState internal constructor(saved: PersistedAppState?) {
     }
 
     fun updateComponentDraft(item: CommandItem) {
-        componentDraft = componentDraft?.copy(item = item)
+        componentEditSession = componentEditSession?.let { it.copy(draft = it.draft.copy(item = item)) }
     }
 
     /** Replaces only the output bindings of the open draft; references follow on save. */
     fun updateComponentOutputs(outputs: List<com.flowglass.engine.OutputBinding>) {
-        componentDraft = componentDraft?.copy(item = componentDraft!!.item.copy(outputs = outputs))
+        val draft = componentDraft ?: return
+        updateComponentDraft(draft.item.copy(outputs = outputs))
     }
 
     /** Block pages edit a saved item directly, not a draft. */
@@ -734,7 +746,9 @@ class AppState internal constructor(saved: PersistedAppState?) {
     }
 
     fun saveComponentDraft(): Boolean {
-        var draft = componentDraft ?: return false
+        val session = componentEditSession ?: return false
+        if (session.rawParameters.error != null) return false
+        var draft = session.draft
         val renames = outputRenames(draft.original?.outputs.orEmpty(), draft.item.outputs)
         if (renames.isNotEmpty()) {
             // Discard-safe: references move only when the draft is committed, not on 保存输出.

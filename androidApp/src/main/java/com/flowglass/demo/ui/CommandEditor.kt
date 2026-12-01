@@ -388,14 +388,16 @@ private fun BlockPage(
     val kind = meta?.block
     var outputPage by remember(block.id) { mutableStateOf(false) }
     if (outputPage && meta != null) {
+        val closeOutputs: () -> Unit = { outputPage = false }
+        BackHandler(enabled = state.editing == cmd.id, onBack = closeOutputs)
         ComponentOutputPage(
             item = block,
             section = CommandSection.ACTIONS,
             cmdTitle = cmd.title,
-            onBack = { outputPage = false },
+            onBack = closeOutputs,
             onSave = { outputs ->
                 state.updateBlockOutputs(cmd.id, block.id, outputs)
-                outputPage = false
+                closeOutputs()
             },
             validateName = { name -> state.validateOutputName(cmd.id, block.id, name) },
         )
