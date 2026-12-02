@@ -101,6 +101,30 @@ class LocalTimeAlarmTest {
     }
 
     @Test
+    fun aSingleArmIsRememberedSoCancelAllCanFindIt() {
+        val context = app()
+        context.getSharedPreferences("trigger_alarms", 0).edit().clear().commit()
+        val scheduler = AlarmScheduler(context, clock = { 1_700_000_000_000L })
+        val binding = binding()
+        assertTrue(scheduler.scheduleNext(binding, exact = true))
+        val remembered = context.getSharedPreferences("trigger_alarms", 0)
+            .getStringSet("scheduled", emptySet()).orEmpty()
+        assertTrue("单次续排也必须记住 key；实际=$remembered", binding.key in remembered)
+    }
+
+    @Test
+    fun aRejectedColdStartRearmsTheNextOccurrence() {
+        val context = app()
+        context.getSharedPreferences("trigger_alarms", 0).edit().clear().commit()
+        val rule = binding().rule
+        assertTrue(
+            "冷启动被拒后必须能从持久化规则续排下一次",
+            rescheduleTimeRule(context, rule, 0, exact = true),
+        )
+        assertNotNull("续排后必须存在下一次闹钟", nextAlarm(context))
+    }
+
+    @Test
     fun aTimezoneBroadcastRearmsAtTheNewLocalTime() = verifyClockBroadcast(
         Intent.ACTION_TIMEZONE_CHANGED,
         changeClock = { TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo")) },

@@ -1035,6 +1035,10 @@ internal class AlarmScheduler(
             .firstOrNull { it.isAfter(now) }?.toInstant()?.toEpochMilli() ?: return false
         Log.i(TriggerService.ALARM_TAG, "arming next alarm key=${binding.key} at=$next exact=$exact")
         schedule(binding, next, exact)
+        // Remember the key even when this arm came from a single binding (e.g. a cold-start
+        // recovery), so a later cancelAll can still find it.
+        val remembered = prefs.getStringSet(KEY, emptySet()).orEmpty().toMutableSet()
+        if (remembered.add(binding.key)) prefs.edit().putStringSet(KEY, remembered).apply()
         return true
     }
 

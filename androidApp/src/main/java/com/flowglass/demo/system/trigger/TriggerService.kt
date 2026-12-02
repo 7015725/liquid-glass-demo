@@ -24,6 +24,8 @@ import com.flowglass.engine.log.TraceLevel
 import com.flowglass.engine.log.TraceStatus
 import com.flowglass.engine.trigger.TriggerEvent
 import com.flowglass.engine.trigger.TriggerKinds
+import com.flowglass.engine.trigger.TriggerPlan
+import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.TriggerSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -581,6 +583,18 @@ private fun Intent.toTriggerEvent(
     else -> null
 }
 
+/** Re-arm one time trigger after a rejected cold start; scheduling does not start the service. */
+internal fun rescheduleTimeRule(
+    context: Context,
+    rule: TriggerRule,
+    triggerIndex: Int,
+    exact: Boolean,
+): Boolean {
+    val binding = TriggerPlan.timeBindings(listOf(rule))
+        .firstOrNull { it.triggerIndex == triggerIndex } ?: return false
+    return AlarmScheduler(context).scheduleNext(binding, exact)
+}
+
 /** Exact or inexact alarm delivery; always restarts the foreground service with the event. */
 class TriggerAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -622,15 +636,37 @@ class TriggerAlarmReceiver : BroadcastReceiver() {
             )
         }
         Log.i(TriggerService.ALARM_TAG, "slow path startForegroundService accepted=$started")
-        if (!started) recordStartFailure(context, cmdId, triggerName)
+        if (!started) recordStartFailure(context, cmdId, ruleId, index, triggerName)
     }
 
-    private fun recordStartFailure(context: Context, cmdId: Long, triggerName: String) {
+    private fun recordStartFailure(
+        context: Context,
+        cmdId: Long,
+        ruleId: String,
+        triggerIndex: Int,
+        triggerName: String,
+    ) {
         Log.w(TriggerService.ALARM_TAG, "recording start failure cmd=$cmdId trigger=$triggerName")
         ExecutionRuntime.scope.launch {
             try {
                 val state = withContext(Dispatchers.IO) { AppRuntime.of(context).load() }
                 withContext(Dispatchers.Main.immediate) {
+                    // The one-shot alarm that just fired is gone. Re-arm the next occurrence from
+                    // the persisted rule even when the cold-start was rejected, so a later date is
+                    // not silently lost. This only schedules an alarm; it does not bypass the
+                    // background-start restriction that caused the failure.
+                    val rule = state.autoCmds
+                        .firstOrNull { it.id == cmdId || it.toTriggerRule().id == ruleId }
+                        ?.toTriggerRule()
+                    if (rule != null && rule.enabled && rule.permissionsGranted(context)) {
+                        val armed = rescheduleTimeRule(
+                            context,
+                            rule,
+                            triggerIndex,
+                            canScheduleExactAlarms(context),
+                        )
+                        Log.i(TriggerService.ALARM_TAG, "cold-start recovery re-armed=$armed rule=${rule.id}")
+                    }
                     state.recordTriggerFailure(
                         cmdId,
                         "触发：${triggerName.ifBlank { "时间" }}",
