@@ -3,6 +3,7 @@ package com.flowglass.demo.system.trigger
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.xposed.KeySubscriptionSpec
 import com.flowglass.demo.xposed.SystemHookFamily
+import com.flowglass.engine.trigger.TriggerComponent
 import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.TriggerTypes
 import kotlinx.serialization.json.JsonElement
@@ -14,28 +15,58 @@ import kotlinx.serialization.json.JsonPrimitive
  * system-server does not have to build events for unrelated apps.
  */
 internal object SystemHookSubscriptions {
-    fun requiredFamilies(rules: List<TriggerRule>): Int =
-        rules.asSequence()
+    /** A condition that reads the process cache; only PROCESS events can refresh it. */
+    private const val APP_PROCESS_STATE = "condition.app_process_state"
+
+    private val packageScopedTriggers = setOf(
+        TriggerTypes.APP_PROCESS,
+        TriggerTypes.APP_CRASH,
+        TriggerTypes.MEDIA,
+        TriggerTypes.FOREGROUND_SERVICE,
+    )
+
+    fun requiredFamilies(rules: List<TriggerRule>): Int {
+        val fromTriggers = rules.asSequence()
             .filter { it.enabled }
             .flatMap { it.triggers.asSequence() }
             .mapNotNull { familyOf(it.typeId) }
             .fold(0) { mask, family -> mask or family.mask }
+        // 「应用进程状态」is a condition, not a trigger: without this the cache it reads never
+        // receives an event and the rule skips with 「进程状态未知」forever.
+        val fromConditions = if (rules.any { it.enabled && it.readsProcessState() }) {
+            SystemHookFamily.PROCESS.mask
+        } else {
+            0
+        }
+        return fromTriggers or fromConditions
+    }
 
-    fun watchedPackages(rules: List<TriggerRule>): Set<String> =
-        SystemHookSettings.normalizeWatched(
-            rules.asSequence()
-                .filter { it.enabled }
-                .flatMap { it.triggers.asSequence() }
-                .filter {
-                    it.typeId == TriggerTypes.APP_PROCESS ||
-                        it.typeId == TriggerTypes.APP_CRASH ||
-                        it.typeId == TriggerTypes.MEDIA ||
-                        it.typeId == TriggerTypes.FOREGROUND_SERVICE
-                }
-                .mapNotNull { it.params["package"]?.toString()?.trim('"') }
-                .filter { it.isNotBlank() }
-                .toList()
+    fun watchedPackages(rules: List<TriggerRule>): Set<String> {
+        val enabled = rules.asSequence().filter { it.enabled }
+        // Explicit process/crash/media/foreground-service targets get the 128 slots first; a
+        // process condition only uses the remaining budget. Otherwise a condition on an early
+        // rule can evict a later rule's explicit target.
+        val explicitTargets = enabled
+            .flatMap { it.triggers.asSequence() }
+            .filter { it.typeId in packageScopedTriggers }
+            .mapNotNull { it.params["package"]?.toString()?.trim('"') }
+            .filter { it.isNotBlank() }
+        val conditionTargets = enabled
+            .flatMap { it.processConditionComponents() }
+            .mapNotNull { it.params["package"]?.toString()?.trim('"') }
+            .filter { it.isNotBlank() }
+        return SystemHookSettings.normalizeWatched(
+            explicitTargets.toList() + conditionTargets.toList()
         )
+    }
+
+    private fun TriggerRule.readsProcessState(): Boolean =
+        processConditionComponents().any()
+
+    /** Conditions that read the process cache, at rule level or inside a block. */
+    private fun TriggerRule.processConditionComponents(): Sequence<TriggerComponent> =
+        (conditions.asSequence() + nestedConditions.asSequence())
+            .filter { it.typeId == APP_PROCESS_STATE }
 
     /**
      * The key allowlist for the system hook. Only keys an enabled rule actually listens to are

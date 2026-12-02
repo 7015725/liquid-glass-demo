@@ -155,6 +155,11 @@ data class TriggerRule(
     val triggerMatch: MatchSpec = MatchSpec(),
     /** Rule-level repeat policy for a trigger firing while a run is active. */
     val runMode: RunMode = RunMode.DROP,
+    /**
+     * Conditions nested inside if / loop / wait blocks. They are evaluated by the block executor,
+     * not the rule-level condition pass, but the hook subscription still has to observe them.
+     */
+    val nestedConditions: List<TriggerComponent> = emptyList(),
 )
 
 data class TriggerBinding(
