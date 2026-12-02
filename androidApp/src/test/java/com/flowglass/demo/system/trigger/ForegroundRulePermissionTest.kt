@@ -368,7 +368,9 @@ class ForegroundRulePermissionTest {
             // the old XPOSED admission into a fresh session.
             host.stop(cancelAlarms = false)
             host.start()
-            awaitStableAbsent(cmd.id, retry = { host.refreshAppSource() })
+            // Leave a wider quiet window: a queued readiness broadcast can otherwise land just
+            // after the old 1s window and make this assertion order-dependent.
+            awaitStableAbsent(cmd.id, quietMs = 3_000, retry = { host.refreshAppSource() })
             assertFalse(
                 "钩子失效后规则不得继续以 XPOSED 身份监听；观测=${TriggerStatus.listeningRuleIds}",
                 cmd.id in TriggerStatus.listeningRuleIds,
@@ -416,7 +418,9 @@ class ForegroundRulePermissionTest {
             SystemHookSettings.setEnabled(app, false)
             ModuleStatus.clearModern()
             host.refreshAppSource()
-            awaitStableAbsent(cmd.id, retry = { host.refreshAppSource() })
+            // Leave a wider quiet window: a queued readiness broadcast can otherwise land just
+            // after the old 1s window and make this assertion order-dependent.
+            awaitStableAbsent(cmd.id, quietMs = 3_000, retry = { host.refreshAppSource() })
             assertFalse(cmd.id in TriggerStatus.listeningRuleIds)
             awaitForegroundListeners(false)
 

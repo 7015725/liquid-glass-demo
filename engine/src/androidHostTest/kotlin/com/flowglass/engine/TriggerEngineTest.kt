@@ -9,6 +9,8 @@ import com.flowglass.engine.trigger.TriggerExecutor
 import com.flowglass.engine.trigger.TriggerKinds
 import com.flowglass.engine.trigger.NetworkType
 import com.flowglass.engine.trigger.TriggerPlan
+import com.flowglass.engine.trigger.TriggerMatcher
+import com.flowglass.engine.trigger.TriggerStateStore
 import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.TriggerSchedule
 import com.flowglass.engine.trigger.TriggerSkipRecorder
@@ -912,7 +914,233 @@ class TriggerEngineTest {
 
         assertEquals(0, d.dispatch(screenEvent(), listOf(home)).executions.size)
         env.ssid = "Home"
-        assertEquals(1, d.dispatch(screenEvent(at = 3_000), listOf(home)).executions.size)
+        val outcome = d.dispatch(screenEvent(at = 3_000), listOf(home))
+        assertEquals(1, outcome.executions.size)
+        assertTrue(
+            outcome.executions.single().variables.values.contains("Home"),
+            "有状态 WIFI 触发器没有事件时也必须贡献当前 SSID 输出；实际=${outcome.executions.single().variables}",
+        )
+    }
+
+    @Test
+    fun allModeWithOnlyAStateTriggerUsesTheLiveEnvironmentOutput() {
+        val clock = FakeClock(0)
+        val env = FakeEnvironment(network = NetworkType.WIFI, ssid = "Home")
+        val d = dispatcher(clock, env, RecordingExecutor())
+        val wifiOnly = TriggerRule(
+            id = "wifi-only",
+            cmdId = 9L,
+            name = "wifi-only",
+            enabled = true,
+            triggers = listOf(trigger(TriggerTypes.WIFI, "state" to "connected")),
+            triggerMatch = com.flowglass.engine.MatchSpec(
+                mode = com.flowglass.engine.MatchMode.ALL,
+                windowSeconds = 10,
+            ),
+        )
+        val outcome = d.dispatch(
+            TriggerEvent(
+                TriggerKinds.WIFI,
+                TriggerSource.WIFI,
+                0,
+                mapOf("ssid" to "Home", "state" to "connected"),
+            ),
+            listOf(wifiOnly),
+        )
+        assertEquals(1, outcome.executions.size)
+        val variables = outcome.executions.single().variables
+        assertEquals("Home", variables["WiFi名称"])
+        assertTrue("WiFi名称" in outcome.executions.single().readOnlyNames, "状态输出必须是只读变量")
+    }
+
+    @Test
+    fun allModeStateOutputFollowsTheLiveValueNotAStaleEvent() {
+        val clock = FakeClock(0)
+        val env = FakeEnvironment(network = NetworkType.WIFI, ssid = "Home")
+        val d = dispatcher(clock, env, RecordingExecutor())
+        val rule = TriggerRule(
+            id = "wifi-screen",
+            cmdId = 10L,
+            name = "wifi-screen",
+            enabled = true,
+            triggers = listOf(
+                trigger(TriggerTypes.WIFI, "state" to "connected"),
+                trigger(TriggerTypes.SCREEN_ON),
+            ),
+            triggerMatch = com.flowglass.engine.MatchSpec(
+                mode = com.flowglass.engine.MatchMode.ALL,
+                windowSeconds = 10,
+            ),
+        )
+        // Prime the WIFI baseline, then deliver a matching edge so the old event object is
+        // actually cached; without both dispatches this test would pass on the v2 fallback.
+        assertEquals(0, d.dispatch(
+            TriggerEvent(TriggerKinds.WIFI, TriggerSource.WIFI, 0, mapOf("state" to "disconnected")),
+            listOf(rule),
+        ).executions.size)
+        assertEquals(0, d.dispatch(
+            TriggerEvent(TriggerKinds.WIFI, TriggerSource.WIFI, 500, mapOf("ssid" to "Home", "state" to "connected")),
+            listOf(rule),
+        ).executions.size)
+        env.ssid = "Cafe"
+        val outcome = d.dispatch(screenEvent(at = 1_000), listOf(rule))
+        assertEquals(1, outcome.executions.size)
+        assertEquals(
+            "Cafe",
+            outcome.executions.single().variables["WiFi名称"],
+            "窗口里旧的 WIFI 事件不能覆盖当前 SSID",
+        )
+    }
+
+    @Test
+    fun expiredAllWindowCannotReopenWithALargerWindow() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        fun rule(id: String, window: Int) = TriggerRule(
+            id = id,
+            cmdId = id.hashCode().toLong(),
+            name = id,
+            enabled = true,
+            triggers = listOf(
+                trigger(TriggerTypes.SMS_RECEIVED),
+                TriggerComponent(TriggerTypes.KEY_EVENT, "key_event", mapOf("keyCode" to JsonPrimitive(24))),
+            ),
+            triggerMatch = com.flowglass.engine.MatchSpec(
+                mode = com.flowglass.engine.MatchMode.ALL,
+                windowSeconds = window,
+            ),
+        )
+        assertEquals(0, d.dispatch(
+            TriggerEvent(TriggerKinds.SMS_RECEIVED, TriggerSource.SMS, 0, mapOf("sms.body" to "旧短信")),
+            listOf(rule("same", 5)),
+        ).executions.size)
+        assertEquals(0, d.dispatch(
+            TriggerEvent(TriggerKinds.KEY_DOWN, TriggerSource.SYSTEM, 10_000, mapOf("key.code" to "24")),
+            listOf(rule("same", 5)),
+        ).executions.size)
+        // The old timestamp must have expired with its event object; a larger window on a new
+        // rule revision cannot revive the conjunction with missing outputs.
+        assertEquals(0, d.dispatch(
+            TriggerEvent(TriggerKinds.KEY_DOWN, TriggerSource.SYSTEM, 11_000, mapOf("key.code" to "24")),
+            listOf(rule("same", 30)),
+        ).executions.size)
+    }
+
+    @Test
+    fun allModePowerStateTriggersContributeTheirNamedOutputs() {
+        data class Case(val type: String, val charging: Boolean, val output: String)
+        val cases = listOf(
+            Case(TriggerTypes.POWER_CONNECTED, true, "插入充电器触发时间"),
+            Case(TriggerTypes.POWER_DISCONNECTED, false, "拔出充电器触发时间"),
+            Case(TriggerTypes.CHARGING_LEGACY, true, "充电状态触发时间"),
+        )
+        for (case in cases) {
+            val clock = FakeClock(0)
+            val env = FakeEnvironment(charging = case.charging)
+            val d = dispatcher(clock, env, RecordingExecutor())
+            val power = if (case.type == TriggerTypes.CHARGING_LEGACY) {
+                trigger(case.type, "state" to "charging")
+            } else {
+                trigger(case.type)
+            }
+            val rule = TriggerRule(
+                id = "power-${case.type}",
+                cmdId = case.type.hashCode().toLong(),
+                name = "power-${case.type}",
+                enabled = true,
+                triggers = listOf(power, trigger(TriggerTypes.SCREEN_ON)),
+                triggerMatch = com.flowglass.engine.MatchSpec(
+                    mode = com.flowglass.engine.MatchMode.ALL,
+                    windowSeconds = 10,
+                ),
+            )
+            val outcome = d.dispatch(screenEvent(at = 1_000), listOf(rule))
+            assertEquals(1, outcome.executions.size)
+            assertTrue(
+                outcome.executions.single().variables.containsKey(case.output),
+                "电源状态触发器必须贡献 ${case.output}；实际=${outcome.executions.single().variables}",
+            )
+        }
+    }
+
+    @Test
+    fun allModeWithOneTriggerStillExposesItsOutputs() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val single = TriggerRule(
+            id = "single-all",
+            cmdId = 8L,
+            name = "single-all",
+            enabled = true,
+            triggers = listOf(trigger(TriggerTypes.SMS_RECEIVED)),
+            triggerMatch = com.flowglass.engine.MatchSpec(
+                mode = com.flowglass.engine.MatchMode.ALL,
+                windowSeconds = 10,
+            ),
+        )
+        val outcome = d.dispatch(
+            TriggerEvent(
+                TriggerKinds.SMS_RECEIVED,
+                TriggerSource.SMS,
+                0,
+                mapOf("sms.sender" to "10086", "sms.body" to "验证码 5678"),
+            ),
+            listOf(single),
+        )
+        assertEquals(1, outcome.executions.size)
+        assertTrue(
+            outcome.executions.single().variables.values.contains("验证码 5678"),
+            "单触发器 ALL 不能用空变量执行；实际=${outcome.executions.single().variables}",
+        )
+    }
+
+    @Test
+    fun allModeMergesEveryTriggerOutputInsteadOfOnlyTheLastEvent() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val merged = TriggerRule(
+            id = "merged",
+            cmdId = 7L,
+            name = "merged",
+            enabled = true,
+            triggers = listOf(
+                trigger(TriggerTypes.SMS_RECEIVED),
+                TriggerComponent(
+                    TriggerTypes.KEY_EVENT,
+                    "key_event",
+                    mapOf("keyCode" to JsonPrimitive(24)),
+                ),
+            ),
+            triggerMatch = com.flowglass.engine.MatchSpec(
+                mode = com.flowglass.engine.MatchMode.ALL,
+                windowSeconds = 10,
+            ),
+        )
+
+        val first = d.dispatch(
+            TriggerEvent(
+                TriggerKinds.SMS_RECEIVED,
+                TriggerSource.SMS,
+                0,
+                mapOf("sms.sender" to "10086", "sms.body" to "验证码 1234"),
+            ),
+            listOf(merged),
+        )
+        assertEquals(0, first.executions.size)
+
+        val second = d.dispatch(
+            TriggerEvent(
+                TriggerKinds.KEY_DOWN,
+                TriggerSource.SYSTEM,
+                1_000,
+                mapOf("key.code" to "24", "key.name" to "VOLUME_UP"),
+            ),
+            listOf(merged),
+        )
+        assertEquals(1, second.executions.size)
+        val values = second.executions.single().variables.values
+        assertTrue(values.contains("验证码 1234"), "短信触发器的输出不能被子序列按键事件覆盖；实际=$values")
+        assertTrue(values.contains("VOLUME_UP"), "按键触发器的输出也必须合并；实际=$values")
     }
 
     @Test

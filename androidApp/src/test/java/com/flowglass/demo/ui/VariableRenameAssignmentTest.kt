@@ -7,6 +7,7 @@ import com.flowglass.engine.Rule
 import com.flowglass.engine.RulePresentation
 import com.flowglass.engine.RuleUiMetadata
 import com.flowglass.engine.VariableScope
+import com.flowglass.engine.VariableType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -179,19 +180,20 @@ class VariableRenameAssignmentTest {
     }
 
     @Test
-    fun runtimeLocalStillShadowsABareAssignmentAfterGlobalRename() = runBlocking {
+    fun ambiguousRuntimeLocalBindingCancelsTheWholeRename() = runBlocking {
         val (s, command) = executable(
             "action.script" to "set('rule.city', 10);",
             "action.set_var" to "city|int|1|add|global|false",
         )
         assertTrue(s.localsOf(command.id).isEmpty())
+        val before = s.find(command.id)!!.actions
 
         s.renameVariable(null, "city", "place", VariableScope.GLOBAL)
-        s.runRenamed(command.id, this)
 
-        assertEquals("运行期创建的局部 city 应遮蔽裸写入，不能加到全局 place", mapOf("place" to JsonPrimitive(100)), s.engineGlobals)
-        assertEquals(JsonPrimitive(11), s.localsOf(command.id).single { it.name == "city" }.initial)
-        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("请手动核对"))
+        assertEquals("无法判定运行期局部绑定时必须整体取消，不能半改写入", before, s.find(command.id)!!.actions)
+        assertEquals("改名取消后全局定义保持原名", mapOf("city" to JsonPrimitive(100)), s.engineGlobals)
+        assertTrue(s.localsOf(command.id).isEmpty())
+        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("改名未执行"))
     }
 
     @Test
@@ -207,6 +209,42 @@ class VariableRenameAssignmentTest {
 
         assertEquals("原全局写入不能被运行期新同名局部捕获", mapOf("place" to JsonPrimitive(101)), s.engineGlobals)
         assertEquals(JsonPrimitive(10), s.localsOf(command.id).single { it.name == "place" }.initial)
+    }
+
+    @Test
+    fun canceledRenameDoesNotApplyTheDialogsOtherEdits() {
+        val script = "set('{global.city}', get('city') === null ? 7 : get('city') + 7);"
+        val (s, command) = executable("action.script" to codeParameter("script", script))
+        s.setVariableNote(null, "city", "原备注", VariableScope.GLOBAL)
+        val option = VariableOption(
+            name = "city",
+            scope = VariableScope.GLOBAL,
+            type = VariableType.TEXT,
+            note = "原备注",
+            value = "100",
+            references = 1,
+        )
+
+        val error = s.saveVariableEdits(option, "place", VariableType.TEXT, "新备注", "101")
+
+        assertTrue("取消改名必须返回错误阻止对话框关闭：$error", error != null && error.contains("改名未执行"))
+        assertEquals("取消后不能改名或改值", mapOf("city" to JsonPrimitive(100)), s.engineGlobals)
+        assertEquals("取消后不能改备注", "原备注", s.engineGlobalMeta.getValue("city").note)
+        val source = (Json.parseToJsonElement(s.find(command.id)!!.actions.single().parameter) as JsonObject)["script"]
+        assertEquals(JsonPrimitive(script), source)
+    }
+
+    @Test
+    fun mixedJsReadAndWriteCancelsTheWholeRename() {
+        val script = "set('{global.city}', get('city') === null ? 7 : get('city') + 7);"
+        val (s, command) = executable("action.script" to codeParameter("script", script))
+
+        s.renameVariable(null, "city", "place", VariableScope.GLOBAL)
+
+        val source = (Json.parseToJsonElement(s.find(command.id)!!.actions.single().parameter) as JsonObject)["script"]
+        assertEquals("读写绑定无法一起迁移时必须整体取消", JsonPrimitive(script), source)
+        assertEquals(mapOf("city" to JsonPrimitive(100)), s.engineGlobals)
+        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("改名未执行"))
     }
 
     @Test

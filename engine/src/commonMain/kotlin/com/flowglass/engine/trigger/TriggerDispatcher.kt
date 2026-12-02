@@ -195,6 +195,9 @@ class TriggerDispatcher(
     private val lastSkipLog = mutableMapOf<String, Long>()
     private val states = TriggerStateStore()
     private val lastEvents = mutableMapOf<String, Long>()
+    // ALL mode merges the outputs of every trigger in the conjunction, so the latest event
+    // object (not just its timestamp) must survive until the window completes.
+    private val lastEventObjects = mutableMapOf<String, TriggerEvent>()
     private val queues = mutableMapOf<String, ArrayDeque<TriggerExecution>>()
     private var lastProcessedAt = 0L
     private var lastUptimeAt = 0L
@@ -215,6 +218,7 @@ class TriggerDispatcher(
             if (jumpedBack || kotlin.math.abs(wallDelta - monotonicDelta) > ROLLBACK_TOLERANCE_MS) {
                 lastFired.clear()
                 lastEvents.clear()
+                lastEventObjects.clear()
             }
         }
         lastProcessedAt = processedAt
@@ -266,6 +270,14 @@ class TriggerDispatcher(
         )
         val offset = environment.zoneOffsetMinutes(eventAt)
         val enabled = rules.filter { it.enabled }
+        val maxWindowMs = (enabled.maxOfOrNull { it.triggerMatch.windowSeconds } ?: 0) * 1_000L
+        if (maxWindowMs > 0) {
+            // Drop the timestamp and the event object together. Keeping a timestamp after its
+            // object expired would let a later, larger window satisfy the conjunction with an
+            // event whose outputs no longer exist.
+            lastEvents.entries.removeAll { (_, at) -> eventAt - at > maxWindowMs }
+            lastEventObjects.entries.removeAll { (key, _) -> key !in lastEvents }
+        }
         val allBindings = enabled.flatMap { TriggerPlan.bindings(it) }
         val keys = allBindings.map { it.stateKey }.toSet()
         val debounceKeys = keys + enabled.map { it.conjunctionKey() }
@@ -273,6 +285,7 @@ class TriggerDispatcher(
         lastFired.keys.retainAll(debounceKeys)
         lastSkipLog.keys.retainAll(enabled.map { it.id }.toSet())
         lastEvents.keys.retainAll(keys)
+        lastEventObjects.keys.retainAll(keys)
         queues.keys.retainAll(enabled.map { it.id }.toSet())
 
         val bindings = allBindings.filter { it.source == event.source }
@@ -281,7 +294,9 @@ class TriggerDispatcher(
         }
         matched.forEach {
             // A late event must never overwrite the newest occurrence recorded for the window.
-            lastEvents[it.stateKey] = maxOf(lastEvents[it.stateKey] ?: eventAt, eventAt)
+            val previous = lastEvents[it.stateKey]
+            if (previous == null || eventAt >= previous) lastEventObjects[it.stateKey] = event
+            lastEvents[it.stateKey] = maxOf(previous ?: eventAt, eventAt)
         }
 
         val executions = mutableListOf<TriggerExecution>()
@@ -323,7 +338,11 @@ class TriggerDispatcher(
                 debounced += ruleBindings.size
                 continue
             }
-            val triggerVariables = variablesFor(binding, event, eventAt, offset)
+            val triggerVariables = if (rule.triggerMatch.mode == MatchMode.ALL) {
+                variablesForAll(ruleBindings, binding, event, eventAt, offset)
+            } else {
+                variablesFor(binding, event, eventAt, offset)
+            }
             // Conditions run outside the rule executor, so the host feeds persisted locals/globals here;
             // event outputs keep precedence over a same-named saved value.
             val persisted = runCatching { environment.persistedVariables(rule.id) }.getOrDefault(emptyMap())
@@ -528,6 +547,7 @@ class TriggerDispatcher(
         lastSkipLog.clear()
         states.clear()
         lastEvents.clear()
+        lastEventObjects.clear()
         queues.clear()
     }
 
@@ -538,6 +558,7 @@ class TriggerDispatcher(
         lastFired.keys.retainAll(keys + rules.map { it.conjunctionKey() })
         lastSkipLog.keys.retainAll(rules.map { it.id }.toSet())
         lastEvents.keys.retainAll(keys)
+        lastEventObjects.keys.retainAll(keys)
         val ruleIds = rules.map { it.id }.toSet()
         queues.keys.retainAll(ruleIds)
     }
@@ -566,7 +587,10 @@ class TriggerDispatcher(
         if (previous == null || occurredAt >= previous) lastFired[debounceKey] = occurredAt
         if (rule.triggerMatch.mode == MatchMode.ALL) {
             // A conjunction is consumed by one execution; require fresh events next time.
-            ruleBindings.forEach { lastEvents.remove(it.stateKey) }
+            ruleBindings.forEach {
+                lastEvents.remove(it.stateKey)
+                lastEventObjects.remove(it.stateKey)
+            }
         }
     }
 
@@ -576,6 +600,73 @@ class TriggerDispatcher(
         val values: Map<String, Any?>,
         val readOnlyNames: Set<String>,
     )
+
+    /**
+     * ALL mode: merge every trigger's outputs in trigger order. The event that completed the
+     * conjunction is only the receiver; it must not hide the outputs of the other triggers.
+     */
+    private fun variablesForAll(
+        bindings: List<TriggerBinding>,
+        receiver: TriggerBinding,
+        event: TriggerEvent,
+        eventAt: Long,
+        offset: Int,
+    ): TriggerVariables {
+        val values = linkedMapOf<String, Any?>()
+        val readOnly = linkedSetOf<String>()
+        for (binding in bindings) {
+            val at = if (TriggerMatcher.isStateful(binding)) eventAt
+            else lastEvents[binding.stateKey] ?: eventAt
+            // State triggers describe the current environment; a stale event object must not win
+            // over the live SSID/charging/battery value that actually satisfied the conjunction.
+            val source = if (TriggerMatcher.isStateful(binding)) {
+                syntheticStateEvent(binding, at)
+            } else {
+                lastEventObjects[binding.stateKey]
+                    ?: if (binding.stateKey == receiver.stateKey) event
+                    else syntheticStateEvent(binding, at)
+            } ?: continue
+            val part = variablesFor(binding, source, at, offset)
+            values.putAll(part.values)
+            readOnly += part.readOnlyNames
+        }
+        return TriggerVariables(values, readOnly)
+    }
+
+    /** Stateful triggers have no event in the ALL window; expose their current outputs anyway. */
+    private fun syntheticStateEvent(binding: TriggerBinding, at: Long): TriggerEvent? =
+        when (binding.component.typeId) {
+            TriggerTypes.WIFI -> TriggerEvent(
+                TriggerKinds.WIFI,
+                TriggerSource.WIFI,
+                at,
+                buildMap {
+                    environment.wifiSsid()?.let { put("ssid", it) }
+                    put("state", if (environment.networkType() == NetworkType.WIFI) "connected" else "disconnected")
+                },
+            )
+            TriggerTypes.BATTERY_LEVEL, TriggerTypes.BATTERY_LOW_LEGACY -> environment.batteryPercent()?.let {
+                TriggerEvent(
+                    TriggerKinds.BATTERY,
+                    TriggerSource.BATTERY,
+                    at,
+                    mapOf("battery" to it.toString()),
+                )
+            }
+            TriggerTypes.POWER_CONNECTED, TriggerTypes.CHARGING_LEGACY -> TriggerEvent(
+                if (binding.component.typeId == TriggerTypes.CHARGING_LEGACY &&
+                    binding.component.params["state"]?.stringValue() == "stopped"
+                ) TriggerKinds.POWER_DISCONNECTED else TriggerKinds.POWER_CONNECTED,
+                TriggerSource.POWER,
+                at,
+            )
+            TriggerTypes.POWER_DISCONNECTED -> TriggerEvent(
+                TriggerKinds.POWER_DISCONNECTED,
+                TriggerSource.POWER,
+                at,
+            )
+            else -> null
+        }
 
     private fun variablesFor(
         binding: TriggerBinding,

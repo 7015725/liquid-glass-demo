@@ -887,28 +887,45 @@ class AppState internal constructor(saved: PersistedAppState?) {
 
     fun allCommands(): List<Cmd> = autoCmds + oneTaps
 
-    fun renameVariable(ownerId: Long?, oldName: String, newName: String, scope: com.flowglass.engine.VariableScope) {
-        if (oldName == newName) return
-        if (scope != VariableScope.LOCAL && scope != VariableScope.GLOBAL) return
+    fun renameVariable(ownerId: Long?, oldName: String, newName: String, scope: com.flowglass.engine.VariableScope): Boolean {
+        if (oldName == newName) return true
+        if (scope != VariableScope.LOCAL && scope != VariableScope.GLOBAL) return false
         val ownerRuleId = if (scope == VariableScope.LOCAL) {
-            ownerId?.let(::ruleIdFor) ?: return
+            ownerId?.let(::ruleIdFor) ?: return false
         } else null
         // Rewrite only what actually resolves to this definition: a local belongs to one rule, a
         // global is shadowed by a same-named local, and explicit `rule.`/`global.` prefixes must
         // follow the rename even when the bare form does not point at it. action.set_var.name is
         // a semantic write target, not a `{token}` read, so it is handled separately below.
+        // Validate the whole document before touching any command. A partial rewrite can move a
+        // write to the new name while leaving its paired read (or a runtime-local binding) on the
+        // old name, which silently writes the wrong scope. If any reference is ambiguous, cancel
+        // the rename and ask the user to disambiguate instead of committing a half-migration.
         var unresolved = false
-        for (list in arrayOf(autoCmds, oneTaps)) {
-            for (index in list.indices) {
-                val cmd = list[index]
-                val ruleId = ruleIdFor(cmd.id)
-                if (scope == VariableScope.LOCAL && ruleId != ownerRuleId) continue
-                val locals = engineRules.firstOrNull { it.id == ruleId }?.locals.orEmpty()
-                list[index] = renameTokens(cmd, oldName, newName, scope,
-                    locals.any { it.name == oldName }, locals.any { it.name == newName },
-                    onUnresolved = { unresolved = true })
-            }
+        fun renamed(list: List<Cmd>): List<Cmd> = list.map { cmd ->
+            val ruleId = ruleIdFor(cmd.id)
+            if (scope == VariableScope.LOCAL && ruleId != ownerRuleId) return@map cmd
+            val locals = engineRules.firstOrNull { it.id == ruleId }?.locals.orEmpty()
+            renameTokens(cmd, oldName, newName, scope,
+                locals.any { it.name == oldName }, locals.any { it.name == newName },
+                onUnresolved = { unresolved = true })
         }
+        val renamedAuto = renamed(autoCmds)
+        val renamedOneTaps = renamed(oneTaps)
+        if (unresolved) {
+            variableRenameContext?.let { context ->
+                Toast.makeText(
+                    context,
+                    "改名未执行：检测到无法安全判定的脚本或赋值引用，请先手动消歧后重试。",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            return false
+        }
+        autoCmds.clear()
+        autoCmds.addAll(renamedAuto)
+        oneTaps.clear()
+        oneTaps.addAll(renamedOneTaps)
         if (ownerRuleId != null) {
             engineRules = engineRules.map { rule ->
                 if (rule.id != ownerRuleId) rule else rule.copy(
@@ -919,9 +936,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
             engineGlobals = engineGlobals.mapKeys { if (it.key == oldName) newName else it.key }
             engineGlobalMeta = engineGlobalMeta.mapKeys { if (it.key == oldName) newName else it.key }
         }
-        if (unresolved) variableRenameContext?.let { context ->
-            Toast.makeText(context, "已改名；无法确定的变量引用保留原样，请手动核对裸名和脚本。", Toast.LENGTH_LONG).show()
-        }
+        return true
     }
 
     fun deleteVariable(ownerId: Long?, name: String, scope: com.flowglass.engine.VariableScope) {
@@ -1029,7 +1044,10 @@ class AppState internal constructor(saved: PersistedAppState?) {
             }.exceptionOrNull()?.message
             if (parseError != null) return parseError
         }
-        if (name != original.name) renameVariable(original.ownerId, original.name, name, original.scope)
+        if (name != original.name) {
+            val renamed = renameVariable(original.ownerId, original.name, name, original.scope)
+            if (!renamed) return "改名未执行：存在无法安全判定的引用，请先手动消歧后重试"
+        }
         if (typeChanged) setVariableType(original.ownerId, name, type, original.scope)
         if (noteChanged) setVariableNote(original.ownerId, name, note, original.scope)
         if (typeChanged || valueChanged) setVariableValue(original.ownerId, name, valueToWrite, original.scope)
