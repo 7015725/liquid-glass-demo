@@ -109,6 +109,49 @@ class SystemHookReceiverTest {
     }
 
     @Test
+    fun aKeyEventKeepsTheHookOccurrenceTimeInsteadOfTheReceiptTime() {
+        val app = app()
+        // 系统钩子在按键真正发生时打的时间戳；接收器不得用收件时刻覆盖它。
+        SystemHookReceiver().onReceive(
+            app,
+            Intent(SystemHookProtocol.ACTION_EVENT)
+                .putExtra(SystemHookProtocol.EXTRA_EVENT, SystemHookProtocol.EVENT_KEY_DOWN)
+                .putExtra(SystemHookProtocol.EXTRA_KEY_CODE, 24)
+                .putExtra(SystemHookProtocol.EXTRA_TIME, 1_234_567L),
+        )
+
+        val started = Shadows.shadowOf(app).nextStartedService
+        assertNotNull(started)
+        assertEquals(
+            "按键事件的发生时刻必须原样传给服务",
+            1_234_567L,
+            started.getLongExtra(SystemHookProtocol.EXTRA_TIME, 0L),
+        )
+    }
+
+    @Test
+    fun aQueuedKeyEventKeepsTheHookOccurrenceTime() {
+        val app = app()
+        PendingSystemEvents.clear(app)
+        val at = System.currentTimeMillis() - 1_000
+        SystemHookReceiver().startOrQueue(
+            app,
+            TriggerService.ACTION_SYSTEM_EVENT,
+            at,
+            start = { false },
+        ) {
+            putExtra(SystemHookProtocol.EXTRA_EVENT, SystemHookProtocol.EVENT_KEY_DOWN)
+            putExtra(SystemHookProtocol.EXTRA_KEY_CODE, 24)
+            putExtra(SystemHookProtocol.EXTRA_TIME, at)
+        }
+
+        val queued = PendingSystemEvents.drainEvents(app).events.single()
+        assertEquals(at, queued.occurredAtEpochMs)
+        assertEquals("queued occurrence time must drive replay", at,
+            queued.intent.getLongExtra(SystemHookProtocol.EXTRA_TIME, 0L))
+    }
+
+    @Test
     fun malformedKeyEventsAreDropped() {
         val app = app()
         val receiver = SystemHookReceiver()

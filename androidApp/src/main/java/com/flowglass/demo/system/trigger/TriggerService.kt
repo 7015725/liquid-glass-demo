@@ -145,8 +145,26 @@ class TriggerService : Service() {
     }
 
     private fun drainPendingEvents() {
-        for (queued in PendingSystemEvents.drain(this)) {
-            val event = queued.toTriggerEvent() ?: continue
+        val drained = PendingSystemEvents.drainEvents(this)
+        if (drained.expired > 0) {
+            // Expiry is an explicit, visible policy: an old occurrence is not replayed as if it
+            // happened now, and the drop is counted instead of silently disappearing.
+            TriggerStatus.droppedEvents += drained.expired
+            triggerServiceTrace(
+                TraceStatus.DROPPED,
+                "补投事件已过期 ${drained.expired} 条",
+                detail = "超过 ${PendingSystemEvents.MAX_REPLAY_AGE_MS / 60_000} 分钟",
+            )
+        }
+        if (drained.invalid > 0) {
+            TriggerStatus.droppedEvents += drained.invalid
+            triggerServiceTrace(TraceStatus.DROPPED, "补投事件无法解析 ${drained.invalid} 条")
+        }
+        for (queued in drained.events) {
+            val event = queued.intent.toTriggerEvent(
+                occurredAtEpochMs = queued.occurredAtEpochMs,
+                enqueuedAtEpochMs = queued.enqueuedAtEpochMs,
+            )?.copy(clockEpoch = queued.clockEpoch) ?: continue
             deliver(event)
         }
     }
@@ -392,7 +410,10 @@ internal fun Intent.putAlarmEvent(
     putExtra("time", time)
 }
 
-private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
+private fun Intent.toTriggerEvent(
+    occurredAtEpochMs: Long = 0L,
+    enqueuedAtEpochMs: Long = 0L,
+): TriggerEvent? = when (action) {
     TriggerService.ACTION_BOOT -> TriggerEvent(
         TriggerKinds.BOOT_COMPLETED, TriggerSource.BOOT, System.currentTimeMillis(),
     )
@@ -404,16 +425,19 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
         TriggerEvent(
             kind = TriggerKinds.APP,
             source = TriggerSource.APP,
-            atEpochMs = System.currentTimeMillis(),
+            atEpochMs = occurredAtEpochMs.takeIf { it > 0L }
+                ?: getLongExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis()),
             data = mapOf(
                 "app" to identity,
                 "app.user" to userId.toString(),
             ),
+            enqueuedAtEpochMs = enqueuedAtEpochMs,
         )
     }
     TriggerService.ACTION_SYSTEM_EVENT -> {
         val event = getStringExtra(SystemHookProtocol.EXTRA_EVENT) ?: return null
-        val eventTime = getLongExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
+        val eventTime = occurredAtEpochMs.takeIf { it > 0L }
+            ?: getLongExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
         if (event == SystemHookProtocol.EVENT_KEYGUARD_LOCKED ||
             event == SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED
         ) {
@@ -421,6 +445,7 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
                 kind = TriggerKinds.KEYGUARD,
                 source = TriggerSource.SYSTEM,
                 atEpochMs = eventTime,
+                enqueuedAtEpochMs = enqueuedAtEpochMs,
                 data = mapOf("event" to event),
             )
         }
@@ -437,6 +462,7 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
                     kind = TriggerKinds.KEY_COMBINE,
                     source = TriggerSource.SYSTEM,
                     atEpochMs = eventTime,
+                    enqueuedAtEpochMs = enqueuedAtEpochMs,
                     data = mapOf(
                         "key.code" to code.toString(),
                         "key.name" to KeyCodeNames.label(code),
@@ -456,9 +482,15 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
                 data["key.gesture"] = gesture
                 data["key.press"] = getIntExtra(SystemHookProtocol.EXTRA_KEY_PRESS, 1)
                     .coerceIn(1, 3).toString()
-                return TriggerEvent(TriggerKinds.KEY_GESTURE, TriggerSource.SYSTEM, eventTime, data)
+                return TriggerEvent(
+                    TriggerKinds.KEY_GESTURE, TriggerSource.SYSTEM, eventTime, data,
+                    enqueuedAtEpochMs = enqueuedAtEpochMs,
+                )
             }
-            return TriggerEvent(TriggerKinds.KEY_DOWN, TriggerSource.SYSTEM, eventTime, data)
+            return TriggerEvent(
+                TriggerKinds.KEY_DOWN, TriggerSource.SYSTEM, eventTime, data,
+                enqueuedAtEpochMs = enqueuedAtEpochMs,
+            )
         }
         val packageName = getStringExtra(SystemHookProtocol.EXTRA_PACKAGE) ?: return null
         val userId = getIntExtra(SystemHookProtocol.EXTRA_USER, -1)
@@ -480,6 +512,7 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
             kind = kind,
             source = TriggerSource.SYSTEM,
             atEpochMs = eventTime,
+            enqueuedAtEpochMs = enqueuedAtEpochMs,
             data = mapOf(
                 "app" to identity,
                 "app.user" to userId.toString(),

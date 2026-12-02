@@ -504,6 +504,11 @@ internal class AppForegroundWatcher(
         polling = null
     }
 
+    /** True only when a currently authorized delivery mechanism is actually attached. */
+    fun isListening(): Boolean =
+        (polling?.isActive == true && Perms.hasUsageAccess(context)) ||
+            (Perms.isA11yEnabled(context) && FlowAccessibilityService.hasForegroundListener(listener))
+
     private fun startPolling() {
         val usage = context.getSystemService(UsageStatsManager::class.java) ?: return
         polling = scope.launch {

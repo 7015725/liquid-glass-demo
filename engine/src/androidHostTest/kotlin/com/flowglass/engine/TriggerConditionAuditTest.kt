@@ -230,8 +230,10 @@ class TriggerConditionAuditTest {
         assertEquals(0, outcome.debounced)
     }
 
+    // FG-EV-04: 防抖按事件发生时刻，而不是补投/处理时刻。
+
     @Test
-    fun debounceFollowsTheInjectedUptimeClock() {
+    fun debounceFollowsEventOccurrenceTimeNotDispatchTime() {
         val wall = MutableClock(2_000_000)
         val uptime = MutableClock(10_000)
         val executor = RecordingExecutor()
@@ -242,14 +244,23 @@ class TriggerConditionAuditTest {
             skipRecorder = TriggerSkipRecorder { _, _, _, _ -> },
             uptime = uptime,
         )
-        val r = rule("uptime", listOf(component(TriggerTypes.SCREEN_ON)))
+        val r = rule("event-time", listOf(component(TriggerTypes.SCREEN_ON)))
 
         assertEquals(1, d.dispatch(screenOn(wall.now), listOf(r)).executions.size)
-        wall.now -= 3_600_000
-        uptime.now += 1_000
-        assertEquals(0, d.dispatch(screenOn(wall.now), listOf(r)).executions.size, "单调时钟只走了 1 秒，仍应防抖")
-        uptime.now += 1_100
-        assertEquals(1, d.dispatch(screenOn(wall.now), listOf(r)).executions.size, "单调时钟超过 2 秒后应恢复触发")
+        // 处理晚了 10 秒，但第二条事件实际只比第一条晚 1 秒，仍应防抖。
+        wall.now += 10_000
+        uptime.now += 10_000
+        assertEquals(
+            0,
+            d.dispatch(screenOn(2_001_000), listOf(r)).executions.size,
+            "发生时刻只差 1 秒时必须防抖，即使处理延迟了 10 秒",
+        )
+        // 实际晚了 3 秒，应立即执行。
+        assertEquals(
+            1,
+            d.dispatch(screenOn(2_003_000), listOf(r)).executions.size,
+            "发生时刻超过 2 秒后应恢复触发",
+        )
     }
 
     // FG-ENG-11: 替换/重排触发器或改变过滤条件后，旧窗口与状态基线必须失效。

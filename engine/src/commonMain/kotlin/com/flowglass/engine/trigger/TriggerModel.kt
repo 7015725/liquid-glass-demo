@@ -219,6 +219,16 @@ data class TriggerEvent(
     val traceId: String = "",
     /** Actual local port of the accepted HTTP connection; absent on legacy or non-HTTP events. */
     val httpLocalPort: Int? = null,
+    /**
+     * Wall-clock time when the event was persisted for later replay; 0 for events delivered
+     * live. Diagnostics only: debounce and ALL windows compare [atEpochMs] (occurrence time).
+     */
+    val enqueuedAtEpochMs: Long = 0,
+    /**
+     * Wall-clock generation captured when the event was persisted for replay; -1 for live/direct
+     * events. A replay from an older generation is dropped instead of joining a newer window.
+     */
+    val clockEpoch: Long = -1L,
 )
 
 object TriggerKinds {

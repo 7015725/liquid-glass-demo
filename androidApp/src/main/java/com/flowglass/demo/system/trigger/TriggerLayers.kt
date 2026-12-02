@@ -4,6 +4,8 @@ import android.content.Context
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.xposed.ModuleStatus
+import com.flowglass.engine.ComponentKind
+import com.flowglass.engine.ComponentMeta
 import com.flowglass.engine.ExecutionLayer
 import com.flowglass.engine.trigger.TriggerTypes
 
@@ -39,10 +41,58 @@ internal object TriggerLayers {
         ExecutionLayer.ROOT -> typeId == TriggerTypes.APP_FOREGROUND
     }
 
+    /** True while the LSPosed hook can serve its event families: loaded, enabled, fresh heartbeat. */
+    fun hookReady(context: Context): Boolean =
+        SystemHookSettings.isAlive(context) && ModuleStatus.isActive()
+
     /** The system hook wins when the user enabled it and the module is active. */
     fun appForegroundLayer(context: Context): ExecutionLayer = when {
-        SystemHookSettings.isAlive(context) && ModuleStatus.isActive() -> ExecutionLayer.XPOSED
+        hookReady(context) -> ExecutionLayer.XPOSED
         Root.findSu() != null -> ExecutionLayer.ROOT
         else -> ExecutionLayer.NORMAL
+    }
+
+    /**
+     * The implementation that will actually serve this trigger now, using the same preference
+     * as the source installer: the ready system hook, Root for the foreground trigger, then the
+     * normal watcher. Null means no declared implementation is currently available.
+     */
+    fun selectedLayer(meta: ComponentMeta, context: Context): ExecutionLayer? {
+        if (meta.kind != ComponentKind.TRIGGER) return null
+        if (meta.typeId == TriggerTypes.APP_FOREGROUND) return appForegroundLayer(context)
+        val layers = meta.supports.map { it.layer }.toSet()
+        return when {
+            ExecutionLayer.XPOSED in layers && hookReady(context) -> ExecutionLayer.XPOSED
+            ExecutionLayer.ROOT in layers && Root.findSu() != null -> ExecutionLayer.ROOT
+            ExecutionLayer.NORMAL in layers -> ExecutionLayer.NORMAL
+            else -> null
+        }
+    }
+
+    /**
+     * Permission keys the selected implementation really needs. [ComponentMeta.permissions] is
+     * the declared union across layers; the normal fallback's accessibility/usage permission
+     * must not block a foreground rule that a ready system hook already serves. Permissions
+     * declared outside every layer stay unconditional.
+     */
+    fun requiredPermissions(meta: ComponentMeta, context: Context): List<String> {
+        if (meta.kind != ComponentKind.TRIGGER) return meta.permissions
+        val layer = selectedLayer(meta, context) ?: return meta.permissions
+        return requiredPermissionsFor(meta, layer)
+    }
+
+    /**
+     * Permission keys for an explicitly chosen layer. Only the ready system hook may drop the
+     * normal foreground fallback's permission: Root serves clones, but the main app's foreground
+     * events still come from the normal watcher, so ROOT keeps [ExecutionLayer.NORMAL]'s keys.
+     */
+    internal fun requiredPermissionsFor(meta: ComponentMeta, layer: ExecutionLayer): List<String> {
+        if (meta.kind != ComponentKind.TRIGGER) return meta.permissions
+        val support = meta.supports.firstOrNull { it.layer == layer } ?: return meta.permissions
+        val normal = meta.supports.firstOrNull { it.layer == ExecutionLayer.NORMAL }?.permissions.orEmpty()
+        val layerBound = meta.supports.flatMap { it.permissions }.toSet()
+        val unmapped = meta.permissions.filterNot { it in layerBound }
+        val fallback = if (layer == ExecutionLayer.XPOSED) emptyList() else normal
+        return (support.permissions + fallback + unmapped).distinct()
     }
 }

@@ -16,6 +16,7 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.system.Perms
 import com.flowglass.demo.system.exec.ConditionFileAccess
 import com.flowglass.demo.system.exec.ExecutionRuntime
 import com.flowglass.demo.system.log.LogSettings
@@ -96,6 +97,8 @@ internal class AndroidTriggerEnvironment(
     override fun fileExists(path: String): Boolean? = ConditionFileAccess.exists(path)
 
     override fun persistedVariables(ruleId: String): Map<String, Any?> = persisted(ruleId)
+
+    override fun clockEpoch(): Long = com.flowglass.demo.system.ClockEpoch.observe(context)
 
     override fun isDndOn(): Boolean? {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return null
@@ -220,8 +223,8 @@ internal class TriggerHost(
         },
         trace = AppRuntime.of(context).logStore,
         includeRawEvents = { LogSettings(context).includeRawEvents },
-        // Debounce/window history must survive manual or automatic wall-clock corrections; the
-        // alarm and user-visible timestamps above still use the wall clock.
+        // Debounce and ALL windows use event occurrence time (atEpochMs); this monotonic clock
+        // only throttles skip logs, so a wall-clock correction cannot hide a repeated skip.
         uptime = Clock { android.os.SystemClock.elapsedRealtime() },
     )
     private val sourceRegistry = TriggerSourceRegistry({ installSource(it) }, ::uninstallSource)
@@ -389,6 +392,7 @@ internal class TriggerHost(
     private fun handle(event: TriggerEvent) {
         alarmRecovery.forget(event.alarmTargetKey())
         val outcome = dispatcher.dispatch(event, lastRules)
+        if (outcome.dropped > 0) TriggerStatus.droppedEvents += outcome.dropped
         if (event.kind == TriggerKinds.TIME) {
             // A one-shot alarm must arm its next occurrence after this run. Only re-arm the
             // binding that fired: re-syncing every alarm at the same minute could cancel a
@@ -410,9 +414,14 @@ internal class TriggerHost(
     /** Cold-start replay; shares the producer mailbox and is bounded like any other ingress. */
     fun prime(events: Collection<TriggerEvent>) {
         val evicted = mutableListOf<TriggerEvent>()
+        // Replay in occurrence order even if the caller collected events from several processes
+        // or storage pages. Events without an occurrence time keep their relative order last.
+        val ordered = events.sortedWith(
+            compareBy<TriggerEvent>({ it.atEpochMs <= 0L }, { it.atEpochMs }, { it.enqueuedAtEpochMs }),
+        )
         synchronized(mailboxLock) {
             if (started) return
-            for (event in events) offerLocked(event, MAX_COLD_EVENTS)?.let(evicted::add)
+            for (event in ordered) offerLocked(event, MAX_COLD_EVENTS)?.let(evicted::add)
         }
         recordDrops(evicted)
     }
@@ -593,6 +602,11 @@ internal class TriggerHost(
                 SystemHookSubscriptions.requiredKeys(lastRules),
             )
             reconcileAppForegroundSource()
+            // Readiness changes the permission gate, not just the source implementation: rules
+            // rejected while the hook was unavailable must be re-admitted (and vice versa).
+            val input = state.triggerInput()
+            lastRules = eligibleRules(input.rules)
+            reconcile(input)
             rememberAppliedHookReadiness()
         }
     }
@@ -610,7 +624,12 @@ internal class TriggerHost(
     private fun reconcileAppForegroundSource() {
         if (TriggerSource.APP !in sourceRegistry.registered) return
         val layer = TriggerLayers.appForegroundLayer(context)
-        if (appForegroundLayer == layer) return
+        val permissionReady = layer != ExecutionLayer.XPOSED &&
+            (Perms.isA11yEnabled(context) || Perms.hasUsageAccess(context))
+        // Layer equality alone is not enough: a watcher installed while its permission was missing
+        // is registered but silent. Re-check the real attachment whenever the permission exists.
+        val silent = permissionReady && !appWatcher.isListening()
+        if (appForegroundLayer == layer && !silent) return
         uninstallSource(TriggerSource.APP)
         installSource(TriggerSource.APP, layer)
     }
@@ -629,8 +648,21 @@ internal class TriggerHost(
         if (!input.running || eligible.isEmpty()) {
             SystemHookSettings.clearSubscriptions(context)
             dispatcher.prune(emptyList())
-            stop(cancelAlarms = true)
-            onShouldStop()
+            if (!input.running || input.rules.none { it.enabled }) {
+                stop(cancelAlarms = true)
+                onShouldStop()
+            } else {
+                // Rules are enabled but currently blocked (missing fallback permission, or a
+                // layer that is not ready yet). Keep the host alive so a later readiness or
+                // permission change can re-admit them; stopping here makes the readiness
+                // broadcast unreachable and the rules silently dead.
+                TriggerStatus.serviceActive = true
+                TriggerStatus.listeningRules = 0
+                TriggerStatus.registeredSources = 0
+                TriggerStatus.listeningRuleIds = emptySet()
+                TriggerStatus.locationRulesActive = false
+                onStatus(0, 0)
+            }
             return
         }
         SystemHookSettings.broadcastConfig(
