@@ -72,35 +72,57 @@ internal object SystemHookSubscriptions {
      * The key allowlist for the system hook. Only keys an enabled rule actually listens to are
      * requested; the hook drops every other key without starting a timer.
      */
-    fun requiredKeys(rules: List<TriggerRule>): String {
+    fun requiredKeys(rules: List<TriggerRule>, priorityRuleIds: Set<String> = emptySet()): String {
+        val plan = keyPlan(rules, priorityRuleIds)
+        return KeySubscriptionSpec.encode(plan.specs, plan.priorityCodes)
+    }
+
+    /** Codes actually admitted by the 16-slot key budget; rules using others must not listen. */
+    fun admittedKeyCodes(rules: List<TriggerRule>, priorityRuleIds: Set<String> = emptySet()): Set<Int> {
+        val plan = keyPlan(rules, priorityRuleIds)
+        return KeySubscriptionSpec.admittedCodes(plan.specs, plan.priorityCodes)
+    }
+
+    /** All key codes a rule listens to, used to keep unadmitted rules out of the listening set. */
+    fun keyCodes(rule: TriggerRule): Set<Int> = keyPlan(listOf(rule), emptySet()).specs.keys
+
+    private data class KeyPlan(val specs: Map<Int, Int>, val priorityCodes: Set<Int>)
+
+    private fun keyPlan(rules: List<TriggerRule>, priorityRuleIds: Set<String>): KeyPlan {
         val specs = sortedMapOf<Int, Int>()
-        fun add(raw: JsonElement?, bit: Int) {
+        val priorityCodes = mutableSetOf<Int>()
+        fun add(raw: JsonElement?, bit: Int, priority: Boolean) {
             val code = (raw as? JsonPrimitive)?.content?.toIntOrNull()
                 ?.takeIf { it in 1..KeySubscriptionSpec.MAX_CODE } ?: return
             specs[code] = (specs[code] ?: 0) or bit
+            if (priority) priorityCodes += code
         }
         rules.asSequence()
             .filter { it.enabled }
-            .flatMap { it.triggers.asSequence() }
-            .forEach { trigger ->
-                when (trigger.typeId) {
-                    TriggerTypes.KEY_EVENT ->
-                        add(
-                            trigger.params["keyCode"],
-                            KeySubscriptionSpec.PLAIN or interceptBit(trigger.params),
-                        )
-                    TriggerTypes.KEY_ADVANCED ->
-                        add(
-                            trigger.params["keyCode"],
-                            gestureBit(trigger.params["gesture"]) or interceptBit(trigger.params),
-                        )
-                    TriggerTypes.KEY_COMBINE -> {
-                        add(trigger.params["keyCode1"], KeySubscriptionSpec.COMBINE)
-                        add(trigger.params["keyCode2"], KeySubscriptionSpec.COMBINE)
+            .forEach { rule ->
+                val priority = rule.id in priorityRuleIds
+                rule.triggers.forEach { trigger ->
+                    when (trigger.typeId) {
+                        TriggerTypes.KEY_EVENT ->
+                            add(
+                                trigger.params["keyCode"],
+                                KeySubscriptionSpec.PLAIN or interceptBit(trigger.params),
+                                priority,
+                            )
+                        TriggerTypes.KEY_ADVANCED ->
+                            add(
+                                trigger.params["keyCode"],
+                                gestureBit(trigger.params["gesture"]) or interceptBit(trigger.params),
+                                priority,
+                            )
+                        TriggerTypes.KEY_COMBINE -> {
+                            add(trigger.params["keyCode1"], KeySubscriptionSpec.COMBINE, priority)
+                            add(trigger.params["keyCode2"], KeySubscriptionSpec.COMBINE, priority)
+                        }
                     }
                 }
             }
-        return KeySubscriptionSpec.encode(specs)
+        return KeyPlan(specs, priorityCodes)
     }
 
     /** The rule asked to swallow this key; the hook only honours it for the PWM entry. */

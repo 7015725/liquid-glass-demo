@@ -30,11 +30,20 @@ internal object KeySubscriptionSpec {
     const val MAX_CODE = 1023
     private const val MASK = 0x7F
 
-    fun encode(specs: Map<Int, Int>): String = specs.entries
+    fun encode(specs: Map<Int, Int>, priorityCodes: Set<Int> = emptySet()): String =
+        admittedEntries(specs, priorityCodes)
+            .joinToString(",") { (code, mask) -> "$code:${mask and MASK}" }
+
+    fun admittedCodes(specs: Map<Int, Int>, priorityCodes: Set<Int> = emptySet()): Set<Int> =
+        admittedEntries(specs, priorityCodes).mapTo(LinkedHashSet()) { it.key }
+
+    private fun admittedEntries(
+        specs: Map<Int, Int>,
+        priorityCodes: Set<Int>,
+    ): List<Map.Entry<Int, Int>> = specs.entries
         .filter { it.key in 1..MAX_CODE && it.value and MASK != 0 }
-        .sortedBy { it.key }
+        .sortedWith(compareBy({ it.key !in priorityCodes }, { it.key }))
         .take(MAX_KEYS)
-        .joinToString(",") { (code, mask) -> "$code:${mask and MASK}" }
 
     fun decode(raw: String?): Map<Int, Int> {
         if (raw.isNullOrBlank()) return emptyMap()

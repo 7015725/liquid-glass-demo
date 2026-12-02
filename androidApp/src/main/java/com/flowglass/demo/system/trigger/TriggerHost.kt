@@ -595,11 +595,12 @@ internal class TriggerHost(
                 if (!started || generation.get() != session) return@postControl
                 if (lastReconciledHookReady == hookReadyForForeground()) return@postControl
             }
+            val observable = observableRules(state.triggerInput().rules)
             SystemHookSettings.broadcastConfig(
                 context,
-                SystemHookSubscriptions.requiredFamilies(lastRules),
-                SystemHookSubscriptions.watchedPackages(lastRules),
-                SystemHookSubscriptions.requiredKeys(lastRules),
+                SystemHookSubscriptions.requiredFamilies(observable),
+                SystemHookSubscriptions.watchedPackages(observable),
+                SystemHookSubscriptions.requiredKeys(observable, systemOwnedRuleIds()),
             )
             reconcileAppForegroundSource()
             // Readiness changes the permission gate, not just the source implementation: rules
@@ -635,7 +636,19 @@ internal class TriggerHost(
     }
 
     private fun reconcile(input: TriggerInput) {
-        val eligible = eligibleRules(input.rules)
+        val systemOwned = if (SystemHookSettings.isLoaded(context)) systemOwnedRuleIds() else emptySet()
+        // FG-EV-01: the system runtime may own a rule, but the app still has to observe it. If a
+        // system-only key rule is filtered out here, its key is never subscribed and the rule is
+        // silently dead. Only execution/sources/alarms use the app-owned subset below.
+        val observable = observableRules(input.rules)
+        val eligible = observable.filter { it.id !in systemOwned }
+        // A key rule whose key did not fit the 16-slot allowlist cannot receive an event. Keep it
+        // out of the listening set instead of showing 「监听中」 while the hook drops every key.
+        val admittedKeys = SystemHookSubscriptions.admittedKeyCodes(observable, systemOwned)
+        val runnable = eligible.filter { rule ->
+            SystemHookSubscriptions.keyCodes(rule).all { it in admittedKeys }
+        }
+        lastRules = runnable
         val blockedSources = input.rules.asSequence()
             .filter { it.enabled && !it.permissionsGranted(context) }
             .flatMap { it.triggers.asSequence() }
@@ -645,7 +658,7 @@ internal class TriggerHost(
             traceSource(source, TraceStatus.SKIPPED, "触发器源缺少权限，相关规则未监听")
         }
         lastBlockedSources = blockedSources
-        if (!input.running || eligible.isEmpty()) {
+        if (!input.running || observable.isEmpty()) {
             SystemHookSettings.clearSubscriptions(context)
             dispatcher.prune(emptyList())
             if (!input.running || input.rules.none { it.enabled }) {
@@ -667,33 +680,33 @@ internal class TriggerHost(
         }
         SystemHookSettings.broadcastConfig(
             context,
-            SystemHookSubscriptions.requiredFamilies(eligible),
-            SystemHookSubscriptions.watchedPackages(eligible),
-            SystemHookSubscriptions.requiredKeys(eligible),
+            SystemHookSubscriptions.requiredFamilies(observable),
+            SystemHookSubscriptions.watchedPackages(observable),
+            SystemHookSubscriptions.requiredKeys(observable, systemOwned),
         )
-        dispatcher.prune(eligible)
-        val listening = eligible.filter { rule ->
+        dispatcher.prune(runnable)
+        val listening = runnable.filter { rule ->
             rule.triggers.any { TriggerTypes.sourceOf(it.typeId) != null }
         }
-        val required = TriggerPlan.requiredSources(eligible)
+        val required = TriggerPlan.requiredSources(runnable)
         val appAlreadyRegistered = TriggerSource.APP in sourceRegistry.registered
         sourceRegistry.update(required)
         if (appAlreadyRegistered) reconcileAppForegroundSource()
         rememberAppliedHookReadiness()
         if (TriggerSource.BROADCAST in sourceRegistry.registered) {
-            systemBroadcastSource.sync(eligible)
+            systemBroadcastSource.sync(runnable)
         }
         if (TriggerSource.HTTP in sourceRegistry.registered) {
             httpTriggerServer.sync()
         }
         val exact = canScheduleExactAlarms(context)
         TriggerStatus.exactAlarmAllowed = exact
-        syncAlarms(eligible, exact)
+        syncAlarms(runnable, exact)
         TriggerStatus.serviceActive = true
         TriggerStatus.listeningRules = listening.size
         TriggerStatus.registeredSources = sourceRegistry.registered.size
         TriggerStatus.listeningRuleIds = listening.map { it.cmdId }.toSet()
-        TriggerStatus.locationRulesActive = eligible.any { rule ->
+        TriggerStatus.locationRulesActive = runnable.any { rule ->
             rule.triggers.any {
                 it.typeId == TriggerTypes.LOCATION_ENTER || it.typeId == TriggerTypes.LOCATION_EXIT
             }
@@ -701,11 +714,13 @@ internal class TriggerHost(
         onStatus(listening.size, sourceRegistry.registered.size)
     }
 
+    /** Enabled and permitted rules, regardless of which side executes them. */
+    private fun observableRules(rules: List<TriggerRule>): List<TriggerRule> =
+        rules.filter { it.enabled && it.permissionsGranted(context) }
+
     private fun eligibleRules(rules: List<TriggerRule>): List<TriggerRule> {
         val systemOwned = if (SystemHookSettings.isLoaded(context)) systemOwnedRuleIds() else emptySet()
-        return rules.filter {
-            it.enabled && it.permissionsGranted(context) && it.id !in systemOwned
-        }
+        return observableRules(rules).filter { it.id !in systemOwned }
     }
 
     /**
