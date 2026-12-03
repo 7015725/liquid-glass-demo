@@ -21,6 +21,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SystemRulePublishNotifyTest {
+    @org.junit.Before
+    fun resetPublisherCache() {
+        SystemRulePublisher.resetCacheForTest()
+    }
+
 
     private fun state(): AppState = AppState().apply {
         autoCmds.add(
@@ -52,6 +57,28 @@ class SystemRulePublishNotifyTest {
         state.setExecutionSide(21L, "app")
         SystemRulePublisher.publish(app, state)
         assertEquals(baseline + 2, notices(app))
+    }
+
+    private class FailingSink : SystemRulePublisher.Sink {
+        override fun get(key: String): String? = null
+        override fun putAll(values: Map<String, String>): Boolean = false
+    }
+
+    @Test
+    fun aFailedCommitRetiresInsteadOfLeavingTheOldSnapshotAlive() {
+        val app = RuntimeEnvironment.getApplication() as android.app.Application
+        val updates = Shadows.shadowOf(app).broadcastIntents
+            .count { it.action == SystemHookProtocol.ACTION_RULES_UPDATED }
+        val retires = Shadows.shadowOf(app).broadcastIntents
+            .count { it.action == SystemHookProtocol.ACTION_RETIRE }
+
+        val published = SystemRulePublisher.publish(app, state(), FailingSink())
+
+        assertEquals(false, published)
+        assertEquals(updates, Shadows.shadowOf(app).broadcastIntents
+            .count { it.action == SystemHookProtocol.ACTION_RULES_UPDATED })
+        assertEquals(retires + 1, Shadows.shadowOf(app).broadcastIntents
+            .count { it.action == SystemHookProtocol.ACTION_RETIRE })
     }
 
     @Test

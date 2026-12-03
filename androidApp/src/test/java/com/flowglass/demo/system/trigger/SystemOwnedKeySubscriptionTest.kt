@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.os.Looper
 import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.system.SystemRulePublisher
+import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
 import com.flowglass.demo.ui.AppState
 import com.flowglass.demo.ui.Cmd
 import com.flowglass.demo.ui.CommandItem
@@ -41,6 +43,9 @@ class SystemOwnedKeySubscriptionTest {
     @Before
     fun reset() {
         app.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences(SystemRuleSnapshotCodec.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        SystemRulePublisher.resetCacheForTest()
         TriggerStatus.reset()
         SystemHookSettings.setEnabled(app, true)
         SystemHookSettings.markLoaded(app, hookCount = 3)

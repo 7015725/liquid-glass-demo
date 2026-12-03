@@ -14,6 +14,9 @@ data class Highlight(
     val style: HighlightStyle = HighlightStyle.Default
 ) {
 
+    /** False when recording/compositing this effect cannot change any pixel. */
+    val hasVisibleEffect: Boolean get() = alpha > 0f && width.value > 0f
+
     companion object {
 
         @Stable

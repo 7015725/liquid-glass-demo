@@ -296,7 +296,7 @@ fun LiquidToggle(
                     },
                     highlight = {
                         val progress = dampedDragAnimation.pressProgress
-                        Highlight.Ambient.copy(
+                        if (progress <= 0f) null else Highlight.Ambient.copy(
                             width = Highlight.Ambient.width / 1.5f,
                             blurRadius = Highlight.Ambient.blurRadius / 1.5f,
                             alpha = progress
@@ -310,7 +310,7 @@ fun LiquidToggle(
                     },
                     innerShadow = {
                         val progress = dampedDragAnimation.pressProgress
-                        InnerShadow(
+                        if (progress <= 0f) null else InnerShadow(
                             radius = 4f.dp * progress,
                             alpha = progress
                         )

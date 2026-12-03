@@ -23,6 +23,13 @@ object SystemHookProtocol {
     const val EXTRA_RUNTIME_RESULT = "runtime_result"
     /** Tells the hook that the rule snapshot changed and must be re-read. */
     const val ACTION_RULES_UPDATED = "com.flowglass.demo.SYSTEM_RULES_UPDATED"
+    /**
+     * Fail-closed retirement channel. If the app cannot commit a new snapshot, it names the
+     * system rules that must stop executing until a later publish succeeds. This is a separate
+     * broadcast so a full/read-only prefs store cannot leave revoked actions alive.
+     */
+    const val ACTION_RETIRE = "com.flowglass.demo.SYSTEM_RULES_RETIRE"
+    const val EXTRA_RULE_IDS = "rule_ids"
     /** Result of a rule the system side executed or refused; payload is one JSON extra. */
     const val ACTION_RESULT = "com.flowglass.demo.SYSTEM_RESULT"
     const val EXTRA_RESULT_JSON = "result_json"

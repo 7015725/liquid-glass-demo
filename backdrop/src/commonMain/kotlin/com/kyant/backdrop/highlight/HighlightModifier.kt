@@ -86,7 +86,7 @@ internal class HighlightNode(
 
     override fun ContentDrawScope.draw() {
         val highlight = highlight()
-        if (highlight == null || highlight.width.value <= 0f) {
+        if (highlight == null || !highlight.hasVisibleEffect) {
             return drawContent()
         }
 
@@ -156,7 +156,10 @@ internal class HighlightNode(
             val shader =
                 with(highlight.style) {
                     createShader(
-                        shape = shapeProvider.shape,
+                        // The provider's `shape` is a caching wrapper, not the caller's
+                        // RoundedRectangularShape; pass the real shape so its corner radii can
+                        // be read instead of falling back to a capsule.
+                        shape = shapeProvider.innerShape,
                         runtimeShaderCache = runtimeShaderCache
                     )
                 }

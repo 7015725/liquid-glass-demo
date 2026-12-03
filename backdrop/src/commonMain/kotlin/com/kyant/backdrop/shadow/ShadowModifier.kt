@@ -72,6 +72,8 @@ internal class ShadowNode(
 
     override fun ContentDrawScope.draw() {
         val shadow = shadow() ?: return drawContent()
+        // A fully transparent layer has no compositing result; skip paint setup and recording.
+        if (!shadow.hasVisibleEffect) return drawContent()
 
         val shadowLayer = shadowLayer
         if (shadowLayer != null) {

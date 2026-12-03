@@ -73,7 +73,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 
 /** Editor UI; native execution lifetime is owned by ExecutionRuntime. */
 @Composable
-fun CommandEditorHost(state: AppState, onAuthorization: (Int) -> Unit = { page ->
+fun CommandEditorHost(state: AppState, backdrop: com.kyant.backdrop.backdrops.LayerBackdrop = rememberLayerBackdrop(), onAuthorization: (Int) -> Unit = { page ->
     state.closeEditor()
     state.settingsPage = page
 }) {
@@ -85,12 +85,12 @@ fun CommandEditorHost(state: AppState, onAuthorization: (Int) -> Unit = { page -
     AnimatedVisibility(cmd != null,
         enter = fadeIn(effect()) + scaleIn(spatial(), initialScale = 0.96f),
         exit = fadeOut(effect()) + scaleOut(spatial(), targetScale = 0.96f)) {
-        if (shown != null) key(shown.id) { CommandEditor(state, shown, scope, onAuthorization) }
+        if (shown != null) key(shown.id) { CommandEditor(state, shown, scope, onAuthorization, backdrop) }
     }
 }
 
 @Composable
-private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAuthorization: (Int) -> Unit) {
+private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAuthorization: (Int) -> Unit, backdrop: com.kyant.backdrop.backdrops.LayerBackdrop) {
     RefreshEditorRoot(state, cmd)
     val context = androidx.compose.ui.platform.LocalContext.current
     val tick = com.flowglass.demo.system.SysTick.tick
@@ -100,7 +100,6 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     val moreAnchor = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var titleFocused by remember { mutableStateOf(false) }
-    val backdrop = rememberLayerBackdrop()
     val exec = state.executing[cmd.id] ?: 0
     val currentBlock = state.blockPath.lastOrNull()?.let { cmd.actions.findActionNode(it) }
     LaunchedEffect(cmd.id, cmd.actions, state.blockPath) {
@@ -130,8 +129,11 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     }
     Box(Modifier.fillMaxSize().background(C.Bg).testTag("command-editor")
         .pointerInput(Unit) { detectTapGestures { } }) {
+    // Record the page content only; the glass panels below stay outside this wrapper so they
+    // never sample themselves and the producer remains attached on nested block pages too.
+    Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
     if (currentBlock == null) {
-    Column(Modifier.fillMaxSize().layerBackdrop(backdrop)
+    Column(Modifier.fillMaxSize()
         .then(if (panel != null) Modifier.clearAndSetSemantics { } else Modifier)
         .statusBarsPadding().navigationBarsPadding().imePadding()
         .verticalScroll(rememberScrollState()).padding(16.dp),
@@ -264,6 +266,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     }
     } else {
         BlockPage(state, cmd, currentBlock) { panel = it }
+    }
     }
     if (confirmDelete) {
         DeleteCommandDialog(

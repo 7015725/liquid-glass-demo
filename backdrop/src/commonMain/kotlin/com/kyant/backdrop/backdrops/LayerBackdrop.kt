@@ -39,6 +39,9 @@ class LayerBackdrop internal constructor(
 
     override val isCoordinatesDependent: Boolean = true
 
+    /** True while a `layerBackdrop` producer is attached and recording the content behind glass. */
+    val isAttached: Boolean get() = layerCoordinates != null
+
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
 
     private var inverseLayerScope: InverseLayerScope? = null

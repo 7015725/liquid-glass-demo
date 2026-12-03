@@ -156,6 +156,7 @@ internal object SystemHook {
             addAction(SystemHookProtocol.ACTION_STATE)
             addAction(SystemHookProtocol.ACTION_CONFIG)
             addAction(SystemHookProtocol.ACTION_RULES_UPDATED)
+            addAction(SystemHookProtocol.ACTION_RETIRE)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             context.registerReceiver(
@@ -745,6 +746,13 @@ internal object SystemHook {
                 val action = intent?.action
                 if (action == SystemHookProtocol.ACTION_RULES_UPDATED) {
                     refreshRuleSnapshot()
+                    return@safe
+                }
+                if (action == SystemHookProtocol.ACTION_RETIRE) {
+                    val ids = intent.getStringArrayExtra(SystemHookProtocol.EXTRA_RULE_IDS)
+                        ?.toSet().orEmpty()
+                    ruleSnapshots.retire(ids, ::log)
+                    sendRuntimeStatus()
                     return@safe
                 }
                 if (action != SystemHookProtocol.ACTION_STATE &&

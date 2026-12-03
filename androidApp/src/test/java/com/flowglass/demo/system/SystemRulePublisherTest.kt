@@ -5,6 +5,7 @@ import com.flowglass.engine.trigger.SystemRuleEntry
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
 import com.flowglass.engine.trigger.TriggerTypes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -12,11 +13,13 @@ import org.junit.Test
 
 class SystemRulePublisherTest {
 
-    private class FakeSink : SystemRulePublisher.Sink {
+    private class FakeSink(var writeSucceeds: Boolean = true) : SystemRulePublisher.Sink {
         val values = mutableMapOf<String, String>()
         override fun get(key: String): String? = values[key]
-        override fun put(key: String, value: String) {
-            values[key] = value
+        override fun putAll(values: Map<String, String>): Boolean {
+            if (!writeSucceeds) return false
+            this.values.putAll(values)
+            return true
         }
     }
 
@@ -45,6 +48,17 @@ class SystemRulePublisherTest {
         assertNotNull(sink.values[SystemRuleSnapshotCodec.KEY_JSON])
         assertEquals("1", sink.values[SystemRuleSnapshotCodec.KEY_VERSION])
         assertEquals(16, sink.values.getValue(SystemRuleSnapshotCodec.KEY_HASH).length)
+    }
+
+    @Test
+    fun forcedPublishRewritesTheSameHashSoARetiredRuleCanReturn() {
+        val sink = FakeSink()
+        SystemRulePublisher.publishInto(listOf(rule("a")), sink, 100)
+        val forced = SystemRulePublisher.publishInto(listOf(rule("a")), sink, 200, force = true)
+
+        assertNotNull(forced)
+        assertEquals(2L, forced!!.version)
+        assertEquals("2", sink.values.getValue(SystemRuleSnapshotCodec.KEY_VERSION))
     }
 
     @Test
@@ -79,8 +93,9 @@ class SystemRulePublisherTest {
     }
 
     @Test
-    fun oversizedSnapshotIsRejectedWithoutTouchingStorage() {
+    fun oversizedSnapshotRetiresThePreviousRuleSet() {
         val sink = FakeSink()
+        SystemRulePublisher.publishInto(listOf(rule("old")), sink, 50)
         val huge = rule("a").copy(
             triggers = listOf(
                 SystemComponentEntry(
@@ -91,8 +106,54 @@ class SystemRulePublisherTest {
             ),
         )
         val written = SystemRulePublisher.publishInto(listOf(huge), sink, 100)
+        assertNotNull("超额候选必须写空快照而不是保留旧规则", written)
+        assertEquals(0, written!!.rules.size)
+        val decoded = SystemRuleSnapshotCodec.decode(
+            sink.values.getValue(SystemRuleSnapshotCodec.KEY_JSON),
+        )
+        assertEquals(0, decoded!!.rules.size)
+    }
+
+    @Test
+    fun tooManyRulesAlsoRetireThePreviousRuleSet() {
+        val sink = FakeSink()
+        SystemRulePublisher.publishInto(listOf(rule("old")), sink, 50)
+        val many = (0..SystemRuleSnapshotCodec.MAX_RULES).map { rule("r$it") }
+        val written = SystemRulePublisher.publishInto(many, sink, 100)
+        assertNotNull(written)
+        assertEquals(0, written!!.rules.size)
+    }
+
+    @Test
+    fun aFailedCommitRetiresTheOldIdsAndTheForcedRetryRearmsThem() {
+        val sink = FakeSink()
+        SystemRulePublisher.publishInto(listOf(rule("old")), sink, 100)
+        sink.writeSucceeds = false
+        val retired = mutableSetOf<String>()
+        val failed = SystemRulePublisher.publishToSink(
+            listOf(rule("new")), sink, 200, setOf("old"), force = false,
+        ) { retired += it }
+
+        assertTrue(failed.failed)
+        assertEquals(setOf("old"), retired)
+        assertNull(failed.written)
+        assertEquals("1", sink.values.getValue(SystemRuleSnapshotCodec.KEY_VERSION))
+
+        sink.writeSucceeds = true
+        val rearmed = SystemRulePublisher.publishToSink(
+            listOf(rule("new")), sink, 300, setOf("old"), force = true,
+        ) { error("retire must not fire on a successful force") }
+        assertFalse(rearmed.failed)
+        assertNotNull(rearmed.written)
+        assertEquals("2", sink.values.getValue(SystemRuleSnapshotCodec.KEY_VERSION))
+    }
+
+    @Test
+    fun aFailedCommitDoesNotPretendTheSnapshotWasPublished() {
+        val sink = FakeSink(writeSucceeds = false)
+        val written = SystemRulePublisher.publishInto(listOf(rule("a")), sink, 100)
         assertNull(written)
-        assertTrue(sink.values.isEmpty())
+        assertTrue("提交失败不得留下半写状态", sink.values.isEmpty())
     }
 
     @Test

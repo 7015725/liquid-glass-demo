@@ -35,7 +35,6 @@ import com.flowglass.engine.methodhook.AppMethodCall
 import com.flowglass.engine.methodhook.MethodHookVariables
 import com.flowglass.engine.Clock
 import com.flowglass.engine.ExecutionLayer
-import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.TriggerBinding
 import com.flowglass.engine.trigger.TriggerDispatcher
 import com.flowglass.engine.trigger.TriggerEnvironment
@@ -61,10 +60,29 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 
-internal data class TriggerInput(val running: Boolean, val rules: List<TriggerRule>, val permissionsEpoch: Int)
+internal data class TriggerInput(
+    val running: Boolean,
+    val rules: List<TriggerRule>,
+    val permissionsEpoch: Int,
+    /**
+     * Hash of the system projection (actions, parameters, execution side, enabled). TriggerRule
+     * deliberately carries only triggers/conditions, so without this an action-only edit never
+     * emits from snapshotFlow and the hook keeps the old rule until reboot.
+     */
+    val systemRevision: Int = 0,
+)
 
-private fun AppState.triggerInput(): TriggerInput =
-    TriggerInput(running, autoCmds.map(Cmd::toTriggerRule), permissionsEpoch)
+private fun AppState.triggerInput(): TriggerInput {
+    val entries = autoCmds.mapNotNull { cmd ->
+        runCatching { cmd.toSystemRuleEntry() }.getOrNull()
+    }
+    return TriggerInput(
+        running = running,
+        rules = autoCmds.map(Cmd::toTriggerRule),
+        permissionsEpoch = permissionsEpoch,
+        systemRevision = entries.hashCode(),
+    )
+}
 
 internal class AndroidTriggerEnvironment(
     private val context: Context,
@@ -360,6 +378,10 @@ internal class TriggerHost(
         }
         collectJob = TriggerWorker.scope.launch {
             if (!started || generation.get() != session) return@launch
+            // Publish before the first reconcile: ownership must follow the snapshot the hook
+            // accepted, otherwise a cold start can register an app-only key plan and never
+            // re-check it until the next rule edit.
+            SystemRulePublisher.publish(context, state)
             // Reconcile on the worker that will evaluate events: a blocking file condition inside a
             // rule must never stall the UI, and the dispatcher queue has exactly one owner.
             reconcile(initial)
@@ -380,10 +402,11 @@ internal class TriggerHost(
                 if (generation.get() != session) return@collect
                 // Rule changes are control commands: they jump ahead of queued ordinary events.
                 postControl(session) {
+                    // Publish first: ownership below must follow the snapshot the hook accepted,
+                    // not the live projection (a rejected write must not hand over a rule twice).
+                    SystemRulePublisher.publish(context, state)
                     lastRules = eligibleRules(input.rules)
                     reconcile(input)
-                    // Hand the same rule set to the system-side runtime; no-op when unchanged.
-                    SystemRulePublisher.publish(context, state)
                 }
             }
         }.also { snapshotJob = it }
@@ -728,15 +751,7 @@ internal class TriggerHost(
      * rule twice; when the hook is not loaded the filter above is empty and the app takes over.
      */
     private fun systemOwnedRuleIds(): Set<String> = runCatching {
-        state.autoCmds
-            .asSequence()
-            .mapNotNull { cmd ->
-                // One malformed rule must not abort reconciliation for every other rule.
-                runCatching { cmd.toSystemRuleEntry() }.getOrNull()
-            }
-            .filter { it.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM }
-            .map { it.id }
-            .toSet()
+        SystemRulePublisher.acceptedSystemIds(context)
     }.getOrElse { failure ->
         Log.w("FlowGlass/TriggerHost", "system ownership lookup failed", failure)
         emptySet()
