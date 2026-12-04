@@ -1,11 +1,13 @@
 package com.flowglass.demo.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,11 +25,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.system.exec.StepStatus
 import com.flowglass.demo.system.exec.label
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
@@ -38,8 +38,7 @@ private val HistoryFilters = listOf("全部", "成功", "失败", "跳过")
  * newest few records; this panel keeps filters and per-step detail without nesting a second dialog.
  */
 @Composable
-internal fun HistoryPanel(state: AppState, onClose: () -> Unit) {
-    val backdrop = rememberLayerBackdrop()
+internal fun HistoryPanel(state: AppState, backdrop: Backdrop, onClose: () -> Unit) {
     var filter by remember { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf<Long?>(null) }
     val all = state.logs
@@ -53,7 +52,8 @@ internal fun HistoryPanel(state: AppState, onClose: () -> Unit) {
     val failed = all.count { !it.ok && !it.skipped }
     val skipped = all.count { it.skipped }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    BackHandler { onClose() }
+    Box(Modifier.fillMaxSize()) {
         EditorGlassPanel(backdrop, "执行记录", bottom = true, onClose = onClose) {
             Row(Modifier.fillMaxWidth().testTag("history-panel"), verticalAlignment = Alignment.CenterVertically) {
                 T("共 ${all.size} 条", 13.sp, FontWeight.Medium, C.OnSurfaceVar)

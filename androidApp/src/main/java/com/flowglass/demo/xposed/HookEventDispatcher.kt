@@ -24,6 +24,8 @@ internal data class HookEvent(
     val keyCode2: Int? = null,
     val gesture: String? = null,
     val pressTimes: Int = 0,
+    val clipOriginalLength: Int? = null,
+    val clipTruncated: Boolean = false,
 )
 
 /**

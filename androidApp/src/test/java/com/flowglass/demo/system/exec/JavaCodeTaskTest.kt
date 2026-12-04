@@ -7,6 +7,7 @@ import com.flowglass.engine.ScriptVariableAccess
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,6 +59,91 @@ class JavaCodeTaskTest {
     }
 
     @Test
+    fun consoleRetainsOnlyItsByteBudgetDuringWrites() {
+        val console = JavaConsoleBuffer(5)
+        console.write('a'.code)
+        val bytes = "_BCDEFG_".encodeToByteArray()
+        console.write(bytes, 1, 4)
+        assertEquals(5, console.size())
+        console.write(bytes, 0, 0)
+        assertFalse("写满但未丢弃内容不应标记截断", console.truncated)
+        console.write(bytes, 5, 2)
+        assertEquals("批量写入结束前就必须限制保留字节数", 5, console.size())
+        assertTrue(console.truncated)
+        console.write('!'.code)
+        assertEquals("单字节写入也必须受限", 5, console.size())
+        assertEquals("aBCDE", console.toString("UTF-8"))
+    }
+
+    @Test
+    fun ordinaryConsoleOutputKeepsBothStreamsAndTheReturnValue() {
+        val item = task("""print("普通输出"); error("诊断信息"); return "完成";""")
+        val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
+        assertTrue(result.detail, result.status == StepStatus.SUCCESS)
+        assertEquals("普通输出\n// Error: 诊断信息\n返回：完成", result.detail)
+        assertEquals("完成", result.outputs["java.result"])
+    }
+
+    @Test
+    fun oversizedConsoleOutputReportsTruncationAndKeepsTheReturnValue() {
+        val chunk = "0123456789".repeat(16)
+        val item = task("""
+            print("开始");
+            for (int i = 0; i < 60; i++) { print("$chunk"); }
+            for (int i = 0; i < 60; i++) { error("$chunk"); }
+            return "完成";
+        """.trimIndent())
+        val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
+        assertTrue(result.detail, result.status == StepStatus.SUCCESS)
+        assertEquals("完成", result.outputs["java.result"])
+        assertTrue("保留 UTF-8 前缀", result.detail.startsWith("开始\n"))
+        assertTrue("执行摘要仍不得超过既有上限", result.detail.length <= 900)
+        assertTrue("有界摘要内应明确标示控制台输出截断", result.detail.endsWith("控制台输出已截断"))
+    }
+
+    @Test
+    fun consoleSummaryReservesTheNoticeWithoutSplittingSupplementaryCharacters() {
+        val glyph = "🚀"
+        // Below both capture limits: adding the notice alone makes the detail cutoff odd.
+        val item = task("""print("${glyph.repeat(600)}"); return "完成";""")
+        val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
+        assertTrue(result.detail, result.status == StepStatus.SUCCESS)
+        assertEquals("完成", result.outputs["java.result"])
+        val notice = "\n控制台输出已截断"
+        assertTrue(result.detail.endsWith(notice))
+        assertTrue("摘要不得超过 900 个 UTF-16 单元", result.detail.length <= 900)
+        val prefix = result.detail.removeSuffix(notice)
+        assertTrue("截断提示前不得留半个代理对", Charsets.UTF_8.newEncoder().canEncode(prefix))
+        assertEquals(glyph.repeat((900 - notice.length) / 2), prefix)
+    }
+
+    @Test
+    fun hostLogSummaryDoesNotSplitSupplementaryCharactersAtTheUnmarkedBoundary() {
+        val glyph = "🚀"
+        val item = task("""host.log("前${glyph.repeat(2_100)}"); return "完成";""")
+        val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
+        assertTrue(result.detail, result.status == StepStatus.SUCCESS)
+        assertEquals("完成", result.outputs["java.result"])
+        assertTrue("宿主日志摘要不得超过 900 个 UTF-16 单元", result.detail.length <= 900)
+        assertTrue("无提示的摘要也不得留半个代理对", Charsets.UTF_8.newEncoder().canEncode(result.detail))
+        assertEquals("前" + glyph.repeat(449), result.detail)
+    }
+
+    @Test
+    fun oversizedUnicodeReturnStaysWithinTheOriginalBudgetAndRemainsValid() {
+        val glyph = "🚀"
+        val item = task("""return "前${glyph.repeat(2_100)}";""")
+        val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
+        assertTrue(result.detail, result.status == StepStatus.SUCCESS)
+        val value = result.outputs["java.result"].toString()
+        assertTrue("java.result 不得超过 4000 个 UTF-16 单元", value.length <= 4_000)
+        assertTrue("java.result 截取不得留半个代理对", Charsets.UTF_8.newEncoder().canEncode(value))
+        assertEquals("前" + glyph.repeat(1_999), value)
+        assertTrue("返回值摘要不得留半个代理对", Charsets.UTF_8.newEncoder().canEncode(result.detail))
+        assertTrue(result.detail.length <= 900)
+    }
+
+    @Test
     fun readsAndWritesTaskVariables() {
         val (access, map) = variables()
         val item = task("""host.setVariable("flag", "on"); return host.getVariable("flag");""")
@@ -89,6 +175,33 @@ class JavaCodeTaskTest {
         )
         assertTrue(result.detail, result.status == StepStatus.FAILURE)
         assertTrue(result.detail, result.detail.contains("第 1 行"))
+    }
+
+    @Test
+    fun failureDetailDoesNotSplitASupplementaryCharacterAtTheMessageLimit() {
+        val prefix = "x".repeat(499)
+        val (access, map) = variables()
+        val item = task("""
+            host.setVariable("flag", "before failure");
+            throw new RuntimeException("${prefix}🚀!");
+        """.trimIndent())
+        val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, access)
+        assertEquals(StepStatus.FAILURE, result.status)
+        assertTrue(result.outputs.isEmpty())
+        assertEquals("before failure", map["flag"])
+        val expected = "Java 代码第 2 行：$prefix"
+        assertTrue("异常详情应显示脚本行号及原始消息前缀", result.detail.startsWith(expected))
+        assertTrue("500 个 UTF-16 单元的截点不得留下孤立代理项", Charsets.UTF_8.newEncoder().canEncode(result.detail))
+        assertEquals(expected, result.detail)
+    }
+
+    @Test
+    fun failureDetailKeepsASupplementaryCharacterThatFitsAtTheMessageLimit() {
+        val prefix = "x".repeat(498) + "🚀"
+        val item = task("""throw new RuntimeException("$prefix!");""")
+        val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
+        assertEquals(StepStatus.FAILURE, result.status)
+        assertEquals("Java 代码第 1 行：$prefix", result.detail)
     }
 
     @Test(timeout = 10_000)

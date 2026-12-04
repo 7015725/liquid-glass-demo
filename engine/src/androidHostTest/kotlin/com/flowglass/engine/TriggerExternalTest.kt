@@ -100,18 +100,28 @@ class TriggerExternalTest {
     }
 
     @Test
+    fun httpWithoutAReceivingPortDoesNotRunEvenTheDefaultRule() {
+        val executor = RecordingExecutor()
+        val d = dispatcher(FakeClock(), executor)
+        val rules = listOf(rule("default", trigger(TriggerTypes.HTTP_REQUEST)))
+        d.dispatch(event(TriggerKinds.HTTP_REQUEST, 0, TriggerSource.HTTP,
+            "http.method" to "GET", "http.path" to "/status"), rules)
+        assertEquals(emptyList(), executor.calls.map { it.first.id }, "A legacy event has no receiving port")
+    }
+
+    @Test
     fun httpIgnoresLegacyTokenAndAppliesMethodAndPathFilters() {
         val clock = FakeClock(0)
         val executor = RecordingExecutor()
         val d = dispatcher(clock, executor)
         val r = rule("http", trigger(TriggerTypes.HTTP_REQUEST,
             "token" to "hook-token", "method" to "POST", "path" to "/hook"))
-        assertEquals(1, d.dispatch(event(TriggerKinds.HTTP_REQUEST, 0, TriggerSource.HTTP,
+        assertEquals(1, d.dispatch(receivedHttp(8765, 0,
             "http.token" to "wrong", "http.method" to "POST", "http.path" to "/hook"), listOf(r)).executions.size)
-        assertEquals(0, d.dispatch(event(TriggerKinds.HTTP_REQUEST, 3_000, TriggerSource.HTTP,
+        assertEquals(0, d.dispatch(receivedHttp(8765, 3_000,
             "http.token" to "hook-token", "http.method" to "GET", "http.path" to "/hook"), listOf(r)).executions.size)
         clock.now = 6_000
-        assertEquals(1, d.dispatch(event(TriggerKinds.HTTP_REQUEST, 6_000, TriggerSource.HTTP,
+        assertEquals(1, d.dispatch(receivedHttp(8765, 6_000,
             "http.token" to "hook-token", "http.method" to "POST", "http.path" to "/hook",
             "http.body" to "hello"), listOf(r)).executions.size)
         assertEquals("hello", executor.variables.last()["正文"])
@@ -129,8 +139,60 @@ class TriggerExternalTest {
         assertEquals(1, d.dispatch(event(TriggerKinds.INTENT_RECEIVED, 0, TriggerSource.INTENT,
             "intent.token" to "", "intent.action" to "com.example.RUN"), listOf(intent)).executions.size)
         clock.now = 3_000
-        assertEquals(1, d.dispatch(event(TriggerKinds.HTTP_REQUEST, 3_000, TriggerSource.HTTP,
+        assertEquals(1, d.dispatch(receivedHttp(8765, 3_000,
             "http.token" to "", "http.method" to "POST", "http.path" to "/hook"), listOf(http)).executions.size)
+    }
+
+    private fun receivedHttp(port: Int, at: Long, vararg data: Pair<String, String>) =
+        TriggerEvent(TriggerKinds.HTTP_REQUEST, TriggerSource.HTTP, at, data.toMap(), httpLocalPort = port)
+
+    private fun statusRule(id: String, port: JsonPrimitive) = rule(id, TriggerComponent(
+        typeId = TriggerTypes.HTTP_REQUEST,
+        name = "Status",
+        params = mapOf("port" to port, "bind" to JsonPrimitive("loopback"),
+            "method" to JsonPrimitive("get"), "path" to JsonPrimitive("/status")),
+    ))
+
+    private fun statusEvent(port: Int, at: Long) = receivedHttp(port, at,
+        "http.method" to "GET", "http.path" to "/status")
+
+    @Test
+    fun sameMethodAndPathRunOnlyRulesOnTheReceivingPort() {
+        val clock = FakeClock()
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, executor)
+        val rules = listOf(statusRule("first", JsonPrimitive(8765)), statusRule("second", JsonPrimitive(9123)))
+        for ((port, expected) in listOf(8765 to listOf("first"), 9123 to listOf("second"), 9124 to emptyList())) {
+            clock.now += 3_000
+            val outcome = d.dispatch(statusEvent(port, clock.now), rules)
+            assertEquals(expected, outcome.executions.map { it.rule.id }, "Receiving port $port")
+        }
+        assertEquals(listOf("first", "second"), executor.calls.map { it.first.id })
+    }
+
+    @Test
+    fun invalidConfiguredPortsAreNotAliasesForTheDefaultListener() {
+        val executor = RecordingExecutor()
+        val d = dispatcher(FakeClock(), executor)
+        val rules = listOf(statusRule("out-of-range", JsonPrimitive(0)), statusRule("not-an-integer", JsonPrimitive("8765")))
+        d.dispatch(statusEvent(8765, 0), rules)
+        assertEquals(emptyList(), executor.calls.map { it.first.id })
+    }
+
+    @Test
+    fun allModeDoesNotReuseADebouncedHttpMatchForAnUnmatchedEvent() {
+        val clock = FakeClock()
+        val d = dispatcher(clock, RecordingExecutor())
+        val rules = listOf(statusRule("all", JsonPrimitive(9123)).copy(triggerMatch = MatchSpec(MatchMode.ALL, 60)))
+        assertEquals(1, d.dispatch(statusEvent(9123, clock.now), rules).executions.size)
+        clock.now = 1_000
+        assertEquals(1, d.dispatch(statusEvent(9123, clock.now), rules).debounced)
+        clock.now = 3_000
+        assertEquals(0, d.dispatch(statusEvent(8765, clock.now), rules).executions.size,
+            "A previous HTTP match must not select the binding for this port")
+        assertEquals(0, d.dispatch(event(TriggerKinds.HTTP_REQUEST, clock.now, TriggerSource.HTTP,
+            "http.method" to "GET", "http.path" to "/status"), rules).executions.size)
+        assertEquals(1, d.dispatch(statusEvent(9123, clock.now), rules).executions.size)
     }
 
     @Test

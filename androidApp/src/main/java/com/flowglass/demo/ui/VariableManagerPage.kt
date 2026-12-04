@@ -248,13 +248,8 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
                                 } else if (parseError != null) {
                                     error = parseError
                                 } else {
-                                    if (nextName != option.name) {
-                                        state.renameVariable(option.ownerId, option.name, nextName, option.scope)
-                                    }
-                                    state.setVariableType(option.ownerId, nextName, type, option.scope)
-                                    state.setVariableNote(option.ownerId, nextName, note, option.scope)
-                                    state.setVariableValue(option.ownerId, nextName, value, option.scope)
-                                    onDismiss()
+                                    val saveError = state.saveVariableEdits(option, nextName, type, note, value)
+                                    if (saveError != null) error = saveError else onDismiss()
                                 }
                             }
                             EditorPill("删除", "删除变量") { confirmDelete = true }

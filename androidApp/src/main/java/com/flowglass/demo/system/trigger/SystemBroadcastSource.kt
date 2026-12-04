@@ -62,9 +62,6 @@ internal class SystemBroadcastSource(
             addAction(Intent.ACTION_LOCALE_CHANGED)
             addAction(Intent.ACTION_WALLPAPER_CHANGED)
             addAction(Intent.ACTION_SHUTDOWN)
-            addAction(Intent.ACTION_MEDIA_MOUNTED)
-            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
-            addAction(Intent.ACTION_MEDIA_REMOVED)
             addAction(Intent.ACTION_DEVICE_STORAGE_LOW)
             addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
         }
@@ -75,6 +72,16 @@ internal class SystemBroadcastSource(
         }
         register(context, next, filter)
         receiver = next
+
+        // Volume broadcasts carry a file: URI; a separate filter preserves data-less matches.
+        // Sharing the receiver lets stop() unregister both filters together.
+        val mediaFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_MEDIA_MOUNTED)
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addAction(Intent.ACTION_MEDIA_REMOVED)
+            addDataScheme("file")
+        }
+        register(context, next, mediaFilter)
 
         // Package broadcasts carry a package: data URI. An IntentFilter without a matching data
         // scheme silently fails to match them, so they need their own filter.

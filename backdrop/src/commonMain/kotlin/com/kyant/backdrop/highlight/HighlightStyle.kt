@@ -1,13 +1,15 @@
 package com.kyant.backdrop.highlight
 
 import androidx.annotation.FloatRange
-import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtMost
 import com.kyant.backdrop.RuntimeShader
@@ -112,27 +114,42 @@ interface HighlightStyle {
     }
 }
 
-private fun DrawScope.getCornerRadii(shape: Shape): FloatArray {
-    val size = size
+private fun DrawScope.getCornerRadii(shape: Shape): FloatArray =
+    highlightCornerRadii(shape, size, layoutDirection, this)
+
+/**
+ * Physical corner radii (top-left, top-right, bottom-right, bottom-left, in pixels) used by the
+ * highlight shader. The radii come from the same shape the caller clips and lenses with, so a
+ * rectangular panel keeps its own 28/30dp corners instead of being treated as a capsule.
+ */
+fun highlightCornerRadii(
+    shape: Shape,
+    size: Size,
+    layoutDirection: LayoutDirection,
+    density: Density
+): FloatArray {
     val maxRadius = size.minDimension / 2f
-    val shape = shape as? CornerBasedShape ?: return FloatArray(4) { maxRadius }
-    val isLtr = layoutDirection == LayoutDirection.Ltr
-    val topLeft =
-        if (isLtr) shape.topStart.toPx(size, this)
-        else shape.topEnd.toPx(size, this)
-    val topRight =
-        if (isLtr) shape.topEnd.toPx(size, this)
-        else shape.topStart.toPx(size, this)
-    val bottomRight =
-        if (isLtr) shape.bottomEnd.toPx(size, this)
-        else shape.bottomStart.toPx(size, this)
-    val bottomLeft =
-        if (isLtr) shape.bottomStart.toPx(size, this)
-        else shape.bottomEnd.toPx(size, this)
-    return floatArrayOf(
-        topLeft.fastCoerceAtMost(maxRadius),
-        topRight.fastCoerceAtMost(maxRadius),
-        bottomRight.fastCoerceAtMost(maxRadius),
-        bottomLeft.fastCoerceAtMost(maxRadius)
-    )
+    if (shape is com.kyant.shapes.RoundedRectangularShape) {
+        val corners = shape.corners(size, layoutDirection, density)
+        return floatArrayOf(
+            corners.topLeft.fastCoerceAtMost(maxRadius),
+            corners.topRight.fastCoerceAtMost(maxRadius),
+            corners.bottomRight.fastCoerceAtMost(maxRadius),
+            corners.bottomLeft.fastCoerceAtMost(maxRadius)
+        )
+    }
+    // Ask the shape for the same outline used by clipping/lensing. Kyant's RoundedRectangle
+    // is not a CornerBasedShape, so reading only Compose's CornerBasedShape silently fell
+    // back to a capsule radius on every rectangular panel.
+    val outline = shape.createOutline(size, layoutDirection, density)
+    if (outline is Outline.Rounded) {
+        val rect = outline.roundRect
+        return floatArrayOf(
+            rect.topLeftCornerRadius.x.fastCoerceAtMost(maxRadius),
+            rect.topRightCornerRadius.x.fastCoerceAtMost(maxRadius),
+            rect.bottomRightCornerRadius.x.fastCoerceAtMost(maxRadius),
+            rect.bottomLeftCornerRadius.x.fastCoerceAtMost(maxRadius)
+        )
+    }
+    return FloatArray(4) { maxRadius }
 }

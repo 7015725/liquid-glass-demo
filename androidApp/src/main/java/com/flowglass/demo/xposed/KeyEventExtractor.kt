@@ -6,6 +6,14 @@ internal fun interface KeyEventAccess {
 }
 
 internal data class KeySnapshot(val keyCode: Int, val action: Int)
+internal data class ObservedKeyDelivery(
+    val keyCode: Int,
+    val action: Int,
+    val repeatCount: Int,
+    val identity: Identity?,
+) {
+    data class Identity(val deviceId: Int, val downTime: Long, val eventTime: Long)
+}
 
 internal object KeyEventExtractor {
 
@@ -14,6 +22,21 @@ internal object KeyEventExtractor {
         val code = (access.call(event, "getKeyCode") as? Number)?.toInt() ?: return null
         val action = (access.call(event, "getAction") as? Number)?.toInt() ?: return null
         return KeySnapshot(code, action)
+    }
+
+    /** Observation only: do not change the before-hook field reads or intercept policy. */
+    fun observation(event: Any, access: KeyEventAccess, subscribed: (Int) -> Boolean): ObservedKeyDelivery? {
+        val code = (access.call(event, "getKeyCode") as? Number)?.toInt() ?: return null
+        if (!subscribed(code)) return null
+        val action = (access.call(event, "getAction") as? Number)?.toInt() ?: return null
+        val repeat = (access.call(event, "getRepeatCount") as? Number)?.toInt() ?: 0
+        val identity = runCatching {
+            val device = (access.call(event, "getDeviceId") as? Number)?.toInt() ?: return@runCatching null
+            val down = (access.call(event, "getDownTime") as? Number)?.toLong() ?: return@runCatching null
+            val at = (access.call(event, "getEventTime") as? Number)?.toLong() ?: return@runCatching null
+            if (down < 0 || at < down) null else ObservedKeyDelivery.Identity(device, down, at)
+        }.getOrNull()
+        return ObservedKeyDelivery(code, action, repeat, identity)
     }
 
     /**

@@ -41,6 +41,13 @@ interface TriggerEnvironment {
      * the rule executor, so the host has to feed them here or `变量判断` treats saved state as unset.
      */
     fun persistedVariables(ruleId: String): Map<String, Any?> = emptyMap()
+
+    /**
+     * Monotonic generation of the wall clock. Hosts bump it when they observe a backward jump;
+     * replayed events carry the generation current at enqueue, so a pre-rollback event can never
+     * join a post-rollback debounce/ALL window. Zero keeps legacy/direct events compatible.
+     */
+    fun clockEpoch(): Long = 0L
 }
 
 interface TriggerExecutor {
@@ -155,10 +162,19 @@ private const val MAX_PARALLEL_RUNS = 3
 private const val MAX_QUEUED_RUNS = 10
 
 /**
+ * Wall-clock steps larger than this are treated as a new occurrence epoch. Small NTP corrections
+ * keep the current anchors; a real rollback must not let pre-rollback occurrences satisfy or
+ * debounce post-rollback events.
+ */
+private const val ROLLBACK_TOLERANCE_MS = 1_000L
+
+/**
  * Event -> trigger match -> debounce -> condition -> execute.
  *
- * `1b-1` deliberately implements only the "any trigger" and "all conditions" modes and the
- * "drop" repeat policy; the stored match modes are evaluated in `1c`.
+ * Matching uses the event occurrence time ([TriggerEvent.atEpochMs]) end to end. Replaying a
+ * queued event hours later must not turn two real key presses three seconds apart into one
+ * debounced action, and must not merge two events that really were far apart into one ALL
+ * window. The dispatch clock only stamps diagnostics; [uptime] only throttles skip logs.
  */
 class TriggerDispatcher(
     private val clock: Clock,
@@ -169,44 +185,119 @@ class TriggerDispatcher(
     private val skipLogIntervalMs: Long = 60_000,
     private val trace: TraceSink = NoopTraceSink,
     private val includeRawEvents: () -> Boolean = { true },
+    /**
+     * Monotonic/uptime source for skip-log throttling. Debounce and ALL-mode windows deliberately
+     * use the event occurrence time instead, so a delayed replay cannot change matching.
+     */
+    private val uptime: Clock = clock,
 ) {
     private val lastFired = mutableMapOf<String, Long>()
     private val lastSkipLog = mutableMapOf<String, Long>()
     private val states = TriggerStateStore()
     private val lastEvents = mutableMapOf<String, Long>()
+    // ALL mode merges the outputs of every trigger in the conjunction, so the latest event
+    // object (not just its timestamp) must survive until the window completes.
+    private val lastEventObjects = mutableMapOf<String, TriggerEvent>()
     private val queues = mutableMapOf<String, ArrayDeque<TriggerExecution>>()
+    private var lastProcessedAt = 0L
+    private var lastUptimeAt = 0L
 
     fun dispatch(event: TriggerEvent, rules: List<TriggerRule>): DispatchOutcome {
-        val now = clock.nowEpochMs()
+        val processedAt = clock.nowEpochMs()
+        // Only the skip-log throttle uses uptime; matching never sees the processing clock.
+        val monotonicNow = uptime.nowEpochMs()
+        // A wall-clock jump opens a new occurrence epoch: records from before the jump can neither
+        // debounce nor complete a conjunction with events after it. Comparing the wall delta with
+        // the monotonic delta catches a rollback even when no dispatch happened while the clock was
+        // low. Small NTP corrections keep the current anchors.
+        if (lastProcessedAt > 0L) {
+            val wallDelta = processedAt - lastProcessedAt
+            val monotonicDelta = monotonicNow - lastUptimeAt
+            val jumpedBack = processedAt + ROLLBACK_TOLERANCE_MS < lastProcessedAt ||
+                monotonicNow + ROLLBACK_TOLERANCE_MS < lastUptimeAt
+            if (jumpedBack || kotlin.math.abs(wallDelta - monotonicDelta) > ROLLBACK_TOLERANCE_MS) {
+                lastFired.clear()
+                lastEvents.clear()
+                lastEventObjects.clear()
+            }
+        }
+        lastProcessedAt = processedAt
+        lastUptimeAt = monotonicNow
+        // Occurrence time drives every match/window decision; a zero legacy value means "now".
+        val eventAt = event.atEpochMs.takeIf { it > 0L } ?: processedAt
+        // Replayed events carry the wall-clock generation they were enqueued in. After a rollback
+        // an older generation is incomparable with the new one, so it must not join the new
+        // debounce/ALL windows; count it explicitly instead of executing it wrongly.
+        val currentEpoch = environment.clockEpoch()
+        // -2 = persisted before generations existed; it can never be proven to belong to the
+        // current clock and is dropped explicitly. -1 = live/direct event, not queued.
+        if (event.clockEpoch == -2L ||
+            (event.clockEpoch >= 0L && event.clockEpoch < currentEpoch)
+        ) {
+            trace.record(
+                TraceEvent(
+                    traceId = event.traceId.ifBlank { newTraceId() },
+                    atEpochMs = processedAt,
+                    kind = TraceKind.EVENT,
+                    status = TraceStatus.SKIPPED,
+                    source = event.source.name,
+                    eventKind = event.kind,
+                    message = "墙钟回拨前入队的事件已作废",
+                    detail = "epoch=${event.clockEpoch} current=$currentEpoch occurred=$eventAt",
+                ),
+            )
+            return DispatchOutcome(dropped = 1)
+        }
         val traceId = event.traceId.ifBlank { newTraceId() }
         trace.record(
             TraceEvent(
                 traceId = traceId,
-                atEpochMs = now,
+                atEpochMs = processedAt,
                 kind = TraceKind.EVENT,
                 status = TraceStatus.INFO,
                 source = event.source.name,
                 eventKind = event.kind,
                 message = "收到 ${event.kind}",
+                detail = buildString {
+                    append("occurred=").append(eventAt)
+                    if (event.enqueuedAtEpochMs > 0L) {
+                        append(" enqueued=").append(event.enqueuedAtEpochMs)
+                    }
+                    append(" processed=").append(processedAt)
+                },
                 eventData = TraceRedaction.event(event.data, includeRaw = includeRawEvents()),
             ),
         )
-        val offset = environment.zoneOffsetMinutes(now)
+        val offset = environment.zoneOffsetMinutes(eventAt)
         val enabled = rules.filter { it.enabled }
+        val maxWindowMs = (enabled.maxOfOrNull { it.triggerMatch.windowSeconds } ?: 0) * 1_000L
+        if (maxWindowMs > 0) {
+            // Drop the timestamp and the event object together. Keeping a timestamp after its
+            // object expired would let a later, larger window satisfy the conjunction with an
+            // event whose outputs no longer exist.
+            lastEvents.entries.removeAll { (_, at) -> eventAt - at > maxWindowMs }
+            lastEventObjects.entries.removeAll { (key, _) -> key !in lastEvents }
+        }
         val allBindings = enabled.flatMap { TriggerPlan.bindings(it) }
-        val keys = allBindings.map { it.key }.toSet()
-        val debounceKeys = keys + enabled.map { "${it.id}#all" }
+        val keys = allBindings.map { it.stateKey }.toSet()
+        val debounceKeys = keys + enabled.map { it.conjunctionKey() }
         states.removeMissing(keys)
         lastFired.keys.retainAll(debounceKeys)
         lastSkipLog.keys.retainAll(enabled.map { it.id }.toSet())
         lastEvents.keys.retainAll(keys)
+        lastEventObjects.keys.retainAll(keys)
         queues.keys.retainAll(enabled.map { it.id }.toSet())
 
         val bindings = allBindings.filter { it.source == event.source }
         val matched = bindings.filter {
-            TriggerMatcher.matches(it, event, states, environment.batteryPercent())
+            TriggerMatcher.matches(it, event, states, environment.batteryPercent(), monotonicNow)
         }
-        matched.forEach { lastEvents[it.key] = now }
+        matched.forEach {
+            // A late event must never overwrite the newest occurrence recorded for the window.
+            val previous = lastEvents[it.stateKey]
+            if (previous == null || eventAt >= previous) lastEventObjects[it.stateKey] = event
+            lastEvents[it.stateKey] = maxOf(previous ?: eventAt, eventAt)
+        }
 
         val executions = mutableListOf<TriggerExecution>()
         val skips = mutableListOf<TriggerSkip>()
@@ -218,19 +309,22 @@ class TriggerDispatcher(
             val ruleBindings = allBindings.filter { it.rule.id == rule.id }
             val eventBindings = ruleBindings.filter { it.source == event.source }
             if (eventBindings.isEmpty()) continue // No trigger of this rule listens to this event.
+            val currentMatch = matched.firstOrNull { it.rule.id == rule.id }
+            // A cached ALL window cannot supply the receiving binding for a different HTTP event.
+            if (event.source == TriggerSource.HTTP && currentMatch == null) continue
             val binding = if (rule.triggerMatch.mode == MatchMode.ALL) {
-                if (!allTriggersSatisfied(ruleBindings, rule.triggerMatch.windowSeconds, now)) continue
-                eventBindings.firstOrNull { candidate -> matched.any { it.key == candidate.key } }
-                    ?: eventBindings.first()
+                if (!allTriggersSatisfied(ruleBindings, rule.triggerMatch.windowSeconds, eventAt)) continue
+                currentMatch ?: eventBindings.first()
             } else {
-                matched.firstOrNull { it.rule.id == rule.id } ?: continue
+                currentMatch ?: continue
             }
-            val debounceKey = if (rule.triggerMatch.mode == MatchMode.ALL) "${rule.id}#all" else binding.key
-            if (!allowsDebounce(debounceKey, now)) {
+            val debounceKey = if (rule.triggerMatch.mode == MatchMode.ALL) rule.conjunctionKey() else binding.stateKey
+            if (!allowsDebounce(debounceKey, eventAt)) {
+                // The debounce key contains trigger parameters and is only for in-memory state.
                 trace.record(
                     TraceEvent(
                         traceId = traceId,
-                        atEpochMs = now,
+                        atEpochMs = processedAt,
                         kind = TraceKind.MATCH,
                         status = TraceStatus.DEBOUNCED,
                         level = TraceLevel.DEBUG,
@@ -239,25 +333,28 @@ class TriggerDispatcher(
                         ruleName = rule.name,
                         componentTypeId = binding.component.typeId,
                         message = "触发被防抖",
-                        detail = debounceKey,
                     ),
                 )
                 debounced += ruleBindings.size
                 continue
             }
-            val triggerVariables = variablesFor(binding, event, now, offset)
+            val triggerVariables = if (rule.triggerMatch.mode == MatchMode.ALL) {
+                variablesForAll(ruleBindings, binding, event, eventAt, offset)
+            } else {
+                variablesFor(binding, event, eventAt, offset)
+            }
             // Conditions run outside the rule executor, so the host feeds persisted locals/globals here;
             // event outputs keep precedence over a same-named saved value.
             val persisted = runCatching { environment.persistedVariables(rule.id) }.getOrDefault(emptyMap())
             val conditionVariables = persisted + triggerVariables.values
             val conditions = TriggerConditions.evaluate(
-                rule.conditions, environment, now, offset, conditionVariables,
+                rule.conditions, environment, eventAt, offset, conditionVariables,
             )
             for (evaluation in conditions.evaluations) {
                 trace.record(
                     TraceEvent(
                         traceId = traceId,
-                        atEpochMs = now,
+                        atEpochMs = processedAt,
                         kind = TraceKind.CONDITION,
                         status = if (evaluation.passed) TraceStatus.SUCCESS else TraceStatus.FAILURE,
                         level = if (evaluation.passed) TraceLevel.DEBUG else TraceLevel.INFO,
@@ -277,11 +374,11 @@ class TriggerDispatcher(
             if (!conditions.passed) {
                 val detail = conditions.detail
                 val previous = lastSkipLog[rule.id]
-                if (previous == null || now - previous >= skipLogIntervalMs) {
-                    lastSkipLog[rule.id] = now
+                if (previous == null || monotonicNow < previous || monotonicNow - previous >= skipLogIntervalMs) {
+                    lastSkipLog[rule.id] = monotonicNow
                     val skip = TriggerSkip(rule, reasonFor(binding), detail)
                     skips += skip
-                    skipRecorder.record(rule, skip.reason, detail, now)
+                    skipRecorder.record(rule, skip.reason, detail, processedAt)
                 }
                 continue
             }
@@ -295,7 +392,7 @@ class TriggerDispatcher(
                     trace.record(
                         TraceEvent(
                             traceId = traceId,
-                            atEpochMs = now,
+                            atEpochMs = processedAt,
                             kind = TraceKind.QUEUE,
                             status = TraceStatus.DROPPED,
                             level = TraceLevel.WARN,
@@ -314,7 +411,7 @@ class TriggerDispatcher(
                         trace.record(
                             TraceEvent(
                                 traceId = traceId,
-                                atEpochMs = now,
+                                atEpochMs = processedAt,
                                 kind = TraceKind.QUEUE,
                                 status = TraceStatus.DROPPED,
                                 level = TraceLevel.WARN,
@@ -328,10 +425,13 @@ class TriggerDispatcher(
                     } else {
                         queue.addLast(TriggerExecution(rule, binding, reason, variables, readOnlyNames, traceId))
                         queued++
+                        // A successful enqueue is an accepted trigger: it starts the debounce and
+                        // consumes the ALL window exactly like a successful start does.
+                        acceptTrigger(debounceKey, rule, eventAt, ruleBindings)
                         trace.record(
                             TraceEvent(
                                 traceId = traceId,
-                                atEpochMs = now,
+                                atEpochMs = processedAt,
                                 kind = TraceKind.QUEUE,
                                 status = TraceStatus.QUEUED,
                                 ruleId = rule.id,
@@ -350,7 +450,7 @@ class TriggerDispatcher(
                     trace.record(
                         TraceEvent(
                             traceId = traceId,
-                            atEpochMs = now,
+                            atEpochMs = processedAt,
                             kind = TraceKind.QUEUE,
                             status = TraceStatus.DROPPED,
                             level = TraceLevel.WARN,
@@ -363,11 +463,10 @@ class TriggerDispatcher(
                     continue
                 }
             }
-            lastFired[debounceKey] = now
             trace.record(
                 TraceEvent(
                     traceId = traceId,
-                    atEpochMs = now,
+                    atEpochMs = processedAt,
                     kind = TraceKind.MATCH,
                     status = TraceStatus.SUCCESS,
                     ruleId = rule.id,
@@ -378,17 +477,16 @@ class TriggerDispatcher(
                     detail = reasonFor(binding),
                 ),
             )
-            if (rule.triggerMatch.mode == MatchMode.ALL) {
-                // A conjunction is consumed by one execution; require fresh events next time.
-                ruleBindings.forEach { lastEvents.remove(it.key) }
-            }
             if (executor.executeTraced(rule, binding, reason, variables, readOnlyNames, traceId)) {
+                // Only a start the executor accepted consumes the debounce/window. A rejection
+                // must leave the next event free to retry.
+                acceptTrigger(debounceKey, rule, eventAt, ruleBindings)
                 executions += TriggerExecution(rule, binding, reason, variables, readOnlyNames, traceId)
             } else {
                 trace.record(
                     TraceEvent(
                         traceId = traceId,
-                        atEpochMs = now,
+                        atEpochMs = processedAt,
                         kind = TraceKind.RUN,
                         status = TraceStatus.DROPPED,
                         level = TraceLevel.WARN,
@@ -429,13 +527,17 @@ class TriggerDispatcher(
     private fun allTriggersSatisfied(
         bindings: List<TriggerBinding>,
         windowSeconds: Int,
-        now: Long,
+        eventAt: Long,
     ): Boolean = bindings.all { binding ->
         if (TriggerMatcher.isStateful(binding)) {
             TriggerMatcher.matchesState(binding, environment)
         } else {
-            val at = lastEvents[binding.key] ?: return@all false
-            now - at <= windowSeconds.coerceAtLeast(0) * 1_000L
+            val at = lastEvents[binding.stateKey] ?: return@all false
+            val elapsed = eventAt - at
+            // A late event cannot complete a conjunction that is newer than itself; it also must
+            // not make an older event look "just now". Replay is occurrence-ascending, so a
+            // negative elapsed here is a genuine out-of-order delivery.
+            elapsed >= 0 && elapsed <= windowSeconds.coerceAtLeast(0) * 1_000L
         }
     }
 
@@ -445,23 +547,51 @@ class TriggerDispatcher(
         lastSkipLog.clear()
         states.clear()
         lastEvents.clear()
+        lastEventObjects.clear()
         queues.clear()
     }
 
     /** Drops state for rules that are no longer listening, so a re-enable starts from a baseline. */
     fun prune(rules: List<TriggerRule>) {
-        val keys = rules.flatMap { TriggerPlan.bindings(it) }.map { it.key }.toSet()
+        val keys = rules.flatMap { TriggerPlan.bindings(it) }.map { it.stateKey }.toSet()
         states.removeMissing(keys)
-        lastFired.keys.retainAll(keys + rules.map { "${it.id}#all" })
+        lastFired.keys.retainAll(keys + rules.map { it.conjunctionKey() })
         lastSkipLog.keys.retainAll(rules.map { it.id }.toSet())
         lastEvents.keys.retainAll(keys)
+        lastEventObjects.keys.retainAll(keys)
         val ruleIds = rules.map { it.id }.toSet()
         queues.keys.retainAll(ruleIds)
     }
 
-    private fun allowsDebounce(key: String, now: Long): Boolean {
+    private fun allowsDebounce(key: String, occurredAt: Long): Boolean {
         val previous = lastFired[key] ?: return true
-        return now - previous >= debounceMs
+        val elapsed = occurredAt - previous
+        // A late/out-of-order event cannot prove it is a repeat of the newer event. It is allowed
+        // through, but acceptTrigger keeps the anchor at the newest occurrence.
+        if (elapsed < 0) return true
+        return elapsed >= debounceMs
+    }
+
+    /**
+     * One accepted trigger: a successful start and a successful enqueue both update the debounce
+     * time and consume the ALL window. Drops, a full queue and executor rejections do neither.
+     * The anchor never moves backward, so an out-of-order event cannot reopen a debounce window.
+     */
+    private fun acceptTrigger(
+        debounceKey: String,
+        rule: TriggerRule,
+        occurredAt: Long,
+        ruleBindings: List<TriggerBinding>,
+    ) {
+        val previous = lastFired[debounceKey]
+        if (previous == null || occurredAt >= previous) lastFired[debounceKey] = occurredAt
+        if (rule.triggerMatch.mode == MatchMode.ALL) {
+            // A conjunction is consumed by one execution; require fresh events next time.
+            ruleBindings.forEach {
+                lastEvents.remove(it.stateKey)
+                lastEventObjects.remove(it.stateKey)
+            }
+        }
     }
 
     private fun reasonFor(binding: TriggerBinding): String = "触发：${binding.component.name}"
@@ -471,13 +601,80 @@ class TriggerDispatcher(
         val readOnlyNames: Set<String>,
     )
 
+    /**
+     * ALL mode: merge every trigger's outputs in trigger order. The event that completed the
+     * conjunction is only the receiver; it must not hide the outputs of the other triggers.
+     */
+    private fun variablesForAll(
+        bindings: List<TriggerBinding>,
+        receiver: TriggerBinding,
+        event: TriggerEvent,
+        eventAt: Long,
+        offset: Int,
+    ): TriggerVariables {
+        val values = linkedMapOf<String, Any?>()
+        val readOnly = linkedSetOf<String>()
+        for (binding in bindings) {
+            val at = if (TriggerMatcher.isStateful(binding)) eventAt
+            else lastEvents[binding.stateKey] ?: eventAt
+            // State triggers describe the current environment; a stale event object must not win
+            // over the live SSID/charging/battery value that actually satisfied the conjunction.
+            val source = if (TriggerMatcher.isStateful(binding)) {
+                syntheticStateEvent(binding, at)
+            } else {
+                lastEventObjects[binding.stateKey]
+                    ?: if (binding.stateKey == receiver.stateKey) event
+                    else syntheticStateEvent(binding, at)
+            } ?: continue
+            val part = variablesFor(binding, source, at, offset)
+            values.putAll(part.values)
+            readOnly += part.readOnlyNames
+        }
+        return TriggerVariables(values, readOnly)
+    }
+
+    /** Stateful triggers have no event in the ALL window; expose their current outputs anyway. */
+    private fun syntheticStateEvent(binding: TriggerBinding, at: Long): TriggerEvent? =
+        when (binding.component.typeId) {
+            TriggerTypes.WIFI -> TriggerEvent(
+                TriggerKinds.WIFI,
+                TriggerSource.WIFI,
+                at,
+                buildMap {
+                    environment.wifiSsid()?.let { put("ssid", it) }
+                    put("state", if (environment.networkType() == NetworkType.WIFI) "connected" else "disconnected")
+                },
+            )
+            TriggerTypes.BATTERY_LEVEL, TriggerTypes.BATTERY_LOW_LEGACY -> environment.batteryPercent()?.let {
+                TriggerEvent(
+                    TriggerKinds.BATTERY,
+                    TriggerSource.BATTERY,
+                    at,
+                    mapOf("battery" to it.toString()),
+                )
+            }
+            TriggerTypes.POWER_CONNECTED, TriggerTypes.CHARGING_LEGACY -> TriggerEvent(
+                if (binding.component.typeId == TriggerTypes.CHARGING_LEGACY &&
+                    binding.component.params["state"]?.stringValue() == "stopped"
+                ) TriggerKinds.POWER_DISCONNECTED else TriggerKinds.POWER_CONNECTED,
+                TriggerSource.POWER,
+                at,
+            )
+            TriggerTypes.POWER_DISCONNECTED -> TriggerEvent(
+                TriggerKinds.POWER_DISCONNECTED,
+                TriggerSource.POWER,
+                at,
+            )
+            else -> null
+        }
+
     private fun variablesFor(
         binding: TriggerBinding,
         event: TriggerEvent,
-        now: Long,
+        eventAt: Long,
         offset: Int,
     ): TriggerVariables {
-        val localTime = TriggerSchedule.localTime(event.atEpochMs, offset)
+        val localTime = TriggerSchedule.localTime(eventAt, offset)
         val variables = linkedMapOf<String, Any?>("event.time" to localTime)
         event.data["battery"]?.toIntOrNull()?.let { variables["event.battery"] = it }
         for ((key, value) in event.data) {

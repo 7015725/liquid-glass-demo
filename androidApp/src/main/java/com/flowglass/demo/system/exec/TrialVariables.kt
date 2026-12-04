@@ -7,51 +7,58 @@ import com.flowglass.engine.VariableValues
 
 /**
  * The variable snapshot an editor trial run sees: saved locals and globals, no outputs or
- * builtins (those only exist while a rule runs). Writes stay in this map and are discarded with
+ * builtins (those only exist while a rule runs). Writes stay in this snapshot and are discarded with
  * the preview — a trial run must never persist anything.
  */
 class TrialVariables private constructor(
-    private val current: MutableMap<String, Any?>,
-    private val scopes: Map<String, VariableScope>,
+    private val local: MutableMap<String, Any?>,
+    private val global: MutableMap<String, Any?>,
 ) : ScriptVariableAccess {
-    override fun read(name: String): Any? = current[keyOf(name)]
+    private val run = linkedMapOf<String, Any?>()
 
-    override fun write(name: String, value: Any?) {
-        current[keyOf(name)] = value
+    override fun read(name: String): Any? = when {
+        name.startsWith("rule.") -> local[name.removePrefix("rule.")]
+        name.startsWith("global.") -> global[name.removePrefix("global.")]
+        name.startsWith("run.") -> run[name.removePrefix("run.")]
+        else -> local[name] ?: global[name] ?: run[name]
     }
 
-    override fun names(): Set<String> = current.keys.toSet()
-
-    /** Map shaped like the interpreter's run scope, including the explicit prefixes. */
-    fun forTemplate(): Map<String, Any?> = buildMap {
-        current.forEach { (name, value) ->
-            put(name, value)
-            when (scopes[name]) {
-                VariableScope.LOCAL -> put("rule.$name", value)
-                VariableScope.GLOBAL -> put("global.$name", value)
-                else -> Unit
-            }
+    override fun write(name: String, value: Any?) {
+        when {
+            name.startsWith("rule.") -> local[name.removePrefix("rule.")] = value
+            name.startsWith("global.") -> global[name.removePrefix("global.")] = value
+            name.startsWith("run.") -> run[name.removePrefix("run.")] = value
+            name in local -> local[name] = value
+            name in global -> global[name] = value
+            else -> run[name] = value
         }
     }
 
-    private fun keyOf(name: String): String = when {
-        name.startsWith("rule.") || name.startsWith("global.") || name.startsWith("run.") ->
-            name.substringAfter('.')
-        else -> name
+    // Java preview copies names + values into the BeanShell host; it needs the qualified keys too.
+    override fun names(): Set<String> = forTemplate().keys
+
+    /** Map shaped like the interpreter's run scope, including the explicit prefixes. */
+    fun forTemplate(): Map<String, Any?> = buildMap {
+        run.forEach { (name, value) -> put(name, value); put("run.$name", value) }
+        global.forEach { (name, value) -> put(name, value); put("global.$name", value) }
+        local.forEach { (name, value) -> put(name, value); put("rule.$name", value) }
     }
 
     companion object {
         fun from(options: List<VariableOption>): TrialVariables {
-            val current = linkedMapOf<String, Any?>()
-            val scopes = linkedMapOf<String, VariableScope>()
+            val local = linkedMapOf<String, Any?>()
+            val global = linkedMapOf<String, Any?>()
             for (option in options) {
-                if (option.scope != VariableScope.LOCAL && option.scope != VariableScope.GLOBAL) continue
+                val scope = when (option.scope) {
+                    VariableScope.LOCAL -> local
+                    VariableScope.GLOBAL -> global
+                    else -> continue
+                }
                 val value = runCatching { VariableValues.parse(option.value, option.type) }.getOrNull()
                     ?: continue
-                current[option.name] = value
-                scopes[option.name] = option.scope
+                scope[option.name] = value
             }
-            return TrialVariables(current, scopes)
+            return TrialVariables(local, global)
         }
     }
 }

@@ -3,6 +3,7 @@ package com.flowglass.demo.system.trigger
 import com.flowglass.demo.ui.AppState
 import com.flowglass.demo.ui.Cmd
 import com.flowglass.demo.ui.CommandItem
+import com.flowglass.demo.ui.allItems
 import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.LegacyCommandMigration
 import com.flowglass.engine.ParameterCodec
@@ -22,6 +23,12 @@ internal fun Cmd.toTriggerRule(): TriggerRule = TriggerRule(
     enabled = enabled,
     triggers = triggers.map { it.toTriggerComponent() },
     conditions = conditions.map { it.toTriggerComponent() },
+    // Block conditions are evaluated by the block executor, not the rule-level pass; carry them
+    // separately so subscription scans (PROCESS family, watched packages) can still see them.
+    nestedConditions = actions.allItems().asSequence()
+        .filter { it.typeId?.startsWith("condition.") == true }
+        .map { it.toTriggerComponent() }
+        .toList(),
     permissions = (triggers + conditions + actions).mapNotNull { item ->
         item.typeId?.let(componentRegistry::find)
     }.flatMap { it.permissions }.distinct(),

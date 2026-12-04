@@ -10,6 +10,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +86,19 @@ private val Dests = listOf(
 )
 
 @Composable
+internal fun TopBarSearchAction(state: AppState, tab: Int, setTab: (Int) -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(Capsule())
+            .semantics { contentDescription = "搜索" }
+            .pressable {
+                if (tab != 1 && tab != 2) setTab(1)
+                state.query = ""
+            },
+        contentAlignment = Alignment.Center
+    ) { LineIcon(Ic.Search, C.OnSurface, 22.dp) }
+}
+
+@Composable
 fun FlowGlassApp() {
     val localContext = LocalContext.current
     val appContext = localContext.applicationContext
@@ -120,7 +136,14 @@ fun FlowGlassApp() {
     val backdrop = rememberLayerBackdrop()
     var nav by rememberSaveable(stateSaver = NavSnapshotSaver) { mutableStateOf(NavSnapshot()) }
     val tab = nav.tab
-    fun setTab(value: Int) { nav = nav.copy(tab = value.coerceIn(0, Dests.lastIndex)) }
+    var createMenuTab by remember { mutableStateOf<Int?>(null) }
+    val createAnchor = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    fun setTab(value: Int) {
+        createMenuTab = null
+        state.categoryCreatingAuto = null
+        nav = nav.copy(tab = value.coerceIn(0, Dests.lastIndex))
+    }
+    LaunchedEffect(tab, state.query, state.editing) { createMenuTab = null }
     var navRestored by remember(state) { mutableStateOf(false) }
     LaunchedEffect(state) {
         if (!navRestored) {
@@ -131,6 +154,9 @@ fun FlowGlassApp() {
     // Read the draft state in composition (not only inside SideEffect) so opening or closing
     // a draft recomposes this scope and the snapshot below is rewritten.
     val draftOpen = state.componentDraft != null
+    val autoCategoryId = state.autoCategoryId
+    val oneTapCategoryId = state.oneTapCategoryId
+    val onlyEnabled = state.onlyEnabled
     // Keep the saveable snapshot in step with navigation performed directly on AppState.
     SideEffect {
         if (navRestored) {
@@ -141,14 +167,40 @@ fun FlowGlassApp() {
                 settingsPage = state.settingsPage,
                 blockPath = state.blockPath,
                 draft = draftOpen,
+                autoCategoryId = autoCategoryId,
+                oneTapCategoryId = oneTapCategoryId,
+                onlyEnabled = onlyEnabled,
             )
             if (next != nav) nav = next
         }
     }
     val scrolls = remember { mutableMapOf<Int, ScrollState>() }
+    fun scrollOf(key: Int) = scrolls.getOrPut(key) { ScrollState(0) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    PermissionResumeEffect(state)
+
+    // A component's permission page is a detour, not a tab change. Neither editor is mounted
+    // here: otherwise it would still own system Back and cover the settings content.
+    val authorizationPage = state.componentAuthorizationPage
+    if (authorizationPage != null) {
+        val closeAuthorization = { state.componentAuthorizationPage = null }
+        BackHandler(onBack = closeAuthorization)
+        Box(Modifier.fillMaxSize().background(C.Bg)) {
+            PageColumn(
+                scrollOf(30 + authorizationPage), statusTop, navBottom, SettingsPage.title(authorizationPage),
+                collapse = { 0f },
+                onBack = closeAuthorization,
+            ) {
+                SettingsHost(state, authorizationPage)
+            }
+            PermissionPromptHost(state)
+        }
+        return
+    }
+
     // settings sub pages get their own page key so each keeps its own scroll position
     val pageKey = if (tab == 3) 30 + state.settingsPage else tab
-    fun scrollOf(key: Int) = scrolls.getOrPut(key) { ScrollState(0) }
     fun titleOf(key: Int) = if (key >= 30) SettingsPage.title(key - 30) else Dests[key].title
     BackHandler(enabled = tab == 3 && state.settingsPage != 0) { state.settingsPage = 0 }
     BackHandler(enabled = state.query != null) { state.query = null }
@@ -157,8 +209,6 @@ fun FlowGlassApp() {
         state.renaming = null
     }
     val density = LocalDensity.current
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // bottom bar sinks on scroll-down, floats back on scroll-up
     var navVisible by remember { mutableStateOf(true) }
@@ -186,7 +236,7 @@ fun FlowGlassApp() {
     }
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        Box(Modifier.fillMaxSize().then(if (state.editing != null || state.menu != null || state.renaming != null) Modifier.clearAndSetSemantics { } else Modifier)) {
+        Box(Modifier.fillMaxSize().then(if (state.editing != null || state.menu != null || state.renaming != null || state.historyOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
         // ---------------- content (also the backdrop the glass samples)
         Box(
             Modifier
@@ -251,42 +301,27 @@ fun FlowGlassApp() {
         }
 
         // ---------------- top-right glass capsule with two actions
-        if (state.query == null && tab != 3) {
+        if (state.query == null && (tab == 1 || tab == 2)) {
             LiquidButton(
                 onClick = null,
                 backdrop = backdrop,
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = statusTop + 8.dp, end = 16.dp),
                 surfaceColor = C.Glass
             ) {
-                Box(
-                    Modifier.size(40.dp).clip(Capsule())
-                        .semantics { role = Role.Button; contentDescription = "搜索"; onClick { setTab(1); state.query = ""; true } }
-                        .pressable {
-                            if (tab != 1 && tab != 2) setTab(1)
-                            state.query = ""
-                        },
-                    contentAlignment = Alignment.Center
-                ) { LineIcon(Ic.Search, C.OnSurface, 22.dp) }
+                TopBarSearchAction(state, tab, ::setTab)
                 Box(Modifier.width(1.dp).height(18.dp).background(C.Divider))
+                val create = {
+                    if (tab == 1 || tab == 2) createMenuTab = if (createMenuTab == tab) null else tab
+                    else { setTab(1); state.openEditor(state.create(auto = true).id) }
+                }
                 Box(
-                    Modifier.size(40.dp).clip(Capsule())
+                    Modifier.size(48.dp).clip(Capsule()).testTag("command-create")
+                        .onGloballyPositioned { createAnchor.value = it.boundsInWindow() }
                         .semantics {
                             role = Role.Button
                             contentDescription = "新建"
-                            onClick {
-                                if (tab == 2) state.openEditor(state.create(auto = false).id)
-                                else { setTab(1); state.openEditor(state.create(auto = true).id) }
-                                true
-                            }
                         }
-                        .pressable {
-                            if (tab == 2) {
-                                state.openEditor(state.create(auto = false).id)
-                            } else {
-                                setTab(1)
-                                state.openEditor(state.create(auto = true).id)
-                            }
-                        },
+                        .clickable(onClick = create),
                     contentAlignment = Alignment.Center
                 ) { LineIcon(Ic.Plus, C.OnSurface, 22.dp) }
             }
@@ -308,14 +343,24 @@ fun FlowGlassApp() {
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
         ) {
+            fun selectBottomTab(index: Int) {
+                if (index == tab && index == 3) state.settingsPage = SettingsPage.Main
+                setTab(index)
+            }
             LiquidBottomTabs(
                 selectedTabIndex = { tab },
-                onTabSelected = { if (it == tab && it == 3) state.settingsPage = 0; setTab(it) },
+                onTabSelected = ::selectBottomTab,
                 backdrop = backdrop,
                 tabsCount = Dests.size,
             ) {
                 Dests.forEachIndexed { i, d ->
-                    LiquidBottomTab({ setTab(i) }) {
+                    LiquidBottomTab(
+                        selected = tab == i,
+                        onClick = { selectBottomTab(i) },
+                        reselectActionLabel = "返回设置首页".takeIf {
+                            i == 3 && state.settingsPage != SettingsPage.Main
+                        },
+                    ) {
                         NavIcon(d.ic, selected = tab == i)
                         T(d.label, 12.sp, FontWeight.Medium, C.OnSurfaceVar)
                     }
@@ -331,13 +376,10 @@ fun FlowGlassApp() {
             setTab(3)
         }
         ComponentEditorHost(state) { destination ->
-            state.cancelComponentDraft()
-            state.settingsPage = destination
-            setTab(3)
+            state.componentAuthorizationPage = destination
         }
-        if (state.historyOpen) HistoryPanel(state) { state.historyOpen = false }
+        if (state.historyOpen) HistoryPanel(state, backdrop) { state.historyOpen = false }
         PermissionPromptHost(state)
-        PermissionResumeEffect(state)
 
         // ---------------- undo bar, long-press menu and rename dialog float above everything
         UndoBar(
@@ -346,6 +388,13 @@ fun FlowGlassApp() {
         )
         CommandMenuOverlay(state)
         RenameOverlay(state, backdrop)
+        CategoryCreateOverlay(state)
+        CategoryAssignmentOverlay(state)
+        createMenuTab?.let { menuTab ->
+            CommandCreateMenu(createAnchor.value, menuTab == 1, { createMenuTab = null },
+                onCommand = { state.openEditor(state.create(auto = menuTab == 1).id) },
+                onCategory = { state.categoryCreatingAuto = menuTab == 1 })
+        }
 
     }
 }

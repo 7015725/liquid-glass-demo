@@ -38,7 +38,7 @@ class TrialVariablesTest {
         assertEquals(true, trial.read("开关"))
         assertNull(trial.read("上一步结果"))
         assertNull(trial.read("输出"))
-        assertEquals(setOf("局部", "数字", "开关"), trial.names())
+        assertEquals(setOf("局部", "数字", "开关", "rule.局部", "global.数字", "global.开关"), trial.names())
     }
 
     @Test
@@ -52,6 +52,22 @@ class TrialVariablesTest {
         assertEquals(7L, trial.read("数字"))
         assertEquals("乙", trial.forTemplate()["rule.局部"])
         assertEquals(7L, trial.forTemplate()["global.数字"])
+    }
+
+    @Test
+    fun sameNamedVariablesKeepIndependentQualifiedReadsAndWrites() {
+        val trial = TrialVariables.from(listOf(
+            option("城市", VariableScope.LOCAL, VariableType.TEXT, "局部值"),
+            option("城市", VariableScope.GLOBAL, VariableType.TEXT, "全局值"),
+        ))
+        assertEquals("裸名必须优先取局部值", "局部值", trial.read("城市"))
+        assertEquals("局部值", trial.read("rule.城市"))
+        assertEquals("全局值", trial.read("global.城市"))
+        assertTrue(trial.names().containsAll(setOf("城市", "rule.城市", "global.城市")))
+        trial.write("global.城市", "新全局值")
+        assertEquals("新全局值", trial.forTemplate()["global.城市"])
+        assertEquals("局部值", trial.forTemplate()["rule.城市"])
+        assertEquals("局部值", trial.forTemplate()["城市"])
     }
 
     @Test

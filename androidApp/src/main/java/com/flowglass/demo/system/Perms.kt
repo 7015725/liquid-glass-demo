@@ -223,5 +223,8 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         fun removeForegroundListener(listener: (String) -> Unit) {
             foregroundListeners.remove(listener)
         }
+
+        fun hasForegroundListener(listener: (String) -> Unit): Boolean =
+            foregroundListeners.contains(listener)
     }
 }

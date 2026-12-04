@@ -34,36 +34,58 @@ internal class MethodHookBinderClient(
     private val seq = AtomicLong(0L)
     private val greeted = linkedSetOf<String>()
     private var binder: IMethodHookEvent? = null
-    private val outbox = MethodHookOutbox(
-        send = { packet -> binder?.let { runCatching { it.send(packet) }.getOrDefault(false) } ?: false },
-        // 队首 hello 超时被丢弃后要重新武装，否则这个进程再也不会发 hello。
-        onDropHello = { hookId -> greeted.remove(hookId) },
-    )
-    // lazy 打破与 connection 的初始化环（connection 里会调用 binding.reset()）。
-    private val binding: MethodHookBinding by lazy {
-        MethodHookBinding {
+    // Sender-owned. A fresh identity per registration rejects callbacks queued for retired attempts.
+    private var registered: Connection? = null
+    private val outbox = MethodHookOutbox(send = ::send)
+    private val binding = MethodHookBinding {
+        val next = Connection()
+        val didBind = runCatching {
             appContext.bindService(
                 Intent().setComponent(ComponentName(MODULE_PACKAGE, SERVICE_CLASS)),
-                connection,
+                next,
                 Context.BIND_AUTO_CREATE,
             )
-        }
+        }.getOrDefault(false)
+        if (didBind) registered = next
+        // Even an unsuccessful bind can have allocated a framework-side dispatcher.
+        else unbind(next)
+        didBind
     }
 
-    private val connection = object : ServiceConnection {
+    private fun unbind(connection: Connection) {
+        runCatching { appContext.unbindService(connection) }
+    }
+
+    private inner class Connection : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             executor.execute {
+                if (registered !== this) return@execute
                 binder = service?.let { IMethodHookEvent.Stub.asInterface(it) }
-                // 宿主 Service 重建后内存里的 session 表是空的：这里清掉 greeted，让下一次事件
-                // 重新发 hello，否则该进程的所有事件都会因为 session 未知被拒。
                 greeted.clear()
-                binding.reset()
-                flush()
+                if (binder != null) outbox.drain()
             }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            executor.execute { binder = null; greeted.clear(); binding.reset() }
+            executor.execute {
+                if (registered !== this) return@execute
+                // Android can reconnect this registration; do not bind again or drop pending data.
+                binder = null
+                greeted.clear()
+            }
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            executor.execute {
+                if (registered !== this) return@execute
+                registered = null
+                binder = null
+                greeted.clear()
+                outbox.clear()
+                binding.reset()
+                unbind(this)
+                binding.ensure()
+            }
         }
     }
 
@@ -76,9 +98,6 @@ internal class MethodHookBinderClient(
     ) {
         val token = tokenFor(spec.id) ?: return
         executor.execute {
-            if (type != MethodHookWireEnvelope.TYPE_HELLO && greeted.add(spec.id)) {
-                enqueue(spec, token, MethodHookWireEnvelope.TYPE_HELLO, emptyMap(), null, null)
-            }
             enqueue(spec, token, type, variables, status, detail)
         }
     }
@@ -105,17 +124,32 @@ internal class MethodHookBinderClient(
             status = status,
             detail = detail?.take(300),
         )
-        val body = MethodHookWireJson.encodeEnvelope(envelope)
-        val mac = MethodHookHmac.sign(token, body)
-        val packet = MethodHookWireJson.encodePacket(MethodHookWirePacket(spec.id, body, mac))
-        outbox.add(packet, spec.id, type == MethodHookWireEnvelope.TYPE_HELLO)
+        val isHello = type == MethodHookWireEnvelope.TYPE_HELLO
+        outbox.add(encode(envelope, token), spec.id, isHello, beforeSend = {
+            if (binder == null) false
+            else if (isHello || spec.id in greeted) true
+            else {
+                // Put hello before the first queued packet, with that packet's timestamp so the
+                // receiver does not reject retained data as older than its new session.
+                val hello = envelope.copy(
+                    seq = 0L, type = MethodHookWireEnvelope.TYPE_HELLO,
+                    variables = emptyMap(), status = null, detail = null,
+                )
+                send(encode(hello, token)).also { if (it) greeted.add(spec.id) }
+            }
+        })
         binding.ensure()
         outbox.drain()
     }
 
-    private fun flush() {
-        if (binder != null) outbox.drain()
+    private fun encode(envelope: MethodHookWireEnvelope, token: String): String {
+        val body = MethodHookWireJson.encodeEnvelope(envelope)
+        val mac = MethodHookHmac.sign(token, body)
+        return MethodHookWireJson.encodePacket(MethodHookWirePacket(envelope.hookId, body, mac))
     }
+
+    private fun send(packet: String): Boolean =
+        binder?.let { runCatching { it.send(packet) }.getOrDefault(false) } ?: false
 
     private fun randomSession(): String {
         val bytes = ByteArray(16)
@@ -131,7 +165,7 @@ internal class MethodHookBinderClient(
 
 /**
  * 单线程发送器，但队列必须有界：hook 回调在目标应用的主线程/工作线程上，不能阻塞，
- * 所以队列满时丢最旧的待发送任务（下一次 emit 会重新入队 hello）。此前用的是无界的
+ * 所以队列满时丢最旧的待发送任务。此前用的是无界的
  * newSingleThreadExecutor，宿主不可用时可以把目标进程内存吃光。
  */
 internal fun methodHookSenderExecutor(): ThreadPoolExecutor = ThreadPoolExecutor(

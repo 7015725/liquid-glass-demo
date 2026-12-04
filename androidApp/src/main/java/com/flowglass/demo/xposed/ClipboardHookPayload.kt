@@ -1,6 +1,7 @@
 package com.flowglass.demo.xposed
 
 import android.content.ClipData
+import com.flowglass.demo.system.clipboard.mayCaptureForHistory
 
 internal data class ClipboardHookPayload(
     val text: String,
@@ -8,7 +9,10 @@ internal data class ClipboardHookPayload(
     val userId: Int,
     val mimeType: String,
     val label: String,
-)
+    val originalLength: Int,
+) {
+    val truncated: Boolean get() = originalLength > text.length
+}
 
 /**
  * Reads only plain values from the hooked method's arguments. The system hook must never retain
@@ -19,6 +23,7 @@ internal object ClipboardHookPayloadReader {
 
     fun read(arguments: Array<Any?>): ClipboardHookPayload? {
         val clip = arguments.firstOrNull { it is ClipData } as? ClipData ?: return null
+        if (!clip.mayCaptureForHistory()) return null
         val item = clip.getItemAt(0) ?: return null
         val raw = when {
             item.text != null -> item.text.toString()
@@ -43,6 +48,7 @@ internal object ClipboardHookPayloadReader {
             userId = userId,
             mimeType = clip.description?.getMimeType(0)?.takeIf { it.isNotBlank() } ?: "text/plain",
             label = clip.description?.label?.toString().orEmpty().take(200),
+            originalLength = raw.length,
         )
     }
 }

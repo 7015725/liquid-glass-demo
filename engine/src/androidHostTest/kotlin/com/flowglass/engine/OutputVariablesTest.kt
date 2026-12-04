@@ -348,7 +348,7 @@ class OutputVariablesTest {
         assertEquals("action.delay.primary", action.outputs.single().key)
         assertTrue(action.outputs.single().enabled)
         assertTrue(action.outputs.none { it.key.startsWith("trigger.") })
-        assertEquals(6, legacy.formatVersion)
+        assertEquals(CURRENT_FORMAT_VERSION, legacy.formatVersion)
     }
 
     @Test

@@ -2,7 +2,9 @@ package com.flowglass.demo.ui
 
 import android.content.Context
 import com.flowglass.engine.ComponentPresentation
+import com.flowglass.engine.GlobalVariableMeta
 import com.flowglass.engine.LegacyCommandMigration
+import com.flowglass.engine.ParamTemplate
 import com.flowglass.engine.Rule
 import com.flowglass.engine.RuleBranch
 import com.flowglass.engine.RuleComponent
@@ -10,6 +12,7 @@ import com.flowglass.engine.RuleDocument
 import com.flowglass.engine.RuleJson
 import com.flowglass.engine.RulePresentation
 import com.flowglass.engine.RuleUiMetadata
+import com.flowglass.engine.RunRuleParameter
 import com.flowglass.engine.methodhook.AppMethodCall
 import java.io.File
 import java.text.SimpleDateFormat
@@ -29,6 +32,9 @@ import kotlinx.serialization.json.jsonPrimitive
 internal const val COMMAND_FILE_FORMAT = "flowglass.command"
 internal const val BACKUP_FILE_FORMAT = "flowglass.backup"
 internal const val TRANSFER_FORMAT_VERSION = 1
+/** 读取保护状态下拒绝追加导入；原文件不可读时覆盖它就是丢掉唯一副本。 */
+internal const val PROTECTED_IMPORT_MESSAGE =
+    "本地存档当前不可写，未导入任何指令；请先用「从备份恢复」修复存档，原文件已保留。"
 private const val MAX_TRANSFER_CHARS = 2_000_000
 private const val MAX_TRANSFER_DEPTH = 128
 
@@ -152,15 +158,16 @@ private fun commandDocument(state: AppState, cmd: Cmd): RuleDocument {
         state.engineUi.presentation[ruleId]?.let { ruleId to it }
     }.toMap()
     val knownGlobals = state.engineGlobals.keys + state.engineGlobalMeta.keys
-    val usedGlobals = usedGlobalNames(commands, knownGlobals)
+    val usedGlobals = usedGlobalNames(state, commands, knownGlobals)
     return PersistedAppState(
-        autoCmds = commands.filter { it.auto },
-        oneTaps = commands.filterNot { it.auto },
+        autoCmds = commands.filter { it.auto }.map { it.copy(userCategoryId = null) },
+        oneTaps = commands.filterNot { it.auto }.map { it.copy(userCategoryId = null) },
         logs = emptyList(),
         running = state.running,
         mode = state.mode,
         engineRules = ruleIds.mapNotNull { id -> state.engineRules.firstOrNull { it.id == id } },
-        engineUi = state.engineUi.copy(logs = emptyList(), presentation = presentation),
+        engineUi = state.engineUi.copy(logs = emptyList(), categories = emptyList(),
+            presentation = presentation.mapValues { (_, p) -> p.copy(userCategoryId = null) }),
         engineGlobals = emptyMap(),
         engineGlobalMeta = state.engineGlobalMeta.filterKeys { it in usedGlobals },
     ).toRuleDocument()
@@ -171,7 +178,7 @@ private fun callTargets(command: Cmd): List<String> {
     val targets = linkedSetOf<String>()
     fun walk(item: CommandItem) {
         if (item.typeId == "action.run_rule") {
-            item.parameter.substringBefore('|').trim().takeIf { it.isNotEmpty() }?.let(targets::add)
+            RunRuleParameter.fromDisplay(item.parameter).target.trim().takeIf { it.isNotEmpty() }?.let(targets::add)
         }
         item.children.forEach(::walk)
         item.conditions.forEach(::walk)
@@ -184,14 +191,33 @@ private fun callTargets(command: Cmd): List<String> {
     return targets.toList()
 }
 
-/** A single-command export only declares globals that the command actually references. */
-private fun usedGlobalNames(commands: List<Cmd>, candidates: Set<String>): Set<String> {
-    val parameters = commands.flatMap { cmd -> (cmd.triggers + cmd.conditions + cmd.actions).allItems().map { it.parameter } }
-    return candidates.filterTo(linkedSetOf()) { name ->
-        parameters.any { text ->
-            text.contains("{$name}") || text.contains("%{global.$name}") || text.contains("%{$name}")
+/**
+ * A single-command export only declares globals that the command actually references.
+ * The scan uses the engine's own token lexer: `{global.x}` and an unshadowed `{x}` reach the
+ * global, `{{x}}` is a literal, and a rule-local `x` hides the global of the same name.
+ */
+private fun usedGlobalNames(state: AppState, commands: List<Cmd>, candidates: Set<String>): Set<String> {
+    fun localNames(command: Cmd): Set<String> {
+        val ruleId = state.engineUi.presentation.entries.firstOrNull { it.value.legacyId == command.id }?.key
+        return state.engineRules.firstOrNull { it.id == ruleId }?.locals.orEmpty()
+            .mapTo(mutableSetOf()) { it.name }
+    }
+    val names = linkedSetOf<String>()
+    for (command in commands) {
+        val locals = localNames(command)
+        val parameters = (command.triggers + command.conditions + command.actions).allItems().map { it.parameter }
+        for (text in parameters) {
+            for (reference in ParamTemplate.references(text)) {
+                when (reference.scope) {
+                    // Only an explicit global scope or a bare name that no local shadows is global.
+                    "global" -> if (reference.name in candidates) names += reference.name
+                    null -> if (reference.name in candidates && reference.name !in locals) names += reference.name
+                    else -> Unit
+                }
+            }
         }
     }
+    return names
 }
 
 /** Retired pre-release trigger that [CommandStore.load] refuses to read. */
@@ -305,11 +331,16 @@ private fun buildParsed(
     )
     val commands = converted.autoCmds + converted.oneTaps
     require(commands.isNotEmpty() || kind == ImportKind.BACKUP) { "文件不包含任何指令" }
+    // Only an append import renames colliding titles. A full backup replaces the whole document,
+    // so its preview must show the title the restore will actually write.
     val used = (state.autoCmds + state.oneTaps)
         .mapTo(mutableSetOf()) { it.title.trim().lowercase(Locale.ROOT) }
     val previewCommands = commands.map { cmd ->
-        val planned = uniqueCommandTitle(cmd.title, cmd.auto, used)
-        used += planned.trim().lowercase(Locale.ROOT)
+        val planned = if (kind == ImportKind.COMMAND) {
+            uniqueCommandTitle(cmd.title, cmd.auto, used).also { used += it.trim().lowercase(Locale.ROOT) }
+        } else {
+            cmd.title
+        }
         PreviewCommand(
             title = planned,
             auto = cmd.auto,
@@ -344,10 +375,23 @@ private fun normalizeDocument(document: RuleDocument): RuleDocument {
 }
 
 /**
- * Applies a single-command import by merging it into a document snapshot. Conversion is done
- * completely before [AppState.replaceWith], so a malformed import never leaves partial data.
+ * 单指令导入的合并候选：文档先写盘校验，发布时只追加新增的指令、规则与缺失元数据，
+ * 因此不会取消与本次导入无关的运行中任务，也不推进文档世代或清除撤销。
  */
-internal fun AppState.applyCommandImport(parsed: ParsedImport) {
+internal class CommandImportPlan internal constructor(
+    /** 完整候选文档；只有它成功写盘并读回一致后才允许发布。 */
+    val candidate: PersistedAppState,
+    internal val commands: List<Cmd>,
+    internal val rules: List<Rule>,
+    internal val presentation: Map<String, RulePresentation>,
+    internal val globalMeta: Map<String, GlobalVariableMeta>,
+)
+
+/**
+ * 计算合并候选但不触碰线上文档。新 id 在这里一次性分配：后续写盘失败只会浪费编号，
+ * 不会留下半合并的状态。
+ */
+internal fun AppState.planCommandImport(parsed: ParsedImport): CommandImportPlan {
     require(parsed.kind == ImportKind.COMMAND) { "这不是指令文件" }
     val current = snapshot().toRuleDocument()
     val importedState = parsed.converted
@@ -363,6 +407,7 @@ internal fun AppState.applyCommandImport(parsed: ParsedImport) {
         source.title.trim().takeIf { it.isNotEmpty() }?.let { it to planned.getValue(source.id) }
     }.toMap()
     val pieces = mutableListOf<RuleDocument>()
+    val clonedCommands = mutableListOf<Cmd>()
     for (source in sources) {
         val sourceRuleId = importedState.engineUi.presentation.entries
             .firstOrNull { it.value.legacyId == source.id }?.key
@@ -378,7 +423,7 @@ internal fun AppState.applyCommandImport(parsed: ParsedImport) {
             source, newCommandId, plannedTitle,
             enabled = if (source.auto) false else source.enabled,
             idMap = idMap,
-        ).let { command -> command.copy(actions = rewriteImportedCalls(command.actions, titleMap)) }
+        ).let { command -> command.copy(userCategoryId = null, actions = rewriteImportedCalls(command.actions, titleMap)) }
         val newRuleId = LegacyCommandMigration.uuidForLegacyId(newCommandId)
         val clonedRule = sourceRule?.let {
             cloneRule(it, newRuleId, plannedTitle, clonedCommand.enabled, idMap)
@@ -402,6 +447,7 @@ internal fun AppState.applyCommandImport(parsed: ParsedImport) {
                 mapOf(newRuleId to clonedSidecar)
             } else emptyMap(),
         )
+        clonedCommands += clonedCommand
         pieces += PersistedAppState(
             autoCmds = if (clonedCommand.auto) listOf(clonedCommand) else emptyList(),
             oneTaps = if (clonedCommand.auto) emptyList() else listOf(clonedCommand),
@@ -424,16 +470,57 @@ internal fun AppState.applyCommandImport(parsed: ParsedImport) {
                 .associate { it.key to it.value },
         ),
     )
-    replaceWith(merged.toPersistedAppState())
+    val candidate = merged.toPersistedAppState()
+    // The round-trip may allocate ids of its own; the next live allocation must clear them.
+    reserveIds(candidate)
+    return CommandImportPlan(
+        candidate = candidate,
+        commands = clonedCommands,
+        // Read the canonical rule and sidecar back from the piece: a source without a stored
+        // rule still gets one synthesized by the document mapper, and the live append must
+        // carry exactly the rule the persisted candidate has.
+        rules = pieces.flatMap { it.rules },
+        presentation = pieces.flatMap { it.ui.presentation.entries }.associate { it.key to it.value },
+        // Existing declarations and notes always win; only missing metadata is appended.
+        globalMeta = importedMeta.filterKeys { it !in engineGlobalMeta },
+    )
+}
+
+/** 追加发布：只扩展文档，保留执行标记、文档世代与撤销记录。 */
+internal fun AppState.publishCommandImport(plan: CommandImportPlan) {
+    autoCmds.addAll(plan.commands.filter { it.auto })
+    oneTaps.addAll(plan.commands.filterNot { it.auto })
+    engineRules = engineRules + plan.rules
+    engineUi = engineUi.copy(presentation = engineUi.presentation + plan.presentation)
+    engineGlobalMeta = plan.globalMeta + engineGlobalMeta
+}
+
+/** 内存内合并；设置页必须走 [commitCommandImport]，先落盘再发布。 */
+internal fun AppState.applyCommandImport(parsed: ParsedImport) =
+    publishCommandImport(planCommandImport(parsed))
+
+/**
+ * 设置页的单指令导入入口：先串行写盘并读回校验，成功后才发布，页面也才报告成功。
+ * 读取保护状态下直接拒绝，绝不覆盖不可读的原文件。
+ */
+internal suspend fun AppRuntime.commitCommandImport(
+    state: AppState,
+    parsed: ParsedImport,
+    beforePublish: () -> Unit = {},
+) {
+    require(parsed.kind == ImportKind.COMMAND) { "这不是指令文件" }
+    check(canSaveNow) { PROTECTED_IMPORT_MESSAGE }
+    val plan = state.planCommandImport(parsed)
+    commitAppend(plan.candidate, beforePublish = beforePublish) {
+        state.publishCommandImport(plan)
+    }
 }
 
 /** Re-points imported `run_rule` steps after every imported command received a unique title. */
 private fun rewriteImportedCalls(items: List<CommandItem>, titles: Map<String, String>): List<CommandItem> = items.map { item ->
     val parameter = if (item.typeId == "action.run_rule") {
-        val split = item.parameter.indexOf('|')
-        val target = (if (split < 0) item.parameter else item.parameter.substring(0, split)).trim()
-        val renamed = titles[target]
-        if (renamed != null) renamed + if (split < 0) "" else item.parameter.substring(split) else item.parameter
+        val call = RunRuleParameter.fromDisplay(item.parameter)
+        titles[call.target.trim()]?.let { call.copy(target = it).display() } ?: item.parameter
     } else item.parameter
     item.copy(
         parameter = parameter,

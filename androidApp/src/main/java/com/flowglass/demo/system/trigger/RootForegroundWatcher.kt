@@ -28,7 +28,7 @@ internal class RootForegroundWatcher(
     private val dump: (suspend () -> String?)? = null,
 ) {
     private var job: Job? = null
-    private var lastIdentity: String? = null
+    private var lastForeground: ForegroundApp? = null
 
     fun start(hasCloneTarget: () -> Boolean) {
         if (job?.isActive == true) return
@@ -46,15 +46,15 @@ internal class RootForegroundWatcher(
                     continue
                 }
                 val foreground = parseForeground(output)
-                if (foreground != null && foreground.userId != 0) {
-                    val identity = "${foreground.packageName}@${foreground.userId}"
-                    if (identity != lastIdentity) {
-                        lastIdentity = identity
+                if (foreground != null && foreground != lastForeground) {
+                    // A main-user app ends a clone's foreground stay without emitting here.
+                    lastForeground = foreground
+                    if (foreground.userId != 0) {
                         emit(
                             TriggerKinds.APP,
                             TriggerSource.APP,
                             mapOf(
-                                "app" to identity,
+                                "app" to "${foreground.packageName}@${foreground.userId}",
                                 "app.user" to foreground.userId.toString(),
                             ),
                         )
@@ -68,7 +68,7 @@ internal class RootForegroundWatcher(
     fun stop() {
         job?.cancel()
         job = null
-        lastIdentity = null
+        lastForeground = null
     }
 
     private fun isScreenOn(): Boolean =

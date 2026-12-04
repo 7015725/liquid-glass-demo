@@ -33,7 +33,8 @@ class RuleSnapshotStoreTest {
         return mutableMapOf(
             SystemRuleSnapshotCodec.KEY_JSON to raw,
             SystemRuleSnapshotCodec.KEY_VERSION to snapshot.version.toString(),
-            SystemRuleSnapshotCodec.KEY_HASH to SystemRuleSnapshotCodec.hash(raw),
+            SystemRuleSnapshotCodec.KEY_HASH to
+                SystemRuleSnapshotCodec.hash(SystemRuleSnapshotCodec.encodeRules(snapshot.rules)),
         )
     }
 
@@ -92,6 +93,32 @@ class RuleSnapshotStoreTest {
         ) { logs += it }
         assertEquals(1, store.currentRules.size)
         assertEquals("on", store.currentRules[0].id)
+    }
+
+    @Test
+    fun retireDropsRulesEvenWhenTheStoredHashIsUnchanged() {
+        val store = RuleSnapshotStore()
+        val prefs = prefsOf(SystemRuleSnapshot(1, 0, listOf(rule("a"), rule("b"))))
+        assertTrue(store.refresh(prefs) { logs += it })
+
+        store.retire(setOf("a")) { logs += it }
+        assertEquals(listOf("b"), store.currentRules.map { it.id })
+        assertTrue("a" !in store.entryById)
+
+        // A heartbeat with the same hash must not resurrect the retired rule.
+        assertFalse(store.refresh(prefs) { logs += it })
+        assertEquals(listOf("b"), store.currentRules.map { it.id })
+    }
+
+    @Test
+    fun aLaterSuccessfulSnapshotClearsRetirement() {
+        val store = RuleSnapshotStore()
+        assertTrue(store.refresh(prefsOf(SystemRuleSnapshot(1, 0, listOf(rule("a"))))) { logs += it })
+        store.retire(setOf("a")) { logs += it }
+        assertEquals(0, store.currentRules.size)
+
+        assertTrue(store.refresh(prefsOf(SystemRuleSnapshot(2, 0, listOf(rule("a"))))) { logs += it })
+        assertEquals(listOf("a"), store.currentRules.map { it.id })
     }
 
     @Test

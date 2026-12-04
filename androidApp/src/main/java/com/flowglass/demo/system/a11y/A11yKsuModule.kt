@@ -64,8 +64,49 @@ internal object A11yKsuModule {
     suspend fun ensureRunning(runner: A11yKsuModuleRunner): ProcessResult =
         runner.run("( sh '$SERVICE' >/dev/null 2>&1 & )")
 
+    /**
+     * The uninstall shell is kept separate from [uninstall] so a host fixture can execute the
+     * exact bytes that ship. Paths are parameters only for that fixture; production always
+     * uses the module constants.
+     */
+    fun uninstallScript(moduleDir: String = DIR, stateDir: String = STATE_DIR): String = buildString {
+        val dir = shellQuote(moduleDir)
+        val state = shellQuote(stateDir)
+        appendLine("module_dir=$dir")
+        appendLine("state_dir=$state")
+        appendLine("pidfile=\"\$state_dir/a11y_keepalive.pid\"")
+        appendLine("module_pids() {")
+        appendLine("  for entry in /proc/[0-9]*; do")
+        appendLine("    [ -r \"\$entry/cmdline\" ] || continue")
+        // Match one whole argv entry, never a substring: the shell that carries this script
+        // on its command line must not match itself.
+        appendLine("    tr '\\000' '\\n' < \"\$entry/cmdline\" 2>/dev/null | grep -Fxq \"\$module_dir/service.sh\" || continue")
+        appendLine("    printf '%s\\n' \"\${entry##*/}\"")
+        appendLine("  done")
+        appendLine("}")
+        appendLine("pids=\$(module_pids)")
+        appendLine("if [ -n \"\$pids\" ]; then")
+        appendLine("  for pid in \$pids; do kill -TERM \"\$pid\" 2>/dev/null || true; done")
+        appendLine("  waited=0")
+        appendLine("  while [ -n \"\$(module_pids)\" ] && [ \"\$waited\" -lt 50 ]; do")
+        appendLine("    sleep 0.1")
+        appendLine("    waited=\$((waited + 1))")
+        appendLine("  done")
+        appendLine("  left=\$(module_pids)")
+        appendLine("  if [ -n \"\$left\" ]; then")
+        appendLine("    for pid in \$left; do kill -KILL \"\$pid\" 2>/dev/null || true; done")
+        appendLine("    sleep 0.2")
+        appendLine("  fi")
+        // Deleting the module while its watchdog still runs would leave it polling forever:
+        // fail closed and keep the files so the user can retry.
+        appendLine("  if [ -n \"\$(module_pids)\" ]; then echo 'running instance did not stop' >&2; exit 1; fi")
+        appendLine("fi")
+        appendLine("rm -f \"\$pidfile\"")
+        appendLine("rm -rf \"\$module_dir\" \"\$state_dir\"")
+    }
+
     suspend fun uninstall(runner: A11yKsuModuleRunner): ProcessResult =
-        runner.run("( sh '$SERVICE' >/dev/null 2>&1 & ) ; rm -rf '$DIR' '$STATE_DIR'")
+        runner.run(uninstallScript())
 
     suspend fun isInstalled(runner: A11yKsuModuleRunner): Boolean =
         runner.run("[ -f '$SERVICE' ]").exitCode == 0

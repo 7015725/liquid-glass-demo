@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +41,15 @@ import com.flowglass.engine.VariableType
 import com.flowglass.engine.methodhook.AppMethodCall
 import com.kyant.shapes.RoundedRectangle
 
+private val OutputDraftSaver = listSaver<List<OutputBinding>, Any>(
+    save = { bindings -> bindings.flatMap { listOf(it.key, it.name, it.enabled) } },
+    restore = { saved ->
+        saved.chunked(3).map { (key, name, enabled) ->
+            OutputBinding(key as String, name as String, enabled as Boolean)
+        }
+    },
+)
+
 /**
  * Component-level output editor. It edits a copy and only calls [onSave] after every name is
  * valid and at least one row is enabled, so the command is never left with an invalid binding.
@@ -56,7 +67,7 @@ internal fun ComponentOutputPage(
     val meta = item.typeId?.let { BuiltInComponents.registry().find(it) } ?: return
     if (meta.kind == ComponentKind.CONDITION) return
     val specs = remember(meta.typeId) { OutputCatalog.allOutputs(meta) }
-    var outputs by remember(item.id) {
+    var outputs by rememberSaveable(item.id, meta.typeId, stateSaver = OutputDraftSaver) {
         mutableStateOf(OutputCatalog.bindingsForEditor(item.outputs, meta))
     }
     var error by remember { mutableStateOf<String?>(null) }

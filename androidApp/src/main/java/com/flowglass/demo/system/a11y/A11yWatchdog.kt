@@ -32,7 +32,22 @@ internal object A11yWatchdog {
 
     @Volatile private var job: Job? = null
 
-    fun start(context: Context) {
+    /** Read-only lifetime probe for diagnostics and the lifetime tests. */
+    internal val isRunning: Boolean get() = job?.isActive == true
+
+    /**
+     * Single coordinator for the patrol lifetime: the checked target list is the only input.
+     * Every owner (application start, keep-alive service, accessibility page, settings change)
+     * calls this instead of starting or stopping the loop directly, so tearing down one service
+     * cannot cancel a patrol that another selected target still needs.
+     */
+    @Synchronized
+    fun sync(context: Context) {
+        if (A11yKeepAliveSettings.targets(context).isEmpty()) stop() else start(context)
+    }
+
+    @Synchronized
+    private fun start(context: Context) {
         if (job?.isActive == true) return
         val app = context.applicationContext
         job = scope.launch {
@@ -44,6 +59,7 @@ internal object A11yWatchdog {
         }
     }
 
+    @Synchronized
     fun stop() {
         job?.cancel()
         job = null

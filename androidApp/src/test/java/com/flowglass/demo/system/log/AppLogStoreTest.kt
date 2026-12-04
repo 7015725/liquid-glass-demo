@@ -1,5 +1,6 @@
 package com.flowglass.demo.system.log
 
+import android.app.Application
 import android.content.Context
 import org.robolectric.RuntimeEnvironment
 import com.flowglass.engine.log.TraceEvent
@@ -9,14 +10,17 @@ import com.flowglass.engine.log.TraceStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class, manifest = Config.NONE)
 class AppLogStoreTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
@@ -130,6 +134,49 @@ class AppLogStoreTest {
         }
         assertEquals(true, removed)
         store.close()
+    }
+
+    @Test
+    fun clearingDropsDequeuedAndBufferedEventsButKeepsTheNextRecord() = runBlocking {
+        val settings = LogSettings(context).apply {
+            enabled = true
+            level = TraceLevel.TRACE
+        }
+        val store = AppLogStore(context, settings)
+        val dequeued = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val filter = LogFilter(limit = 10)
+        fun event(id: String) = TraceEvent(
+            traceId = id, atEpochMs = System.currentTimeMillis(), kind = TraceKind.ACTION,
+            status = TraceStatus.SUCCESS, message = id,
+        )
+
+        try {
+            store.clear()
+            store.record(event("persisted-before-clear"))
+            waitForRows(store, filter, 1)
+            store.beforeWrite = { trace ->
+                if (trace.traceId == "dequeued-before-clear") {
+                    dequeued.countDown()
+                    check(resume.await(10, TimeUnit.SECONDS)) { "fixture did not resume the writer" }
+                }
+            }
+            store.record(event("dequeued-before-clear"))
+            assertTrue("writer must stop after taking the first old record", dequeued.await(5, TimeUnit.SECONDS))
+            store.record(event("buffered-before-clear"))
+
+            store.clear()
+            assertEquals(emptyList<TraceEvent>(), store.query(filter))
+            store.record(event("recorded-after-clear"))
+            resume.countDown()
+
+            // Wait for the new row specifically: the writer has then also handled both old entries.
+            waitForRows(store, filter.copy(traceId = "recorded-after-clear"), 1)
+            assertEquals(listOf("recorded-after-clear"), store.query(filter).map { it.traceId })
+        } finally {
+            resume.countDown()
+            store.close()
+        }
     }
 
     private suspend fun waitForRows(store: AppLogStore, filter: LogFilter, expected: Int) {

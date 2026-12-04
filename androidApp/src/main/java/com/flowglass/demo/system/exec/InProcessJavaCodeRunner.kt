@@ -15,7 +15,7 @@ import java.io.PrintStream
 internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeRunner {
     override fun run(request: JavaCodeRequest): JavaCodeResult {
         val logs = StringBuilder()
-        val printed = ByteArrayOutputStream()
+        val printed = JavaConsoleBuffer(MAX_CONSOLE_BYTES)
         val writes = linkedMapOf<String, Any?>()
         val deadline = System.nanoTime() + request.timeoutSeconds * 1_000_000_000L
         val host = JavaCodeHost(
@@ -62,20 +62,33 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
             JavaCodeCrashMarker.clear(context)
         }
 
-        val text = value?.toString().orEmpty().take(MAX_RESULT_CHARS)
-        val stdout = printed.toString("UTF-8").take(MAX_LOG_CHARS)
-        val logText = logs.toString().take(MAX_LOG_CHARS)
+        val text = value?.toString().orEmpty().utf16Prefix(MAX_RESULT_CHARS)
+        val (console, discarded) = printed.readOutput()
+        val stdout = console.utf16Prefix(MAX_LOG_CHARS).trimEnd()
+        val logText = logs.toString().utf16Prefix(MAX_LOG_CHARS)
         val detail = buildString {
-            if (stdout.isNotBlank()) append(stdout.trimEnd()).append('\n')
+            if (stdout.isNotEmpty()) append(stdout).append('\n')
             if (logText.isNotBlank()) append(logText.trimEnd()).append('\n')
             append(if (text.isBlank()) "Java 代码执行完成" else "返回：$text")
         }
+        val truncationNote = if (discarded || console.length > MAX_LOG_CHARS || stdout.length > MAX_DETAIL_CHARS) {
+            "\n控制台输出已截断"
+        } else ""
         return JavaCodeResult(
             StepStatus.SUCCESS,
-            detail.take(900),
+            detail.utf16Prefix(MAX_DETAIL_CHARS - truncationNote.length).trimEnd() + truncationNote,
             mapOf("java.result" to text),
             snapshot(writes),
         )
+    }
+
+    // Budgets are in UTF-16 units: give up the last unit rather than split a pair or exceed it.
+    private fun String.utf16Prefix(limit: Int): String {
+        if (length <= limit) return this
+        val end = if (limit > 0 && this[limit - 1].isHighSurrogate() && this[limit].isLowSurrogate()) {
+            limit - 1
+        } else limit
+        return substring(0, end)
     }
 
     private fun timeoutResult(request: JavaCodeRequest, writes: MutableMap<String, Any?>): JavaCodeResult =
@@ -100,7 +113,7 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
         val line = eval?.errorLineNumber ?: 0
         val message = (error as? TargetError)?.target?.message ?: eval?.message ?: error.message
         val where = if (line > 0) "第 $line 行：" else ""
-        val body = message?.take(500) ?: error.javaClass.simpleName
+        val body = message?.utf16Prefix(500) ?: error.javaClass.simpleName
         return JavaCodeResult(StepStatus.FAILURE, "Java 代码$where$body", writes = writes)
     }
 
@@ -135,5 +148,29 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
     private companion object {
         const val MAX_RESULT_CHARS = 4_000
         const val MAX_LOG_CHARS = 4_000
+        const val MAX_CONSOLE_BYTES = MAX_LOG_CHARS * 4 // Leave room for multibyte UTF-8.
+        const val MAX_DETAIL_CHARS = 900
     }
+}
+
+/** Both interpreter streams share this fixed-size prefix buffer. */
+internal class JavaConsoleBuffer(private val maxBytes: Int) : ByteArrayOutputStream(maxBytes) {
+    var truncated = false
+        private set
+
+    @Synchronized
+    override fun write(value: Int) {
+        if (size() < maxBytes) super.write(value) else truncated = true
+    }
+
+    @Synchronized
+    override fun write(bytes: ByteArray, offset: Int, length: Int) {
+        if (offset < 0 || length < 0 || offset > bytes.size - length) throw IndexOutOfBoundsException()
+        val retained = minOf(length, maxBytes - size())
+        super.write(bytes, offset, retained)
+        if (retained < length) truncated = true
+    }
+
+    @Synchronized
+    fun readOutput(): Pair<String, Boolean> = toString("UTF-8") to truncated
 }

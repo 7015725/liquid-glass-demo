@@ -32,7 +32,7 @@ class RestoreTransactionTest {
         // The app process may have loaded an empty store before this test wrote the corrupt file;
         // re-read it so the runtime really is in the blocked-after-failed-read state.
         runtime.load()
-        val preserved = runBlocking {
+        val preserved = awaitRestoreOnMain {
             runtime.commitRestore(candidate) {
                 // The document is durable here but not live yet. A lifecycle flush landing now must
                 // not queue the old snapshot behind the repair task.
@@ -66,7 +66,7 @@ class RestoreTransactionTest {
         assertTrue("健康存档加载后应允许保存", runtime.canSaveForTest())
         var publishingWindowBlocked = false
 
-        runBlocking {
+        awaitRestoreOnMain {
             runtime.commitRestore(candidate) {
                 publishingWindowBlocked = !runtime.canSaveForTest()
                 runtime.requestSave { stale }

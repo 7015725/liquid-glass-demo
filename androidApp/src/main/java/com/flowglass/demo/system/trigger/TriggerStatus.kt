@@ -17,6 +17,8 @@ import com.flowglass.engine.trigger.TriggerTypes
 enum class RuleListenState(val label: String) {
     LISTENING("监听中"),
     PAUSED("引擎已暂停"),
+    SERVICE_UNAVAILABLE("监听服务未启动"),
+    NOT_LISTENING("尚未监听"),
     MISSING_PERMISSION("缺少权限"),
     WAITING_SYSTEM_HOOK("等待系统钩子"),
     DISABLED("未启用"),
@@ -29,7 +31,10 @@ object TriggerStatus {
     var serviceActive by mutableStateOf(false)
     var listeningRules by mutableIntStateOf(0)
     var registeredSources by mutableIntStateOf(0)
+    /** App-owned listeners only; system-owned rules must never enter the App executor. */
     var listeningRuleIds by mutableStateOf<Set<Long>>(emptySet())
+    /** Accepted system-owned rules whose keys fit the active subscription budget. */
+    var systemListeningRuleIds by mutableStateOf<Set<Long>>(emptySet())
     var exactAlarmAllowed by mutableStateOf(true)
     var locationRulesActive by mutableStateOf(false)
     var locationNeedsForeground by mutableStateOf(false)
@@ -52,6 +57,7 @@ object TriggerStatus {
         listeningRules = 0
         registeredSources = 0
         listeningRuleIds = emptySet()
+        systemListeningRuleIds = emptySet()
         locationRulesActive = false
         locationNeedsForeground = false
         droppedEvents = 0
@@ -69,16 +75,21 @@ fun Cmd.listenState(running: Boolean, context: Context): RuleListenState = when 
     missingPermissionItems(context).isNotEmpty() -> RuleListenState.MISSING_PERMISSION
     triggers.any { TriggerLayers.requiresSystemHook(it.typeId.orEmpty()) } &&
         !SystemHookSettings.isAlive(context) -> RuleListenState.WAITING_SYSTEM_HOOK
-    !TriggerStatus.serviceActive || id !in TriggerStatus.listeningRuleIds -> RuleListenState.PAUSED
+    !TriggerStatus.serviceActive -> RuleListenState.SERVICE_UNAVAILABLE
+    id !in TriggerStatus.listeningRuleIds && id !in TriggerStatus.systemListeningRuleIds -> RuleListenState.NOT_LISTENING
     else -> RuleListenState.LISTENING
 }
 
-/** Only permissions the app can actually request and that this rule depends on block listening. */
+/**
+ * Only permissions the selected implementation actually needs block listening. A ready system
+ * hook serves the foreground trigger without the normal fallback's accessibility/usage access;
+ * a normal-layer trigger in the same rule still reports its own missing permission.
+ */
 fun Cmd.missingPermissionItems(context: Context): List<PermItem> {
     val items = mutableListOf<PermItem>()
     for (item in (triggers + conditions + actions).distinctBy { it.typeId }) {
         val meta = item.typeId?.let(registry::find) ?: continue
-        for (key in meta.permissions) {
+        for (key in TriggerLayers.requiredPermissions(meta, context)) {
             val permission = Perms.all.firstOrNull { it.key == key } ?: continue
             if (!permission.check(context) && items.none { it.key == key }) items += permission
         }
@@ -86,7 +97,23 @@ fun Cmd.missingPermissionItems(context: Context): List<PermItem> {
     return items
 }
 
-/** Host-side gate: a rule with any missing declared permission never registers listeners. */
-internal fun TriggerRule.permissionsGranted(context: Context): Boolean = permissions.all { key ->
-    Perms.all.firstOrNull { it.key == key }?.check(context) != false
+/**
+ * Permission keys the rule must hold under the layers selected right now. Keys bound only to a
+ * non-selected implementation (the normal foreground fallback while XPOSED is ready) are
+ * dropped; permissions declared outside every layer stay unconditional.
+ */
+internal fun TriggerRule.requiredPermissionKeys(context: Context): Set<String> {
+    // TriggerRule keeps actions only as flat permission keys; they have no layer selector and
+    // therefore stay in `permissions` (never relaxed) unless a selected layer also declares them.
+    val metas = (triggers + conditions).mapNotNull { registry.find(it.typeId) }
+    val active = metas.flatMap { TriggerLayers.requiredPermissions(it, context) }.toSet()
+    val layerBound = metas.flatMap { meta -> meta.supports.flatMap { it.permissions } }.toSet()
+    val relaxed = (permissions.toSet() - active) intersect layerBound
+    return permissions.toSet() - relaxed
 }
+
+/** Host-side gate: a rule with any missing required permission never registers listeners. */
+internal fun TriggerRule.permissionsGranted(context: Context): Boolean =
+    requiredPermissionKeys(context).all { key ->
+        Perms.all.firstOrNull { it.key == key }?.check(context) != false
+    }

@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import com.flowglass.engine.trigger.DEFAULT_HTTP_TRIGGER_PORT
 import com.flowglass.engine.trigger.TriggerEvent
 import com.flowglass.engine.trigger.TriggerKinds
 import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.TriggerSource
 import com.flowglass.engine.trigger.TriggerTypes
+import com.flowglass.engine.trigger.httpListenerPort
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.IOException
@@ -52,8 +54,8 @@ internal class HttpTriggerServer(
         for (rule in rules()) {
             for (trigger in rule.triggers) {
                 if (trigger.typeId != TriggerTypes.HTTP_REQUEST) continue
-                val port = trigger.params["port"]?.toString()?.toIntOrNull()
-                    ?.takeIf { it in 1024..65535 } ?: DEFAULT_PORT
+                // Preserve the listener fallback; a malformed explicit port cannot match a rule.
+                val port = trigger.httpListenerPort() ?: DEFAULT_HTTP_TRIGGER_PORT
                 val lan = trigger.params["bind"]?.toString()?.trim('"') == "lan"
                 val current = configs[port]
                 configs[port] = if (current == null) {
@@ -160,20 +162,7 @@ internal class HttpTriggerServer(
             respond(output, 429, "too many requests")
             return
         }
-        emit(
-            TriggerEvent(
-                kind = TriggerKinds.HTTP_REQUEST,
-                source = TriggerSource.HTTP,
-                atEpochMs = System.currentTimeMillis(),
-                data = mapOf(
-                    "http.method" to request.method,
-                    "http.path" to request.path,
-                    "http.query" to request.query,
-                    "http.body" to request.body,
-                    "http.remote" to (client.inetAddress?.hostAddress ?: ""),
-                ),
-            ),
-        )
+        emit(request.toEvent(client.localPort, client.inetAddress?.hostAddress.orEmpty()))
         respond(output, 202, "accepted")
     }
 
@@ -188,12 +177,26 @@ internal class HttpTriggerServer(
         }
     }
 
-    private data class Request(
+    internal data class Request(
         val method: String,
         val path: String,
         val query: String,
         val body: String,
-    )
+    ) {
+        fun toEvent(localPort: Int, remoteAddress: String) = TriggerEvent(
+            kind = TriggerKinds.HTTP_REQUEST,
+            source = TriggerSource.HTTP,
+            atEpochMs = System.currentTimeMillis(),
+            httpLocalPort = localPort,
+            data = mapOf(
+                "http.method" to method,
+                "http.path" to path,
+                "http.query" to query,
+                "http.body" to body,
+                "http.remote" to remoteAddress,
+            ),
+        )
+    }
 
     private fun readRequest(input: BufferedInputStream): Request? {
         val requestLine = readLine(input, MAX_LINE_BYTES) ?: return null
@@ -265,7 +268,7 @@ internal class HttpTriggerServer(
 
     private companion object {
         const val TAG = "FlowHttpTrigger"
-        const val DEFAULT_PORT = 8765
+
         const val ACCEPT_TIMEOUT_MS = 1_000
         const val READ_TIMEOUT_MS = 3_000
         const val MAX_LINE_BYTES = 8 * 1024

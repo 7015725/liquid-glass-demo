@@ -156,6 +156,7 @@ internal object SystemHook {
             addAction(SystemHookProtocol.ACTION_STATE)
             addAction(SystemHookProtocol.ACTION_CONFIG)
             addAction(SystemHookProtocol.ACTION_RULES_UPDATED)
+            addAction(SystemHookProtocol.ACTION_RETIRE)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             context.registerReceiver(
@@ -200,6 +201,8 @@ internal object SystemHook {
                         text = payload.text,
                         mimeType = payload.mimeType,
                         label = payload.label,
+                        clipOriginalLength = payload.originalLength,
+                        clipTruncated = payload.truncated,
                     ),
                 )
             }
@@ -247,13 +250,11 @@ internal object SystemHook {
             else -> return
         }
         val event = args.getOrNull(index) ?: return
-        val code = (bridge().callMethod(event, "getKeyCode") as? Number)?.toInt() ?: return
-        if (code !in 1..KeySubscriptionSpec.MAX_CODE) return
-        if (subscribedKeys.get()[code] == null) return
-        val action = (bridge().callMethod(event, "getAction") as? Number)?.toInt() ?: return
-        val repeat = (bridge().callMethod(event, "getRepeatCount") as? Number)?.toInt() ?: 0
+        val delivery = KeyEventExtractor.observation(event, { target, name -> bridge().callMethod(target, name) }) { code ->
+            code in 1..KeySubscriptionSpec.MAX_CODE && subscribedKeys.get()[code] != null
+        } ?: return
         synchronized(keyLock) {
-            keyTracker.onKey(code, action, repeat)
+            keyTracker.onDelivery(delivery)
             scheduleKeyTimerLocked()
         }
     }
@@ -707,6 +708,10 @@ internal object SystemHook {
         event.text?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_TEXT, it) }
         event.mimeType?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_MIME, it) }
         event.label?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_LABEL, it) }
+        event.clipOriginalLength?.let {
+            intent.putExtra(SystemHookProtocol.EXTRA_CLIP_ORIGINAL_LENGTH, it)
+            intent.putExtra(SystemHookProtocol.EXTRA_CLIP_TRUNCATED, event.clipTruncated)
+        }
         event.keyCode?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_CODE, it) }
         event.keyCode2?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_CODE2, it) }
         event.gesture?.let { intent.putExtra(SystemHookProtocol.EXTRA_KEY_GESTURE, it) }
@@ -741,6 +746,13 @@ internal object SystemHook {
                 val action = intent?.action
                 if (action == SystemHookProtocol.ACTION_RULES_UPDATED) {
                     refreshRuleSnapshot()
+                    return@safe
+                }
+                if (action == SystemHookProtocol.ACTION_RETIRE) {
+                    val ids = intent.getStringArrayExtra(SystemHookProtocol.EXTRA_RULE_IDS)
+                        ?.toSet().orEmpty()
+                    ruleSnapshots.retire(ids, ::log)
+                    sendRuntimeStatus()
                     return@safe
                 }
                 if (action != SystemHookProtocol.ACTION_STATE &&

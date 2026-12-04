@@ -22,6 +22,9 @@ data class InnerShadow(
     val blendMode: BlendMode = DrawScope.DefaultBlendMode
 ) {
 
+    /** False when recording/compositing this effect cannot change any pixel. */
+    val hasVisibleEffect: Boolean get() = alpha > 0f && color.alpha > 0f
+
     companion object {
 
         @Stable

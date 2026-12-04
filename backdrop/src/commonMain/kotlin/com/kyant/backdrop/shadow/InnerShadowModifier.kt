@@ -81,6 +81,8 @@ internal class InnerShadowNode(
         if (!isRenderEffectSupported()) return
 
         val shadow = shadow() ?: return
+        // A fully transparent layer has no compositing result; skip paint setup and recording.
+        if (!shadow.hasVisibleEffect) return
 
         val shadowLayer = shadowLayer
         if (shadowLayer != null) {

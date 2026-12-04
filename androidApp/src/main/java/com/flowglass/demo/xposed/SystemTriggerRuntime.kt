@@ -37,6 +37,7 @@ internal class SystemTriggerRuntime(
     private val worker: Executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "flowglass-system-runtime").apply { isDaemon = true }
     },
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     private val dispatcher = TriggerDispatcher(
         clock = clock,
@@ -48,21 +49,26 @@ internal class SystemTriggerRuntime(
         // Key gestures are already debounced by the gesture tracker; a second window would eat
         // legitimate repeats such as a double press.
         debounceMs = 0,
+        // Windows/debounce must not follow a wall clock that the user or NTP can move backwards.
+        uptime = Clock { elapsedMs() },
     )
 
-    private val recent = HashMap<String, Long>()
-    private val recentLock = Any()
+    private val dispatchSnapshot = ThreadLocal<RuleSetSnapshot>()
 
     fun onKey(gesture: KeyGestureTracker.KeyGesture) {
-        val rules = store.currentRules
-        if (rules.isEmpty()) return
-        if (!claim(gesture.kind.name, gesture.keyCode, gesture.secondKeyCode, gesture.pressTimes)) return
+        val snapshot = store.snapshot
+        if (snapshot.rules.isEmpty()) return
         val event = keyEvent(gesture)
         worker.execute {
             HookFailureGuard.run("system runtime key", log) {
-                val outcome = dispatcher.dispatch(event, rules)
-                if (outcome.executions.isNotEmpty()) {
-                    log("system runtime ran ${outcome.executions.size} rule(s) for ${event.data["key.name"]}")
+                dispatchSnapshot.set(snapshot)
+                try {
+                    val outcome = dispatcher.dispatch(event, snapshot.rules)
+                    if (outcome.executions.isNotEmpty()) {
+                        log("system runtime ran ${outcome.executions.size} rule(s) for ${event.data["key.name"]} snapshot=v${snapshot.version}")
+                    }
+                } finally {
+                    dispatchSnapshot.remove()
                 }
             }
         }
@@ -115,28 +121,6 @@ internal class SystemTriggerRuntime(
         }
     }
 
-    /**
-     * The same physical key can reach us through both the power-window and the input-service
-     * candidate; one gesture must only run once.
-     */
-    internal fun claim(
-        kind: String,
-        keyCode: Int,
-        second: Int?,
-        pressTimes: Int,
-        nowEpochMs: Long = clock.nowEpochMs(),
-    ): Boolean = synchronized(recentLock) {
-        val signature = "$kind|$keyCode|${second ?: 0}|$pressTimes"
-        val previous = recent[signature]
-        if (previous != null && nowEpochMs - previous < DEDUPE_WINDOW_MS) return false
-        recent[signature] = nowEpochMs
-        if (recent.size > MAX_RECENT) {
-            val cutoff = nowEpochMs - DEDUPE_WINDOW_MS
-            recent.entries.removeAll { it.value < cutoff }
-        }
-        return true
-    }
-
     /** Runs the rule's action chain when every step is supported here. */
     private inner class SystemRuleExecutor : TriggerExecutor {
         override fun isRunning(rule: TriggerRule): Boolean = false
@@ -148,28 +132,29 @@ internal class SystemTriggerRuntime(
             variables: Map<String, Any?>,
             readOnlyNames: Set<String>,
         ): Boolean {
-            val startedAt = clock.nowEpochMs()
-            fun finish(ok: Boolean, steps: Int, detail: String): Boolean {
+            val startedAt = elapsedMs()
+            fun durationMs() = (elapsedMs() - startedAt).coerceAtLeast(0L)
+            fun finish(ok: Boolean, steps: Int, detail: String) {
                 val at = clock.nowEpochMs()
+                val duration = durationMs()
                 log(
                     "system runtime ${if (ok) "finished" else "stopped"} ${rule.name} " +
-                        "after $steps action(s) in ${at - startedAt}ms${if (detail.isBlank()) "" else ": $detail"}",
+                        "after $steps action(s) in ${duration}ms${if (detail.isBlank()) "" else ": $detail"}",
                 )
                 report?.invoke(
                     SystemRunReport(
                         ruleId = rule.id,
                         ruleName = rule.name,
                         status = if (ok) SystemRunReport.STATUS_SUCCESS else SystemRunReport.STATUS_FAILED,
-                        durationMs = at - startedAt,
+                        durationMs = duration,
                         steps = steps,
                         detail = detail,
                         atEpochMs = at,
                     ),
                 )
-                return ok
             }
 
-            val entry = store.entryById[rule.id] ?: run {
+            val entry = dispatchSnapshot.get()?.entries?.get(rule.id) ?: run {
                 log("system runtime missing snapshot entry for ${rule.name}")
                 return false
             }
@@ -183,31 +168,42 @@ internal class SystemTriggerRuntime(
                         ruleId = rule.id,
                         ruleName = rule.name,
                         status = SystemRunReport.STATUS_APP_ONLY,
-                        durationMs = clock.nowEpochMs() - startedAt,
+                        durationMs = durationMs(),
                         detail = reason,
                         atEpochMs = clock.nowEpochMs(),
                     ),
                 )
                 return false
             }
-            val values = variables.toMutableMap()
-            val deadline = startedAt + MAX_RULE_MS
-            entry.actions.forEachIndexed { index, action ->
-                if (clock.nowEpochMs() > deadline) {
-                    return finish(false, index, "执行超过 ${MAX_RULE_MS}ms 上限")
+            // A stored ownership marker can outlive the eligibility policy that produced it.
+            // Recheck the complete entry before executing even the first step.
+            if (!SystemActionWhitelist.canRunOnSystem(entry)) return false
+            fun runActions() {
+                val values = variables.toMutableMap()
+                for ((index, action) in entry.actions.withIndex()) {
+                    val remaining = MAX_RULE_MS - durationMs()
+                    if (remaining <= 0L ||
+                        (action.typeId == "action.delay" && SystemActionCatalog.delayDurationMs(action) > remaining)
+                    ) {
+                        return finish(false, index, "执行超过 ${MAX_RULE_MS}ms 上限")
+                    }
+                    val outcome = actions.run(action, values)
+                    // Synchronous platform calls can return late; never report a late success.
+                    if (durationMs() >= MAX_RULE_MS) return finish(false, index + 1, "执行超过 ${MAX_RULE_MS}ms 上限")
+                    if (!outcome.ok) {
+                        return finish(false, index + 1, "${action.typeId}: ${outcome.detail}")
+                    }
                 }
-                val outcome = actions.run(action, values)
-                if (!outcome.ok) {
-                    return finish(false, index + 1, "${action.typeId}: ${outcome.detail}")
-                }
+                finish(true, entry.actions.size, "")
             }
-            return finish(true, entry.actions.size, "")
+
+            runActions()
+            // The dispatcher consumes the ALL window on acceptance, even when the run failed.
+            return true
         }
     }
 
     private companion object {
-        const val DEDUPE_WINDOW_MS = 1_000L
-        const val MAX_RECENT = 64
         const val MAX_RULE_MS = 15_000L
     }
 }

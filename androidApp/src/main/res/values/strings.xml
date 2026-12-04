@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">流光自动化</string>
-    <string name="a11y_desc">用于识别界面元素并执行你配置的自动指令（Demo 中不做任何操作）。</string>
+    <string name="a11y_desc">启用后，流光可识别前台应用和当前输入框，按你配置的指令输入文字、返回或回到主页；系统支持时，还可锁屏或触发系统截屏。如已为本服务开启保活，请先在流光中取消勾选，再到系统设置关闭。</string>
     <string-array name="xposed_scope">
         <item>com.flowglass.demo</item>
         <item>android</item>

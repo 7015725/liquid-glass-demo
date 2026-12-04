@@ -16,6 +16,7 @@ import com.flowglass.demo.system.clipboard.ClipboardArchive
 import com.flowglass.demo.system.clipboard.ClipboardCaptureSource
 import com.flowglass.demo.system.clipboard.ClipboardPayload
 import com.flowglass.demo.system.clipboard.ClipboardTriggerDispatch
+import com.flowglass.demo.system.clipboard.UNKNOWN_CLIP_ORIGINAL_LENGTH
 import com.flowglass.demo.xposed.SystemHookProtocol
 
 /**
@@ -46,9 +47,7 @@ class SystemHookReceiver : BroadcastReceiver() {
                 SystemHookProtocol.EXTRA_AVAILABLE_FAMILIES,
                 com.flowglass.demo.xposed.SystemHookFamily.defaultMask,
             )
-            if (SystemHookSettings.markHeartbeat(context, hookCount, families)) {
-                TriggerService.start(context, TriggerService.ACTION_SYSTEM_HOOK_READY)
-            }
+            SystemHookSettings.markHeartbeat(context, hookCount, families)
             return
         }
         if (intent.action == SystemHookProtocol.ACTION_RUNTIME_STATUS) {
@@ -124,9 +123,13 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (event == SystemHookProtocol.EVENT_CLIPBOARD_CHANGED) {
             val text = intent.getStringExtra(SystemHookProtocol.EXTRA_CLIP_TEXT) ?: return
             if (text.isBlank()) return
+            // Older loaded hooks send neither field. Keep that distinct from confirmed completeness.
+            val originalLength = intent.getIntExtra(
+                SystemHookProtocol.EXTRA_CLIP_ORIGINAL_LENGTH, UNKNOWN_CLIP_ORIGINAL_LENGTH,
+            ).takeIf { it >= text.length } ?: UNKNOWN_CLIP_ORIGINAL_LENGTH
             val payload = ClipboardPayload(
                 content = text,
-                originalLength = text.length,
+                originalLength = originalLength,
                 packageName = intent.getStringExtra(SystemHookProtocol.EXTRA_PACKAGE).orEmpty(),
                 userId = intent.getIntExtra(SystemHookProtocol.EXTRA_USER, 0).coerceIn(0, 999_999),
                 mimeType = intent.getStringExtra(SystemHookProtocol.EXTRA_CLIP_MIME).orEmpty()
@@ -137,7 +140,8 @@ class SystemHookReceiver : BroadcastReceiver() {
                     SystemHookProtocol.EXTRA_TIME,
                     System.currentTimeMillis(),
                 ),
-                truncated = false,
+                truncated = originalLength != UNKNOWN_CLIP_ORIGINAL_LENGTH &&
+                    (originalLength > text.length || intent.getBooleanExtra(SystemHookProtocol.EXTRA_CLIP_TRUNCATED, false)),
             )
             val pending = goAsync()
             ClipboardArchive.recordFromSystem(context, payload) { recorded ->
@@ -149,9 +153,10 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (event == SystemHookProtocol.EVENT_KEYGUARD_LOCKED ||
             event == SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED
         ) {
-            startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT) {
+            val occurredAt = intent.occurredAt()
+            startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
                 putExtra(SystemHookProtocol.EXTRA_EVENT, event)
-                putExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
+                putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
             }
             return
         }
@@ -164,7 +169,8 @@ class SystemHookReceiver : BroadcastReceiver() {
             }
             val second = intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE2, -1)
             if (event == SystemHookProtocol.EVENT_KEY_COMBINE && second !in 1..1023) return
-            startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT) {
+            val occurredAt = intent.occurredAt()
+            startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
                 putExtra(SystemHookProtocol.EXTRA_EVENT, event)
                 putExtra(SystemHookProtocol.EXTRA_KEY_CODE, code)
                 if (event == SystemHookProtocol.EVENT_KEY_COMBINE) {
@@ -177,7 +183,7 @@ class SystemHookReceiver : BroadcastReceiver() {
                         intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_PRESS, 1),
                     )
                 }
-                putExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
+                putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
             }
             return
         }
@@ -186,13 +192,13 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (!PACKAGE_PATTERN.matches(packageName)) return
         val userId = intent.getIntExtra(SystemHookProtocol.EXTRA_USER, -1)
         if (userId !in 0..999_999) return
-        val now = System.currentTimeMillis()
-        SystemEventCache.record(event, packageName, userId, now)
-        startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT) {
+        val occurredAt = intent.occurredAt()
+        SystemEventCache.record(event, packageName, userId, occurredAt)
+        startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
             putExtra(SystemHookProtocol.EXTRA_EVENT, event)
             putExtra(SystemHookProtocol.EXTRA_PACKAGE, packageName)
             putExtra(SystemHookProtocol.EXTRA_USER, userId)
-            putExtra(SystemHookProtocol.EXTRA_TIME, now)
+            putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
         }
     }
 
@@ -201,14 +207,17 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (!PACKAGE_PATTERN.matches(packageName)) return
         val userId = intent.getIntExtra(SystemHookProtocol.EXTRA_USER, 0)
         if (userId !in 0..999_999) return
-        startOrQueue(context, TriggerService.ACTION_SYSTEM_FOREGROUND) {
+        val occurredAt = intent.occurredAt()
+        startOrQueue(context, TriggerService.ACTION_SYSTEM_FOREGROUND, occurredAt) {
             putExtra(SystemHookProtocol.EXTRA_PACKAGE, packageName)
             putExtra(SystemHookProtocol.EXTRA_USER, userId)
-            putExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
+            putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
         }
     }
 
     private companion object {
+        /** A hook clock more than five minutes ahead is treated as wrong, not as a future event. */
+        const val MAX_FUTURE_SKEW_MS = 5 * 60_000L
         val PACKAGE_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)*")
         private val KEY_EVENTS = setOf(
             SystemHookProtocol.EVENT_KEY_DOWN,
@@ -231,15 +240,31 @@ class SystemHookReceiver : BroadcastReceiver() {
     /**
      * Android 12+ can reject a background FGS start. Persist the event instead of dropping it;
      * [TriggerService.ensureStarted] replays the bounded queue on the next allowed start.
+     *
+     * [occurredAtEpochMs] is the hook's wall-clock event time, not the receipt time; the queue
+     * and the debounce/ALL matching keep using this same value after a delayed replay.
      */
     internal fun startOrQueue(
         context: Context,
         action: String,
+        occurredAtEpochMs: Long = System.currentTimeMillis(),
         start: (android.content.Intent) -> Boolean = { TriggerService.startIntent(context, it) },
         configure: android.content.Intent.() -> Unit,
     ) {
         val intent = TriggerService.intent(context, action, configure = configure)
-        if (!start(intent)) PendingSystemEvents.enqueue(context, intent)
+        if (!start(intent)) PendingSystemEvents.enqueue(context, intent, occurredAtEpochMs)
+    }
+
+    /**
+     * Uses the hook timestamps when they are usable, and the receipt time only when the extra is
+     * missing or the hook clock is implausibly ahead. A very old value is preserved so the
+     * explicit replay-expiry rule, not this receiver, decides whether the event is stale.
+     */
+    private fun Intent.occurredAt(receivedAt: Long = System.currentTimeMillis()): Long {
+        val raw = getLongExtra(SystemHookProtocol.EXTRA_TIME, 0L)
+        if (raw <= 0L) return receivedAt
+        if (raw > receivedAt + MAX_FUTURE_SKEW_MS) return receivedAt
+        return raw
     }
 
 }

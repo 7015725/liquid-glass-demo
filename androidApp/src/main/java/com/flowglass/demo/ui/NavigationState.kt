@@ -18,6 +18,9 @@ internal data class NavSnapshot(
     val blockPath: List<Long> = emptyList(),
     /** True while an unsaved component draft was open; the draft itself has no stable id. */
     val draft: Boolean = false,
+    val autoCategoryId: String? = null,
+    val oneTapCategoryId: String? = null,
+    val onlyEnabled: Boolean = false,
 )
 
 internal val NavSnapshotSaver: Saver<NavSnapshot, Any> = mapSaver(
@@ -30,6 +33,9 @@ internal val NavSnapshotSaver: Saver<NavSnapshot, Any> = mapSaver(
             "settingsPage" to nav.settingsPage,
             "blockPath" to nav.blockPath.joinToString(","),
             "draft" to nav.draft,
+            "autoCategoryId" to nav.autoCategoryId,
+            "oneTapCategoryId" to nav.oneTapCategoryId,
+            "onlyEnabled" to nav.onlyEnabled,
         )
     },
     restore = { values ->
@@ -41,6 +47,9 @@ internal val NavSnapshotSaver: Saver<NavSnapshot, Any> = mapSaver(
             settingsPage = (values["settingsPage"] as? Number)?.toInt() ?: 0,
             blockPath = (values["blockPath"] as? String)?.split(',')?.mapNotNull { it.toLongOrNull() } ?: emptyList(),
             draft = values["draft"] as? Boolean ?: false,
+            autoCategoryId = values["autoCategoryId"] as? String,
+            oneTapCategoryId = values["oneTapCategoryId"] as? String,
+            onlyEnabled = values["onlyEnabled"] as? Boolean ?: false,
         )
     },
 )
@@ -85,6 +94,13 @@ internal fun restoreNavigation(state: AppState, saved: NavSnapshot): NavSnapshot
     val savedPage = saved.settingsPage.takeIf { it in SettingsPage.KeepAlive..SettingsPage.Clipboard }
     if (state.settingsPage == SettingsPage.Main && savedPage != null) state.settingsPage = savedPage
 
+    if (!state.categoryNavigationRestored) {
+        state.autoCategoryId = saved.autoCategoryId?.takeIf { id -> state.categories(true).any { it.id == id } }
+        state.oneTapCategoryId = saved.oneTapCategoryId?.takeIf { id -> state.categories(false).any { it.id == id } }
+        state.onlyEnabled = saved.onlyEnabled
+        state.categoryNavigationRestored = true
+    }
+
     return saved.copy(
         tab = saved.tab.takeIf { it in 0..3 } ?: 0,
         editing = state.editing ?: 0L,
@@ -92,5 +108,8 @@ internal fun restoreNavigation(state: AppState, saved: NavSnapshot): NavSnapshot
         action = action ?: 0L,
         settingsPage = state.settingsPage,
         blockPath = state.blockPath,
+        autoCategoryId = state.autoCategoryId,
+        oneTapCategoryId = state.oneTapCategoryId,
+        onlyEnabled = state.onlyEnabled,
     )
 }

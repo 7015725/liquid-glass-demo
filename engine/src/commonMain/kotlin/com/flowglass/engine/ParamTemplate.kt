@@ -52,6 +52,32 @@ object ParamTemplate {
     fun expand(params: Map<String, JsonElement>, variables: Map<String, Any?>): Map<String, JsonElement> =
         expand(params, emptyList(), variables)
 
+    /**
+     * Every live variable reference in [text], read with the same scanner as expansion.
+     * Escaped literals (`{{name}}`), shell/JS expansions (`${name}`) and unknown prefixes
+     * (`{http.body}`, `%{http.body}`) are not references.
+     */
+    fun references(text: String): List<VariableReference> {
+        if (!text.contains('{')) return emptyList()
+        val out = ArrayList<VariableReference>()
+        var index = 0
+        while (index < text.length) {
+            val literal = VariableToken.literal(text, index)
+            if (literal != null) {
+                index = literal.second
+                continue
+            }
+            val token = VariableToken.at(text, index)
+            if (token != null) {
+                out += VariableToken.reference(token.name)
+                index = token.end + 1
+            } else {
+                index++
+            }
+        }
+        return out
+    }
+
     private fun replace(
         text: String,
         variables: Map<String, Any?>,

@@ -28,6 +28,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ internal fun ComponentEditorHost(
     onAuthorization: (Int) -> Unit = {},
 ) {
     val draft = state.componentDraft
+    val rawParameters = state.componentRawParameters
     val legacyCmd = state.actionEditingCmd
     val legacyItem = state.actionEditing
     LaunchedEffect(draft, legacyCmd, legacyItem) {
@@ -73,10 +75,10 @@ internal fun ComponentEditorHost(
     // A plain full-screen slot instead of AnimatedVisibility: the animated container measured
     // its content with unbounded height, so the page background stopped short of the navigation
     // bar and the editor underneath showed through.
-    if (draft != null) {
+    if (draft != null && rawParameters != null) {
         Box(Modifier.fillMaxSize().background(C.Bg)) {
-            key(draft.item.id, draft.isNew) {
-                ComponentEditorPage(state, draft, onAuthorization)
+            key(rawParameters) {
+                ComponentEditorPage(state, draft, rawParameters, onAuthorization)
             }
         }
     }
@@ -90,6 +92,7 @@ internal fun ActionEditorHost(state: AppState) = ComponentEditorHost(state)
 private fun ComponentEditorPage(
     state: AppState,
     draft: ComponentDraft,
+    rawParameters: MultiParameterDraft,
     onAuthorization: (Int) -> Unit,
 ) {
     val cmd = state.find(draft.cmdId) ?: return
@@ -108,17 +111,19 @@ private fun ComponentEditorPage(
     val meta = item.typeId?.let { BuiltInComponents.registry().find(it) }
     val hasOutputs = meta != null && meta.kind != com.flowglass.engine.ComponentKind.CONDITION &&
         com.flowglass.engine.OutputCatalog.allOutputs(meta).isNotEmpty()
-    var outputPage by remember(item.id) { mutableStateOf(false) }
+    var outputPage by rememberSaveable(item.id) { mutableStateOf(false) }
 
     var parameterInvalid by remember(draft.item.id) { mutableStateOf(false) }
 
     fun save() {
-        if (parameterInvalid) return
+        if (parameterInvalid || state.componentRawParameters !== rawParameters) return
         if (state.saveComponentDraft()) discardOpen = false
     }
 
     fun requestClose() {
-        if (draft.dirty) discardOpen = true else state.cancelComponentDraft()
+        if (draft.dirty || (rawParameters.fields != null && rawParameters.error != null)) {
+            discardOpen = true
+        } else state.cancelComponentDraft()
     }
 
     BackHandler(enabled = true) {
@@ -222,16 +227,14 @@ private fun ComponentEditorPage(
             onParameter = { value -> state.updateComponentDraft(item.copy(parameter = value)) },
             onDone = ::save,
             commandTitle = cmd.title,
-            onAuthorization = { destination ->
-                state.cancelComponentDraft()
-                onAuthorization(destination)
-            },
+            onAuthorization = onAuthorization,
             targets = (state.autoCmds + state.oneTaps).map { it.title },
             variables = parameterVariables(state, cmd, draft),
             showDone = false,
             canConfigureOutputs = hasOutputs,
             onConfigureOutputs = { outputPage = true },
             onValidity = { parameterInvalid = it },
+            multiParameterDraft = rawParameters,
         )
         if (draft.section == CommandSection.ACTIONS && !draft.isNew) {
             EditorPill("移动到…", "移动到其他位置") { moveOpen = true }

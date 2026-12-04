@@ -42,14 +42,25 @@ internal class KeyGestureTracker(
     private val states = HashMap<Int, State>()
     private val downKeys = LinkedHashSet<Int>()
     private val firedChords = HashSet<Long>()
+    private val delivered = LinkedHashSet<ObservedKeyDelivery>()
 
-    fun onKey(keyCode: Int, action: Int, repeatCount: Int) {
+    fun onDelivery(delivery: ObservedKeyDelivery) =
+        track(delivery.keyCode, delivery.action, delivery.repeatCount, delivery)
+
+    fun onKey(keyCode: Int, action: Int, repeatCount: Int) = track(keyCode, action, repeatCount, null)
+
+    private fun track(keyCode: Int, action: Int, repeatCount: Int, delivery: ObservedKeyDelivery?) {
         if (keyCode <= 0) return
+        if (action != ACTION_DOWN && action != ACTION_UP) return
         synchronized(lock) {
             val masks = subscriptions()[keyCode] ?: 0
             if (masks == 0) return
             // Repeats never drive anything: long press is a timer, not a repeat counter.
             if (repeatCount > 0) return
+            if (delivery?.identity != null) {
+                if (!delivered.add(delivery)) return
+                if (delivered.size > MAX_DELIVERIES) delivered.remove(delivered.first())
+            }
             when (action) {
                 ACTION_DOWN -> onDown(keyCode, masks)
                 ACTION_UP -> onUp(keyCode, masks)
@@ -108,6 +119,7 @@ internal class KeyGestureTracker(
             states.clear()
             downKeys.clear()
             firedChords.clear()
+            delivered.clear()
         }
     }
 
@@ -178,6 +190,7 @@ internal class KeyGestureTracker(
         (id shr 11).toInt() == keyCode || (id and 0x7FF).toInt() == keyCode
 
     internal companion object {
+        private const val MAX_DELIVERIES = 64
         /** android.view.KeyEvent.ACTION_DOWN / ACTION_UP, copied to keep this file Android-free. */
         const val ACTION_DOWN = 0
         const val ACTION_UP = 1

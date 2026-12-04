@@ -44,6 +44,14 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
 
+/** Raw form input and its error stay together, even when not representable by CommandItem.parameter. */
+internal class MultiParameterDraft {
+    var fields by mutableStateOf<Map<String, String>?>(null)
+    var error by mutableStateOf<String?>(null)
+}
+
+private fun Throwable.formError(): String = message?.replace('\n', ' ')?.take(120) ?: "请检查输入"
+
 /**
  * Shared parameter page. Fields are selected from ParamSpec metadata; this file deliberately has
  * no `typeId` branches. The special JSON/string codecs live in ParameterCodec, not here.
@@ -62,6 +70,7 @@ internal fun ActionParameterEditor(
     canConfigureOutputs: Boolean = false,
     onConfigureOutputs: (() -> Unit)? = null,
     onValidity: (Boolean) -> Unit = {},
+    multiParameterDraft: MultiParameterDraft? = null,
 ) {
     val meta = item.typeId?.let { id -> com.flowglass.engine.BuiltInComponents.registry().find(id) }
     if (meta == null || meta.params.isEmpty()) {
@@ -79,9 +88,10 @@ internal fun ActionParameterEditor(
         } else if (item.typeId == "action.set_var") {
             SetVariableEditor(meta, item, onParameter, targets, variables, onValidity)
         } else {
+            val rawDraft = multiParameterDraft ?: remember(item.id) { MultiParameterDraft() }
             MultiParameterEditor(meta, item, onParameter, onAuthorization, targets,
                 if (section == CommandSection.TRIGGERS) emptyList() else variables,
-                canConfigureOutputs, onConfigureOutputs, onValidity)
+                canConfigureOutputs, onConfigureOutputs, rawDraft)
         }
     } else {
         val spec = meta.params.single()
@@ -247,31 +257,26 @@ private fun MultiParameterEditor(
     variables: List<VariableOption> = emptyList(),
     canConfigureOutputs: Boolean = false,
     onConfigureOutputs: (() -> Unit)? = null,
-    onValidity: (Boolean) -> Unit = {},
+    rawDraft: MultiParameterDraft,
 ) {
-    var fields by remember(item.id) { mutableStateOf(ParameterForm.fields(meta, item.parameter)) }
-    var error by remember(item.id) { mutableStateOf<String?>(null) }
+    val initialFields = remember(meta, item.parameter) { ParameterForm.fields(meta, item.parameter) }
+    val fields = rawDraft.fields ?: initialFields
     LaunchedEffect(item.id) {
-        val problem = ParameterForm.triggerProblem(meta, fields)
-        error = problem
-        onValidity(problem != null || ParameterForm.compose(meta, fields).isFailure)
+        if (rawDraft.fields == null) {
+            rawDraft.error = ParameterForm.triggerProblem(meta, initialFields)
+                ?: ParameterForm.compose(meta, initialFields).exceptionOrNull()?.formError()
+        }
     }
 
     fun update(key: String, value: String) {
-        val next = fields + (key to value)
-        fields = next
-        val composed = ParameterForm.compose(meta, next)
-        composed
+        val next = (rawDraft.fields ?: initialFields) + (key to value)
+        rawDraft.fields = next
+        ParameterForm.compose(meta, next)
             .onSuccess {
-                val problem = ParameterForm.triggerProblem(meta, next)
-                error = problem
+                rawDraft.error = ParameterForm.triggerProblem(meta, next)
                 onParameter(it)
-                onValidity(problem != null)
             }
-            .onFailure {
-                error = it.message?.replace('\n', ' ')?.take(120)
-                onValidity(true)
-            }
+            .onFailure { rawDraft.error = it.formError() }
     }
 
     if (item.typeId == "trigger.time" && !canScheduleExactAlarms(androidx.compose.ui.platform.LocalContext.current)) {
@@ -288,7 +293,7 @@ private fun MultiParameterEditor(
             ) { T("去授权", 12.sp, FontWeight.SemiBold, C.OnPrimary, maxLines = 1) }
         }
     }
-    error?.let { T("参数无效：$it", 12.sp, color = C.Bad) }
+    rawDraft.error?.let { T("参数无效：$it", 12.sp, color = C.Bad) }
 
     val params = visibleParams(meta)
     if (meta.typeId == "trigger.http_request") {

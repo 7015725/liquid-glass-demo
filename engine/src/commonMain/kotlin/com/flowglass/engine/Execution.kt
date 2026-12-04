@@ -165,6 +165,8 @@ internal class RunScopes(
     private val globalMeta = globalVariableMeta.toMutableMap()
     private val createdLocals = linkedMapOf<String, VariableDefinition>()
     private val createdGlobals = linkedMapOf<String, VariableDefinition>()
+    /** Output names published by each component instance when it last completed. */
+    private val publishedOutputNames = mutableMapOf<List<Int>, Set<String>>()
 
     init {
         for (local in rule.locals) {
@@ -194,8 +196,9 @@ internal class RunScopes(
         run.forEach { (k, v) -> put("run.$k", v) }
         outputs.forEach { (k, v) -> put(k, v) }
         putAll(builtins)
-        global.forEach { (k, v) -> put(k, v); put("global.$k", v) }
-        ruleVars.forEach { (k, v) -> put(k, v); put("rule.$k", v) }
+        // Same projection the trigger host publishes before a run: globals then locals (shadowing),
+        // each with its explicit `global.` / `rule.` alias.
+        putAll(VariableScopes.persisted(global, ruleVars))
         event.forEach { (k, v) -> put("event.$k", v) }
     }
 
@@ -209,6 +212,13 @@ internal class RunScopes(
 
     fun definitions(): Pair<List<VariableDefinition>, List<VariableDefinition>> =
         createdLocals.values.toList() to createdGlobals.values.toList()
+
+    /** Replaces one instance's whole output set, dropping names this completion did not produce. */
+    fun replacePublishedOutputs(instance: List<Int>, names: Set<String>) {
+        val previous = publishedOutputNames[instance].orEmpty()
+        for (name in previous) if (name !in names) outputs.remove(name)
+        publishedOutputNames[instance] = names
+    }
 
     fun read(name: String): Any? {
         val trimmed = clean(name)
@@ -287,6 +297,9 @@ internal class RunScopes(
             }
         } else {
             globalDirty += key
+            // A script later in this same run must convert with the definition just created or
+            // type-changed here, not with the startup snapshot.
+            globalMeta[key] = GlobalVariableMeta(nextType.storageKey, globalMeta[key]?.note.orEmpty())
             createdGlobals[key] = VariableDefinition(key, VariableScope.GLOBAL, nextType, false, next)
         }
         return VariableValues.text(next)
@@ -306,6 +319,7 @@ internal class RunScopes(
             val converted = VariableValues.fromScript(value, type)
             global[key] = converted
             globalDirty += key
+            globalMeta[key] = GlobalVariableMeta(type.storageKey, globalMeta[key]?.note.orEmpty())
             createdGlobals[key] = VariableDefinition(key, VariableScope.GLOBAL, type, false, converted)
             return converted
         }
@@ -331,6 +345,7 @@ internal class RunScopes(
             val converted = VariableValues.fromScript(value, type)
             global[trimmed] = converted
             globalDirty += trimmed
+            globalMeta[trimmed] = GlobalVariableMeta(type.storageKey, globalMeta[trimmed]?.note.orEmpty())
             createdGlobals[trimmed] = VariableDefinition(trimmed, VariableScope.GLOBAL, type, false, converted)
             return converted
         }
@@ -592,7 +607,11 @@ class RuleExecutor(
             // A growing variable (e.g. 10k appends) must not turn one step detail into megabytes.
             val text = if (detail.length <= 200) detail else detail.take(200) + "…"
             steps += StepResult(node.type, status, text, ms, path)
-            publishOutputs(node, meta, text, emptyMap(), scopes)
+            // Flow blocks complete here, after their children: publish the same "previous result"
+            // pair as a plain action so a following step sees this block's summary.
+            scopes.run[LAST_DETAIL] = detail
+            scopes.builtins["上一步结果"] = detail
+            publishOutputs(node, meta, text, emptyMap(), scopes, path)
         }
         val block = meta.block ?: return runPlainStep(node, meta, path, context, scopes, steps)
 
@@ -708,7 +727,7 @@ class RuleExecutor(
         steps += StepResult(node.type, result.status, result.detail, duration, path, result.layer)
         scopes.run[LAST_DETAIL] = result.detail
         scopes.builtins["上一步结果"] = result.detail
-        publishOutputs(node, meta, result.detail, result.outputs, scopes)
+        publishOutputs(node, meta, result.detail, result.outputs, scopes, path)
         return SequenceOutcome(result.status, result.detail)
     }
 
@@ -719,17 +738,23 @@ class RuleExecutor(
         detail: String,
         extra: Map<String, Any?>,
         scopes: RunScopes,
+        instanceKey: List<Int>,
     ) {
         val values = linkedMapOf<String, Any?>()
         OutputCatalog.primaryKey(meta)?.let { values[it] = detail }
         values.putAll(extra)
+        val published = linkedSetOf<String>()
         for (binding in OutputCatalog.effectiveBindings(node, meta)) {
             if (!binding.enabled) continue
             val spec = OutputCatalog.spec(meta, binding.key) ?: continue
             val converted = OutputValues.convert(spec, values[binding.key]) ?: continue
             scopes.outputs[binding.name] = converted
             scopes.outputNames += binding.name
+            published += binding.name
         }
+        // The completion replaces this instance's whole output set; an output the action did not
+        // return this time must not leak the previous iteration's value.
+        scopes.replacePublishedOutputs(instanceKey, published)
     }
 
     /** Every output name declared inside the tree; trigger names are added by the host. */

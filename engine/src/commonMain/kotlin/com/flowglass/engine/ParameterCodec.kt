@@ -173,6 +173,14 @@ object ParameterCodec {
         structuredCodeKeys[meta.typeId]?.let { codeKey -> return parseCode(meta, text, codeKey) }
         if (meta.typeId == "action.post_notification") return parseNotification(meta, text)
         if (meta.typeId == "action.toast") return parseToast(meta, text)
+        if (meta.typeId == "action.run_rule") {
+            val call = RunRuleParameter.fromDisplay(text)
+            val wait = requireNotNull(call.waitOption) { "调用参数缺少等待选项" }
+            return mapOf(
+                "rule" to parse(meta.params.single { it.key == "rule" }, call.target),
+                "wait" to parse(meta.params.single { it.key == "wait" }, wait),
+            )
+        }
         // Old set-var rows had exactly name|op|value. Keep them editable while the new editor
         // adds type/scope/retain fields.
         if (meta.typeId == "action.set_var") {
@@ -296,6 +304,12 @@ object ParameterCodec {
         parse(meta.params.single { it.key == key }, raw ?: fallback)
 
     fun formatComponent(meta: ComponentMeta, params: Map<String, JsonElement>): String {
+        if (meta.typeId == "action.run_rule") {
+            return RunRuleParameter(
+                format(meta.params.single { it.key == "rule" }, params["rule"]),
+                format(meta.params.single { it.key == "wait" }, params["wait"]),
+            ).display()
+        }
         structuredCodeKeys[meta.typeId]?.let { codeKey ->
             return buildJsonObject {
                 put(codeKey, JsonPrimitive(format(meta.params.single { it.key == codeKey }, params[codeKey])))

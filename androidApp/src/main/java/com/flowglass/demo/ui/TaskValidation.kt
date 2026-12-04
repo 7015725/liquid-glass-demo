@@ -2,6 +2,7 @@ package com.flowglass.demo.ui
 
 import com.flowglass.engine.BlockKind
 import com.flowglass.engine.BuiltInComponents
+import com.flowglass.engine.RunRuleParameter
 
 /**
  * C2 编辑期校验：块是否完整、调用目标是否存在、是否成环。
@@ -44,7 +45,7 @@ internal fun AppState.validationItems(cmd: Cmd): List<ValidationIssue> {
                 BlockKind.WAIT -> if (item.conditions.isEmpty()) issue(item.id, "「${item.name}」缺少等待条件")
                 BlockKind.BREAK -> if (loopDepth == 0) issue(item.id, "「${item.name}」不在循环内")
                 BlockKind.RUN_RULE -> {
-                    val target = item.parameter.substringBefore('|').trim()
+                    val target = RunRuleParameter.fromDisplay(item.parameter).target.trim()
                     when {
                         target.isEmpty() -> issue(item.id, "「${item.name}」还没有选择目标指令")
                         titles.none { it == target } -> issue(item.id, "找不到目标指令「$target」")
@@ -66,7 +67,7 @@ internal fun AppState.validationItems(cmd: Cmd): List<ValidationIssue> {
         fun collect(items: List<CommandItem>) {
             items.forEach { item ->
                 if (item.typeId == "action.run_rule") {
-                    val target = item.parameter.substringBefore('|').trim()
+                    val target = RunRuleParameter.fromDisplay(item.parameter).target.trim()
                     if (target.isNotEmpty()) targets += target
                 }
                 collect(item.children)

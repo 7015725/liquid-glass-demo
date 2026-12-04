@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -72,7 +73,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 
 /** Editor UI; native execution lifetime is owned by ExecutionRuntime. */
 @Composable
-fun CommandEditorHost(state: AppState, onAuthorization: (Int) -> Unit = { page ->
+fun CommandEditorHost(state: AppState, backdrop: com.kyant.backdrop.backdrops.LayerBackdrop = rememberLayerBackdrop(), onAuthorization: (Int) -> Unit = { page ->
     state.closeEditor()
     state.settingsPage = page
 }) {
@@ -84,12 +85,12 @@ fun CommandEditorHost(state: AppState, onAuthorization: (Int) -> Unit = { page -
     AnimatedVisibility(cmd != null,
         enter = fadeIn(effect()) + scaleIn(spatial(), initialScale = 0.96f),
         exit = fadeOut(effect()) + scaleOut(spatial(), targetScale = 0.96f)) {
-        if (shown != null) key(shown.id) { CommandEditor(state, shown, scope, onAuthorization) }
+        if (shown != null) key(shown.id) { CommandEditor(state, shown, scope, onAuthorization, backdrop) }
     }
 }
 
 @Composable
-private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAuthorization: (Int) -> Unit) {
+private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAuthorization: (Int) -> Unit, backdrop: com.kyant.backdrop.backdrops.LayerBackdrop) {
     RefreshEditorRoot(state, cmd)
     val context = androidx.compose.ui.platform.LocalContext.current
     val tick = com.flowglass.demo.system.SysTick.tick
@@ -99,7 +100,6 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     val moreAnchor = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var titleFocused by remember { mutableStateOf(false) }
-    val backdrop = rememberLayerBackdrop()
     val exec = state.executing[cmd.id] ?: 0
     val currentBlock = state.blockPath.lastOrNull()?.let { cmd.actions.findActionNode(it) }
     LaunchedEffect(cmd.id, cmd.actions, state.blockPath) {
@@ -129,8 +129,11 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     }
     Box(Modifier.fillMaxSize().background(C.Bg).testTag("command-editor")
         .pointerInput(Unit) { detectTapGestures { } }) {
+    // Record the page content only; the glass panels below stay outside this wrapper so they
+    // never sample themselves and the producer remains attached on nested block pages too.
+    Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
     if (currentBlock == null) {
-    Column(Modifier.fillMaxSize().layerBackdrop(backdrop)
+    Column(Modifier.fillMaxSize()
         .then(if (panel != null) Modifier.clearAndSetSemantics { } else Modifier)
         .statusBarsPadding().navigationBarsPadding().imePadding()
         .verticalScroll(rememberScrollState()).padding(16.dp),
@@ -264,6 +267,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     } else {
         BlockPage(state, cmd, currentBlock) { panel = it }
     }
+    }
     if (confirmDelete) {
         DeleteCommandDialog(
             title = cmd.title,
@@ -351,31 +355,38 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     if (outputTarget != null) {
         // 覆盖层而不是替换整页：下层列表保持组合，返回时滚动位置不会回到顶部。
         val (outputItem, outputSection) = outputTarget
-        Box(
-            Modifier.fillMaxSize().zIndex(3f)
-                .pointerInput(Unit) { detectTapGestures { } },
-        ) {
-            ComponentOutputPage(
-                item = outputItem,
-                section = outputSection,
-                cmdTitle = cmd.title,
-                onBack = { state.outputItemId = null },
-                onSave = { outputs ->
-                    state.updateItemOutputs(cmd.id, outputSection, outputItem.id, outputs)
-                    state.outputItemId = null
-                },
-                validateName = { name ->
-                    VariableCatalog.validateName(
-                        state, name, cmd.id, com.flowglass.engine.VariableScope.OUTPUT,
-                        ignoreOwner = cmd.id,
-                        ignoreItem = outputItem.id,
-                    )
-                },
-            )
+        key(cmd.id, outputItem.id) {
+            Box(
+                Modifier.fillMaxSize().zIndex(3f)
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                ComponentOutputPage(
+                    item = outputItem,
+                    section = outputSection,
+                    cmdTitle = cmd.title,
+                    onBack = { state.outputItemId = null },
+                    onSave = { outputs ->
+                        state.updateItemOutputs(cmd.id, outputSection, outputItem.id, outputs)
+                        state.outputItemId = null
+                    },
+                    validateName = { name ->
+                        VariableCatalog.validateName(
+                            state, name, cmd.id, com.flowglass.engine.VariableScope.OUTPUT,
+                            ignoreOwner = cmd.id,
+                            ignoreItem = outputItem.id,
+                        )
+                    },
+                )
+            }
         }
     }
     }
 }
+
+private fun AppState.validateOutputName(cmdId: Long, itemId: Long, name: String): String? =
+    VariableCatalog.validateName(
+        this, name, ownerId = cmdId, scope = com.flowglass.engine.VariableScope.OUTPUT, ignoreItem = itemId,
+    )
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -387,23 +398,20 @@ private fun BlockPage(
 ) {
     val meta = block.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
     val kind = meta?.block
-    var outputPage by remember(block.id) { mutableStateOf(false) }
+    var outputPage by rememberSaveable(block.id) { mutableStateOf(false) }
     if (outputPage && meta != null) {
+        val closeOutputs: () -> Unit = { outputPage = false }
+        BackHandler(enabled = state.editing == cmd.id, onBack = closeOutputs)
         ComponentOutputPage(
             item = block,
             section = CommandSection.ACTIONS,
             cmdTitle = cmd.title,
-            onBack = { outputPage = false },
+            onBack = closeOutputs,
             onSave = { outputs ->
                 state.updateBlockOutputs(cmd.id, block.id, outputs)
-                outputPage = false
+                closeOutputs()
             },
-            validateName = { name ->
-                VariableCatalog.validateName(
-                    state, name, cmd.id, com.flowglass.engine.VariableScope.OUTPUT,
-                    ignoreItem = block.id,
-                )
-            },
+            validateName = { name -> state.validateOutputName(cmd.id, block.id, name) },
         )
         return
     }
@@ -1034,7 +1042,7 @@ private fun NoticeCard(text: String, color: androidx.compose.ui.graphics.Color, 
 }
 
 @Composable
-private fun VariablePanel(state: AppState, cmd: Cmd) {
+internal fun VariablePanel(state: AppState, cmd: Cmd) {
     val locals = state.localsOf(cmd.id)
     T("指令变量", 15.sp, FontWeight.SemiBold)
     T("只在这条指令里有效，运行结束后写回初始值。", 12.sp, color = C.Muted)
@@ -1048,7 +1056,7 @@ private fun VariablePanel(state: AppState, cmd: Cmd) {
         )
     }
     EditorPill("＋指令变量", "添加指令变量") {
-        state.setLocal(cmd.id, "var${locals.size + 1}", "")
+        state.addEditorVariable(cmd.id, com.flowglass.engine.VariableScope.LOCAL)
     }
     Spacer(Modifier.height(6.dp))
     T("全局变量", 15.sp, FontWeight.SemiBold)
@@ -1062,7 +1070,9 @@ private fun VariablePanel(state: AppState, cmd: Cmd) {
             onDelete = { state.removeGlobal(name) },
         )
     }
-    EditorPill("＋全局变量", "添加全局变量") { state.setGlobal("g${state.engineGlobals.size + 1}", "") }
+    EditorPill("＋全局变量", "添加全局变量") {
+        state.addEditorVariable(cmd.id, com.flowglass.engine.VariableScope.GLOBAL)
+    }
     Spacer(Modifier.height(6.dp))
     T("在参数里用 {rule.变量名} 或 {global.变量名} 引用；运行期临时变量用 {run.变量名}。旧写法 %{...} 同样可用。",
         12.sp, color = C.Muted, lineHeight = 17.sp)
@@ -1144,19 +1154,17 @@ private fun AutoEnableToggle(state: AppState, cmd: Cmd, context: android.content
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             T(if (cmd.enabled) "已开启" else "已关闭", 12.sp, color = C.OnSurfaceVar)
             Spacer(Modifier.width(6.dp))
-            LiquidToggle({ cmd.enabled }, {
-                if (!cmd.enabled && issues.isNotEmpty()) state.editorNotice = issues.first()
-                else PermissionGate.request(state, cmd, context)
+            LiquidToggle({ cmd.enabled }, { desired ->
+                if (desired == cmd.enabled) return@LiquidToggle
+                if (desired) {
+                    if (issues.isNotEmpty()) state.editorNotice = issues.first()
+                    else PermissionGate.request(state, cmd, context, true)
+                } else {
+                    PermissionGate.request(state, cmd, context, false)
+                }
             }, toggleBackdrop,
-                Modifier.testTag("editor-toggle").semantics {
-                    contentDescription = "启用指令"
-                    toggleableState = if (cmd.enabled) ToggleableState.On else ToggleableState.Off
-                    onClick {
-                        if (!cmd.enabled && issues.isNotEmpty()) state.editorNotice = issues.first()
-                        else PermissionGate.request(state, cmd, context)
-                        true
-                    }
-                })
+                Modifier.testTag("editor-toggle"),
+                label = "启用指令")
         }
     }
 }

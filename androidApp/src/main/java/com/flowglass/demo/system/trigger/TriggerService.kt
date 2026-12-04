@@ -8,6 +8,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.os.Process
+import android.provider.Settings
+import android.util.AtomicFile
 import android.util.Log
 import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.demo.system.RunningNotification
@@ -22,6 +24,8 @@ import com.flowglass.engine.log.TraceLevel
 import com.flowglass.engine.log.TraceStatus
 import com.flowglass.engine.trigger.TriggerEvent
 import com.flowglass.engine.trigger.TriggerKinds
+import com.flowglass.engine.trigger.TriggerPlan
+import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.TriggerSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +34,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 
 private fun Context.triggerServiceTrace(
     status: TraceStatus,
@@ -62,7 +69,8 @@ class TriggerService : Service() {
     private var starting = false
     private var lastStartId = 0
     private var locationUpgradeJob: Job? = null
-    private val pending = mutableListOf<TriggerEvent>()
+    private val pending = ArrayDeque<TriggerEvent>()
+    private val alarmRecovery by lazy { EvictedAlarms(this) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -89,7 +97,7 @@ class TriggerService : Service() {
         }
         // 开机事件可能来自两条路：ROM 的 BOOT_COMPLETED，以及 system_server 的显式拉起。
         // 两条都到齐时只认第一次，避免开机规则跑两遍。
-        if (intent?.action == ACTION_BOOT && !claimBootWindow()) {
+        if (intent?.action == ACTION_BOOT && !claimBootEvent(this)) {
             ensureHost()
             return START_STICKY
         }
@@ -120,16 +128,45 @@ class TriggerService : Service() {
     private fun deliver(event: TriggerEvent) {
         val existing = host
         if (existing == null) {
-            pending += event
+            queuePending(event)
             return
         }
         if (!existing.isRunning) existing.start()
-        if (existing.isRunning) existing.emit(event) else pending += event
+        if (existing.isRunning) existing.emit(event) else queuePending(event)
+    }
+
+    /** The cold-start queue is bounded: a long engine-off period must not grow without limit. */
+    private fun queuePending(event: TriggerEvent) {
+        val evicted = if (pending.size >= TriggerHost.MAX_COLD_EVENTS) pending.removeFirst() else null
+        pending.addLast(event)
+        if (evicted != null) {
+            alarmRecovery.record(evicted)
+            TriggerStatus.droppedEvents += 1
+            TriggerStatus.recordDrop(evicted.source)
+        }
     }
 
     private fun drainPendingEvents() {
-        for (queued in PendingSystemEvents.drain(this)) {
-            val event = queued.toTriggerEvent() ?: continue
+        val drained = PendingSystemEvents.drainEvents(this)
+        if (drained.expired > 0) {
+            // Expiry is an explicit, visible policy: an old occurrence is not replayed as if it
+            // happened now, and the drop is counted instead of silently disappearing.
+            TriggerStatus.droppedEvents += drained.expired
+            triggerServiceTrace(
+                TraceStatus.DROPPED,
+                "补投事件已过期 ${drained.expired} 条",
+                detail = "超过 ${PendingSystemEvents.MAX_REPLAY_AGE_MS / 60_000} 分钟",
+            )
+        }
+        if (drained.invalid > 0) {
+            TriggerStatus.droppedEvents += drained.invalid
+            triggerServiceTrace(TraceStatus.DROPPED, "补投事件无法解析 ${drained.invalid} 条")
+        }
+        for (queued in drained.events) {
+            val event = queued.intent.toTriggerEvent(
+                occurredAtEpochMs = queued.occurredAtEpochMs,
+                enqueuedAtEpochMs = queued.enqueuedAtEpochMs,
+            )?.copy(clockEpoch = queued.clockEpoch) ?: continue
             deliver(event)
         }
     }
@@ -226,21 +263,65 @@ class TriggerService : Service() {
         @Volatile
         private var current: TriggerService? = null
 
-        private const val BOOT_DEDUPE_MS = 60_000L
-        private val bootWindow = java.util.concurrent.atomic.AtomicLong(0L)
+        private val bootClaimLock = Any()
+        private var processBootId: Long? = null
+        private var bootClaimedWithoutId = false
 
-        /** 开机事件去重：窗口内只放行一次。System.currentTimeMillis 可注入以便测试。 */
-        @JvmStatic
-        fun claimBootWindow(now: Long = System.currentTimeMillis()): Boolean {
-            while (true) {
-                val last = bootWindow.get()
-                if (last != 0L && now - last in 0 until BOOT_DEDUPE_MS) return false
-                if (bootWindow.compareAndSet(last, now)) return true
+        /** Both boot receivers reach this same app process; the device-local marker survives restarts. */
+        internal fun claimBootEvent(context: Context): Boolean = synchronized(bootClaimLock) {
+            val currentId = try {
+                Settings.Global.getLong(context.contentResolver, Settings.Global.BOOT_COUNT, -1L)
+            } catch (_: RuntimeException) {
+                -1L
             }
+            if (currentId < 0L) {
+                // Some ROMs do not expose BOOT_COUNT. Do not drop the first real boot event or
+                // attempt to read a privileged source; deduplication then stops at process death.
+                if (processBootId != null || bootClaimedWithoutId) return false
+                bootClaimedWithoutId = true
+                Log.w(ALARM_TAG, "boot count unavailable; using process-only deduplication")
+                return true
+            }
+            if (processBootId == currentId) return false
+            val marker = AtomicFile(File(context.noBackupFilesDir, "trigger-boot-count"))
+            if (tryReadBootCount(marker) == currentId) {
+                processBootId = currentId
+                bootClaimedWithoutId = false
+                return false
+            }
+            val alreadyClaimedWithoutId = bootClaimedWithoutId
+            bootClaimedWithoutId = false
+            processBootId = currentId
+            val bytes = currentId.toString().toByteArray(Charsets.UTF_8)
+            try {
+                val stream = marker.startWrite()
+                try {
+                    stream.write(bytes)
+                    marker.finishWrite(stream)
+                } catch (e: IOException) {
+                    marker.failWrite(stream)
+                    throw e
+                }
+                // finishWrite itself can log a rename/fsync error and still return normally.
+                if (!marker.baseFile.readBytes().contentEquals(bytes)) throw IOException("boot marker not committed")
+            } catch (_: IOException) {
+                Log.w(ALARM_TAG, "boot marker write failed; using process-only deduplication")
+            }
+            !alreadyClaimedWithoutId
         }
 
-        internal fun resetBootWindowForTest() {
-            bootWindow.set(0L)
+        private fun tryReadBootCount(marker: AtomicFile): Long? = try {
+            marker.openRead().bufferedReader().use { it.readLine()?.toLongOrNull() }
+        } catch (_: FileNotFoundException) {
+            null
+        } catch (_: IOException) {
+            Log.w(ALARM_TAG, "boot marker read failed")
+            null
+        }
+
+        internal fun resetProcessBootClaimForTest() = synchronized(bootClaimLock) {
+            processBootId = null
+            bootClaimedWithoutId = false
         }
 
         /** Alarm fast path: true when a live in-process host accepted the event itself. */
@@ -270,7 +351,15 @@ class TriggerService : Service() {
             action: String = ACTION_START,
             allowLocationUpgrade: Boolean = false,
             configure: Intent.() -> Unit = { },
-        ): Boolean = startIntent(context, intent(context, action, allowLocationUpgrade, configure))
+        ): Boolean = if (action == ACTION_SYSTEM_HOOK_READY) notifySystemHookReadinessChanged()
+            else startIntent(context, intent(context, action, allowLocationUpgrade, configure))
+
+        /** A readiness notification can only reach an already running, in-process host. */
+        internal fun notifySystemHookReadinessChanged(): Boolean {
+            val runningHost = current?.host?.takeIf { it.isRunning } ?: return false
+            runningHost.refreshAppSource()
+            return true
+        }
 
         /** Returns false when the background service start was rejected by the system. */
         fun startIntent(context: Context, intent: Intent): Boolean = try {
@@ -323,7 +412,10 @@ internal fun Intent.putAlarmEvent(
     putExtra("time", time)
 }
 
-private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
+private fun Intent.toTriggerEvent(
+    occurredAtEpochMs: Long = 0L,
+    enqueuedAtEpochMs: Long = 0L,
+): TriggerEvent? = when (action) {
     TriggerService.ACTION_BOOT -> TriggerEvent(
         TriggerKinds.BOOT_COMPLETED, TriggerSource.BOOT, System.currentTimeMillis(),
     )
@@ -335,16 +427,19 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
         TriggerEvent(
             kind = TriggerKinds.APP,
             source = TriggerSource.APP,
-            atEpochMs = System.currentTimeMillis(),
+            atEpochMs = occurredAtEpochMs.takeIf { it > 0L }
+                ?: getLongExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis()),
             data = mapOf(
                 "app" to identity,
                 "app.user" to userId.toString(),
             ),
+            enqueuedAtEpochMs = enqueuedAtEpochMs,
         )
     }
     TriggerService.ACTION_SYSTEM_EVENT -> {
         val event = getStringExtra(SystemHookProtocol.EXTRA_EVENT) ?: return null
-        val eventTime = getLongExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
+        val eventTime = occurredAtEpochMs.takeIf { it > 0L }
+            ?: getLongExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
         if (event == SystemHookProtocol.EVENT_KEYGUARD_LOCKED ||
             event == SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED
         ) {
@@ -352,6 +447,7 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
                 kind = TriggerKinds.KEYGUARD,
                 source = TriggerSource.SYSTEM,
                 atEpochMs = eventTime,
+                enqueuedAtEpochMs = enqueuedAtEpochMs,
                 data = mapOf("event" to event),
             )
         }
@@ -368,6 +464,7 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
                     kind = TriggerKinds.KEY_COMBINE,
                     source = TriggerSource.SYSTEM,
                     atEpochMs = eventTime,
+                    enqueuedAtEpochMs = enqueuedAtEpochMs,
                     data = mapOf(
                         "key.code" to code.toString(),
                         "key.name" to KeyCodeNames.label(code),
@@ -387,9 +484,15 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
                 data["key.gesture"] = gesture
                 data["key.press"] = getIntExtra(SystemHookProtocol.EXTRA_KEY_PRESS, 1)
                     .coerceIn(1, 3).toString()
-                return TriggerEvent(TriggerKinds.KEY_GESTURE, TriggerSource.SYSTEM, eventTime, data)
+                return TriggerEvent(
+                    TriggerKinds.KEY_GESTURE, TriggerSource.SYSTEM, eventTime, data,
+                    enqueuedAtEpochMs = enqueuedAtEpochMs,
+                )
             }
-            return TriggerEvent(TriggerKinds.KEY_DOWN, TriggerSource.SYSTEM, eventTime, data)
+            return TriggerEvent(
+                TriggerKinds.KEY_DOWN, TriggerSource.SYSTEM, eventTime, data,
+                enqueuedAtEpochMs = enqueuedAtEpochMs,
+            )
         }
         val packageName = getStringExtra(SystemHookProtocol.EXTRA_PACKAGE) ?: return null
         val userId = getIntExtra(SystemHookProtocol.EXTRA_USER, -1)
@@ -411,6 +514,7 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
             kind = kind,
             source = TriggerSource.SYSTEM,
             atEpochMs = eventTime,
+            enqueuedAtEpochMs = enqueuedAtEpochMs,
             data = mapOf(
                 "app" to identity,
                 "app.user" to userId.toString(),
@@ -479,6 +583,18 @@ private fun Intent.toTriggerEvent(): TriggerEvent? = when (action) {
     else -> null
 }
 
+/** Re-arm one time trigger after a rejected cold start; scheduling does not start the service. */
+internal fun rescheduleTimeRule(
+    context: Context,
+    rule: TriggerRule,
+    triggerIndex: Int,
+    exact: Boolean,
+): Boolean {
+    val binding = TriggerPlan.timeBindings(listOf(rule))
+        .firstOrNull { it.triggerIndex == triggerIndex } ?: return false
+    return AlarmScheduler(context).scheduleNext(binding, exact)
+}
+
 /** Exact or inexact alarm delivery; always restarts the foreground service with the event. */
 class TriggerAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -520,15 +636,37 @@ class TriggerAlarmReceiver : BroadcastReceiver() {
             )
         }
         Log.i(TriggerService.ALARM_TAG, "slow path startForegroundService accepted=$started")
-        if (!started) recordStartFailure(context, cmdId, triggerName)
+        if (!started) recordStartFailure(context, cmdId, ruleId, index, triggerName)
     }
 
-    private fun recordStartFailure(context: Context, cmdId: Long, triggerName: String) {
+    private fun recordStartFailure(
+        context: Context,
+        cmdId: Long,
+        ruleId: String,
+        triggerIndex: Int,
+        triggerName: String,
+    ) {
         Log.w(TriggerService.ALARM_TAG, "recording start failure cmd=$cmdId trigger=$triggerName")
         ExecutionRuntime.scope.launch {
             try {
                 val state = withContext(Dispatchers.IO) { AppRuntime.of(context).load() }
                 withContext(Dispatchers.Main.immediate) {
+                    // The one-shot alarm that just fired is gone. Re-arm the next occurrence from
+                    // the persisted rule even when the cold-start was rejected, so a later date is
+                    // not silently lost. This only schedules an alarm; it does not bypass the
+                    // background-start restriction that caused the failure.
+                    val rule = state.autoCmds
+                        .firstOrNull { it.id == cmdId || it.toTriggerRule().id == ruleId }
+                        ?.toTriggerRule()
+                    if (rule != null && rule.enabled && rule.permissionsGranted(context)) {
+                        val armed = rescheduleTimeRule(
+                            context,
+                            rule,
+                            triggerIndex,
+                            canScheduleExactAlarms(context),
+                        )
+                        Log.i(TriggerService.ALARM_TAG, "cold-start recovery re-armed=$armed rule=${rule.id}")
+                    }
                     state.recordTriggerFailure(
                         cmdId,
                         "触发：${triggerName.ifBlank { "时间" }}",

@@ -72,6 +72,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -434,13 +435,13 @@ private fun KeepAlivePage() {
     GroupTitle("常驻策略", k++)
     GroupCard(k++) { bd ->
         ListRow(Row1(Ic.Bell, "前台服务常驻", sub = "显示常驻通知，提升进程优先级"), true) {
-            LiquidToggle({ fgs }, { fgs = it; KeepAlive.set(ctx, KeepAlive.KEY_FGS, it) }, bd)
+            LiquidToggle({ fgs }, { fgs = it; KeepAlive.set(ctx, KeepAlive.KEY_FGS, it) }, bd, label = "前台服务常驻")
         }
         ListRow(Row1(Ic.Refresh, "开机自启", sub = "设备重启后自动恢复常驻服务"), true) {
-            LiquidToggle({ boot }, { boot = it; KeepAlive.set(ctx, KeepAlive.KEY_BOOT, it) }, bd)
+            LiquidToggle({ boot }, { boot = it; KeepAlive.set(ctx, KeepAlive.KEY_BOOT, it) }, bd, label = "开机自启")
         }
         ListRow(Row1(Ic.Timer, "定时巡检", sub = "每 15 分钟检查一次，服务被杀后重新拉起"), false) {
-            LiquidToggle({ job }, { job = it; KeepAlive.set(ctx, KeepAlive.KEY_JOB, it) }, bd)
+            LiquidToggle({ job }, { job = it; KeepAlive.set(ctx, KeepAlive.KEY_JOB, it) }, bd, label = "定时巡检")
         }
     }
     GroupTitle("系统白名单", k++)
@@ -701,7 +702,7 @@ private fun LSPosedPage() {
             LiquidToggle({ hookEnabled }, {
                 hookEnabled = it
                 SystemHookSettings.setEnabled(ctx, it)
-            }, bd)
+            }, bd, label = "系统框架前台事件")
         }
         ListRow(
             Row1(
@@ -1011,6 +1012,9 @@ private fun BackupRestorePage(
     // Once the durable repair write starts, dismissing must not cancel it: a committed document
     // that never reaches the UI would resurface on the next launch. The window is milliseconds.
     var committing by remember { mutableStateOf(false) }
+    // Single-command append has the same window: keep the dialog open until the write and the
+    // publication have both finished, so no committed import is left without its success notice.
+    var importing by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
@@ -1126,7 +1130,7 @@ private fun BackupRestorePage(
             false,
         )
     }
-    NoteCard(k++, "导入的文件一律视为不可信，导入预览会列出触发器、条件和任务；含 Root Shell、HTTP 请求、执行另一条指令或脚本时会用红色提示，Root-only 动作会标注「需要 Root」。自动指令导入后默认关闭。备份包含 App 内设置，但不包含 Root 授权；恢复失败不会覆盖原数据。")
+    NoteCard(k++, "导入的文件一律视为不可信，导入预览会列出触发器、条件和任务；含 Root Shell、HTTP 请求、执行另一条指令或脚本时会用红色提示，Root-only 动作会标注「需要 Root」。自动指令导入后默认关闭。备份包含 App 内设置，但不包含 Root 授权；恢复失败不会发布新状态，无法核验磁盘回滚时会停止保存并提示重新恢复可靠的备份。")
     notice?.let { NoteCard(k++, it) }
 
     safetyFiles?.let { files ->
@@ -1177,9 +1181,9 @@ private fun BackupRestorePage(
         ImportPreviewDialog(
             preview = parsed.preview,
             onDismiss = {
-                // Dismissing (button, back or outside tap) during a restore cancels the pending
-                // restore so it can never publish an unexpected state after the dialog closed.
-                if (!committing) {
+                // Dismissing (button, back or outside tap) during a restore or append cancels the
+                // pending action so it can never publish an unexpected state after the dialog closed.
+                if (!committing && !importing) {
                     restoreJob?.cancel()
                     restoreJob = null
                     restoring = false
@@ -1187,10 +1191,10 @@ private fun BackupRestorePage(
                     pending = null
                 }
             },
-            confirmBusy = restoring,
+            confirmBusy = restoring || importing,
             statusMessage = restoreError,
             onConfirm = {
-                if (!restoring) {
+                if (!restoring && !importing) {
                     restoreError = null
                     if (parsed.kind == ImportKind.BACKUP) {
                         // Capture immutable inputs on main; all serialization and disk I/O below
@@ -1201,8 +1205,11 @@ private fun BackupRestorePage(
                             notice = "操作失败，原数据未改变：" + attempt.exceptionOrNull()?.message.orEmpty()
                         } else {
                             restoring = true
+                            // LAZY so `job` is initialized before a synchronous failure can reach
+                            // finally; the identity check keeps a dismissed run from clearing a
+                            // newer one.
                             lateinit var job: Job
-                            job = scope.launch {
+                            job = scope.launch(start = CoroutineStart.LAZY) {
                                 try {
                                     val safety = withContext(Dispatchers.IO) {
                                         writeRestoreSafety(File(context.filesDir, "backups"), input)
@@ -1214,12 +1221,18 @@ private fun BackupRestorePage(
                                     // becomes live inside the transaction, and only then does saving
                                     // resume. A flush in between cannot queue the old document.
                                     val restored = parsed.converted.disarmedAfterRestore()
-                                    val preserved = runtime.commitRestore(restored) {
+                                    val preserved = runtime.commitRestore(
+                                        restored,
+                                        // Consent bookkeeping can fail; it must do so before the
+                                        // disk write and before the live document is torn down.
+                                        beforePublish = {
+                                            JavaCodeGate.markImported(
+                                                context,
+                                                restored.autoCmds + restored.oneTaps,
+                                            )
+                                        },
+                                    ) {
                                         state.replaceWith(restored)
-                                        JavaCodeGate.markImported(
-                                            context,
-                                            restored.autoCmds + restored.oneTaps,
-                                        )
                                         // The old failure banner no longer describes the store.
                                         state.storageError = null
                                     }
@@ -1241,6 +1254,11 @@ private fun BackupRestorePage(
                                     }
                                 } catch (cancel: CancellationException) {
                                     throw cancel
+                                } catch (rollbackUnknown: RestoreRollbackUnknownException) {
+                                    // Never claim the old data is intact when the rollback could not
+                                    // be verified; the message already says saving is stopped.
+                                    restoreError = rollbackUnknown.message.orEmpty()
+                                    notice = restoreError
                                 } catch (error: Exception) {
                                     restoreError = "恢复失败，原数据未改变：${error.message.orEmpty()}"
                                     notice = restoreError
@@ -1253,20 +1271,45 @@ private fun BackupRestorePage(
                                 }
                             }
                             restoreJob = job
+                            job.start()
                         }
                     } else {
-                        try {
-                            val count = parsed.preview.commands.size
-                            state.applyCommandImport(parsed)
-                            JavaCodeGate.markImported(
-                                context,
-                                parsed.converted.autoCmds + parsed.converted.oneTaps,
-                            )
-                            notice = "已导入 $count 条指令"
-                            pending = null
-                        } catch (error: Exception) {
-                            notice = "操作失败，原数据未改变：${error.message.orEmpty()}"
+                        // The append is durable before it is live: report success only after the
+                        // write and its read-back verification have both completed.
+                        importing = true
+                        // LAZY so `job` is initialized before a synchronous protected-store
+                        // rejection; the identity check keeps a stale run from clearing a newer one.
+                        lateinit var job: Job
+                        job = scope.launch(start = CoroutineStart.LAZY) {
+                            try {
+                                val count = parsed.preview.commands.size
+                                runtime.commitCommandImport(
+                                    state,
+                                    parsed,
+                                    beforePublish = {
+                                        JavaCodeGate.markImported(
+                                            context,
+                                            parsed.converted.autoCmds + parsed.converted.oneTaps,
+                                        )
+                                    },
+                                )
+                                notice = "已导入 $count 条指令，已写入本地存档"
+                                state.storageError = null
+                                if (pending === parsed) pending = null
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (error: Exception) {
+                                restoreError = "操作失败，原数据未改变：${error.message.orEmpty()}"
+                                notice = restoreError
+                            } finally {
+                                if (restoreJob === job) {
+                                    restoreJob = null
+                                    importing = false
+                                }
+                            }
                         }
+                        restoreJob = job
+                        job.start()
                     }
                 }
             },

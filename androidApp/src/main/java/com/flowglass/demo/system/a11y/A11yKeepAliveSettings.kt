@@ -77,6 +77,7 @@ object A11yKeepAliveSettings {
             }
         }
         broadcastConfig(context)
+        A11yWatchdog.sync(context)
     }
 
     fun targets(context: Context): Set<String> = decodeTargets(prefs(context).getString(KEY_TARGETS, ""))
@@ -84,6 +85,9 @@ object A11yKeepAliveSettings {
     fun setTargets(context: Context, targets: Set<String>) {
         prefs(context).edit { putString(KEY_TARGETS, encodeTargets(targets)) }
         broadcastConfig(context)
+        // Selection changes are the only input to the patrol lifetime; reconcile immediately so
+        // closing the last target stops it even while the ordinary keep-alive service is alive.
+        A11yWatchdog.sync(context)
     }
 
     /** Returns the new selection state for [component]. */

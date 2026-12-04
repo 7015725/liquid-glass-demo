@@ -18,6 +18,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 /**
  * Trigger evaluation reads file conditions through a blocking Root probe. It must never run on the
@@ -98,7 +99,13 @@ class TriggerHostThreadingTest {
 
     @Test
     fun triggerWorkRunsOffTheMainThreadOnOneWorker() {
-        val state = AppState().apply { setEngineRunning(true); autoCmds.add(rule()) }
+        val state = AppState().apply {
+            setEngineRunning(true)
+            // Keep one rule eligible when the other is disabled, so this test observes a rule
+            // change rather than the intentional empty-plan shutdown.
+            autoCmds.add(rule())
+            autoCmds.add(rule().copy(id = 2L))
+        }
         val threads = CopyOnWriteArrayList<Long>()
         val names = CopyOnWriteArrayList<String>()
         val host = TriggerHost(
@@ -114,6 +121,7 @@ class TriggerHostThreadingTest {
         try {
             host.start()
             await { threads.isNotEmpty() }
+            await { TriggerStatus.listeningRules >= 2 }
 
             assertTrue("启动后应完成一次状态同步", threads.isNotEmpty())
             assertFalse(
@@ -121,11 +129,17 @@ class TriggerHostThreadingTest {
                 threads.first() == mainThreadId,
             )
 
+            val beforeRuleChanges = threads.size
             state.setEnabled(1L, false)
+            await { TriggerStatus.listeningRules == 1 }
             state.setEnabled(1L, true)
-            await { threads.size >= 2 }
-
-            assertTrue("规则变化后应再次同步状态", threads.size >= 2)
+            await { TriggerStatus.listeningRules == 2 }
+            val syncDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (threads.size <= beforeRuleChanges && System.nanoTime() < syncDeadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertTrue("规则变化后应再次同步状态", threads.size > beforeRuleChanges)
             assertTrue(
                 "触发器工作必须在专用线程上，实际=${names.distinct()}",
                 names.all { it.startsWith(TriggerWorker.THREAD_NAME) },

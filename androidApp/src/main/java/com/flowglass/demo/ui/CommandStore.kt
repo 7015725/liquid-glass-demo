@@ -3,6 +3,7 @@ package com.flowglass.demo.ui
 import android.util.AtomicFile
 import java.io.File
 import java.io.InputStreamReader
+import java.util.concurrent.atomic.AtomicBoolean
 import com.flowglass.engine.LegacyFileMigration
 
 internal data class StoreLoad(val saved: PersistedAppState?, val error: String? = null) {
@@ -24,6 +25,7 @@ internal class CommandStore(private val file: File) {
     private val atomic = AtomicFile(file)
     @Volatile private var loaded = false
     @Volatile private var blocked = false
+    private val repairing = AtomicBoolean(false)
     // Guarded by storeLock for writes; volatile so requestSave can capture it off the UI thread.
     @Volatile private var epoch = 0L
     // UI flushes must never wait for an ongoing disk transaction's lock.
@@ -78,6 +80,42 @@ internal class CommandStore(private val file: File) {
         true
     }
 
+    /** UI metadata transaction gate: no repair file, no restore, no engine changes. */
+    fun beginCategoryEdit() {
+        check(canSave) { "本地数据尚未安全读取，分类未保存" }
+        check(repairing.compareAndSet(false, true)) { "正在保存，请稍后重试" }
+        // Mark before enqueueing. Do not wait for the disk lock on the UI thread.
+        blocked = true
+        epoch += 1
+    }
+
+    fun categoryPreimage(): ByteArray? = synchronized(storeLock) {
+        if (!file.exists() && !File(file.path + ".bak").exists()) null
+        else atomic.openRead().use { it.readBytes() }
+    }
+
+    fun writeCategory(snapshot: PersistedAppState) = synchronized(storeLock) {
+        check(repairing.get() && blocked) { "分类保存事务已结束" }
+        writeAtomic(AppStateJson.encode(snapshot).toByteArray(Charsets.UTF_8))
+    }
+
+    fun rollbackCategory(original: ByteArray?) = synchronized(storeLock) {
+        if (original == null) {
+            atomic.delete()
+            check(!file.exists() && !File(file.path + ".new").exists()) { "分类保存回滚未能核验" }
+        } else {
+            val current = runCatching { atomic.openRead().use { it.readBytes() } }.getOrNull()
+            if (current == null || !current.contentEquals(original)) writeAtomic(original)
+            verifyCommitted({ atomic.openRead().use { it.readBytes() } }, original)
+        }
+    }
+
+    fun endCategoryEdit(writable: Boolean = true) = synchronized(storeLock) {
+        epoch += 1
+        blocked = !writable
+        repairing.set(false)
+    }
+
     /** Monotonic token for saves; bumped whenever the store enters or leaves a restore. */
     fun currentEpoch(): Long = epoch
 
@@ -87,9 +125,11 @@ internal class CommandStore(private val file: File) {
      * behind this write. Call [completeRepair] only after the candidate is live.
      * Returns the preserved original file, or null when there was nothing to preserve.
      */
-    fun repair(candidate: PersistedAppState): File? = synchronized(storeLock) {
+    fun repair(candidate: PersistedAppState, beforeWrite: (File?) -> Unit = {}): File? = synchronized(storeLock) {
         val encoded = AppStateJson.encode(candidate).toByteArray(Charsets.UTF_8)
         val preserved = preserveOriginal()
+        // Register the preimage before touching the target: even verification can fail after rename.
+        beforeWrite(preserved)
         writeAtomic(encoded)
         val written = atomic.openRead().use { it.readBytes() }
         check(written.contentEquals(encoded)) {
@@ -106,12 +146,16 @@ internal class CommandStore(private val file: File) {
      * Blocks ordinary saving for the whole restore transaction, including healthy stores where
      * saving was allowed before. Returns the previous writability so a failed restore can restore it.
      */
-    fun beginRepair(): Boolean = synchronized(storeLock) {
-        val couldSave = loaded && !blocked
-        epoch += 1
-        loaded = true
-        blocked = true
-        couldSave
+    fun beginRepair(): Boolean {
+        // A recreated page must not start a second transaction using the first one's save gate.
+        check(repairing.compareAndSet(false, true)) { "正在恢复，请稍后重试。" }
+        return synchronized(storeLock) {
+            val couldSave = loaded && !blocked
+            epoch += 1
+            loaded = true
+            blocked = true
+            couldSave
+        }
     }
 
     /** Ends a restore that never became live and restores the previous writability. */
@@ -119,6 +163,7 @@ internal class CommandStore(private val file: File) {
         epoch += 1
         loaded = true
         blocked = !couldSave
+        repairing.set(false)
     }
 
     /** Second half of the restore transaction: resumes ordinary saving for the live document. */
@@ -126,12 +171,19 @@ internal class CommandStore(private val file: File) {
         epoch += 1
         loaded = true
         blocked = false
+        repairing.set(false)
     }
 
-    /** Best-effort rollback when the restored document was written but never became live. */
-    fun rollbackTo(preserved: File) = synchronized(storeLock) {
-        epoch += 1
-        writeAtomic(preserved.readBytes())
+    /** Return only after the prior contents (or absence of a document) have been verified. */
+    fun rollbackTo(preserved: File?) = synchronized(storeLock) {
+        if (preserved != null) {
+            writeAtomic(preserved.readBytes())
+        } else {
+            atomic.delete()
+            check(!file.exists() && !File("${file.path}.bak").exists() && !File("${file.path}.new").exists()) {
+                "未能清除未发布的恢复存档。"
+            }
+        }
     }
 
     /**
@@ -142,7 +194,7 @@ internal class CommandStore(private val file: File) {
     private fun preserveOriginal(): File? {
         val source = listOf(file, File("${file.path}.bak")).firstOrNull { it.exists() } ?: return null
         val bytes = source.readBytes()
-        if (bytes.isEmpty()) return null
+
         val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
             .format(java.util.Date())
         val target = File(
