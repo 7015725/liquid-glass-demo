@@ -5,6 +5,12 @@ on:
     branches: [ main ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_checks:
+        description: '明确要求时开启：全量单测与完整 Lint（默认仅快速检查和构建）'
+        type: boolean
+        required: false
+        default: false
 
 # 默认只给读权限；写权限仅出现在发布 job，且只在 main 的 push 运行。
 permissions:
@@ -42,9 +48,11 @@ jobs:
           fi
           /usr/bin/python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
+      # 默认仅运行快速守卫及构建；全量检查只在手动明确选择 full_checks 时执行。
       # Robolectric downloads android-all at test time; cache it so a flaky download cannot fail
       # every Robolectric class on a fresh runner.
       - name: Cache Robolectric runtime jars
+        if: github.event_name == 'workflow_dispatch' && inputs.full_checks == true
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.m2/repository/org/robolectric
@@ -53,17 +61,19 @@ jobs:
             robolectric-${{ runner.os }}-
 
       - name: Run engine unit tests
+        if: github.event_name == 'workflow_dispatch' && inputs.full_checks == true
         run: .github/scripts/run_tests.sh :engine:testAndroidHostTest
 
       - name: Run Android app unit tests
+        if: github.event_name == 'workflow_dispatch' && inputs.full_checks == true
         run: .github/scripts/run_tests.sh :androidApp:testDebugUnitTest
 
       - name: Verify test counts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.full_checks == true }}
         run: python3 .github/scripts/test_report.py
 
       - name: Upload unit test reports
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.full_checks == true }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unit-test-reports
@@ -74,6 +84,7 @@ jobs:
             out/unit-test-summary.json
 
       - name: Lint release
+        if: github.event_name == 'workflow_dispatch' && inputs.full_checks == true
         run: ./gradlew :androidApp:lintRelease --stacktrace --no-configuration-cache
 
       - name: Build debug APK

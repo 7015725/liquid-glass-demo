@@ -15,7 +15,7 @@ class SigningBoundaryTest(unittest.TestCase):
         self.workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
         self.jobs = self.workflow['jobs']
 
-    def test_pr_checks_are_unconditional_and_have_no_release_secrets(self):
+    def test_minimal_checks_are_unconditional_and_have_no_release_secrets(self):
         self.assertIn('pull_request', self.workflow['on'])
         self.assertNotIn('pull_request_target', self.workflow['on'])
         build = self.jobs['build']
@@ -24,10 +24,38 @@ class SigningBoundaryTest(unittest.TestCase):
         self.assertNotIn('secrets', str(build))
         self.assertNotIn('secrets', str(self.workflow.get('env', {})))
         runs = '\n'.join(s.get('run', '') for s in build['steps'] if 'if' not in s)
+        self.assertIn(':androidApp:assembleDebug', runs)
         for task in (':engine:testAndroidHostTest', ':androidApp:testDebugUnitTest',
-                     ':androidApp:lintRelease', ':androidApp:assembleDebug'):
-            self.assertIn(task, runs)
+                     ':androidApp:lintRelease'):
+            self.assertNotIn(task, runs, '全量检查必须由用户显式选择，不能自动执行')
         self.assertNotIn(':androidApp:assembleRelease', runs)
+
+    def test_full_checks_are_manual_boolean_opt_in(self):
+        dispatch = self.workflow['on']['workflow_dispatch'] or {}
+        inputs = dispatch.get('inputs', {})
+        self.assertIn('full_checks', inputs, '全量入口必须存在且默认关闭')
+        self.assertEqual('boolean', inputs['full_checks']['type'])
+        self.assertEqual('false', inputs['full_checks']['default'])
+        full = "github.event_name == 'workflow_dispatch' && inputs.full_checks == true"
+        by_name = {step.get('name'): step for step in self.jobs['build']['steps']}
+        for name in ('Cache Robolectric runtime jars', 'Run engine unit tests',
+                     'Run Android app unit tests', 'Lint release'):
+            self.assertEqual(full, by_name[name]['if'])
+            self.assertNotIn('continue-on-error', by_name[name])
+        for name in ('Verify test counts', 'Upload unit test reports'):
+            self.assertEqual('${{ !cancelled() && ' + full + ' }}', by_name[name]['if'])
+            self.assertNotIn('continue-on-error', by_name[name])
+
+    def test_minimal_mode_preserves_main_release_build_and_identity_guards(self):
+        by_name = {step.get('name'): step for step in self.jobs['build']['steps']}
+        for name in ('Build input for release signer', 'Enforce release version baseline',
+                     'Transfer signer input (not for distribution)'):
+            self.assertEqual(MAIN_PUSH, by_name[name]['if'])
+            self.assertNotIn('full_checks', str(by_name[name]))
+            self.assertNotIn('continue-on-error', by_name[name])
+        self.assertIn(':androidApp:assembleRelease', by_name['Build input for release signer']['run'])
+        self.assertIn('check_release_version.py', by_name['Enforce release version baseline']['run'])
+        self.assertIn('release-baseline.json', by_name['Enforce release version baseline']['run'])
 
     def test_release_secrets_only_in_single_main_signing_step(self):
         secret = 'secrets.FLOWGLASS_'
