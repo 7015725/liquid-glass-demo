@@ -1,6 +1,7 @@
 package com.flowglass.demo.ui
 
 import android.app.Application
+import androidx.compose.runtime.snapshots.Snapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -96,7 +97,17 @@ class DurationFieldDraftTest {
             ComponentEditorHost(state)
         }.use { h ->
             h.click("添加任务")
-            assertTrue("延时等待选项必须可选", h.waitFor { h.hasLabel("延时等待") })
+            // The picker opens from a click action outside composition. Deliver the snapshot
+            // apply like a real frame, then wait for the actual picker panel (not a loose label)
+            // with a CI-sized budget; the first composition on a cold runner can take seconds.
+            Snapshot.sendApplyNotifications()
+            val opened = h.waitFor(timeoutMs = 15_000) {
+                h.hasTag("component-picker") && h.hasLabel("延时等待")
+            }
+            assertTrue(
+                "延时等待选项必须可选；picker=${h.hasTag("component-picker")} 文本=${h.texts()}",
+                opened,
+            )
             h.click("延时等待")
             assertNotNull("延时等待必须打开参数页", state.componentDraft)
             block(state, h)

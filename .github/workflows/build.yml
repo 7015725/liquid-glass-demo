@@ -90,12 +90,19 @@ jobs:
       - name: Build debug APK
         run: ./gradlew :androidApp:assembleDebug --stacktrace --no-configuration-cache
 
-      # The disposable runner debug key is only a staging identity. It is never released.
+      # The disposable input key is only a staging identity. It is never released.
+      # Prepare it explicitly: assembleDebug does not guarantee a key at the legacy ~/.android path.
       # Use the regular release variant without relaxing the local release packaging guard.
       - name: Build input for release signer
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          FLOWGLASS_KEYSTORE_PATH="${ANDROID_USER_HOME:-$HOME/.android}/debug.keystore" \
+          set -euo pipefail
+          INPUT_KEY_DIR=$(mktemp -d "$RUNNER_TEMP/flowglass-signing-input.XXXXXX")
+          trap 'rm -rf "$INPUT_KEY_DIR"' EXIT
+          keytool -genkeypair -noprompt -keystore "$INPUT_KEY_DIR/input.jks" -storetype JKS \
+            -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=FlowGlass CI input'
+          FLOWGLASS_KEYSTORE_PATH="$INPUT_KEY_DIR/input.jks" \
           FLOWGLASS_KEYSTORE_PASSWORD=android FLOWGLASS_KEY_ALIAS=androiddebugkey FLOWGLASS_KEY_PASSWORD=android \
             ./gradlew :androidApp:assembleRelease --stacktrace --no-configuration-cache --no-build-cache
 
