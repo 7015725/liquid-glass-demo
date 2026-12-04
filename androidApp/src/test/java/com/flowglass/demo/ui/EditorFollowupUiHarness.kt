@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ViewRootForTest
@@ -57,6 +58,9 @@ internal class EditorFollowupUiHarness(
     /** Runs the main looper in slices; Robolectric composes and lays out on the main thread. */
     fun pump(cycles: Int = 16) {
         repeat(cycles) {
+            // Deliver snapshot applies like a real frame so state written outside composition is
+            // visible without relying on Robolectric's implicit frame timing.
+            Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
             val decor = activity.window.decorView
             decor.measure(
@@ -78,6 +82,20 @@ internal class EditorFollowupUiHarness(
         }
         pump()
         return condition()
+    }
+
+    /**
+     * Fails closed: pumps the frame budget until [condition] holds or [timeoutMs] elapses, then
+     * asserts with [message]. Unlike [waitFor], a caller can never silently discard the verdict.
+     */
+    fun await(message: String, timeoutMs: Long = 5_000, condition: () -> Boolean) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000
+        while (System.nanoTime() < deadline) {
+            pump(cycles = 4)
+            if (condition()) return
+            Thread.sleep(10)
+        }
+        org.junit.Assert.assertTrue(message, condition())
     }
 
     fun nodes(dialog: Boolean = false): List<SemanticsNode> {
