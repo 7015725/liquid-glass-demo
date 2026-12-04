@@ -1,6 +1,7 @@
 package com.flowglass.demo.system.trigger
 
 import android.os.Looper
+import androidx.compose.runtime.snapshots.Snapshot
 import com.flowglass.demo.ui.AppState
 import com.flowglass.demo.ui.Cmd
 import com.flowglass.demo.ui.CommandItem
@@ -37,12 +38,14 @@ class TriggerHostThreadingTest {
         enabled = true,
     )
 
-    private fun await(timeoutMs: Long = 5_000, condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline && !condition()) {
+    /** Pumps the main looper until [condition] holds; a timeout is a failure, never a silent no-op. */
+    private fun await(message: String, timeoutMs: Long = 5_000, condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (System.nanoTime() < deadline && !condition()) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
         }
+        assertTrue(message, condition())
     }
 
     @Test
@@ -59,12 +62,12 @@ class TriggerHostThreadingTest {
             onShouldStop = {},
         )
         host.start()
-        await { host.isRunning }
+        await("TriggerHost 应进入运行状态") { host.isRunning }
         TriggerStatus.serviceActive = true
 
         host.stop(cancelAlarms = true)
         host.stop(cancelAlarms = false)
-        await { !TriggerStatus.serviceActive }
+        await("排队的清理应释放服务状态") { !TriggerStatus.serviceActive }
 
         assertFalse("重复 stop 不得让排队的清理失效", TriggerStatus.serviceActive)
         assertEquals("清理后不应残留已注册的触发源", 0, TriggerStatus.registeredSources)
@@ -83,12 +86,12 @@ class TriggerHostThreadingTest {
         )
         try {
             host.start()
-            await { threads.isNotEmpty() }
+            await("首次启动应完成状态同步") { threads.isNotEmpty() }
             assertTrue("首次启动应完成状态同步", threads.isNotEmpty())
 
             host.stop(cancelAlarms = false)
             host.start()
-            await { threads.size >= 2 }
+            await("停止后重新启动必须重新同步状态") { threads.size >= 2 }
 
             assertTrue("停止后重新启动必须重新同步状态（旧的清理不得杀掉新会话）", threads.size >= 2)
             assertEquals("新会话也必须落在同一个 worker 上", threads.first(), threads.last())
@@ -120,8 +123,8 @@ class TriggerHostThreadingTest {
         )
         try {
             host.start()
-            await { threads.isNotEmpty() }
-            await { TriggerStatus.listeningRules >= 2 }
+            await("启动后应完成一次状态同步") { threads.isNotEmpty() }
+            await("两条规则都应进入监听") { TriggerStatus.listeningRules >= 2 }
 
             assertTrue("启动后应完成一次状态同步", threads.isNotEmpty())
             assertFalse(
@@ -130,14 +133,18 @@ class TriggerHostThreadingTest {
             )
 
             val beforeRuleChanges = threads.size
+            // Rule edits happen outside composition; deliver the apply like a real frame does,
+            // otherwise snapshotFlow can miss the change and both awaits below observe stale data.
             state.setEnabled(1L, false)
-            await { TriggerStatus.listeningRules == 1 }
+            Snapshot.sendApplyNotifications()
+            await("禁用一条后应重新同步为一条监听规则") {
+                threads.size > beforeRuleChanges && TriggerStatus.listeningRules == 1
+            }
+            val beforeEnable = threads.size
             state.setEnabled(1L, true)
-            await { TriggerStatus.listeningRules == 2 }
-            val syncDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (threads.size <= beforeRuleChanges && System.nanoTime() < syncDeadline) {
-                shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(10)
+            Snapshot.sendApplyNotifications()
+            await("重新启用后应再次同步为两条监听规则") {
+                threads.size > beforeEnable && TriggerStatus.listeningRules == 2
             }
             assertTrue("规则变化后应再次同步状态", threads.size > beforeRuleChanges)
             assertTrue(

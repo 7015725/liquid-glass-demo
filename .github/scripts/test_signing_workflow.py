@@ -1,5 +1,9 @@
 """Offline release-boundary regression checks (system Python + python3-yaml)."""
 from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -56,6 +60,50 @@ class SigningBoundaryTest(unittest.TestCase):
         self.assertIn(':androidApp:assembleRelease', by_name['Build input for release signer']['run'])
         self.assertIn('check_release_version.py', by_name['Enforce release version baseline']['run'])
         self.assertIn('release-baseline.json', by_name['Enforce release version baseline']['run'])
+
+    def test_release_input_prepares_its_own_jks_on_a_fresh_runner(self):
+        keytool = shutil.which('keytool')
+        if keytool is None:
+            self.fail('签名输入回归需要实际 keytool，不能跳过验证')
+        build_step, = [s for s in self.jobs['build']['steps']
+                       if s.get('name') == 'Build input for release signer']
+        with tempfile.TemporaryDirectory(prefix='fg-signing-input-', dir=os.environ.get('TMPDIR')) as temp:
+            root = Path(temp)
+            runner_temp = root / 'runner-temp'
+            runner_temp.mkdir()
+            marker = root / 'gradle-key-path'
+            # Replace only the expensive Gradle boundary. Run the exact workflow shell and real
+            # keytool; a fresh runner has no AGP-created debug key or local shipping identity.
+            gradlew = root / 'gradlew'
+            gradlew.write_text('''#!/bin/bash
+set -euo pipefail
+[[ "$*" == *":androidApp:assembleRelease"* ]]
+[[ "$*" == *"--no-configuration-cache"* ]]
+[[ "$*" == *"--no-build-cache"* ]]
+if [[ ! -f "${FLOWGLASS_KEYSTORE_PATH:-}" ]]; then
+  echo 'Release signer input key was not prepared' >&2
+  exit 35
+fi
+"$FG_TEST_KEYTOOL" -list -storetype JKS \\
+  -keystore "$FLOWGLASS_KEYSTORE_PATH" -storepass "$FLOWGLASS_KEYSTORE_PASSWORD" \\
+  -alias "$FLOWGLASS_KEY_ALIAS" > /dev/null
+"$FG_TEST_KEYTOOL" -J-Duser.language=en -list -v -storetype JKS \\
+  -keystore "$FLOWGLASS_KEYSTORE_PATH" -storepass "$FLOWGLASS_KEYSTORE_PASSWORD"
+printf '%s' "$FLOWGLASS_KEYSTORE_PATH" > "$FG_TEST_MARKER"
+''')
+            gradlew.chmod(0o700)
+            env = {k: v for k, v in os.environ.items() if not k.startswith('FLOWGLASS_')}
+            env.update(HOME=str(root / 'empty-home'), ANDROID_USER_HOME=str(root / 'empty-android'),
+                       RUNNER_TEMP=str(runner_temp), FG_TEST_KEYTOOL=keytool,
+                       FG_TEST_MARKER=str(marker), LC_ALL='C')
+            result = subprocess.run(['bash', '-e', '-c', build_step['run']], cwd=root,
+                                    env=env, text=True, capture_output=True, timeout=30)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn('Keystore type: JKS', result.stdout)
+            self.assertIn('Entry type: PrivateKeyEntry', result.stdout)
+            staged_path = Path(marker.read_text())
+            self.assertTrue(staged_path.is_relative_to(runner_temp))
+            self.assertFalse(staged_path.exists(), '临时输入密钥必须在该步骤结束时清理')
 
     def test_release_secrets_only_in_single_main_signing_step(self):
         secret = 'secrets.FLOWGLASS_'
