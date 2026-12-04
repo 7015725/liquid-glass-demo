@@ -80,6 +80,42 @@ internal class CommandStore(private val file: File) {
         true
     }
 
+    /** UI metadata transaction gate: no repair file, no restore, no engine changes. */
+    fun beginCategoryEdit() {
+        check(canSave) { "本地数据尚未安全读取，分类未保存" }
+        check(repairing.compareAndSet(false, true)) { "正在保存，请稍后重试" }
+        // Mark before enqueueing. Do not wait for the disk lock on the UI thread.
+        blocked = true
+        epoch += 1
+    }
+
+    fun categoryPreimage(): ByteArray? = synchronized(storeLock) {
+        if (!file.exists() && !File(file.path + ".bak").exists()) null
+        else atomic.openRead().use { it.readBytes() }
+    }
+
+    fun writeCategory(snapshot: PersistedAppState) = synchronized(storeLock) {
+        check(repairing.get() && blocked) { "分类保存事务已结束" }
+        writeAtomic(AppStateJson.encode(snapshot).toByteArray(Charsets.UTF_8))
+    }
+
+    fun rollbackCategory(original: ByteArray?) = synchronized(storeLock) {
+        if (original == null) {
+            atomic.delete()
+            check(!file.exists() && !File(file.path + ".new").exists()) { "分类保存回滚未能核验" }
+        } else {
+            val current = runCatching { atomic.openRead().use { it.readBytes() } }.getOrNull()
+            if (current == null || !current.contentEquals(original)) writeAtomic(original)
+            verifyCommitted({ atomic.openRead().use { it.readBytes() } }, original)
+        }
+    }
+
+    fun endCategoryEdit(writable: Boolean = true) = synchronized(storeLock) {
+        epoch += 1
+        blocked = !writable
+        repairing.set(false)
+    }
+
     /** Monotonic token for saves; bumped whenever the store enters or leaves a restore. */
     fun currentEpoch(): Long = epoch
 

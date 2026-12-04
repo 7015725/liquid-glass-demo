@@ -125,6 +125,8 @@ internal fun MenuSurface(
     width: Dp = 208.dp,
     itemHeight: Dp = 44.dp,
     maxHeight: Dp = Dp.Unspecified,
+    dividers: Boolean = false,
+    flexibleRows: Boolean = false,
 ) {
     val heightCap = if (maxHeight == Dp.Unspecified) Modifier else Modifier.heightIn(max = maxHeight)
     Column(
@@ -138,8 +140,9 @@ internal fun MenuSurface(
             .padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
-        items.forEach { item ->
-            MenuItemRow(item, itemHeight) {
+        items.forEachIndexed { index, item ->
+            if (dividers && index > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(C.Divider))
+            MenuItemRow(item, itemHeight, flexibleRows) {
                 if (item.dismissOnClick) onDismiss()
                 if (item.enabled) item.onClick()
             }
@@ -148,7 +151,7 @@ internal fun MenuSurface(
 }
 
 @Composable
-private fun MenuItemRow(item: MenuItemSpec, height: Dp, onClick: () -> Unit) {
+private fun MenuItemRow(item: MenuItemSpec, height: Dp, flexible: Boolean, onClick: () -> Unit) {
     val color = when {
         !item.enabled -> C.Muted
         item.danger -> C.Bad
@@ -157,7 +160,7 @@ private fun MenuItemRow(item: MenuItemSpec, height: Dp, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(height)
+            .then(if (flexible) Modifier.heightIn(min = height) else Modifier.height(height))
             .then(
                 if (item.enabled) Modifier
                     .semantics {
@@ -167,7 +170,7 @@ private fun MenuItemRow(item: MenuItemSpec, height: Dp, onClick: () -> Unit) {
                     .clickable(onClick = onClick)
                 else Modifier.semantics { contentDescription = item.label }
             )
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp, vertical = if (flexible) 12.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item.icon != null) {

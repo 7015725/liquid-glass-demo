@@ -237,6 +237,54 @@ internal class AppRuntime private constructor(private val context: Context) {
         }.await()
     }
 
+    /**
+     * Ordinary UI-only edit with a real AtomicFile receipt. Captures on main, writes on the
+     * process FIFO, and retries against newer rule/log snapshots before publishing ONLY the edit.
+     * No replaceWith/repair/disarm and no job cancellation. The accepted request outlives await.
+     */
+    internal suspend fun commitCategoryEdit(state: AppState, edit: CategoryEdit) {
+        currentCoroutineContext().ensureActive()
+        edit.applyTo(state.snapshot()) // validate before accepting, without publishing
+        store.beginCategoryEdit()
+        queue.submit(onRejected = { store.endCategoryEdit() }) {
+            var original: ByteArray? = null
+            var captured = false
+            try {
+                original = store.categoryPreimage()
+                captured = true
+                var published = false
+                repeat(16) {
+                    if (!published) {
+                        val before = withContext(Dispatchers.Main.immediate) { state.snapshot() }
+                        val candidate = edit.applyTo(before)
+                        store.writeCategory(candidate)
+                        published = withContext(Dispatchers.Main.immediate) {
+                            if (state.snapshot() != before) false
+                            else {
+                                Snapshot.withMutableSnapshot { state.publishCategoryEdit(edit) }
+                                true
+                            }
+                        }
+                    }
+                }
+                check(published) { "指令状态持续变化，分类未保存，请重试" }
+            } catch (failure: Throwable) {
+                try {
+                    if (captured) store.rollbackCategory(original)
+                } catch (rollback: Throwable) {
+                    store.endCategoryEdit(writable = false)
+                    withContext(Dispatchers.Main.immediate) {
+                        state.storageError = "分类未发布，无法核验磁盘回滚；已停止保存，请重新读取可靠存档。"
+                    }
+                    throw IllegalStateException("分类保存回滚无法核验，已停止保存", rollback).apply { addSuppressed(failure) }
+                }
+                store.endCategoryEdit()
+                throw failure
+            }
+            store.endCategoryEdit()
+        }.await()
+    }
+
     fun close() {
         queue.close()
     }
@@ -369,9 +417,9 @@ internal class PersistedAppState(
     override fun equals(other: Any?): Boolean = other is PersistedAppState &&
         autoCmds == other.autoCmds && oneTaps == other.oneTaps && logs == other.logs &&
         running == other.running && mode == other.mode && engineRules == other.engineRules &&
-        engineGlobals == other.engineGlobals && engineGlobalMeta == other.engineGlobalMeta
+        engineUi == other.engineUi && engineGlobals == other.engineGlobals && engineGlobalMeta == other.engineGlobalMeta
     override fun hashCode(): Int =
-        listOf(autoCmds, oneTaps, logs, running, mode, engineRules, engineGlobals, engineGlobalMeta).hashCode()
+        listOf(autoCmds, oneTaps, logs, running, mode, engineRules, engineUi, engineGlobals, engineGlobalMeta).hashCode()
 }
 
 private fun <T> immutableList(values: List<T>): List<T> = Collections.unmodifiableList(ArrayList(values))
@@ -448,6 +496,7 @@ internal object AppStateJson {
                         3 -> "commands.v3.bak.json"
                         4 -> "commands.v4.bak.json"
                         5 -> "commands.v5.bak.json"
+                        6 -> "commands.v6.bak.json"
                         else -> null
                     },
                 )

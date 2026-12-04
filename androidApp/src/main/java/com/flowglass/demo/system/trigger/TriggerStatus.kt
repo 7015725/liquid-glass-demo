@@ -17,6 +17,8 @@ import com.flowglass.engine.trigger.TriggerTypes
 enum class RuleListenState(val label: String) {
     LISTENING("监听中"),
     PAUSED("引擎已暂停"),
+    SERVICE_UNAVAILABLE("监听服务未启动"),
+    NOT_LISTENING("尚未监听"),
     MISSING_PERMISSION("缺少权限"),
     WAITING_SYSTEM_HOOK("等待系统钩子"),
     DISABLED("未启用"),
@@ -29,7 +31,10 @@ object TriggerStatus {
     var serviceActive by mutableStateOf(false)
     var listeningRules by mutableIntStateOf(0)
     var registeredSources by mutableIntStateOf(0)
+    /** App-owned listeners only; system-owned rules must never enter the App executor. */
     var listeningRuleIds by mutableStateOf<Set<Long>>(emptySet())
+    /** Accepted system-owned rules whose keys fit the active subscription budget. */
+    var systemListeningRuleIds by mutableStateOf<Set<Long>>(emptySet())
     var exactAlarmAllowed by mutableStateOf(true)
     var locationRulesActive by mutableStateOf(false)
     var locationNeedsForeground by mutableStateOf(false)
@@ -52,6 +57,7 @@ object TriggerStatus {
         listeningRules = 0
         registeredSources = 0
         listeningRuleIds = emptySet()
+        systemListeningRuleIds = emptySet()
         locationRulesActive = false
         locationNeedsForeground = false
         droppedEvents = 0
@@ -69,7 +75,8 @@ fun Cmd.listenState(running: Boolean, context: Context): RuleListenState = when 
     missingPermissionItems(context).isNotEmpty() -> RuleListenState.MISSING_PERMISSION
     triggers.any { TriggerLayers.requiresSystemHook(it.typeId.orEmpty()) } &&
         !SystemHookSettings.isAlive(context) -> RuleListenState.WAITING_SYSTEM_HOOK
-    !TriggerStatus.serviceActive || id !in TriggerStatus.listeningRuleIds -> RuleListenState.PAUSED
+    !TriggerStatus.serviceActive -> RuleListenState.SERVICE_UNAVAILABLE
+    id !in TriggerStatus.listeningRuleIds && id !in TriggerStatus.systemListeningRuleIds -> RuleListenState.NOT_LISTENING
     else -> RuleListenState.LISTENING
 }
 

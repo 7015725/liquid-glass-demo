@@ -95,6 +95,7 @@ internal fun PersistedAppState.toRuleDocument(includeTriggersAndConditions: Bool
                 val previous = engineUi.presentation[ruleId]
                 ruleId to RulePresentation(
                     category = command.category,
+                    userCategoryId = command.userCategoryId,
                     icon = command.ic.name,
                     pinned = command.pinned,
                     lastRun = command.lastRun,
@@ -196,6 +197,7 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
             conditions = conditions,
             actions = actions,
             category = sidecar.category,
+            userCategoryId = sidecar.userCategoryId?.takeIf { id -> metadata.categories.any { it.id == id && it.auto == auto } },
             enabled = rule.enabled,
             pinned = sidecar.pinned,
             lastRun = sidecar.lastRun,

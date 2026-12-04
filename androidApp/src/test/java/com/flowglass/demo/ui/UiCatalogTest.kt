@@ -125,12 +125,24 @@ class UiCatalogTest {
     }
 
     @Test
-    fun triggerCategoriesComeFromMetadata() {
+    fun legacyTriggerBucketsRemainMetadataNotUserPageFilters() {
         val declared = registry.all().filter { it.kind == ComponentKind.TRIGGER }.map { it.category }
         val filters = autoFilters()
         assertEquals(listOf("全部", "已开启"), filters.take(2))
         assertTrue(filters.containsAll(declared))
         assertEquals(declared.distinct(), filters.drop(2))
+    }
+
+    @Test
+    fun commandPageCategoriesStartEmptyAndNeverUseTriggerBucketsAsUserAssignments() {
+        val state = AppState()
+        assertTrue(state.categories(true).isEmpty())
+        assertTrue(state.categories(false).isEmpty())
+        val command = state.create(true)
+        state.addItem(command.id, CommandSection.TRIGGERS,
+            CommandCatalog.options(CommandSection.TRIGGERS).first { it.typeId == "trigger.time" })
+        assertTrue(state.categories(true).isEmpty())
+        assertEquals(null, state.find(command.id)!!.userCategoryId)
     }
 
     @Test

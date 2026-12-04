@@ -696,6 +696,7 @@ internal class TriggerHost(
                 TriggerStatus.listeningRules = 0
                 TriggerStatus.registeredSources = 0
                 TriggerStatus.listeningRuleIds = emptySet()
+                TriggerStatus.systemListeningRuleIds = emptySet()
                 TriggerStatus.locationRulesActive = false
                 onStatus(0, 0)
             }
@@ -711,6 +712,11 @@ internal class TriggerHost(
         val listening = runnable.filter { rule ->
             rule.triggers.any { TriggerTypes.sourceOf(it.typeId) != null }
         }
+        val systemListening = observable.asSequence()
+            .filter { it.id in systemOwned }
+            .filter { rule -> SystemHookSubscriptions.keyCodes(rule).all { it in admittedKeys } }
+            .map { it.cmdId }.toSet()
+        val listeningCount = listening.size + systemListening.size
         val required = TriggerPlan.requiredSources(runnable)
         val appAlreadyRegistered = TriggerSource.APP in sourceRegistry.registered
         sourceRegistry.update(required)
@@ -726,15 +732,16 @@ internal class TriggerHost(
         TriggerStatus.exactAlarmAllowed = exact
         syncAlarms(runnable, exact)
         TriggerStatus.serviceActive = true
-        TriggerStatus.listeningRules = listening.size
+        TriggerStatus.listeningRules = listeningCount
         TriggerStatus.registeredSources = sourceRegistry.registered.size
         TriggerStatus.listeningRuleIds = listening.map { it.cmdId }.toSet()
+        TriggerStatus.systemListeningRuleIds = systemListening
         TriggerStatus.locationRulesActive = runnable.any { rule ->
             rule.triggers.any {
                 it.typeId == TriggerTypes.LOCATION_ENTER || it.typeId == TriggerTypes.LOCATION_EXIT
             }
         }
-        onStatus(listening.size, sourceRegistry.registered.size)
+        onStatus(listeningCount, sourceRegistry.registered.size)
     }
 
     /** Enabled and permitted rules, regardless of which side executes them. */

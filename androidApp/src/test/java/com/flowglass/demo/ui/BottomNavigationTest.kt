@@ -147,9 +147,12 @@ class BottomNavigationTest {
 
     private fun SemanticsNode.hasText(value: String) = value in text(this)
 
-    private fun tabs(activity: ComponentActivity): List<SemanticsNode> = nodes(activity).filter {
-        it.config.getOrNull(SemanticsProperties.Role) == Role.Tab &&
-            it.config.getOrNull(SemanticsActions.OnClick)?.action != null
+    private fun tabs(activity: ComponentActivity): List<SemanticsNode> = nodes(activity).filter { node ->
+        // Category chips are also accessible tabs; this contract belongs only to the bottom bar.
+        generateSequence(node) { it.parent }.any {
+            it.config.getOrNull(SemanticsProperties.TestTag) == "bottom-navigation"
+        } && node.config.getOrNull(SemanticsProperties.Role) == Role.Tab &&
+            node.config.getOrNull(SemanticsActions.OnClick)?.action != null
     }
 
     private fun tab(activity: ComponentActivity, label: String) = tabs(activity).single { it.hasText(label) }

@@ -160,13 +160,14 @@ private fun commandDocument(state: AppState, cmd: Cmd): RuleDocument {
     val knownGlobals = state.engineGlobals.keys + state.engineGlobalMeta.keys
     val usedGlobals = usedGlobalNames(state, commands, knownGlobals)
     return PersistedAppState(
-        autoCmds = commands.filter { it.auto },
-        oneTaps = commands.filterNot { it.auto },
+        autoCmds = commands.filter { it.auto }.map { it.copy(userCategoryId = null) },
+        oneTaps = commands.filterNot { it.auto }.map { it.copy(userCategoryId = null) },
         logs = emptyList(),
         running = state.running,
         mode = state.mode,
         engineRules = ruleIds.mapNotNull { id -> state.engineRules.firstOrNull { it.id == id } },
-        engineUi = state.engineUi.copy(logs = emptyList(), presentation = presentation),
+        engineUi = state.engineUi.copy(logs = emptyList(), categories = emptyList(),
+            presentation = presentation.mapValues { (_, p) -> p.copy(userCategoryId = null) }),
         engineGlobals = emptyMap(),
         engineGlobalMeta = state.engineGlobalMeta.filterKeys { it in usedGlobals },
     ).toRuleDocument()
@@ -422,7 +423,7 @@ internal fun AppState.planCommandImport(parsed: ParsedImport): CommandImportPlan
             source, newCommandId, plannedTitle,
             enabled = if (source.auto) false else source.enabled,
             idMap = idMap,
-        ).let { command -> command.copy(actions = rewriteImportedCalls(command.actions, titleMap)) }
+        ).let { command -> command.copy(userCategoryId = null, actions = rewriteImportedCalls(command.actions, titleMap)) }
         val newRuleId = LegacyCommandMigration.uuidForLegacyId(newCommandId)
         val clonedRule = sourceRule?.let {
             cloneRule(it, newRuleId, plannedTitle, clonedCommand.enabled, idMap)

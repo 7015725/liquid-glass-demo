@@ -19,6 +19,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -96,27 +97,25 @@ import kotlin.math.roundToInt
 
 @Composable
 fun AutoCommandsScreen(state: AppState) {
-    // 全部 / 已开启 + every trigger category the component registry declares.
-    val filters = remember { autoFilters() }
-    val f = state.autoFilter.coerceIn(0, filters.lastIndex)
+    val categories = state.categories(true)
+    val selected = state.autoCategoryId?.takeIf { id -> categories.any { it.id == id } }
     val all = state.sorted(auto = true)
-    val list = all.filter(state::matches).filter { cmd ->
-        when (f) {
-            0 -> true
-            1 -> cmd.enabled
-            else -> cmd.categoryName() == filters[f]
-        }
+    val list = all.filter(state::matches).filter {
+        (selected == null || it.userCategoryId == selected) && (!state.onlyEnabled || it.enabled)
     }
     val enabled = state.autoCmds.count { it.enabled }
-
     ListNotice(state)
-    FilterChips(filters, f, { state.autoFilter = it }, Modifier.staggerIn(0))
-    ListHeader(
-        "已启用 $enabled / ${state.autoCmds.size} 条",
-        Modifier.staggerIn(1)
-    )
+    CommandCategoryBar(categories, selected, true, { state.autoCategoryId = it })
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        T("已启用 $enabled / ${state.autoCmds.size} 条", 14.sp, FontWeight.Medium, C.OnSurfaceVar, Modifier.weight(1f))
+        Box(Modifier.clip(Capsule()).background(if (state.onlyEnabled) C.Tonal else Color.Transparent)
+            .testTag("category-only-enabled").semantics { this.selected = state.onlyEnabled; contentDescription = "仅已开启" }
+            .clickable { state.onlyEnabled = !state.onlyEnabled }.padding(horizontal = 10.dp, vertical = 14.dp)) {
+            T("仅已开启", 13.sp, FontWeight.Medium, if (state.onlyEnabled) C.Primary else C.OnSurfaceVar)
+        }
+    }
     if (!state.running) EnginePausedBanner(state, Modifier.staggerIn(2))
-    CommandColumn(list, state, auto = true, groupKey = f)
+    CommandColumn(list, state, auto = true, groupKey = selected to state.onlyEnabled)
     if (list.isEmpty()) {
         when {
             !state.query.isNullOrBlank() -> EmptyState(
@@ -130,23 +129,26 @@ fun AutoCommandsScreen(state: AppState) {
                 actionLabel = "新建自动指令", actionTag = "auto-empty-create",
             ) { state.openEditor(state.create(auto = true).id) }
             else -> EmptyState(
-                Ic.Search, "「${filters[f]}」下没有指令",
-                "这条指令的触发器不属于这个分类，可以切回「全部」查看。",
+                Ic.Search, "当前筛选下没有指令",
+                "长按指令可设置分类，也可以切回「全部」查看。",
                 actionLabel = "查看全部", actionTag = "auto-category-empty-all",
-            ) { state.autoFilter = 0 }
+            ) { state.autoCategoryId = null; state.onlyEnabled = false }
         }
     }
 }
 
 @Composable
 fun OneTapCommandsScreen(state: AppState) {
-    val list = state.sorted(auto = false).filter(state::matches)
+    val categories = state.categories(false)
+    val selected = state.oneTapCategoryId?.takeIf { id -> categories.any { it.id == id } }
+    val list = state.sorted(auto = false).filter(state::matches).filter { selected == null || it.userCategoryId == selected }
     ListNotice(state)
+    CommandCategoryBar(categories, selected, false, { state.oneTapCategoryId = it })
     ListHeader(
         "共 ${list.size} 条 · 置顶 ${list.count { it.pinned }}",
         Modifier.staggerIn(0)
     )
-    CommandColumn(list, state, auto = false, groupKey = 0)
+    CommandColumn(list, state, auto = false, groupKey = selected ?: "all")
     if (list.isEmpty()) {
         if (!state.query.isNullOrBlank()) {
             EmptyState(
@@ -154,6 +156,9 @@ fun OneTapCommandsScreen(state: AppState) {
                 "搜索会匹配标题、描述和任务名称。",
                 actionLabel = "清空搜索", actionTag = "onetap-search-empty-clear",
             ) { state.query = null }
+        } else if (selected != null) {
+            EmptyState(Ic.Search, "当前分类下没有指令", "长按指令可设置分类。",
+                actionLabel = "查看全部", actionTag = "onetap-category-empty-all") { state.oneTapCategoryId = null }
         } else {
             EmptyState(
                 Ic.Tap, "还没有一键指令",
@@ -191,7 +196,7 @@ private fun EnginePausedBanner(state: AppState, modifier: Modifier) {
 }
 
 @Composable
-private fun CommandColumn(list: List<Cmd>, state: AppState, auto: Boolean, groupKey: Int) {
+private fun CommandColumn(list: List<Cmd>, state: AppState, auto: Boolean, groupKey: Any) {
     key(groupKey) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             list.forEachIndexed { i, cmd ->
@@ -441,6 +446,7 @@ fun CommandMenuOverlay(state: AppState) {
     val actions = listOf(
         MenuAction(Ic.Pin, if (cmd.pinned) "取消置顶" else "置顶"),
         MenuAction(Ic.Edit, "重命名"),
+        MenuAction(Ic.Grid, "设置分类"),
         MenuAction(Ic.Share, "分享"),
         MenuAction(Ic.Copy, "创建副本"),
         MenuAction(Ic.Trash, "删除", danger = true),
@@ -457,6 +463,7 @@ fun CommandMenuOverlay(state: AppState) {
             when (a.label) {
                 "置顶", "取消置顶" -> state.togglePin(cmd.id)
                 "重命名" -> state.renaming = cmd
+                "设置分类" -> state.categoryAssigningId = cmd.id
                 "创建副本" -> state.duplicate(cmd.id)
                 "删除" -> state.delete(cmd.id)
             }

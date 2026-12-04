@@ -10,6 +10,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -133,7 +136,14 @@ fun FlowGlassApp() {
     val backdrop = rememberLayerBackdrop()
     var nav by rememberSaveable(stateSaver = NavSnapshotSaver) { mutableStateOf(NavSnapshot()) }
     val tab = nav.tab
-    fun setTab(value: Int) { nav = nav.copy(tab = value.coerceIn(0, Dests.lastIndex)) }
+    var createMenuTab by remember { mutableStateOf<Int?>(null) }
+    val createAnchor = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    fun setTab(value: Int) {
+        createMenuTab = null
+        state.categoryCreatingAuto = null
+        nav = nav.copy(tab = value.coerceIn(0, Dests.lastIndex))
+    }
+    LaunchedEffect(tab, state.query, state.editing) { createMenuTab = null }
     var navRestored by remember(state) { mutableStateOf(false) }
     LaunchedEffect(state) {
         if (!navRestored) {
@@ -144,6 +154,9 @@ fun FlowGlassApp() {
     // Read the draft state in composition (not only inside SideEffect) so opening or closing
     // a draft recomposes this scope and the snapshot below is rewritten.
     val draftOpen = state.componentDraft != null
+    val autoCategoryId = state.autoCategoryId
+    val oneTapCategoryId = state.oneTapCategoryId
+    val onlyEnabled = state.onlyEnabled
     // Keep the saveable snapshot in step with navigation performed directly on AppState.
     SideEffect {
         if (navRestored) {
@@ -154,6 +167,9 @@ fun FlowGlassApp() {
                 settingsPage = state.settingsPage,
                 blockPath = state.blockPath,
                 draft = draftOpen,
+                autoCategoryId = autoCategoryId,
+                oneTapCategoryId = oneTapCategoryId,
+                onlyEnabled = onlyEnabled,
             )
             if (next != nav) nav = next
         }
@@ -285,7 +301,7 @@ fun FlowGlassApp() {
         }
 
         // ---------------- top-right glass capsule with two actions
-        if (state.query == null && tab != 3) {
+        if (state.query == null && (tab == 1 || tab == 2)) {
             LiquidButton(
                 onClick = null,
                 backdrop = backdrop,
@@ -294,25 +310,18 @@ fun FlowGlassApp() {
             ) {
                 TopBarSearchAction(state, tab, ::setTab)
                 Box(Modifier.width(1.dp).height(18.dp).background(C.Divider))
+                val create = {
+                    if (tab == 1 || tab == 2) createMenuTab = if (createMenuTab == tab) null else tab
+                    else { setTab(1); state.openEditor(state.create(auto = true).id) }
+                }
                 Box(
-                    Modifier.size(40.dp).clip(Capsule())
+                    Modifier.size(48.dp).clip(Capsule()).testTag("command-create")
+                        .onGloballyPositioned { createAnchor.value = it.boundsInWindow() }
                         .semantics {
                             role = Role.Button
                             contentDescription = "新建"
-                            onClick {
-                                if (tab == 2) state.openEditor(state.create(auto = false).id)
-                                else { setTab(1); state.openEditor(state.create(auto = true).id) }
-                                true
-                            }
                         }
-                        .pressable {
-                            if (tab == 2) {
-                                state.openEditor(state.create(auto = false).id)
-                            } else {
-                                setTab(1)
-                                state.openEditor(state.create(auto = true).id)
-                            }
-                        },
+                        .clickable(onClick = create),
                     contentAlignment = Alignment.Center
                 ) { LineIcon(Ic.Plus, C.OnSurface, 22.dp) }
             }
@@ -379,6 +388,13 @@ fun FlowGlassApp() {
         )
         CommandMenuOverlay(state)
         RenameOverlay(state, backdrop)
+        CategoryCreateOverlay(state)
+        CategoryAssignmentOverlay(state)
+        createMenuTab?.let { menuTab ->
+            CommandCreateMenu(createAnchor.value, menuTab == 1, { createMenuTab = null },
+                onCommand = { state.openEditor(state.create(auto = menuTab == 1).id) },
+                onCategory = { state.categoryCreatingAuto = menuTab == 1 })
+        }
 
     }
 }

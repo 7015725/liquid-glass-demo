@@ -63,6 +63,8 @@ data class Cmd(
     val runMode: com.flowglass.engine.RunMode = com.flowglass.engine.RunMode.DROP,
     /** auto | app | system; see SystemActionWhitelist. */
     val executionSide: String = "auto",
+    /** UI-only user category, independent from the legacy integer bucket. */
+    val userCategoryId: String? = null,
 ) {
     val meta: String
         get() = if (auto) "触发器 ${triggers.size} · 条件 ${conditions.size} · 任务 ${actions.allItems().size}"
@@ -872,6 +874,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
         val items = (cmd.triggers + cmd.conditions + cmd.actions).allItems()
         return com.flowglass.engine.RulePresentation(
             category = cmd.category,
+            userCategoryId = cmd.userCategoryId,
             icon = cmd.ic.name,
             pinned = cmd.pinned,
             lastRun = cmd.lastRun,
@@ -1431,7 +1434,13 @@ class AppState internal constructor(saved: PersistedAppState?) {
     // lists
     val autoCmds = mutableStateListOf<Cmd>().apply { addAll(saved?.autoCmds.orEmpty().filterNot { it.isBlankDefaultDraft() }.map { it.withClearedGeneratedDescription() }) }
     val oneTaps = mutableStateListOf<Cmd>().apply { addAll(saved?.oneTaps.orEmpty().filterNot { it.isBlankDefaultDraft() }.map { it.withClearedGeneratedDescription() }) }
-    var autoFilter by mutableIntStateOf(0)
+    var autoFilter by mutableIntStateOf(0) // legacy navigation compatibility
+    internal var categoryNavigationRestored = false
+    var autoCategoryId by mutableStateOf<String?>(null)
+    var oneTapCategoryId by mutableStateOf<String?>(null)
+    var onlyEnabled by mutableStateOf(false)
+    internal var categoryCreatingAuto by mutableStateOf<Boolean?>(null)
+    internal var categoryAssigningId by mutableStateOf<Long?>(null)
     private val executionTokens = mutableMapOf<Long, MutableSet<Any>>()
     private val executionJobs = mutableMapOf<Long, MutableList<kotlinx.coroutines.Job>>()
 

@@ -95,11 +95,29 @@ class LegacyLogIdMigrationTest {
         val saved = requireNotNull(loaded.saved)
         assertEquals(source, File(folder.root, "commands.v1.bak.json").readText())
         assertEquals(com.flowglass.engine.CURRENT_FORMAT_VERSION, JSONObject(file.readText()).getInt("formatVersion"))
+        // A running legacy state without startedAt gets its first timestamp during AppState
+        // initialization. Keep full snapshot equality and verify that this pre-existing timestamp
+        // initialization is the only change before the UI projection is saved.
+        val snapshot = loaded.appState().snapshot()
+        assertEquals(saved.autoCmds, snapshot.autoCmds)
+        assertEquals(saved.oneTaps, snapshot.oneTaps)
+        assertEquals(saved.logs, snapshot.logs)
+        assertEquals(saved.running, snapshot.running)
+        assertEquals(saved.mode, snapshot.mode)
+        assertEquals(saved.engineRules, snapshot.engineRules)
+        assertEquals(saved.engineGlobals, snapshot.engineGlobals)
+        assertEquals(saved.engineGlobalMeta, snapshot.engineGlobalMeta)
+        assertEquals(saved.engineUi.copy(startedAt = snapshot.engineUi.startedAt), snapshot.engineUi)
+        if (saved.running && saved.engineUi.startedAt == 0L) {
+            assertTrue("初始化运行中的旧存档应补写启动时间", snapshot.engineUi.startedAt > 0L)
+        } else {
+            assertEquals(saved.engineUi.startedAt, snapshot.engineUi.startedAt)
+        }
         // Exercise the UI projection, save, and reload so a second strict-ID check cannot block recovery.
-        store.save(loaded.appState().snapshot())
+        store.save(snapshot)
         val reloaded = CommandStore(file).load()
         assertNull(reloaded.error)
-        assertEquals(saved, reloaded.saved)
+        assertEquals(snapshot, reloaded.saved)
         return requireNotNull(reloaded.saved)
     }
 

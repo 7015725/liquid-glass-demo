@@ -111,6 +111,8 @@ data class GlobalVariableMeta(
 @Serializable
 data class RulePresentation(
     val category: Int = 0,
+    /** v7: user-owned UI category; never affects execution. */
+    val userCategoryId: String? = null,
     val icon: String = "Bolt",
     val pinned: Boolean = false,
     val lastRun: String = "从未",
@@ -146,7 +148,12 @@ data class RuleUiMetadata(
     val startedAt: Long = 0,
     val logs: List<PersistedLog> = emptyList(),
     val presentation: Map<String, RulePresentation> = emptyMap(),
+    val categories: List<CommandCategory> = emptyList(),
 )
+
+/** Stable UUID identity and page-local user name. */
+@Serializable
+data class CommandCategory(val id: String, val name: String, val auto: Boolean)
 
 @Serializable
 data class PersistedLog(
@@ -276,4 +283,4 @@ object RuleJson {
     )
 }
 
-const val CURRENT_FORMAT_VERSION = 6
+const val CURRENT_FORMAT_VERSION = 7

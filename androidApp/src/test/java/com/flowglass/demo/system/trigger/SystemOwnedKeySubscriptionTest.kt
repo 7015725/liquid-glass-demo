@@ -10,6 +10,7 @@ import com.flowglass.demo.ui.AppState
 import com.flowglass.demo.ui.Cmd
 import com.flowglass.demo.ui.CommandItem
 import com.flowglass.demo.ui.Ic
+import com.flowglass.demo.xposed.SystemHookFamily
 import com.flowglass.demo.xposed.SystemHookProtocol
 import com.flowglass.engine.trigger.TriggerComponent
 import com.flowglass.engine.trigger.TriggerRule
@@ -48,7 +49,9 @@ class SystemOwnedKeySubscriptionTest {
         SystemRulePublisher.resetCacheForTest()
         TriggerStatus.reset()
         SystemHookSettings.setEnabled(app, true)
-        SystemHookSettings.markLoaded(app, hookCount = 3)
+        val families = SystemHookFamily.entries.fold(0) { mask, family -> mask or family.mask }
+        SystemHookSettings.markLoaded(app, hookCount = 3, availableFamilies = families)
+        SystemHookSettings.markHeartbeat(app, hookCount = 3, availableFamilies = families)
     }
 
     @After
@@ -84,19 +87,23 @@ class SystemOwnedKeySubscriptionTest {
             setEngineRunning(true)
             autoCmds.add(cmd)
         }
+        val statuses = CopyOnWriteArrayList<Pair<Int, Int>>()
         val host = TriggerHost(
             context = app,
             state = state,
             scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()),
-            onStatus = { _, _ -> },
+            onStatus = { rules, sources -> statuses.add(rules to sources) },
             onShouldStop = {},
         ).also { it.start() }
         try {
             val deadline = System.currentTimeMillis() + 10_000
-            while (System.currentTimeMillis() < deadline && configKeys()?.contains("24:") != true) {
+            while (System.currentTimeMillis() < deadline &&
+                (configKeys()?.contains("24:") != true || statuses.isEmpty())
+            ) {
                 shadowOf(Looper.getMainLooper()).idle()
                 Thread.sleep(10)
             }
+            assertTrue("监听状态必须已完成发布", statuses.isNotEmpty())
             val keys = configKeys().orEmpty()
             assertTrue("系统执行规则仍必须订阅按键 24；实际配置=$keys", keys.contains("24:"))
             assertFalse(
@@ -104,6 +111,17 @@ class SystemOwnedKeySubscriptionTest {
                 cmd.id in TriggerStatus.listeningRuleIds,
             )
             assertTrue("只为系统规则保留订阅时宿主不得停止", host.isRunning)
+            assertTrue("系统钩子必须已就绪", SystemHookSettings.isAlive(app))
+            assertTrue(
+                "规则快照必须已获准在系统侧执行",
+                cmd.toTriggerRule().id in SystemRulePublisher.acceptedSystemIds(app),
+            )
+            assertEquals(
+                "系统侧规则已订阅，不应误报引擎暂停",
+                RuleListenState.LISTENING,
+                cmd.listenState(state.running, app),
+            )
+            assertEquals("监听总数应包含系统侧规则", 1, TriggerStatus.listeningRules)
         } finally {
             host.stop(cancelAlarms = false)
         }
