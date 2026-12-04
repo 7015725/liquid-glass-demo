@@ -106,6 +106,36 @@ class ApksignerParserTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             rp.parse_apksigner_digests("Signer #1 certificate DN: CN=NoDigest\n")
 
+    def test_parses_the_v3_scheme_prefix_emitted_by_build_tools_37(self):
+        """build-tools 37.0.0 prints `V3.0 Signer: certificate SHA-256 digest: ...`.
+
+        Captured from the real published APK; the older `Signer #1 ` prefix is not used there, so
+        a prefix-blind parser silently fails every production artifact.
+        """
+        output = (
+            "V3.0 Signer: certificate DN: CN=FlowGlass Release, OU=Android, O=FlowGlass, "
+            "L=Beijing, ST=Beijing, C=CN\n"
+            f"V3.0 Signer: certificate SHA-256 digest: {CERT}\n"
+            "V3.0 Signer: certificate SHA-1 digest: 8864281bff5b8ea010a503650cc13d51e1f996ad\n"
+            "V3.0 Signer: certificate MD5 digest: af10e8ac9ff3b7f29257590c9b1cdf48\n"
+        )
+        self.assertEqual([CERT], rp.parse_apksigner_digests(output))
+
+    def test_v3_scheme_prefix_counts_each_signer_once(self):
+        """Two v3 signers must parse as two, so the single-signer gate still fails closed."""
+        output = (
+            f"V3.0 Signer: certificate SHA-256 digest: {OTHER_CERT}\n"
+            f"V3.0 Signer: certificate SHA-256 digest: {THIRD_CERT}\n"
+        )
+        self.assertEqual([OTHER_CERT, THIRD_CERT], rp.parse_apksigner_digests(output))
+
+    def test_sha1_line_is_not_mistaken_for_sha256(self):
+        output = (
+            f"V3.0 Signer: certificate SHA-1 digest: {OTHER_CERT}\n"
+            f"V3.0 Signer: certificate SHA-256 digest: {CERT}\n"
+        )
+        self.assertEqual([CERT], rp.parse_apksigner_digests(output))
+
 
 class BadgingParserTest(unittest.TestCase):
     def test_parses_package_and_version(self):

@@ -24,7 +24,10 @@ TOOL_NAMES = ("apksigner", "aapt2", "zipalign")
 COMMAND_TIMEOUT_SECONDS = 120
 
 _DIGEST_LINE = re.compile(
-    r"^(?:Signer\s+#\d+\s+)?certificate\s+SHA-256\s+digest:\s*(\S+)\s*$",
+    # build-tools 37.0.0 prints `V3.0 Signer: certificate SHA-256 digest: ...`; older tools print
+    # `Signer #1 certificate SHA-256 digest: ...`. Both prefixes must be accepted, or every real
+    # production APK fails the certificate check.
+    r"^(?:V\d+(?:\.\d+)?\s+Signer:\s*|Signer\s+#\d+\s+)?certificate\s+SHA-256\s+digest:\s*(\S+)\s*$",
     re.MULTILINE | re.IGNORECASE,
 )
 _PACKAGE_LINE = re.compile(r"^package:\s+name=(['\"])(?P<package>.*?)\1(?:\s|$)")
