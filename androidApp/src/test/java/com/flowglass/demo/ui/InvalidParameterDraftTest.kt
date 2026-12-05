@@ -75,13 +75,26 @@ class InvalidParameterDraftTest {
         assertEquals("旧标题|旧正文", state.itemById(cmdId, item.id)?.parameter)
     }
 
-    @Test
-    @Config(application = Application::class)
-    fun invalidParameterPageSurvivesSameProcessActivityRecreation() = recreateWithInvalidDraft(fromOutputs = false)
+    // Both recreate tests end with a real commands.json read-back. AtomicFile cannot rename over
+    // an existing file on Windows, so the disk value stays stale there; Linux CI covers it.
+    private fun assumeDiskCommitWorks() = org.junit.Assume.assumeFalse(
+        "AtomicFile 在 Windows 上无法覆盖已有文件，请在 Linux CI 上运行",
+        System.getProperty("os.name").startsWith("Windows"),
+    )
 
     @Test
     @Config(application = Application::class)
-    fun invalidParameterDraftSurvivesSameProcessRecreationFromOutputs() = recreateWithInvalidDraft(fromOutputs = true)
+    fun invalidParameterPageSurvivesSameProcessActivityRecreation() {
+        assumeDiskCommitWorks()
+        recreateWithInvalidDraft(fromOutputs = false)
+    }
+
+    @Test
+    @Config(application = Application::class)
+    fun invalidParameterDraftSurvivesSameProcessRecreationFromOutputs() {
+        assumeDiskCommitWorks()
+        recreateWithInvalidDraft(fromOutputs = true)
+    }
 
     private fun recreateWithInvalidDraft(fromOutputs: Boolean) = inMainActivity { runtime, activity, editor, cmdId, item ->
         val state = requireNotNull(runtime.state)

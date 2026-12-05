@@ -30,7 +30,8 @@ enum class Ic {
     Play, Stop, Plus, Bell, Refresh, Shield, Wifi, Moon, Battery, Timer, Location,
     Leaf, Gauge, Rocket, Clock, Phone, Bluetooth, Message, Camera, Info, Search, Accessibility,
     Tap, Back, Lock, Terminal, Puzzle, Key, Pin, Edit, Share, Trash, More, Variable, Output,
-    OutputVars, TrashMin, ArrowRight, Close, Sun, Check, Layers, Archive, ChevronUp
+    OutputVars, TrashMin, ArrowRight, Close, Sun, Check, Layers, Archive, ChevronUp,
+    Plane, Link, Image, Globe, Signal
 }
 
 @Composable
@@ -341,6 +342,36 @@ private fun DrawScope.drawIcon(ic: Ic, color: Color, filled: Boolean, strokeUnit
             drawCircle(color, 2f, Offset(12f, 5f))
             line(5f, 9f, 19f, 9f); line(12f, 9f, 12f, 14f)
             line(12f, 14f, 8.5f, 20f); line(12f, 14f, 15.5f, 20f)
+        }
+        Ic.Plane -> drawPath(p {
+            // 仰望的纸飞机/客机：机身斜向右上，两侧后掠机翼，飞行模式专用。
+            moveTo(3f, 12.5f); lineTo(20f, 5f); lineTo(15f, 20f)
+            lineTo(10.5f, 14.5f); lineTo(3f, 12.5f); close()
+        }, color, style = st)
+        Ic.Link -> {
+            // 两节链环：打开链接/网页，与分享的「三点连线」区分开。
+            drawArc(color, 40f, 220f, false, Offset(3f, 8.5f), Size(10f, 10f), style = st)
+            drawArc(color, 220f, 220f, false, Offset(11f, 2.5f), Size(10f, 10f), style = st)
+        }
+        Ic.Image -> {
+            // 图片框：山峦 + 太阳，用于「换图标」。
+            drawRoundRect(color, Offset(3.5f, 4.5f), Size(17f, 15f), CornerRadius(3f), style = st)
+            drawCircle(color, 2f, Offset(9f, 9.5f), style = st)
+            drawPath(p { moveTo(5f, 17.5f); lineTo(10f, 12.5f); lineTo(14f, 16.5f); lineTo(17f, 13.5f); lineTo(20f, 16.5f) }, color, style = st)
+        }
+        Ic.Globe -> {
+            // 地球：经线 + 赤道，打开网页/网址专用。
+            drawCircle(color, 8.5f, Offset(12f, 12f), style = st)
+            line(3.5f, 12f, 20.5f, 12f)
+            drawPath(p {
+                moveTo(12f, 3.5f); cubicTo(8f, 6f, 8f, 18f, 12f, 20.5f)
+                cubicTo(16f, 18f, 16f, 6f, 12f, 3.5f); close()
+            }, color, style = st)
+        }
+        Ic.Signal -> {
+            // 阶梯信号格：移动数据，与 WiFi 扇形区分。
+            line(5f, 19f, 5f, 15.5f); line(9.5f, 19f, 9.5f, 12f)
+            line(14f, 19f, 14f, 8.5f); line(18.5f, 19f, 18.5f, 5f)
         }
     }
 }

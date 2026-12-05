@@ -246,7 +246,8 @@ object CommandCatalog {
         "trigger.charging", "action.wifi_switch", "trigger.wifi", "trigger.wifi_changed",
         "condition.network_type" -> Ic.Wifi
         "trigger.bluetooth_connected", "trigger.bluetooth", "trigger.headset", "action.bluetooth_switch" -> Ic.Bluetooth
-        "trigger.http_request", "trigger.intent_received", "trigger.share_received" -> Ic.Share
+        "trigger.http_request" -> Ic.Link
+        "trigger.intent_received", "trigger.share_received" -> Ic.Share
         "trigger.quick_setting" -> Ic.Tap
         "trigger.key_event", "trigger.key_advanced", "trigger.key_combine" -> Ic.Tap
         "trigger.call_state", "trigger.missed_call" -> Ic.Phone
@@ -262,13 +263,15 @@ object CommandCatalog {
         "action.input_text" -> Ic.Edit
         "action.delay" -> Ic.Timer
         "action.root_shell" -> Ic.Terminal
-        "action.http_request", "action.open_url" -> Ic.Share
+        "action.http_request" -> Ic.Link
+        "action.open_url" -> Ic.Globe
         "action.vibrate", "action.flashlight" -> Ic.Bolt
         "action.media_control" -> Ic.Play
         "action.speak", "action.toast" -> Ic.Message
         "action.screen_timeout", "action.auto_rotate" -> Ic.Phone
         "action.global_action" -> Ic.Tap
-        "action.airplane_mode", "action.mobile_data" -> Ic.Wifi
+        "action.airplane_mode" -> Ic.Plane
+        "action.mobile_data" -> Ic.Signal
         else -> null
     }
 

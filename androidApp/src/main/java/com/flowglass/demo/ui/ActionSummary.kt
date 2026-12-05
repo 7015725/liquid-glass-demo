@@ -18,8 +18,20 @@ internal object ActionSummary {
         val parsed = runCatching { ParameterCodec.parseComponent(meta, item.parameter) }.getOrNull()
             ?: return item.parameter
         return meta.params.mapNotNull { spec ->
-            parsed[spec.key]?.let { value -> runCatching { ParameterCodec.format(spec, value) }.getOrNull() }
+            parsed[spec.key]?.let { value ->
+                runCatching { ParameterCodec.format(spec, value) }.getOrNull()?.let { withUnit(spec, it) }
+            }
         }.filter { it.isNotBlank() }.joinToString(" · ")
+    }
+
+    /**
+     * Plain integers format without their suffix ("10" instead of "10 秒"), because the shared
+     * codec output also feeds text fields where a unit would corrupt edits. Row summaries do want
+     * the unit, so it is added here only for integer values that do not already carry it.
+     */
+    private fun withUnit(spec: com.flowglass.engine.ParamSpec, text: String): String {
+        if (spec.type != com.flowglass.engine.ParamType.INTEGER || spec.suffix.isEmpty()) return text
+        return if (text.trim().endsWith(spec.suffix)) text else "$text ${spec.suffix}"
     }
 
     private fun field(item: CommandItem, key: String): String? {

@@ -81,6 +81,14 @@ class ActionSummaryTest {
     }
 
     @Test
+    fun integerParametersKeepTheirUnitInSummaries() {
+        // The codec prints plain integers without their suffix because text fields need the raw
+        // number; row summaries must still read "10 秒", not a bare "10".
+        val script = item("action.script", "执行 JavaScript", """{"script":"log(1);","timeout":"10"}""")
+        assertEquals("log(1); · 10 秒", ActionSummary.parameterText(script))
+    }
+
+    @Test
     fun collapsedRowsStillShowTheChildCount() {
         val loop = item("block.loop", "循环", "按次数|5", children = listOf(item("action.toast", "Toast", "x")))
         assertTrue(ActionSummary.summarize(loop, 3, open = false).startsWith("已折叠 · 3 项"))

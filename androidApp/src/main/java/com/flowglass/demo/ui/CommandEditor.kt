@@ -176,35 +176,10 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     onStop = if (exec == 1) ({ state.stopExecution(cmd.id) }) else null,
                 )
                 Spacer(Modifier.width(4.dp))
-                Box {
-                    TopBarIconButton(
-                        Ic.More, "更多",
-                        modifier = Modifier.trackMenuAnchor(moreAnchor, moreOpen),
-                    ) { moreOpen = true }
-                    if (moreOpen) {
-                        AnchoredMenu(
-                            anchor = moreAnchor.value,
-                            onDismiss = { moreOpen = false },
-                            items = listOf(
-                                MenuItemSpec("编辑描述", Ic.Edit) { moreOpen = false; panel = EditorPanel.Description },
-                                MenuItemSpec("变量", Ic.Puzzle) { moreOpen = false; panel = EditorPanel.Variables },
-                                MenuItemSpec("换图标", Ic.Puzzle) { moreOpen = false; panel = EditorPanel.Icons },
-                                MenuItemSpec("创建副本", Ic.Copy) {
-                                    moreOpen = false
-                                    state.duplicate(cmd.id)?.let { copyId ->
-                                        state.openEditor(copyId)
-                                        state.editorNotice = "已创建副本"
-                                    }
-                                },
-                                MenuItemSpec("分享", Ic.Share) { moreOpen = false; shareCommand(context, cmd) },
-                                MenuItemSpec("删除指令", Ic.Trash, danger = true) {
-                                    moreOpen = false
-                                    confirmDelete = true
-                                },
-                            ),
-                        )
-                    }
-                }
+                TopBarIconButton(
+                    Ic.More, "更多",
+                    modifier = Modifier.trackMenuAnchor(moreAnchor, moreOpen),
+                ) { moreOpen = true }
             },
         )
         if (cmd.descriptionEdited && cmd.desc.isNotBlank()) {
@@ -216,7 +191,8 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedRectangle(Corners.Md)),
+                    // Same radius as the section and advanced cards below; this is a card too.
+                    .clip(RoundedRectangle(Corners.Card)),
             ) {
                 Box(Modifier.matchParentSize().layerBackdrop(statusCardBackdrop).background(C.Card))
                 Row(
@@ -339,7 +315,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         icons.forEach { icon ->
                             Box(Modifier.weight(1f).height(64.dp).clip(PolygonShape(M3EShapes.Clover4))
-                                .background(if (icon == cmd.ic) C.PrimarySoft else C.Card)
+                                .background(if (icon == cmd.ic) C.PrimarySoft else C.Tonal)
                                 .semantics { selected = icon == cmd.ic }
                                 .editorAction("图标：${icon.editorLabel}") { state.setIcon(cmd.id, icon); panel = null },
                                 contentAlignment = Alignment.Center) { LineIcon(icon, C.Primary, 26.dp) }
@@ -427,6 +403,30 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             }
         }
     }
+        // Drawn in the editor root, not a Popup, so it can sample the page behind it as glass.
+        OverlayMenu(
+            anchor = moreAnchor.value,
+            open = moreOpen,
+            onDismiss = { moreOpen = false },
+            items = listOf(
+                MenuItemSpec("编辑描述", Ic.Edit) { moreOpen = false; panel = EditorPanel.Description },
+                MenuItemSpec("变量", Ic.Variable) { moreOpen = false; panel = EditorPanel.Variables },
+                MenuItemSpec("换图标", Ic.Image) { moreOpen = false; panel = EditorPanel.Icons },
+                MenuItemSpec("创建副本", Ic.Copy) {
+                    moreOpen = false
+                    state.duplicate(cmd.id)?.let { copyId ->
+                        state.openEditor(copyId)
+                        state.editorNotice = "已创建副本"
+                    }
+                },
+                MenuItemSpec("分享", Ic.Share) { moreOpen = false; shareCommand(context, cmd) },
+                MenuItemSpec("删除指令", Ic.Trash, danger = true) {
+                    moreOpen = false
+                    confirmDelete = true
+                },
+            ),
+            backdrop = backdrop,
+        )
     }
 }
 
@@ -785,6 +785,7 @@ private val CommandIcons = listOf(
     Ic.Home, Ic.Bolt, Ic.Play, Ic.Bell, Ic.Shield, Ic.Wifi, Ic.Moon, Ic.Battery,
     Ic.Timer, Ic.Location, Ic.Leaf, Ic.Gauge, Ic.Rocket, Ic.Clock, Ic.Phone,
     Ic.Bluetooth, Ic.Message, Ic.Camera, Ic.Tap, Ic.Lock, Ic.Terminal, Ic.Puzzle, Ic.Key,
+    Ic.Plane,
 )
 
 private val Ic.editorLabel: String
@@ -804,18 +805,15 @@ private val Ic.editorLabel: String
         Ic.OutputVars -> "输出变量"; Ic.TrashMin -> "删除"; Ic.ArrowRight -> "向右箭头"
         Ic.Close -> "关闭"; Ic.Sun -> "太阳"; Ic.Check -> "对勾"; Ic.Layers -> "层级"; Ic.Archive -> "归档"
         Ic.ChevronUp -> "收起"
+        Ic.Plane -> "飞机"; Ic.Link -> "链接"; Ic.Image -> "图片"
+        Ic.Globe -> "地球"; Ic.Signal -> "信号"
     }
 
 /** Original press spring, with equivalent keyboard/accessibility activation. */
 internal fun Modifier.editorAction(label: String, action: () -> Unit): Modifier =
-    semantics { role = Role.Button; contentDescription = label; onClick { action(); true } }
-        .focusable()
-        .onKeyEvent { event ->
-            if (event.type == KeyEventType.KeyUp && (event.key == Key.Enter || event.key == Key.Spacebar)) {
-                action(); true
-            } else false
-        }
-        .pressable(onClick = action)
+    // pressable provides role, focus, Enter/Space and the click action; the label is merged onto
+    // that same semantics node so tests and screen readers find one actionable button.
+    pressable(onClick = action).semantics(mergeDescendants = true) { contentDescription = label }
 
 @Composable
 private fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationIssue>) {
@@ -1189,7 +1187,13 @@ private fun EditorRunButton(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LineIcon(
-                    if (running) Ic.Stop else if (exec == 3) Ic.Info else if (exec == 2) Ic.Refresh else Ic.Play,
+                    when {
+                        running -> Ic.Stop
+                        // Completed reads as a check; failed as information, so the state is legible at a glance.
+                        exec == 2 -> Ic.Check
+                        exec == 3 -> Ic.Info
+                        else -> Ic.Play
+                    },
                     fg, 16.dp,
                     modifier = if (!running && exec == 0) Modifier.testTag("editor-execute-play") else Modifier,
                 )
@@ -1269,7 +1273,7 @@ private fun ActionOutputButton(
             .editorAction("配置输出变量${item.name}") { state.outputItemId = item.id },
         contentAlignment = Alignment.Center,
     ) {
-        LineIcon(Ic.OutputVars, C.Primary, if (size < 48.dp) 20.dp else 22.dp)
+        LineIcon(Ic.Output, C.Primary, if (size < 48.dp) 20.dp else 22.dp)
     }
 }
 
@@ -1307,7 +1311,7 @@ private fun BlockAddButton(
     val anchor = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     Box(modifier) {
         EditorPill(
-            "＋ 添加", label,
+            "添加", label,
             Modifier.testTag(tag).trackMenuAnchor(anchor, open),
         ) {
             if (entries.size == 1) entries.single().action() else if (entries.size > 1) open = true
@@ -1520,7 +1524,7 @@ private fun BlockCardRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T(item.name, Type.CardTitle, FontWeight.SemiBold, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
-                    T("块", 10.sp, FontWeight.SemiBold, C.Primary)
+                    T("块", Type.Caption, FontWeight.SemiBold, C.Primary)
                 }
                 T(summary, Type.Label, color = C.OnSurfaceVar, maxLines = 2)
                 T(preview, Type.Caption, color = C.Muted, maxLines = 1)
@@ -1579,7 +1583,9 @@ private fun ActionTreeRow(
     val dragEnd = rememberUpdatedState(onDragEnd)
     val dragCancel = rememberUpdatedState(onDragCancel)
     val hint = state.validationIssues(cmd).firstOrNull { it.contains("「${item.name}」") }
-    val compact = LocalConfiguration.current.screenWidthDp < 300
+    // 360dp-class phones already crowd two 48dp buttons; below 360dp the row must compact so the
+    // delete button never leaves the card.
+    val compact = LocalConfiguration.current.screenWidthDp < 360
     val rowPadding = if (compact) 8.dp else 12.dp
     if (cards && container) {
         BlockCardRow(
@@ -1635,7 +1641,7 @@ private fun ActionTreeRow(
                 Modifier.weight(1f).then(if (compact) Modifier else Modifier.widthIn(min = 120.dp))
                     .testTag("action-text-${item.id}"),
             ) {
-                if (depth >= MaxIndentLevels) T("第 ${depth + 1} 级", 10.sp, color = C.Muted, maxLines = 1)
+                if (depth >= MaxIndentLevels) T("第 ${depth + 1} 级", Type.Caption, color = C.Muted, maxLines = 1)
                 T(item.name, Type.Body, FontWeight.SemiBold, maxLines = 1)
                 val summary = ActionSummary.summarize(item, nested, open)
                 T(summary, Type.Label, color = C.OnSurfaceVar, maxLines = 2)
@@ -1899,9 +1905,11 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
     T(
         when (cmd.runMode) {
             com.flowglass.engine.RunMode.DROP -> "正在执行时新的触发会被丢弃。"
-            com.flowglass.engine.RunMode.QUEUE -> "最多排队 10 次，当前运行结束后依次执行。"
+            com.flowglass.engine.RunMode.QUEUE ->
+                "最多排队 ${com.flowglass.engine.trigger.MAX_QUEUED_RUNS} 次，当前运行结束后依次执行。"
             com.flowglass.engine.RunMode.RESTART -> "新的触发会停止当前运行并重新开始。"
-            com.flowglass.engine.RunMode.PARALLEL -> "最多同时运行 3 个实例，超出后丢弃。"
+            com.flowglass.engine.RunMode.PARALLEL ->
+                "最多同时运行 ${com.flowglass.engine.trigger.MAX_PARALLEL_RUNS} 个实例，超出后丢弃。"
         },
         Type.Caption, color = C.Muted, lineHeight = 16.sp,
     )
@@ -1915,8 +1923,9 @@ private fun PolicyChip(
     onClick: () -> Unit,
 ) {
     Box(
-        modifier.clip(Capsule()).background(if (selected) C.PrimarySoft else C.Tonal)
-            .pressable { onClick() }.padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier.heightIn(min = 48.dp).clip(Capsule()).background(if (selected) C.PrimarySoft else C.Tonal)
+            .semantics { this.selected = selected }
+            .pressable { onClick() }.padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         T(label, Type.Caption, FontWeight.SemiBold, if (selected) C.Primary else C.OnSurfaceVar)

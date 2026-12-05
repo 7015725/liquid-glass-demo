@@ -172,6 +172,7 @@ internal fun SheetTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         T(title, Type.Title, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-        TopBarIconButton(Ic.Back, "返回", onClick = onClose)
+        // Sheets are dismissed, not navigated back: a close glyph and label match the action.
+        TopBarIconButton(Ic.Close, "关闭", onClick = onClose)
     }
 }

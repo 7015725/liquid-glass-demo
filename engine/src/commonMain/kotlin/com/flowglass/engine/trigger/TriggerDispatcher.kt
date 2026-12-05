@@ -158,8 +158,9 @@ object TriggerConditions {
     }
 }
 
-private const val MAX_PARALLEL_RUNS = 3
-private const val MAX_QUEUED_RUNS = 10
+/** Public so the editor's policy copy can quote the engine limit instead of duplicating it. */
+const val MAX_PARALLEL_RUNS = 3
+const val MAX_QUEUED_RUNS = 10
 
 /**
  * Wall-clock steps larger than this are treated as a new occurrence epoch. Small NTP corrections

@@ -1,9 +1,11 @@
 package com.flowglass.demo.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,8 +13,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,8 +39,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -86,6 +93,54 @@ internal fun AnchoredMenu(
         properties = PopupProperties(focusable = true),
     ) {
         MenuSurface(items, onDismiss)
+    }
+}
+
+/**
+ * In-tree variant of [AnchoredMenu] for hosts that can supply the page backdrop. A real Popup
+ * lives in its own window and cannot sample the page, so the editor's more-menu uses this to stay
+ * liquid-glass like the long-press and create menus.
+ */
+@Composable
+internal fun OverlayMenu(
+    anchor: Rect?,
+    open: Boolean,
+    onDismiss: () -> Unit,
+    items: List<MenuItemSpec>,
+    backdrop: Backdrop,
+    width: Dp = 208.dp,
+    itemHeight: Dp = 44.dp,
+) {
+    // No early return: the transition host must stay composed to play the exit frame.
+    BackHandler(enabled = open, onBack = onDismiss)
+    // Unit stands in as the request payload; a null value is what starts the close animation.
+    MenuTransitionHost(if (open) Unit else null) { _, progress ->
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
+            val margin = with(density) { 8.dp.roundToPx() }
+            val gap = with(density) { 6.dp.roundToPx() }
+            val menuW = with(density) { width.roundToPx() }
+            // The item list is static, so a measured estimate keeps the first frame in place.
+            val menuH = with(density) { (itemHeight * items.size + 6.dp * 2).roundToPx() }
+            val rect = anchor?.let {
+                IntRect(it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt())
+            } ?: IntRect.Zero
+            val offset = menuOffset(rect, window, IntSize(menuW, menuH), margin, gap)
+            val pivotX = (rect.right - offset.x) / menuW.toFloat()
+            val pivotY = (rect.bottom - offset.y) / menuH.toFloat()
+            Box(Modifier.fillMaxSize().pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
+            MenuSurface(
+                items = items,
+                onDismiss = onDismiss,
+                modifier = Modifier
+                    .offset { IntOffset(offset.x, offset.y) }
+                    .pressOriginTransition(progress, pivotX, pivotY),
+                width = width,
+                itemHeight = itemHeight,
+                backdrop = backdrop,
+            )
+        }
     }
 }
 
