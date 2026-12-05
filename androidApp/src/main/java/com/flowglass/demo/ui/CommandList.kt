@@ -470,23 +470,16 @@ fun Spinner(color: Color, size: androidx.compose.ui.unit.Dp) {
 
 private data class MenuAction(val ic: Ic, val label: String, val danger: Boolean = false)
 
-/** Shared dropdown anchored to the long-press point, with the same surface as every other menu. */
+/** Long-press action menu anchored to the press point, rendered as a liquid-glass surface. */
 @Composable
-fun CommandMenuOverlay(state: AppState) {
-    val req = state.menu
-    val progress = remember { Animatable(0f) }
-    var shown by remember { mutableStateOf<MenuReq?>(null) }
-    LaunchedEffect(req) {
-        if (req != null) {
-            shown = req
-            progress.snapTo(0f)
-            progress.animateTo(1f, spatial())
-        } else if (shown != null) {
-            progress.animateTo(0f, effect())
-            shown = null
-        }
+fun CommandMenuOverlay(state: AppState, backdrop: Backdrop) {
+    MenuTransitionHost(state.menu) { r, progress ->
+        CommandActionMenu(state, r, progress, backdrop)
     }
-    val r = shown ?: return
+}
+
+@Composable
+private fun CommandActionMenu(state: AppState, r: MenuReq, progress: MenuProgress, backdrop: Backdrop) {
     val cmd = state.find(r.cmdId)
     if (cmd == null) {
         LaunchedEffect(Unit) { state.menu = null }
@@ -563,6 +556,7 @@ fun CommandMenuOverlay(state: AppState) {
             width = menuW,
             itemHeight = itemH,
             maxHeight = with(density) { actualMh.toDp() },
+            backdrop = backdrop,
         )
     }
     shareCmdId?.let(state::find)?.let { command ->

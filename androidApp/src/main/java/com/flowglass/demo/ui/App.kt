@@ -408,12 +408,12 @@ fun FlowGlassApp() {
             state, backdrop,
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 92.dp)
         )
-        CommandMenuOverlay(state)
+        CommandMenuOverlay(state, backdrop)
         RenameOverlay(state, backdrop)
         CategoryCreateOverlay(state)
         CategoryAssignmentOverlay(state)
-        createMenuTab?.let { menuTab ->
-            CommandCreateMenu(createAnchor.value, menuTab == 1, { createMenuTab = null },
+        MenuTransitionHost(createMenuTab) { menuTab, progress ->
+            CommandCreateMenu(createAnchor.value, menuTab == 1, progress, backdrop, { createMenuTab = null },
                 onCommand = { state.openEditor(state.create(auto = menuTab == 1).id) },
                 onCategory = { state.categoryCreatingAuto = menuTab == 1 })
         }

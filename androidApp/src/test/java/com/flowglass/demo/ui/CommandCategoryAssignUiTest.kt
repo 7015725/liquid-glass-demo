@@ -37,6 +37,7 @@ class CommandCategoryAssignUiTest {
                     val titleNode = ui.nodes().last { state.find(id)!!.title in it.text() }
                     ui.accessibilityLongPress(titleNode)
                     assertEquals("必须由Android无障碍长按事件打开", id, state.menu?.cmdId)
+                    ui.pump(60)
                     assertTrue("长按菜单必须有设置分类", ui.hasLabel("设置分类"))
                     ui.touch(ui.labelNode("设置分类"))
                 }

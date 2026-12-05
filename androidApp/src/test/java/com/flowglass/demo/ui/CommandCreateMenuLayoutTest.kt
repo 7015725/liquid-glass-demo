@@ -1,7 +1,9 @@
 package com.flowglass.demo.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
@@ -29,12 +31,15 @@ class CommandCreateMenuLayoutTest {
                 var open by mutableStateOf(true)
                 val anchor = Rect(432f, 16f, 528f, 112f)
                 ScreenHarness { CompositionLocalProvider(LocalDensity provides Density(2f, 1.6f)) {
+                    val progress = remember { Animatable(1f) }
+                    val backdrop = rememberLayerBackdrop()
                     Box(Modifier.width(280.dp).height(480.dp)) {
-                        if (open) CommandCreateMenu(anchor, auto,
+                        if (open) CommandCreateMenu(anchor, auto, progress, backdrop,
                             onDismiss = { calls += "dismiss"; open = false },
                             onCommand = { calls += "command" }, onCategory = { calls += "category" })
                     }
                 } }.use { ui ->
+                    ui.pump(60)
                     val menu = ui.tagNode("command-create-menu").boundsInRoot
                     assertTrue(menu.top >= anchor.bottom)
                     assertEquals("右侧与＋对齐", anchor.right, menu.right, 1f)

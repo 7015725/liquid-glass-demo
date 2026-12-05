@@ -19,16 +19,16 @@ class CommandCategoryMenuTest {
         ScreenHarness { FlowGlassApp() }.use { ui ->
             fun tab(label: String) = ui.nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Tab && label in (it.text() + it.children.flatMap { child -> child.text() }) }
             for (page in listOf("自动指令", "一键指令")) {
-                ui.touch(tab(page)); ui.touch(ui.tagNode("command-create"))
+                ui.touch(tab(page)); ui.touch(ui.tagNode("command-create")); ui.pump(60)
                 assertTrue(ui.hasTag("command-create-menu"))
                 ui.touch(ui.tagNode("command-create"))
-                assertFalse("再次触摸原＋不能关闭又重开", ui.hasTag("command-create-menu"))
+                assertTrue("再次触摸原＋不能关闭又重开", ui.waitFor { !ui.hasTag("command-create-menu") })
                 ui.touch(ui.tagNode("command-create")); ui.activity.onBackPressedDispatcher.onBackPressed(); ui.pump()
-                assertFalse("系统返回关闭", ui.hasTag("command-create-menu"))
+                assertTrue("系统返回关闭", ui.waitFor { !ui.hasTag("command-create-menu") })
                 ui.touch(ui.tagNode("command-create")); ui.touch(ui.tagNode("command-create-dismiss"))
-                assertFalse("外部触摸关闭", ui.hasTag("command-create-menu"))
+                assertTrue("外部触摸关闭", ui.waitFor { !ui.hasTag("command-create-menu") })
                 ui.touch(ui.tagNode("command-create")); ui.touch(tab("概览")); ui.touch(tab("概览"))
-                assertFalse("切页不遗留菜单", ui.hasTag("command-create-menu"))
+                assertTrue("切页不遗留菜单", ui.waitFor { !ui.hasTag("command-create-menu") })
                 assertNull(state.editing)
             }
             assertTrue(state.autoCmds.isEmpty()); assertTrue(state.oneTaps.isEmpty())
@@ -42,7 +42,7 @@ class CommandCategoryMenuTest {
             fun tab(label: String) = ui.nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Tab && label in (it.text() + it.children.flatMap { child -> child.text() }) }
             assertTrue("夹具必须已进入根 App", ui.hasTag("bottom-navigation"))
             ui.touch(tab("自动指令"))
-            ui.touch(ui.labelNode("新建"))
+            ui.touch(ui.labelNode("新建")); ui.pump(60)
             assertNull("＋必须先开菜单，不能直接创建", state.editing)
             assertTrue(ui.hasLabel("新建自动指令"))
             assertTrue(ui.hasLabel("新建分类"))
@@ -53,7 +53,7 @@ class CommandCategoryMenuTest {
             state.closeEditor(); ui.pump()
             assertTrue(state.autoCmds.isEmpty())
             ui.touch(tab("一键指令"))
-            ui.touch(ui.labelNode("新建"))
+            ui.touch(ui.labelNode("新建")); ui.pump(60)
             assertTrue(ui.hasLabel("新建一键指令"))
             assertFalse(ui.hasLabel("新建自动指令"))
             ui.touch(ui.labelNode("新建一键指令"))

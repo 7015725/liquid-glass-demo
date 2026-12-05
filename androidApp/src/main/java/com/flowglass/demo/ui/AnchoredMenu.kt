@@ -1,5 +1,7 @@
 package com.flowglass.demo.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -18,8 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +49,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
+
+typealias MenuProgress = Animatable<Float, AnimationVector1D>
 
 internal data class MenuItemSpec(
     val label: String,
@@ -117,6 +130,28 @@ private class MenuPositionProvider(private val anchor: Rect) : PopupPositionProv
     }
 }
 
+/**
+ * Keeps the last request composed while its exit animation runs. The content receives the open
+ * progress (0 to 1) and reads it inside graphicsLayer, so menus scale in from their anchor and fade out.
+ */
+@Composable
+internal fun <T : Any> MenuTransitionHost(request: T?, content: @Composable (T, MenuProgress) -> Unit) {
+    val progress = remember { Animatable(0f) }
+    var shown by remember { mutableStateOf<T?>(null) }
+    LaunchedEffect(request) {
+        if (request != null) {
+            shown = request
+            progress.snapTo(0f)
+            progress.animateTo(1f, spatial())
+        } else if (shown != null) {
+            progress.animateTo(0f, effect())
+            shown = null
+        }
+    }
+    val current = shown ?: return
+    content(current, progress)
+}
+
 @Composable
 internal fun MenuSurface(
     items: List<MenuItemSpec>,
@@ -127,15 +162,34 @@ internal fun MenuSurface(
     maxHeight: Dp = Dp.Unspecified,
     dividers: Boolean = false,
     flexibleRows: Boolean = false,
+    backdrop: Backdrop? = null,
 ) {
     val heightCap = if (maxHeight == Dp.Unspecified) Modifier else Modifier.heightIn(max = maxHeight)
+    val surface = if (backdrop == null) {
+        Modifier
+            .shadow(14.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(C.Card)
+    } else {
+        Modifier
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { RoundedRectangle(Corners.Md) },
+                effects = {
+                    themedVibrancy()
+                    blur(themedBlur(14.dp.toPx()))
+                    lens(themedLensX(12.dp.toPx()), themedLensY(20.dp.toPx()))
+                },
+                shadow = { sheetShadow(24.dp) },
+                onDrawSurface = { drawRect(C.GlassStrong) },
+            )
+            .clip(RoundedRectangle(Corners.Md))
+    }
     Column(
         modifier
             .width(width)
             .then(heightCap)
-            .shadow(14.dp, RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
-            .background(C.Card)
+            .then(surface)
             .verticalScroll(rememberScrollState())
             .padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp),
