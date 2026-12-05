@@ -41,7 +41,7 @@ class BottomNavigationTest {
     private val labels = listOf("概览", "自动指令", "一键指令", "设置")
 
     @Test fun overviewLogShortcutKeepsLogDestinationAfterTabSync() = withApp { activity, state ->
-        val logLink = nodes(activity).single { it.hasText("完整日志 ›") }
+        val logLink = nodes(activity).single { it.hasText("完整日志") }
         assertTrue(requireNotNull(logLink.config.getOrNull(SemanticsActions.OnClick)?.action).invoke())
         pump(activity)
         assertEquals("程序化切到设置不能被当作重按设置", SettingsPage.Logs, state.settingsPage)
@@ -50,7 +50,7 @@ class BottomNavigationTest {
 
     @Test fun touchingSelectedSettingsTabReturnsFromSubpage() = withApp { activity, state ->
         tap(activity, tab(activity, "设置"))
-        assertFalse("首次切换应离开概览", nodes(activity).any { it.hasText("完整日志 ›") })
+        assertFalse("首次切换应离开概览", nodes(activity).any { it.hasText("完整日志") })
         state.settingsPage = SettingsPage.Logs
         pump(activity)
         assertTrue("夹具应先显示日志子页", nodes(activity).any { it.hasText("暂无日志") })
@@ -73,19 +73,19 @@ class BottomNavigationTest {
 
     @Test fun canceledDragDoesNotSwitchTabs() = withApp { activity, _ ->
         dragFromOverview(activity, MotionEvent.ACTION_CANCEL)
-        assertTrue("取消已位移的底栏拖动不能离开概览", nodes(activity).any { it.hasText("完整日志 ›") })
+        assertTrue("取消已位移的底栏拖动不能离开概览", nodes(activity).any { it.hasText("完整日志") })
     }
 
     @Test fun completedDragSwitchesTabs() = withApp { activity, _ ->
         dragFromOverview(activity, MotionEvent.ACTION_UP)
-        assertFalse("朝下一项的有效拖动应离开概览", nodes(activity).any { it.hasText("完整日志 ›") })
+        assertFalse("朝下一项的有效拖动应离开概览", nodes(activity).any { it.hasText("完整日志") })
     }
 
     @Test fun androidAccessibilityCanReselectSettingsFromLogPage() = withApp { activity, state ->
         val provider = requireNotNull((roots(activity.window.decorView).single() as View).accessibilityNodeProvider)
         val actionLabel = "返回设置首页"
         // Compose is only a locator for stable virtual IDs; read and execute actions via Android.
-        val logLinkId = nodes(activity).single { it.hasText("完整日志 ›") }.id
+        val logLinkId = nodes(activity).single { it.hasText("完整日志") }.id
         assertTrue("概览日志入口应能由 Android 点击", provider.performAction(logLinkId, AccessibilityNodeInfo.ACTION_CLICK, null))
         pump(activity)
         assertEquals("日志入口应程序化直达设置子页", SettingsPage.Logs, state.settingsPage)
@@ -132,7 +132,7 @@ class BottomNavigationTest {
         try {
             activity.setContent { FlowGlassApp() }
             pump(activity)
-            assertTrue("夹具必须进入真实概览", nodes(activity).any { it.hasText("完整日志 ›") })
+            assertTrue("夹具必须进入真实概览", nodes(activity).any { it.hasText("完整日志") })
             block(activity, state)
         } finally {
             activity.setContent { }

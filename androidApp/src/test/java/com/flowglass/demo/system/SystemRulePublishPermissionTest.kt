@@ -13,6 +13,7 @@ import com.flowglass.demo.system.trigger.toSystemRuleEntry
 import com.flowglass.demo.ui.Ic
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,6 +74,73 @@ class SystemRulePublishPermissionTest {
         state.setExecutionSide(cmd.id, "app")
         SystemRulePublisher.publish(app, state)
         assertEquals(emptySet<String>(), SystemRulePublisher.acceptedSystemIds(app))
+    }
+
+    @Test
+    fun ownershipRequiresTheHookToAcknowledgeTheSnapshotVersion() {
+        val cmd = Cmd(
+            id = 6_801,
+            auto = true,
+            ic = Ic.Bolt,
+            title = "音量上",
+            desc = "",
+            triggers = listOf(CommandItem(6_802, "按键", "24 | 关闭", Ic.Bolt, "trigger.key_event")),
+            actions = listOf(CommandItem(6_803, "振动", "100 毫秒", Ic.Bolt, "action.vibrate")),
+            enabled = true,
+        )
+        val state = AppState().apply {
+            setEngineRunning(true)
+            autoCmds.add(cmd)
+        }
+        SystemRulePublisher.publish(app, state)
+        val raw = app.getSharedPreferences(SystemRuleSnapshotCodec.PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(SystemRuleSnapshotCodec.KEY_JSON, null)
+        val snapshot = requireNotNull(SystemRuleSnapshotCodec.decode(raw.orEmpty()))
+        val owned = setOf(cmd.toSystemRuleEntry().id)
+
+        seedAliveHook()
+        SystemHookSettings.recordRuntimeStatus(
+            context = app,
+            rules = 0,
+            systemRules = 0,
+            version = snapshot.version - 1,
+            keyAt = 0,
+            keyLabel = "",
+            result = "",
+        )
+        assertEquals(
+            "钩子尚未加载该快照时，App 必须继续执行，不能变成双端都不跑",
+            emptySet<String>(),
+            SystemRulePublisher.acceptedSystemIds(app),
+        )
+
+        assertTrue(
+            "版本变化才需要重新协调所有权",
+            SystemHookSettings.recordRuntimeStatus(
+                context = app,
+                rules = snapshot.rules.size,
+                systemRules = snapshot.rules.size,
+                version = snapshot.version,
+                keyAt = 0,
+                keyLabel = "",
+                result = "",
+            ),
+        )
+        assertEquals(
+            "钩子确认该版本后，系统侧才拥有该规则",
+            owned,
+            SystemRulePublisher.acceptedSystemIds(app),
+        )
+    }
+
+    private fun seedAliveHook() {
+        app.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", true)
+            .putBoolean("hook_loaded", true)
+            .putInt("hook_count", 3)
+            .putInt("available_families", 255)
+            .putLong("last_heartbeat", System.currentTimeMillis())
+            .commit()
     }
 
     @Test

@@ -122,6 +122,26 @@ class RuleSnapshotStoreTest {
     }
 
     @Test
+    fun anOlderSnapshotCannotRollBackTheAppliedVersion() {
+        val store = RuleSnapshotStore()
+        assertTrue(
+            store.refresh(prefsOf(SystemRuleSnapshot(2, 10_000, listOf(rule("new"))))) { logs += it },
+        )
+        assertFalse(
+            "延迟到达的旧版本不能把运行中的快照回滚",
+            store.refresh(prefsOf(SystemRuleSnapshot(1, 5_000, listOf(rule("old"))))) { logs += it },
+        )
+        assertEquals(2L, store.version)
+        assertEquals(listOf("new"), store.currentRules.map { it.id })
+
+        // A restored backup has a lower version but a fresh timestamp; it must still apply.
+        assertTrue(
+            store.refresh(prefsOf(SystemRuleSnapshot(1, 20_000, listOf(rule("restored"))))) { logs += it },
+        )
+        assertEquals(listOf("restored"), store.currentRules.map { it.id })
+    }
+
+    @Test
     fun versionMovesWhenTheAppRepublishes() {
         val store = RuleSnapshotStore()
         store.refresh(prefsOf(SystemRuleSnapshot(1, 0, listOf(rule("a"))))) { logs += it }

@@ -1,9 +1,11 @@
 package com.flowglass.demo.system
 
 import android.content.Context
+import android.util.Log
 import com.flowglass.demo.ui.AppRuntime
 import com.flowglass.demo.ui.AppState
 import com.flowglass.demo.ui.Cmd
+import com.flowglass.demo.xposed.ModernModuleStatus
 import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.SystemRuleEntry
 import com.flowglass.engine.trigger.SystemRuleSnapshot
@@ -22,6 +24,10 @@ import com.flowglass.demo.xposed.SystemHookProtocol
  * payload actually changes, which keeps the hook from re-parsing on every heartbeat.
  */
 internal object SystemRulePublisher {
+
+    private const val TAG = "FlowGlass/Publish"
+    /** Binder transactions cap around 1 MB; stay well below it and fall back to prefs. */
+    private const val MAX_BROADCAST_CHARS = 96 * 1024
 
     private data class Accepted(
         val json: String?,
@@ -66,6 +72,28 @@ internal object SystemRulePublisher {
         runCatching { publish(context, AppRuntime.of(context).load()) }
     }
 
+    /**
+     * Re-delivers the latest snapshot without rewriting it. The hook keeps the snapshot only in
+     * memory, so a framework restart (or a missed initial broadcast) must be able to recover it.
+     */
+    @Synchronized
+    fun announce(context: Context) {
+        val cache = cacheFor(context)
+        val raw = cache.json ?: return
+        val version = cache.version?.toLongOrNull() ?: return
+        if (raw.length > MAX_BROADCAST_CHARS) return
+        runCatching {
+            context.applicationContext.sendBroadcast(
+                android.content.Intent(SystemHookProtocol.ACTION_RULES_UPDATED)
+                    .setPackage("android")
+                    .putExtra(SystemHookProtocol.EXTRA_RULES_JSON, raw)
+                    .putExtra(SystemHookProtocol.EXTRA_RULES_HASH, cache.hash.orEmpty())
+                    .putExtra(SystemHookProtocol.EXTRA_RULES_VERSION, version.toString()),
+            )
+        }
+    }
+
+    @Synchronized
     fun publish(
         context: Context,
         state: AppState,
@@ -85,23 +113,66 @@ internal object SystemRulePublisher {
         val sink: Sink = sinkOverride ?: object : Sink {
             private val prefs =
                 context.getSharedPreferences(SystemRuleSnapshotCodec.PREFS_NAME, Context.MODE_PRIVATE)
+
+            /**
+             * API 101 hooks read the framework's remote preference group, not the module's normal
+             * SharedPreferences. Keep both stores in sync; a classic hook keeps using the file.
+             */
+            private val remote = ModernModuleStatus.service()
+                ?.let { service ->
+                    runCatching {
+                        service.getRemotePreferences(SystemRuleSnapshotCodec.PREFS_NAME)
+                    }.onFailure {
+                        Log.w(TAG, "remote preferences unavailable", it)
+                    }.getOrNull()
+                }
             private val cache = cacheFor(context)
 
-            override fun get(key: String): String? = when (key) {
-                SystemRuleSnapshotCodec.KEY_JSON -> cache.json
-                SystemRuleSnapshotCodec.KEY_HASH -> cache.hash
-                SystemRuleSnapshotCodec.KEY_VERSION -> cache.version
-                else -> null
+            init {
+                Log.i(TAG, "publish sink remote=${if (remote != null) "available" else "unavailable"}")
+            }
+
+            override fun get(key: String): String? {
+                val local = when (key) {
+                    SystemRuleSnapshotCodec.KEY_JSON -> cache.json
+                    SystemRuleSnapshotCodec.KEY_HASH -> cache.hash
+                    SystemRuleSnapshotCodec.KEY_VERSION -> cache.version
+                    else -> null
+                }
+                // A modern hook only sees the remote store. If it is behind (for example the
+                // process published while the service was not bound yet), report "changed" so a
+                // full snapshot is written instead of short-circuiting on the local hash.
+                if (remote != null && key == SystemRuleSnapshotCodec.KEY_HASH &&
+                    remote.getString(key, null) != local
+                ) {
+                    return null
+                }
+                return local
             }
 
             override fun putAll(values: Map<String, String>): Boolean {
-                // Synchronous, single-editor write: the hook may be reading on the next heartbeat.
-                // A failed commit must not be mistaken for a published rule set; SharedPreferences
-                // updates its in-memory map before returning false, so keep our own last-accepted
-                // cache and never read the possibly-dirty map back.
+                // Synchronous, single-editor writes: the hook may be reading on the next
+                // heartbeat. A failed commit must not be mistaken for a published rule set;
+                // SharedPreferences updates its in-memory map before returning false, so keep our
+                // own last-accepted cache and never read the possibly-dirty map back.
                 val editor = prefs.edit()
                 values.forEach { (key, value) -> editor.putString(key, value) }
                 if (!editor.commit()) return false
+                if (remote != null) {
+                    val remoteEditor = remote.edit()
+                    values.forEach { (key, value) -> remoteEditor.putString(key, value) }
+                    // Remote commit is synchronous; the RULES_UPDATED broadcast below must not
+                    // race an unfinished remote write.
+                    if (!remoteEditor.commit()) {
+                        Log.w(TAG, "remote snapshot commit failed")
+                        return false
+                    }
+                }
+                Log.i(
+                    TAG,
+                    "snapshot v${values[SystemRuleSnapshotCodec.KEY_VERSION]} published " +
+                        "remote=${if (remote != null) "ok" else "n/a"}",
+                )
                 accepted = Accepted(
                     values[SystemRuleSnapshotCodec.KEY_JSON],
                     values[SystemRuleSnapshotCodec.KEY_HASH],
@@ -133,15 +204,35 @@ internal object SystemRulePublisher {
             return false
         }
         if (outcome.written != null) retirementPending = false
-        outcome.written?.let {
+        outcome.written?.let { written ->
             // The hook only re-reads the snapshot when told: an edit that does not change key
             // subscriptions would otherwise keep the old rules alive until the next reboot.
+            val raw = SystemRuleSnapshotCodec.encode(written)
+            val hash = SystemRuleSnapshotCodec.hash(
+                SystemRuleSnapshotCodec.encodeRules(written.rules),
+            )
             runCatching {
                 // Same shape as the config broadcasts: package filter, since the hook registers
                 // its receiver dynamically inside system_server.
-                context.applicationContext.sendBroadcast(
-                    android.content.Intent(SystemHookProtocol.ACTION_RULES_UPDATED).setPackage("android"),
-                )
+                val intent = android.content.Intent(SystemHookProtocol.ACTION_RULES_UPDATED)
+                    .setPackage("android")
+                if (raw.length <= MAX_BROADCAST_CHARS) {
+                    // API 101 hooks read the framework remote preferences, which are not the same
+                    // store as this module's file on every framework build. Carry the snapshot on
+                    // the wire as well so rule delivery does not depend on that bridge.
+                    intent.putExtra(SystemHookProtocol.EXTRA_RULES_JSON, raw)
+                    intent.putExtra(SystemHookProtocol.EXTRA_RULES_HASH, hash)
+                    intent.putExtra(
+                        SystemHookProtocol.EXTRA_RULES_VERSION,
+                        written.version.toString(),
+                    )
+                } else {
+                    Log.w(
+                        TAG,
+                        "snapshot ${raw.length} chars exceeds broadcast cap; hook must read prefs",
+                    )
+                }
+                context.applicationContext.sendBroadcast(intent)
             }
         }
         return outcome.written != null
@@ -178,15 +269,28 @@ internal object SystemRulePublisher {
         return PublishOutcome(written, failed)
     }
 
-    /** IDs the hook actually accepted; ownership must follow this, not the live projection. */
+    /**
+     * IDs the hook actually owns. A written snapshot is not an accepted snapshot: the modern
+     * bridge can be unable to read it, and a persisted acknowledgement from a previous boot must
+     * not outlive the hook. Until the hook confirms the same version and is alive, the app keeps
+     * executing the rule so a delivery failure cannot silently disable it.
+     *
+     * With no runtime status at all (unit tests, or a hook that never reported) the written
+     * snapshot remains authoritative, preserving the legacy contract.
+     */
     fun acceptedSystemIds(context: Context): Set<String> {
         val raw = cacheFor(context).json ?: return emptySet()
         val snapshot = SystemRuleSnapshotCodec.decode(raw) ?: return emptySet()
-        return snapshot.rules
+        val ids = snapshot.rules
             .asSequence()
             .filter { it.executionSide == SystemActionWhitelist.EXECUTION_SYSTEM }
             .map { it.id }
             .toSet()
+        if (ids.isEmpty()) return emptySet()
+        val status = SystemHookSettings.runtimeStatus(context) ?: return ids
+        if (status.version < snapshot.version) return emptySet()
+        if (!SystemHookSettings.isAlive(context)) return emptySet()
+        return ids
     }
 
     /**

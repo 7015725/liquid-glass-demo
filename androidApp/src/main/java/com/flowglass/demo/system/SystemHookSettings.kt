@@ -96,8 +96,12 @@ object SystemHookSettings {
         keyAt: Long,
         keyLabel: String,
         result: String,
-    ) {
-        prefs(context).edit()
+    ): Boolean {
+        val store = prefs(context)
+        // The caller uses this to re-evaluate system-owned rules: only a version move means the
+        // hook applied a different snapshot. Heartbeats and repeated results must stay cheap.
+        val versionChanged = store.getLong(KEY_RUNTIME_VERSION, Long.MIN_VALUE) != version
+        store.edit()
             .putInt(KEY_RUNTIME_RULES, rules)
             .putInt(KEY_RUNTIME_SYSTEM_RULES, systemRules)
             .putLong(KEY_RUNTIME_VERSION, version)
@@ -105,6 +109,7 @@ object SystemHookSettings {
             .putString(KEY_RUNTIME_KEY_LABEL, keyLabel)
             .putString(KEY_RUNTIME_RESULT, result)
             .apply()
+        return versionChanged
     }
 
     fun runtimeStatus(context: Context): RuntimeStatus? {
@@ -130,6 +135,16 @@ object SystemHookSettings {
         val store = prefs(context)
         return (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             store.getInt(KEY_AUXILIARY_FAMILIES, 0)) and knownFamilyMask()
+    }
+
+    /**
+     * The rule-owned part of the subscription mask. `null` means the app has not published a rule
+     * set yet, which must not be confused with "no enabled rule needs any family".
+     */
+    fun ruleFamilies(context: Context): Int? {
+        val store = prefs(context)
+        if (!store.contains(KEY_SUBSCRIBED_FAMILIES)) return null
+        return store.getInt(KEY_SUBSCRIBED_FAMILIES, 0) and knownFamilyMask()
     }
 
     fun auxiliaryFamilies(context: Context): Int =
@@ -166,7 +181,9 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             store.getInt(KEY_AUXILIARY_FAMILIES, 0)) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched, subscribedKeys(context))) {
+        val ruleMask = store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) and
+            knownFamilyMask()
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched, subscribedKeys(context), ruleMask)) {
             scheduleConfigRetry(context)
         }
     }
@@ -289,7 +306,7 @@ object SystemHookSettings {
             putString(KEY_WATCHED, normalized.joinToString(","))
             putString(KEY_KEYS, keys)
         }
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, effective, normalized, keys)) {
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, effective, normalized, keys, mask)) {
             scheduleConfigRetry(context)
         }
     }
@@ -307,7 +324,15 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             (next and knownFamilyMask())) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched, subscribedKeys(context))) {
+        if (!send(
+                context,
+                SystemHookProtocol.ACTION_CONFIG,
+                mask,
+                watched,
+                subscribedKeys(context),
+                store.getInt(KEY_SUBSCRIBED_FAMILIES, 0) and knownFamilyMask(),
+            )
+        ) {
             scheduleConfigRetry(context)
         }
     }
@@ -334,6 +359,7 @@ object SystemHookSettings {
                             effective,
                             watched,
                             store.getString(KEY_KEYS, "").orEmpty(),
+                            mask,
                         )
                     ) {
                         scheduleConfigRetry(appContext)
@@ -358,6 +384,7 @@ object SystemHookSettings {
                 subscribedFamilies(context),
                 emptySet(),
                 "",
+                0,
             )
         ) {
             scheduleConfigRetry(context)
@@ -374,8 +401,23 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             store.getInt(KEY_AUXILIARY_FAMILIES, 0)) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
-        if (!send(context, SystemHookProtocol.ACTION_STATE, mask, watched, subscribedKeys(context))) {
+        val ruleMask = store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) and
+            knownFamilyMask()
+        if (!send(context, SystemHookProtocol.ACTION_STATE, mask, watched, subscribedKeys(context), ruleMask)) {
             scheduleStateRetry(context)
+        }
+    }
+
+    /**
+     * Tells the hook that the settings screen is visible. The hook only uses this to keep its
+     * liveness heartbeat running; it never changes the switch or the subscription. Sending a
+     * watch while the app is backgrounded is harmless: the hook stops again shortly after.
+     */
+    fun watchHook(context: Context) {
+        runCatching {
+            context.applicationContext.sendBroadcast(
+                Intent(SystemHookProtocol.ACTION_WATCH).setPackage("android"),
+            )
         }
     }
 
@@ -406,6 +448,7 @@ object SystemHookSettings {
         families: Int,
         watched: Collection<String>,
         keys: String,
+        triggerFamilies: Int = families,
         longPressMs: Int = keyLongPressMs(context),
         multiPressMs: Int = keyMultiPressMs(context),
     ): Boolean {
@@ -415,7 +458,7 @@ object SystemHookSettings {
             .mapNotNull { HookIdentityReader.fromKey(it)?.key }
             .sorted()
             .joinToString(",")
-        val key = "$action|$enabled|$loaded|$families|$normalizedWatched|$keys|" +
+        val key = "$action|$enabled|$loaded|$families|$triggerFamilies|$normalizedWatched|$keys|" +
             "$longPressMs|$multiPressMs"
         if (!sendLimiter.allow(key, clock())) return false
         runCatching {
@@ -425,6 +468,7 @@ object SystemHookSettings {
                     .putExtra(SystemHookProtocol.EXTRA_ENABLED, enabled)
                     .putExtra(SystemHookProtocol.EXTRA_APP_KNOWS_LOADED, loaded)
                     .putExtra(SystemHookProtocol.EXTRA_FAMILIES, families)
+                    .putExtra(SystemHookProtocol.EXTRA_TRIGGER_FAMILIES, triggerFamilies)
                     .putExtra(SystemHookProtocol.EXTRA_WATCHED, normalizedWatched)
                     .putExtra(SystemHookProtocol.EXTRA_KEYS, keys)
                     .putExtra(SystemHookProtocol.EXTRA_KEY_LONG_PRESS_MS, longPressMs)

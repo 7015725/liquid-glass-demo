@@ -148,6 +148,10 @@ internal class Api101HookBridge(
             module.getRemotePreferences(name).all.mapValues { (_, value) ->
                 value?.toString().orEmpty()
             }
+        }.onSuccess {
+            android.util.Log.i("FlowGlass/SystemHook", "remote prefs $name keys=${it.size}")
+        }.onFailure {
+            android.util.Log.w("FlowGlass/SystemHook", "remote prefs $name failed", it)
         }.getOrDefault(emptyMap())
     }
 

@@ -17,6 +17,7 @@ import com.flowglass.demo.system.clipboard.ClipboardCaptureSource
 import com.flowglass.demo.system.clipboard.ClipboardPayload
 import com.flowglass.demo.system.clipboard.ClipboardTriggerDispatch
 import com.flowglass.demo.system.clipboard.UNKNOWN_CLIP_ORIGINAL_LENGTH
+import com.flowglass.demo.xposed.SystemHookFamily
 import com.flowglass.demo.xposed.SystemHookProtocol
 
 /**
@@ -39,6 +40,8 @@ class SystemHookReceiver : BroadcastReceiver() {
             // was already sent within two seconds, so repeated LOADED cannot flood.
             SystemHookSettings.markLoaded(context, hookCount, families)
             SystemHookSettings.broadcastState(context)
+            // The hook holds the rule snapshot in memory only; a framework restart starts empty.
+            com.flowglass.demo.system.SystemRulePublisher.announce(context)
             return
         }
         if (intent.action == SystemHookProtocol.ACTION_HEARTBEAT) {
@@ -51,7 +54,7 @@ class SystemHookReceiver : BroadcastReceiver() {
             return
         }
         if (intent.action == SystemHookProtocol.ACTION_RUNTIME_STATUS) {
-            SystemHookSettings.recordRuntimeStatus(
+            val versionChanged = SystemHookSettings.recordRuntimeStatus(
                 context = context,
                 rules = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_RULES, 0),
                 systemRules = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_SYSTEM_RULES, 0),
@@ -60,6 +63,9 @@ class SystemHookReceiver : BroadcastReceiver() {
                 keyLabel = intent.getStringExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_LABEL).orEmpty(),
                 result = intent.getStringExtra(SystemHookProtocol.EXTRA_RUNTIME_RESULT).orEmpty(),
             )
+            // A newly applied snapshot changes who owns the rule. Ask a live host to move the
+            // rule out of app execution immediately instead of waiting for the next edit.
+            if (versionChanged) TriggerService.notifySystemRuleOwnershipChanged()
             return
         }
         if (intent.action == SystemHookProtocol.ACTION_RESULT) {
@@ -153,6 +159,7 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (event == SystemHookProtocol.EVENT_KEYGUARD_LOCKED ||
             event == SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED
         ) {
+            if (!hasRuleConsumer(context, SystemHookFamily.KEYGUARD)) return
             val occurredAt = intent.occurredAt()
             startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
                 putExtra(SystemHookProtocol.EXTRA_EVENT, event)
@@ -169,6 +176,7 @@ class SystemHookReceiver : BroadcastReceiver() {
             }
             val second = intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE2, -1)
             if (event == SystemHookProtocol.EVENT_KEY_COMBINE && second !in 1..1023) return
+            if (!hasRuleConsumer(context, SystemHookFamily.KEYS)) return
             val occurredAt = intent.occurredAt()
             startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
                 putExtra(SystemHookProtocol.EXTRA_EVENT, event)
@@ -192,8 +200,12 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (!PACKAGE_PATTERN.matches(packageName)) return
         val userId = intent.getIntExtra(SystemHookProtocol.EXTRA_USER, -1)
         if (userId !in 0..999_999) return
+        val family = familyOf(event) ?: return
         val occurredAt = intent.occurredAt()
+        // The cache feeds "is running" conditions later; the broadcast already woke this process,
+        // so keep it accurate even when no rule starts the foreground service.
         SystemEventCache.record(event, packageName, userId, occurredAt)
+        if (!hasRuleConsumer(context, family)) return
         startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
             putExtra(SystemHookProtocol.EXTRA_EVENT, event)
             putExtra(SystemHookProtocol.EXTRA_PACKAGE, packageName)
@@ -207,12 +219,44 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (!PACKAGE_PATTERN.matches(packageName)) return
         val userId = intent.getIntExtra(SystemHookProtocol.EXTRA_USER, 0)
         if (userId !in 0..999_999) return
+        if (!hasRuleConsumer(context, SystemHookFamily.FOREGROUND)) return
         val occurredAt = intent.occurredAt()
         startOrQueue(context, TriggerService.ACTION_SYSTEM_FOREGROUND, occurredAt) {
             putExtra(SystemHookProtocol.EXTRA_PACKAGE, packageName)
             putExtra(SystemHookProtocol.EXTRA_USER, userId)
             putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
         }
+    }
+
+    /**
+     * The hook only emits families an enabled rule subscribed to, but a just-changed configuration
+     * can still deliver an event nobody consumes. Starting the foreground service for it only
+     * writes a start/stop pair and wakes the process; skip it instead.
+     * `null` means the app has never published a rule set, so the legacy behavior is kept.
+     */
+    private fun hasRuleConsumer(context: Context, family: SystemHookFamily): Boolean {
+        val ruleFamilies = SystemHookSettings.ruleFamilies(context) ?: return true
+        return ruleFamilies and family.mask != 0
+    }
+
+    private fun familyOf(event: String): SystemHookFamily? = when (event) {
+        SystemHookProtocol.EVENT_PROCESS_STARTED,
+        SystemHookProtocol.EVENT_PROCESS_ENDED -> SystemHookFamily.PROCESS
+        SystemHookProtocol.EVENT_APP_CRASH,
+        SystemHookProtocol.EVENT_APP_ANR -> SystemHookFamily.CRASH
+        SystemHookProtocol.EVENT_MEDIA_PLAYING,
+        SystemHookProtocol.EVENT_MEDIA_PAUSED,
+        SystemHookProtocol.EVENT_MEDIA_STOPPED -> SystemHookFamily.MEDIA
+        SystemHookProtocol.EVENT_FOREGROUND_SERVICE_STARTED,
+        SystemHookProtocol.EVENT_FOREGROUND_SERVICE_STOPPED -> SystemHookFamily.FOREGROUND_SERVICE
+        SystemHookProtocol.EVENT_CLIPBOARD_CHANGED -> SystemHookFamily.CLIPBOARD
+        SystemHookProtocol.EVENT_KEYGUARD_LOCKED,
+        SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED -> SystemHookFamily.KEYGUARD
+        SystemHookProtocol.EVENT_FOREGROUND -> SystemHookFamily.FOREGROUND
+        SystemHookProtocol.EVENT_KEY_DOWN,
+        SystemHookProtocol.EVENT_KEY_GESTURE,
+        SystemHookProtocol.EVENT_KEY_COMBINE -> SystemHookFamily.KEYS
+        else -> null
     }
 
     private companion object {

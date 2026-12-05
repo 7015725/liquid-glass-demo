@@ -14,7 +14,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -212,10 +211,58 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             T(cmd.desc, 13.sp, color = C.OnSurfaceVar, maxLines = 2, lineHeight = 18.sp)
         }
         if (cmd.auto) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ListenStatePill(cmd.listenState(state.running, context))
-                Spacer(Modifier.weight(1f))
-                AutoEnableToggle(state, cmd, context, issues.map { it.text })
+            val listen = cmd.listenState(state.running, context)
+            val statusCardBackdrop = rememberLayerBackdrop()
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedRectangle(Corners.Md)),
+            ) {
+                Box(Modifier.matchParentSize().layerBackdrop(statusCardBackdrop).background(C.Card))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            T(
+                                if (cmd.enabled) "自动监听已开启" else "自动监听已关闭",
+                                Type.Body,
+                                FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            ListenStatePill(listen)
+                        }
+                        T(
+                            when {
+                                !cmd.enabled -> "开启后将在满足触发条件时自动执行"
+                                !state.running -> "总引擎已暂停，恢复后立即生效"
+                                else -> "满足下方触发器与条件时自动运行动作"
+                            },
+                            Type.Caption,
+                            color = C.Muted,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    LiquidToggle(
+                        { cmd.enabled },
+                        { desired ->
+                            if (desired == cmd.enabled) return@LiquidToggle
+                            if (desired) {
+                                if (issues.isNotEmpty()) state.editorNotice = issues.first().text
+                                else PermissionGate.request(state, cmd, context, true)
+                            } else {
+                                PermissionGate.request(state, cmd, context, false)
+                            }
+                        },
+                        statusCardBackdrop,
+                        Modifier.testTag("editor-toggle"),
+                        label = "启用指令",
+                    )
+                }
             }
         }
         StorageErrorNotice(state.storageError)
@@ -433,7 +480,11 @@ private fun BlockPage(
                 if (meta != null) TopBarIconButton(Ic.OutputVars, "配置输出变量") { outputPage = true }
             },
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             crumbs.forEachIndexed { index, label ->
                 Box(
                     Modifier.clip(Capsule())
@@ -443,9 +494,9 @@ private fun BlockPage(
                         }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
-                    T(label, 12.sp, FontWeight.SemiBold, if (index == crumbs.lastIndex) C.Primary else C.OnSurfaceVar, maxLines = 1)
+                    T(label, Type.Caption, FontWeight.SemiBold, if (index == crumbs.lastIndex) C.Primary else C.OnSurfaceVar, maxLines = 1)
                 }
-                if (index < crumbs.lastIndex) T("›", 14.sp, color = C.Muted)
+                if (index < crumbs.lastIndex) LineIcon(Ic.ChevronRight, C.Muted, 14.dp)
             }
         }
         ValidationBanner(
@@ -752,6 +803,7 @@ private val Ic.editorLabel: String
         Ic.Share -> "分享"; Ic.Trash -> "删除"
         Ic.OutputVars -> "输出变量"; Ic.TrashMin -> "删除"; Ic.ArrowRight -> "向右箭头"
         Ic.Close -> "关闭"; Ic.Sun -> "太阳"; Ic.Check -> "对勾"; Ic.Layers -> "层级"; Ic.Archive -> "归档"
+        Ic.ChevronUp -> "收起"
     }
 
 /** Original press spring, with equivalent keyboard/accessibility activation. */
@@ -771,20 +823,22 @@ private fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationI
     var expanded by remember(cmd.id) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().testTag("validation-banner")
-            .clip(RoundedRectangle(18.dp)).background(C.BadSoft),
+            .clip(RoundedRectangle(Corners.Md)).background(C.BadSoft),
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable { expanded = !expanded }
+            Modifier.fillMaxWidth().pressable(0.985f) { expanded = !expanded }
                 .testTag("validation-banner-toggle")
                 .semantics { contentDescription = if (expanded) "收起问题" else "展开问题" }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T("${issues.size} 个问题", 13.sp, FontWeight.SemiBold, C.Bad, modifier = Modifier.weight(1f))
-            T(if (expanded) "⌃" else "›", 18.sp, FontWeight.Bold, C.Bad, maxLines = 1)
+            LineIcon(Ic.Info, C.Bad, 17.dp)
+            Spacer(Modifier.width(8.dp))
+            T("${issues.size} 个问题", Type.Label, FontWeight.SemiBold, C.Bad, modifier = Modifier.weight(1f))
+            LineIcon(if (expanded) Ic.ChevronUp else Ic.ChevronRight, C.Bad, 17.dp)
         }
         if (expanded) {
-            Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, bottom = 10.dp)) {
                 issues.forEach { issue ->
                     val ownerId = issue.ownerId
                     Row(
@@ -798,11 +852,11 @@ private fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationI
                             .padding(vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        T("•", 12.sp, color = C.Bad)
+                        T("•", Type.Caption, color = C.Bad)
                         Spacer(Modifier.width(6.dp))
-                        T(issue.text, 12.sp, color = C.Bad, lineHeight = 17.sp, maxLines = 3,
+                        T(issue.text, Type.Caption, color = C.Bad, lineHeight = 17.sp, maxLines = 3,
                             modifier = Modifier.weight(1f))
-                        if (ownerId != null) T("›", 16.sp, color = C.Bad)
+                        if (ownerId != null) LineIcon(Ic.ChevronRight, C.Bad, 15.dp)
                     }
                 }
             }
@@ -1147,30 +1201,6 @@ private fun EditorRunButton(
 }
 
 @Composable
-private fun AutoEnableToggle(state: AppState, cmd: Cmd, context: android.content.Context, issues: List<String>) {
-    val toggleBackdrop = rememberLayerBackdrop()
-    Box(Modifier.clip(Capsule()).heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().layerBackdrop(toggleBackdrop).background(C.Card))
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(if (cmd.enabled) "已开启" else "已关闭", 12.sp, color = C.OnSurfaceVar)
-            Spacer(Modifier.width(6.dp))
-            LiquidToggle({ cmd.enabled }, { desired ->
-                if (desired == cmd.enabled) return@LiquidToggle
-                if (desired) {
-                    if (issues.isNotEmpty()) state.editorNotice = issues.first()
-                    else PermissionGate.request(state, cmd, context, true)
-                } else {
-                    PermissionGate.request(state, cmd, context, false)
-                }
-            }, toggleBackdrop,
-                Modifier.testTag("editor-toggle"),
-                label = "启用指令")
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 private fun DeleteCommandDialog(title: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
@@ -1179,22 +1209,23 @@ private fun DeleteCommandDialog(title: String, onCancel: () -> Unit, onConfirm: 
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                Modifier.width(320.dp).clip(RoundedRectangle(24.dp)).background(C.Card).padding(20.dp),
+                Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
+                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                T("删除指令？", 18.sp, FontWeight.Bold)
-                T("「$title」删除后可在提示条撤销。", 14.sp, color = C.OnSurfaceVar, lineHeight = 20.sp)
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                T("删除指令？", Type.Section, FontWeight.Bold)
+                T("「$title」删除后可在提示条撤销。", Type.BodySm, color = C.OnSurfaceVar, lineHeight = 20.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
-                        Modifier.width(132.dp).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
+                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
                             .editorAction("取消删除") { onCancel() }.padding(10.dp),
                         contentAlignment = Alignment.Center,
-                    ) { T("取消", 14.sp, FontWeight.SemiBold, maxLines = 1) }
+                    ) { T("取消", Type.BodySm, FontWeight.SemiBold, maxLines = 1) }
                     Box(
-                        Modifier.width(132.dp).heightIn(min = 44.dp).clip(Capsule()).background(C.Bad)
+                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Bad)
                             .editorAction("确认删除") { onConfirm() }.padding(10.dp),
                         contentAlignment = Alignment.Center,
-                    ) { T("删除", 14.sp, FontWeight.SemiBold, C.OnBad, maxLines = 1) }
+                    ) { T("删除", Type.BodySm, FontWeight.SemiBold, C.OnBad, maxLines = 1) }
                 }
             }
         }
@@ -1788,7 +1819,9 @@ private fun SystemSideWarningDialog(
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                Modifier.width(320.dp).clip(RoundedRectangle(24.dp)).background(C.Card).padding(20.dp),
+                Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
+                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp)
+                    .pointerInput(Unit) { detectTapGestures { } },
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 T("在系统进程执行？", 18.sp, FontWeight.Bold)
@@ -1800,18 +1833,17 @@ private fun SystemSideWarningDialog(
                     "这些动作无法在系统进程运行，规则会整条回退到应用侧；应用被划掉时按键不会触发。",
                     12.sp, color = C.Bad, lineHeight = 18.sp,
                 )
-                FlowRow(
+                Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Box(
-                        Modifier.width(132.dp).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
+                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
                             .editorAction("取消切换执行位置") { onCancel() }.padding(10.dp),
                         contentAlignment = Alignment.Center,
                     ) { T("取消", 14.sp, FontWeight.SemiBold, maxLines = 1) }
                     Box(
-                        Modifier.width(132.dp).heightIn(min = 44.dp).clip(Capsule()).background(C.Bad)
+                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Bad)
                             .editorAction("确认切换执行位置") { onConfirm() }.padding(10.dp),
                         contentAlignment = Alignment.Center,
                     ) { T("仍然选择系统", 14.sp, FontWeight.SemiBold, C.OnBad, maxLines = 1) }

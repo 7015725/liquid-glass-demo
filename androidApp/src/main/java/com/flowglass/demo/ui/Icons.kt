@@ -30,7 +30,7 @@ enum class Ic {
     Play, Stop, Plus, Bell, Refresh, Shield, Wifi, Moon, Battery, Timer, Location,
     Leaf, Gauge, Rocket, Clock, Phone, Bluetooth, Message, Camera, Info, Search, Accessibility,
     Tap, Back, Lock, Terminal, Puzzle, Key, Pin, Edit, Share, Trash, More, Variable, Output,
-    OutputVars, TrashMin, ArrowRight, Close, Sun, Check, Layers, Archive
+    OutputVars, TrashMin, ArrowRight, Close, Sun, Check, Layers, Archive, ChevronUp
 }
 
 @Composable
@@ -105,6 +105,7 @@ private fun DrawScope.drawIcon(ic: Ic, color: Color, filled: Boolean, strokeUnit
             drawPath(p { moveTo(16f, 5.5f); quadraticTo(16f, 4f, 14.5f, 4f); lineTo(5.5f, 4f); quadraticTo(4f, 4f, 4f, 5.5f); lineTo(4f, 14.5f); quadraticTo(4f, 16f, 5.5f, 16f) }, color, style = st)
         }
         Ic.ChevronRight -> drawPath(p { moveTo(9.5f, 6f); lineTo(15.5f, 12f); lineTo(9.5f, 18f) }, color, style = st)
+        Ic.ChevronUp -> drawPath(p { moveTo(6f, 14.5f); lineTo(12f, 8.5f); lineTo(18f, 14.5f) }, color, style = st)
         Ic.UpDown -> {
             drawPath(p { moveTo(8f, 9.5f); lineTo(12f, 5.5f); lineTo(16f, 9.5f) }, color, style = st)
             drawPath(p { moveTo(8f, 14.5f); lineTo(12f, 18.5f); lineTo(16f, 14.5f) }, color, style = st)

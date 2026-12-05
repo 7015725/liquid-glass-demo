@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
@@ -105,13 +106,31 @@ fun AutoCommandsScreen(state: AppState) {
     }
     val enabled = state.autoCmds.count { it.enabled }
     ListNotice(state)
-    CommandCategoryBar(categories, selected, true, { state.autoCategoryId = it })
+    CommandCategoryBar(
+        categories, selected, true,
+        onSelect = { state.autoCategoryId = it },
+        onCreateCategory = { state.categoryCreatingAuto = true },
+    )
     Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        T("已启用 $enabled / ${state.autoCmds.size} 条", 14.sp, FontWeight.Medium, C.OnSurfaceVar, Modifier.weight(1f))
-        Box(Modifier.clip(Capsule()).background(if (state.onlyEnabled) C.Tonal else Color.Transparent)
-            .testTag("category-only-enabled").semantics { this.selected = state.onlyEnabled; contentDescription = "仅已开启" }
-            .clickable { state.onlyEnabled = !state.onlyEnabled }.padding(horizontal = 10.dp, vertical = 14.dp)) {
-            T("仅已开启", 13.sp, FontWeight.Medium, if (state.onlyEnabled) C.Primary else C.OnSurfaceVar)
+        T("已启用 $enabled / ${state.autoCmds.size} 条", Type.BodySm, FontWeight.Medium, C.OnSurfaceVar, Modifier.weight(1f))
+        val filterActive = state.onlyEnabled
+        Box(
+            Modifier.height(34.dp).clip(Capsule())
+                .background(if (filterActive) C.PrimarySoft else C.Card)
+                .testTag("category-only-enabled")
+                .semantics { this.selected = filterActive; contentDescription = "仅已开启" }
+                .pressable(0.95f) { state.onlyEnabled = !state.onlyEnabled }
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (filterActive) {
+                    LineIcon(Ic.Check, C.Primary, 14.dp)
+                    Spacer(Modifier.width(4.dp))
+                }
+                T("仅已开启", Type.Label, if (filterActive) FontWeight.SemiBold else FontWeight.Medium,
+                    if (filterActive) C.Primary else C.OnSurfaceVar)
+            }
         }
     }
     if (!state.running) EnginePausedBanner(state, Modifier.staggerIn(2))
@@ -143,7 +162,11 @@ fun OneTapCommandsScreen(state: AppState) {
     val selected = state.oneTapCategoryId?.takeIf { id -> categories.any { it.id == id } }
     val list = state.sorted(auto = false).filter(state::matches).filter { selected == null || it.userCategoryId == selected }
     ListNotice(state)
-    CommandCategoryBar(categories, selected, false, { state.oneTapCategoryId = it })
+    CommandCategoryBar(
+        categories, selected, false,
+        onSelect = { state.oneTapCategoryId = it },
+        onCreateCategory = { state.categoryCreatingAuto = false },
+    )
     ListHeader(
         "共 ${list.size} 条 · 置顶 ${list.count { it.pinned }}",
         Modifier.staggerIn(0)
@@ -172,7 +195,7 @@ fun OneTapCommandsScreen(state: AppState) {
 @Composable
 private fun ListHeader(text: String, modifier: Modifier) {
     Row(modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        T(text, 14.sp, FontWeight.Medium, C.OnSurfaceVar, Modifier.weight(1f))
+        T(text, Type.BodySm, FontWeight.Medium, C.OnSurfaceVar, Modifier.weight(1f))
     }
 }
 
@@ -180,7 +203,7 @@ private fun ListHeader(text: String, modifier: Modifier) {
 private fun EnginePausedBanner(state: AppState, modifier: Modifier) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     Row(
-        modifier.fillMaxWidth().clip(RoundedRectangle(22.dp)).background(C.Tonal)
+        modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
             .pressable(0.98f) {
                 state.setEngineRunning(true)
                 com.flowglass.demo.system.EngineDiagnostics.recordEngineSwitch(ctx, true)
@@ -190,8 +213,8 @@ private fun EnginePausedBanner(state: AppState, modifier: Modifier) {
     ) {
         LineIcon(Ic.Info, C.OnSurfaceVar, 18.dp)
         Spacer(Modifier.width(10.dp))
-        T("引擎已暂停，自动指令不会触发", 13.sp, color = C.OnSurfaceVar, modifier = Modifier.weight(1f))
-        T("恢复", 13.sp, FontWeight.Bold, C.Primary)
+        T("引擎已暂停，自动指令不会触发", Type.Label, color = C.OnSurfaceVar, modifier = Modifier.weight(1f))
+        T("恢复", Type.Label, FontWeight.Bold, C.Primary)
     }
 }
 
@@ -222,14 +245,12 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
     val tick = com.flowglass.demo.system.SysTick.tick
     val listen = cmd.listenState(state.running, context)
     val cardBackdrop = rememberLayerBackdrop()
-    val dim by animateFloatAsState(
-        if (cmd.auto && !cmd.enabled) 0.55f else 1f, effect(), label = "dim"
-    )
-    val textDim by animateFloatAsState(
-        if (cmd.auto && !state.running) 0.8f else 1f, effect(), label = "textDim"
-    )
     val menuOpen = state.menu?.cmdId == cmd.id
     val lift by animateFloatAsState(if (menuOpen) 1f else 0f, spatial(), label = "lift")
+    val iconShape = remember(cmd.auto) {
+        PolygonShape(if (cmd.auto) M3EShapes.Clover4 else M3EShapes.Cookie9)
+    }
+    val activeAppearance = !cmd.auto || cmd.enabled
 
     PressCard(
         modifier.fillMaxWidth().graphicsLayer {
@@ -237,7 +258,7 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
             scaleX = s; scaleY = s
         },
         onClick = { state.openEditor(cmd.id) },
-        radius = 26.dp,
+        radius = Corners.Card,
         color = Color.Transparent,
         contentPadding = 16.dp,
         onLongPress = { pos ->
@@ -251,41 +272,69 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(46.dp).graphicsLayer { alpha = dim }
-                    .clip(PolygonShape(M3EShapes.Clover4))
-                    .background(if (cmd.auto && cmd.enabled) C.PrimarySoft else C.Tonal),
+                Modifier.size(46.dp)
+                    .clip(iconShape)
+                    .background(
+                        when {
+                            cmd.auto && cmd.enabled -> C.PrimarySoft
+                            !cmd.auto -> C.Tonal
+                            else -> C.Tonal
+                        }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                LineIcon(cmd.ic, if (cmd.auto && cmd.enabled) C.Primary else C.OnSurfaceVar, 22.dp)
+                LineIcon(
+                    cmd.ic,
+                    when {
+                        cmd.auto && cmd.enabled -> C.Primary
+                        !cmd.auto -> C.OnSurface
+                        else -> C.Muted
+                    },
+                    22.dp,
+                )
             }
             Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f).graphicsLayer { alpha = textDim }) {
+            Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(
+                        cmd.title,
+                        Type.CardTitle,
+                        FontWeight.Bold,
+                        color = if (activeAppearance) C.OnSurface else C.OnSurfaceVar,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     if (cmd.pinned) {
-                        LineIcon(Ic.Pin, C.Primary, 14.dp, filled = true)
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier.size(20.dp).clip(Capsule()).background(C.PrimarySoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LineIcon(Ic.Pin, C.Primary, 12.dp, filled = true)
+                        }
                     }
-                    T(cmd.title, 16.sp, FontWeight.Bold, maxLines = 1)
                 }
                 if (cmd.desc.isNotBlank()) {
                     Spacer(Modifier.height(3.dp))
-                    T(cmd.desc, 13.sp, color = C.OnSurfaceVar, maxLines = 2, lineHeight = 18.sp)
+                    T(cmd.desc, Type.Label, color = C.OnSurfaceVar, maxLines = 2, lineHeight = 18.sp)
                     Spacer(Modifier.height(6.dp))
                 } else {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(cmd.meta, 11.sp, FontWeight.Medium, C.Muted)
+                    T(cmd.meta, Type.Caption, FontWeight.Medium, C.Muted, lineHeight = 16.sp)
                     if (!cmd.auto) {
-                        T("  ·  上次 ${cmd.lastRun}", 11.sp, color = C.Muted)
+                        T("  ·  上次 ${cmd.lastRun}", Type.Caption, color = C.Muted, lineHeight = 16.sp)
                     }
                 }
                 val blocked = if (cmd.auto) state.validationIssues(cmd) else emptyList()
                 if (blocked.isNotEmpty() && !cmd.enabled) {
                     Spacer(Modifier.height(4.dp))
-                    T("未通过校验：" + blocked.first(), 11.sp, color = C.Bad, maxLines = 2)
+                    T("未通过校验：" + blocked.first(), Type.Caption, color = C.Bad, maxLines = 2, lineHeight = 17.sp)
                 }
-                if (cmd.auto) {
+                // Only surface listen state pill on card when enabled and NOT in normal LISTENING state,
+                // avoiding redundant green pills next to an already-ON toggle.
+                if (cmd.auto && cmd.enabled && listen != com.flowglass.demo.system.trigger.RuleListenState.LISTENING) {
                     Spacer(Modifier.height(6.dp))
                     ListenStatePill(listen)
                 }
@@ -293,7 +342,7 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
             Spacer(Modifier.width(10.dp))
             if (cmd.auto) {
                 val blocked = state.validationIssues(cmd)
-                Box(Modifier.graphicsLayer { alpha = if (blocked.isNotEmpty() && !cmd.enabled) 0.4f else 1f }) {
+                Box(Modifier.graphicsLayer { alpha = if (blocked.isNotEmpty() && !cmd.enabled) 0.45f else 1f }) {
                 LiquidToggle({ cmd.enabled }, { desired ->
                     if (desired == cmd.enabled) return@LiquidToggle
                     if (desired) {
@@ -334,18 +383,15 @@ fun ListenStatePill(state: com.flowglass.demo.system.trigger.RuleListenState) {
         com.flowglass.demo.system.trigger.RuleListenState.MISSING_PERMISSION -> C.WarnSoft to C.WarnText
         else -> C.Tonal to C.OnSurfaceVar
     }
-    Box(
-        Modifier.clip(Capsule()).background(bg).padding(horizontal = 9.dp, vertical = 3.dp),
-        contentAlignment = Alignment.Center,
-    ) { T(state.label, 11.sp, FontWeight.Medium, fg) }
+    BadgePill(state.label, fg, bg)
 }
 
 /** Shared execution action: compact card pill or prominent editor button. */
 @Composable
 internal fun ExecButton(exec: Int, modifier: Modifier = Modifier, large: Boolean = false, idleLabel: String = "一键执行", failureLabel: String = "失败", onClick: () -> Unit, onStop: (() -> Unit)? = null) {
-    val bg by animateColorAsState(when (exec) { 2 -> C.GoodSoft; 3 -> C.Bad; else -> C.Primary }, effect(), label = "execBg")
+    val bg by animateColorAsState(when (exec) { 2 -> C.GoodSoft; 3 -> C.BadSoft; else -> C.Primary }, effect(), label = "execBg")
     Box(
-        modifier.height(if (large) 56.dp else 34.dp).clip(Capsule()).background(bg)
+        modifier.height(if (large) 56.dp else 36.dp).clip(Capsule()).background(bg)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 when {
@@ -360,7 +406,7 @@ internal fun ExecButton(exec: Int, modifier: Modifier = Modifier, large: Boolean
                     exec == 1 && onStop != null -> onStop()
                 }
             }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 13.dp),
         contentAlignment = Alignment.Center
     ) {
         AnimatedContent(
@@ -374,28 +420,28 @@ internal fun ExecButton(exec: Int, modifier: Modifier = Modifier, large: Boolean
                         if (onStop != null) {
                             LineIcon(Ic.Stop, C.OnPrimary, if (large) 20.dp else 14.dp)
                             Spacer(Modifier.width(6.dp))
-                            T("停止", if (large) 16.sp else 12.sp, FontWeight.SemiBold, C.OnPrimary)
+                            T("停止", if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.OnPrimary)
                         } else {
                             Spinner(C.OnPrimary, if (large) 20.dp else 14.dp)
                             Spacer(Modifier.width(6.dp))
-                            T("执行中", if (large) 16.sp else 12.sp, FontWeight.SemiBold, C.OnPrimary)
+                            T("执行中", if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.OnPrimary)
                         }
                     }
                     2 -> {
                         CheckBadge(true, if (large) 22.dp else 16.dp)
                         Spacer(Modifier.width(6.dp))
-                        T("已完成", if (large) 16.sp else 12.sp, FontWeight.SemiBold, C.GoodText)
+                        T("已完成", if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.GoodText)
                     }
                     3 -> {
-                        LineIcon(Ic.Info, C.OnBad, if (large) 20.dp else 14.dp)
+                        LineIcon(Ic.Info, C.Bad, if (large) 20.dp else 14.dp)
                         Spacer(Modifier.width(6.dp))
-                        T(failureLabel, if (large) 16.sp else 12.sp, FontWeight.SemiBold, C.OnBad)
+                        T(failureLabel, if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.Bad)
                     }
                     else -> {
                         LineIcon(Ic.Play, C.OnPrimary, if (large) 20.dp else 14.dp,
                             modifier = if (large) Modifier.testTag("editor-execute-play") else Modifier)
                         Spacer(Modifier.width(4.dp))
-                        T(idleLabel, if (large) 16.sp else 12.sp, FontWeight.SemiBold, C.OnPrimary)
+                        T(idleLabel, if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.OnPrimary)
                     }
                 }
             }
@@ -564,10 +610,11 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
                     val s = 0.88f + 0.12f * progress
                     scaleX = s; scaleY = s
                 }
+                .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .drawBackdrop(
                     backdrop = backdrop,
-                    shape = { RoundedRectangle(30.dp) },
+                    shape = { RoundedRectangle(Corners.Sheet) },
                     effects = {
                         themedVibrancy()
                         blur(themedBlur(14.dp.toPx()))
@@ -577,12 +624,12 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
                 )
                 .padding(22.dp)
         ) {
-            T("重命名", 20.sp, FontWeight.Bold)
+            T("重命名", Type.Title, FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
-            T(if (cmd.auto) "自动指令" else "一键指令", 13.sp, color = C.Muted)
+            T(if (cmd.auto) "自动指令" else "一键指令", Type.Label, color = C.Muted)
             Spacer(Modifier.height(16.dp))
             Box(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(C.Field)
+                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Field)
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 BasicTextField(
@@ -598,20 +645,20 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
             }
             state.editorNotice?.let { notice ->
                 Spacer(Modifier.height(10.dp))
-                T(notice, 12.sp, color = C.Mid)
+                T(notice, Type.Caption, color = C.Mid)
             }
             Spacer(Modifier.height(18.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    Modifier.width(132.dp).height(46.dp).clip(Capsule()).background(C.Tonal)
+                    Modifier.weight(1f).height(46.dp).clip(Capsule()).background(C.Tonal)
                         .pressable { state.renaming = null },
                     contentAlignment = Alignment.Center
-                ) { T("取消", 15.sp, FontWeight.SemiBold, C.OnSurfaceVar, maxLines = 1) }
+                ) { T("取消", Type.Body, FontWeight.SemiBold, C.OnSurfaceVar, maxLines = 1) }
                 Box(
-                    Modifier.width(132.dp).height(46.dp).clip(Capsule()).background(C.Primary)
+                    Modifier.weight(1f).height(46.dp).clip(Capsule()).background(C.Primary)
                         .pressable { confirm() },
                     contentAlignment = Alignment.Center
-                ) { T("确定", 15.sp, FontWeight.SemiBold, C.OnPrimary, maxLines = 1) }
+                ) { T("确定", Type.Body, FontWeight.SemiBold, C.OnPrimary, maxLines = 1) }
             }
         }
     }
@@ -625,12 +672,12 @@ private fun ListNotice(state: AppState) {
         if (state.editorNotice == notice) state.editorNotice = null
     }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(C.MidSoft).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.MidSoft).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(notice, 12.sp, color = C.Mid, lineHeight = 17.sp, modifier = Modifier.weight(1f))
+        T(notice, Type.Caption, color = C.Mid, lineHeight = 17.sp, modifier = Modifier.weight(1f))
         Box(Modifier.testTag("list-notice-dismiss").pressable { state.editorNotice = null }) {
-            T("知道了", 12.sp, color = C.Mid)
+            T("知道了", Type.Caption, FontWeight.SemiBold, color = C.Mid)
         }
     }
 }
@@ -730,8 +777,10 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
             )
         }
         Box(
-            Modifier.size(40.dp).clip(Capsule()).background(C.Tonal.copy(alpha = 0.7f)).pressable { state.query = null },
+            Modifier.size(40.dp).clip(Capsule()).background(C.Tonal.copy(alpha = 0.7f))
+                .semantics { contentDescription = "关闭搜索" }
+                .pressable { state.query = null },
             contentAlignment = Alignment.Center
-        ) { T("✕", 15.sp, FontWeight.Bold, C.OnSurfaceVar) }
+        ) { LineIcon(Ic.Close, C.OnSurfaceVar, 18.dp) }
     }
 }

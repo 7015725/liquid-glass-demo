@@ -7,11 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
-import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.AtomicFile
 import android.util.Log
 import com.flowglass.demo.system.KeyCodeNames
+import com.flowglass.demo.system.ProcessVisibility
 import com.flowglass.demo.system.RunningNotification
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.system.exec.ExecutionRuntime
@@ -43,6 +44,7 @@ private fun Context.triggerServiceTrace(
     message: String,
     detail: String = "",
     error: Throwable? = null,
+    level: TraceLevel? = null,
 ) {
     AppRuntime.of(this).logStore.recordDiagnostic(
         kind = TraceKind.SYSTEM,
@@ -50,7 +52,7 @@ private fun Context.triggerServiceTrace(
         source = "TRIGGER_SERVICE",
         message = message,
         detail = detail,
-        level = if (error != null || status == TraceStatus.FAILURE) TraceLevel.ERROR else TraceLevel.INFO,
+        level = level ?: if (error != null || status == TraceStatus.FAILURE) TraceLevel.ERROR else TraceLevel.INFO,
         error = error,
     )
 }
@@ -71,6 +73,8 @@ class TriggerService : Service() {
     private var locationUpgradeJob: Job? = null
     private val pending = ArrayDeque<TriggerEvent>()
     private val alarmRecovery by lazy { EvictedAlarms(this) }
+    private var startedAtElapsed = 0L
+    private val handledEvents = java.util.concurrent.atomic.AtomicInteger(0)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,7 +82,11 @@ class TriggerService : Service() {
         super.onCreate()
         current = this
         com.flowglass.demo.system.EngineDiagnostics.recordServiceStart(this)
-        triggerServiceTrace(TraceStatus.STARTED, "触发器服务已启动")
+        startedAtElapsed = SystemClock.elapsedRealtime()
+        handledEvents.set(0)
+        // A healthy engine starts and stops this service around every system event. INFO is
+        // reserved for runs that actually did something; raw lifecycle is DEBUG-visible.
+        triggerServiceTrace(TraceStatus.STARTED, "触发器服务已启动", level = TraceLevel.DEBUG)
         // The service can be the first component started after a reboot, possibly before the
         // system hook receiver is registered. Re-send the persisted hook state here; the hook
         // replays its loaded announcement if this state still arrived too early.
@@ -118,7 +126,17 @@ class TriggerService : Service() {
         host = null
         if (current === this) current = null
         TriggerStatus.reset()
-        triggerServiceTrace(TraceStatus.INFO, "触发器服务已停止")
+        val uptimeMs = if (startedAtElapsed > 0) {
+            SystemClock.elapsedRealtime() - startedAtElapsed
+        } else {
+            0L
+        }
+        triggerServiceTrace(
+            TraceStatus.INFO,
+            "触发器服务已停止",
+            detail = "存活 ${uptimeMs / 1000}s · 处理 ${handledEvents.get()} 个事件",
+            level = if (handledEvents.get() > 0) TraceLevel.INFO else TraceLevel.DEBUG,
+        )
         RunningNotification.stop(this, RunningNotification.OWNER_TRIGGER)
         scope.cancel()
         super.onDestroy()
@@ -132,7 +150,12 @@ class TriggerService : Service() {
             return
         }
         if (!existing.isRunning) existing.start()
-        if (existing.isRunning) existing.emit(event) else queuePending(event)
+        if (existing.isRunning) {
+            existing.emit(event)
+            handledEvents.incrementAndGet()
+        } else {
+            queuePending(event)
+        }
     }
 
     /** The cold-start queue is bounded: a long engine-off period must not grow without limit. */
@@ -231,13 +254,7 @@ class TriggerService : Service() {
         }
     }
 
-    private fun isAppForeground(): Boolean {
-        val manager = getSystemService(ActivityManager::class.java) ?: return false
-        val pid = Process.myPid()
-        return manager.runningAppProcesses
-            ?.firstOrNull { it.pid == pid }
-            ?.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-    }
+    private fun isAppForeground(): Boolean = ProcessVisibility.isForeground(this)
 
     companion object {
         const val ACTION_START = "com.flowglass.demo.trigger.START"
@@ -259,6 +276,7 @@ class TriggerService : Service() {
         private const val EXTRA_TRIGGER_NAME = "trigger_name"
         private const val EXTRA_TIME = "time"
         const val ALARM_TAG = "FlowAlarm"
+        private const val EVENT_TAG = "FlowGlass"
 
         @Volatile
         private var current: TriggerService? = null
@@ -328,9 +346,11 @@ class TriggerService : Service() {
         fun deliverIfRunning(event: TriggerEvent): Boolean {
             val service = current
             val running = service?.host
-            Log.i(ALARM_TAG, "deliverIfRunning service=${service != null} host=${running != null} running=${running?.isRunning}")
+            // Callers are not only alarms (clipboard, SMS, intents), so do not reuse ALARM_TAG.
+            Log.d(EVENT_TAG, "deliverIfRunning deliver=${running?.isRunning == true}")
             if (service == null || running == null || !running.isRunning) return false
             running.emit(event)
+            service.handledEvents.incrementAndGet()
             return true
         }
 
@@ -358,6 +378,13 @@ class TriggerService : Service() {
         internal fun notifySystemHookReadinessChanged(): Boolean {
             val runningHost = current?.host?.takeIf { it.isRunning } ?: return false
             runningHost.refreshAppSource()
+            return true
+        }
+
+        /** The hook applied a different snapshot; move system-owned rules out of app execution. */
+        internal fun notifySystemRuleOwnershipChanged(): Boolean {
+            val runningHost = current?.host?.takeIf { it.isRunning } ?: return false
+            runningHost.refreshSystemRuleOwnership()
             return true
         }
 

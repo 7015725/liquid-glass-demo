@@ -23,7 +23,7 @@ internal object SystemBootPing {
 
     /** 失败只返回 false，绝不抛出：system_server 里任何异常都不能扩散。 */
     fun start(context: Context): Boolean = runCatching {
-        context.sendBroadcast(intent())
+        context.sendToAppProcess(intent())
         true
     }.getOrDefault(false)
 }

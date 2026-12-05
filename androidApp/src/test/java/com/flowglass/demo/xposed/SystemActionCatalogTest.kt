@@ -17,7 +17,7 @@ class SystemActionCatalogTest {
         assertTrue(SystemActionCatalog.supports("action.set_volume"))
         assertTrue(SystemActionCatalog.supports("action.vibrate"))
         assertTrue(SystemActionCatalog.supports("action.open_url"))
-        assertTrue(SystemActionCatalog.supports("action.toast"))
+        assertFalse("Toast 需要应用身份，不能由 system_server 执行", SystemActionCatalog.supports("action.toast"))
         assertFalse(SystemActionCatalog.supports("action.post_notification"))
         assertFalse(SystemActionCatalog.supports("action.script"))
         assertFalse(SystemActionCatalog.supports("action.java_code"))
@@ -27,6 +27,7 @@ class SystemActionCatalogTest {
     fun appOnlyReasonsNameTheBlockingCapability() {
         assertTrue(SystemActionCatalog.appOnlyReason("action.script").contains("用户代码"))
         assertTrue(SystemActionCatalog.appOnlyReason("action.post_notification").contains("应用身份"))
+        assertTrue(SystemActionCatalog.appOnlyReason("action.toast").contains("应用身份"))
         assertTrue(SystemActionCatalog.appOnlyReason("action.unknown").isNotEmpty())
     }
 

@@ -1,7 +1,6 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,8 +21,13 @@ import com.kyant.shapes.Capsule
 
 /** Page-local horizontal user categories. Never changes the shared catalog FilterChips. */
 @Composable
-internal fun CommandCategoryBar(categories: List<CommandCategory>, selectedId: String?, auto: Boolean,
-    onSelect: (String?) -> Unit) {
+internal fun CommandCategoryBar(
+    categories: List<CommandCategory>,
+    selectedId: String?,
+    auto: Boolean,
+    onCreateCategory: (() -> Unit)? = null,
+    onSelect: (String?) -> Unit,
+) {
     val page = if (auto) "auto" else "onetap"
     val density = LocalDensity.current
     val scroll = rememberScrollState()
@@ -35,7 +39,11 @@ internal fun CommandCategoryBar(categories: List<CommandCategory>, selectedId: S
         val minWidth = (56f * density.fontScale.coerceAtLeast(1f)).dp
         val slot = ((maxWidth - 24.dp) / 5).coerceAtLeast(minWidth)
         val fixed = items.size >= 5
-        Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(scroll),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             items.forEach { (id, name) ->
                 key(id ?: "all") {
                     val selected = id == selectedId
@@ -53,11 +61,26 @@ internal fun CommandCategoryBar(categories: List<CommandCategory>, selectedId: S
                         .bringIntoViewRequester(reveal)
                         .testTag("category-$page-${id ?: "all"}")
                         .semantics { this.selected = selected; contentDescription = name; role = Role.Tab }
-                        .clickable { onSelect(id) }.padding(horizontal = 8.dp, vertical = 12.dp),
+                        .pressable(0.95f) { onSelect(id) }.padding(horizontal = 8.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center) {
                         T(name, 14.sp, if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             if (selected) selectedForeground else C.OnSurfaceVar, maxLines = 1)
                     }
+                }
+            }
+            if (categories.isEmpty() && onCreateCategory != null) {
+                Row(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(Capsule())
+                        .background(C.Card)
+                        .pressable(0.95f) { onCreateCategory() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LineIcon(Ic.Plus, C.Muted, 15.dp)
+                    Spacer(Modifier.width(4.dp))
+                    T("新建分类", Type.Label, FontWeight.Medium, C.OnSurfaceVar, maxLines = 1)
                 }
             }
         }

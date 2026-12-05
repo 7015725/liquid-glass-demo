@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -149,14 +150,14 @@ internal data class Row1(
 
 @Composable
 internal fun GroupTitle(text: String, index: Int) {
-    T(text, 13.sp, FontWeight.Bold, C.Muted, Modifier.padding(start = 8.dp, top = 6.dp).staggerIn(index))
+    T(text, Type.Label, FontWeight.SemiBold, C.Muted, Modifier.padding(start = 8.dp, top = 10.dp).staggerIn(index))
 }
 
 /** A grouped card; its background doubles as a backdrop so glass toggles inside can refract it. */
 @Composable
 internal fun GroupCard(index: Int, content: @Composable ColumnScope.(Backdrop) -> Unit) {
     val bd = rememberLayerBackdrop()
-    Box(Modifier.fillMaxWidth().staggerIn(index).clip(RoundedRectangle(28.dp))) {
+    Box(Modifier.fillMaxWidth().staggerIn(index).clip(RoundedRectangle(Corners.Card))) {
         Box(Modifier.matchParentSize().layerBackdrop(bd).background(C.Card))
         Column(Modifier.fillMaxWidth()) { content(bd) }
     }
@@ -179,10 +180,10 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
             LineIcon(row.ic, C.OnSurfaceVar, 22.dp)
             Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f)) {
-                T(row.label, 16.sp, FontWeight.Medium)
+                T(row.label, Type.CardTitle, FontWeight.Medium)
                 if (row.sub != null) {
                     Spacer(Modifier.height(2.dp))
-                    T(row.sub, 12.sp, color = C.Muted, lineHeight = 16.sp)
+                    T(row.sub, Type.Caption, color = C.Muted, lineHeight = 16.sp)
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -190,7 +191,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                 trailing()
             } else {
                 if (row.value != null) {
-                    T(row.value, 14.sp, color = row.valueColor)
+                    T(row.value, Type.Body, color = row.valueColor)
                     Spacer(Modifier.width(4.dp))
                 }
                 if (row.onClick != null || row.upDown) {
@@ -248,7 +249,8 @@ internal fun StatusCard(
                 Blob(
                     (if (ok) C.Primary else C.Muted).copy(alpha = 0.12f),
                     Modifier.size(200.dp).align(Alignment.TopEnd).padding(start = 0.dp),
-                    seed = index + 5
+                    seed = index + 5,
+                    active = busy,
                 )
             }
         }
@@ -576,7 +578,8 @@ private fun RootGrantDialog(count: Int, busy: Boolean, onCancel: () -> Unit, onC
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                Modifier.width(330.dp).clip(RoundedRectangle(24.dp)).background(C.Card).padding(20.dp),
+                Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
+                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 T("用 Root 授予所需权限？", 18.sp, FontWeight.Bold)
@@ -838,8 +841,9 @@ private fun KeyTimingDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(24.dp))
-                .background(C.Card).padding(16.dp),
+            Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
+                .clip(RoundedRectangle(Corners.Card))
+                .background(C.Card).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             T(title, 17.sp, FontWeight.SemiBold)

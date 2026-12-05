@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal object SystemHook {
     private val enabled = AtomicBoolean(false)
     private val subscribedFamilies = AtomicInteger(SystemHookFamily.defaultMask)
+    private val triggerFamilies = AtomicInteger(0)
     private val watchedKeys = AtomicReference<Set<String>>(emptySet())
     private val subscribedKeys = AtomicReference<Map<Int, Int>>(emptyMap())
     private val keyLock = Any()
@@ -61,6 +63,12 @@ internal object SystemHook {
     @Volatile private var lastResult: String = ""
     @Volatile private var receiverRegistered = false
     private val bootPinged = AtomicBoolean(false)
+    /**
+     * Last time the app talked to the hook (state/config/watch). The liveness heartbeat only runs
+     * while someone is watching or while rules actually consume system events; otherwise it would
+     * wake a frozen background app every 20 seconds for a signal nobody reads.
+     */
+    @Volatile private var lastAppContactAt = 0L
 
     /** android.media.PlaybackState constants, copied to avoid a compile-time system dependency. */
     private const val MEDIA_STATE_STOPPED = 1
@@ -91,7 +99,7 @@ internal object SystemHook {
         sendRuntimeStatus()
         val context = systemContext ?: return
         safe("send result") {
-            context.sendBroadcast(
+            context.sendToAppProcess(
                 Intent(SystemHookProtocol.ACTION_RESULT)
                     .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
                     .putExtra(SystemHookProtocol.EXTRA_RESULT_JSON, SystemRunReportCodec.encode(report)),
@@ -157,6 +165,7 @@ internal object SystemHook {
             addAction(SystemHookProtocol.ACTION_CONFIG)
             addAction(SystemHookProtocol.ACTION_RULES_UPDATED)
             addAction(SystemHookProtocol.ACTION_RETIRE)
+            addAction(SystemHookProtocol.ACTION_WATCH)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             context.registerReceiver(
@@ -718,7 +727,7 @@ internal object SystemHook {
         if (event.pressTimes > 0) {
             intent.putExtra(SystemHookProtocol.EXTRA_KEY_PRESS, event.pressTimes)
         }
-        context.sendBroadcast(intent)
+        context.sendToAppProcess(intent)
     }
 
     /**
@@ -731,7 +740,7 @@ internal object SystemHook {
         val key = "loaded:${installedHooks()}:${availableFamilyMask()}"
         if (!loadedLimiter.allow(key, System.currentTimeMillis())) return
         safe("send loaded") {
-            ctx.sendBroadcast(
+            ctx.sendToAppProcess(
                 Intent(SystemHookProtocol.ACTION_LOADED)
                     .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
                     .putExtra(SystemHookProtocol.EXTRA_HOOKS, installedHooks())
@@ -744,8 +753,36 @@ internal object SystemHook {
         override fun onReceive(context: Context?, intent: Intent?) {
             safe("state receiver") {
                 val action = intent?.action
+                // Any app -> hook message proves the app process is alive right now. The heartbeat
+                // uses this to avoid waking a frozen background app for a signal nobody reads.
+                lastAppContactAt = SystemClock.elapsedRealtime()
+                if (action == SystemHookProtocol.ACTION_WATCH) {
+                    if (enabled.get()) startHeartbeat(systemContext)
+                    return@safe
+                }
                 if (action == SystemHookProtocol.ACTION_RULES_UPDATED) {
-                    refreshRuleSnapshot()
+                    // Prefer the inline snapshot: an API 101 hook may not be able to read the
+                    // module's normal SharedPreferences group. Fall back to the preferences
+                    // channel for old apps and for snapshots above the broadcast cap.
+                    val inline = intent.getStringExtra(SystemHookProtocol.EXTRA_RULES_JSON)
+                    val inlineVersion = intent.getLongExtra(
+                        SystemHookProtocol.EXTRA_RULES_VERSION,
+                        -1L,
+                    )
+                    val appliedInline = inline != null && ruleSnapshots.refresh(
+                        mapOf(
+                            SystemRuleSnapshotCodec.KEY_JSON to inline,
+                            SystemRuleSnapshotCodec.KEY_HASH to
+                                intent.getStringExtra(SystemHookProtocol.EXTRA_RULES_HASH).orEmpty(),
+                            SystemRuleSnapshotCodec.KEY_VERSION to inlineVersion.toString(),
+                        ),
+                        ::log,
+                    )
+                    if (appliedInline || (inline != null && ruleSnapshots.version >= inlineVersion)) {
+                        sendRuntimeStatus()
+                    } else {
+                        refreshRuleSnapshot()
+                    }
                     return@safe
                 }
                 if (action == SystemHookProtocol.ACTION_RETIRE) {
@@ -764,6 +801,12 @@ internal object SystemHook {
                     SystemHookProtocol.EXTRA_FAMILIES,
                     SystemHookFamily.defaultMask,
                 ) and knownFamilyMask()
+                // Older apps do not send the split. Treating their whole mask as trigger-owned is
+                // the safe direction: it keeps the heartbeat running instead of going silent.
+                val ruleFamilies = intent.getIntExtra(
+                    SystemHookProtocol.EXTRA_TRIGGER_FAMILIES,
+                    families,
+                ) and knownFamilyMask()
                 val watched = parseWatched(intent.getStringExtra(SystemHookProtocol.EXTRA_WATCHED))
                 val keys = KeySubscriptionSpec.decode(
                     intent.getStringExtra(SystemHookProtocol.EXTRA_KEYS),
@@ -780,7 +823,7 @@ internal object SystemHook {
                     SystemHookProtocol.EXTRA_APP_KNOWS_LOADED,
                     false,
                 )
-                val stateKey = "$enabledValue|$families|${watched.sorted().joinToString(",")}|" +
+                val stateKey = "$enabledValue|$families|$ruleFamilies|${watched.sorted().joinToString(",")}|" +
                     "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|" +
                     "$longPressMs|$multiPressMs|$appKnowsLoaded"
                 val changed = stateGate.allow(stateKey)
@@ -788,6 +831,7 @@ internal object SystemHook {
                     enabled.set(enabledValue)
                     if (enabledValue) lastKeyguard.set(null)
                     subscribedFamilies.set(families)
+                    triggerFamilies.set(ruleFamilies)
                     watchedKeys.set(watched)
                     subscribedKeys.set(keys)
                     keyLongPressMs.set(longPressMs)
@@ -817,6 +861,12 @@ internal object SystemHook {
     private fun refreshRuleSnapshot() {
         runCatching {
             val prefs = bridge().readPreferences(SystemRuleSnapshotCodec.PREFS_NAME)
+            if (prefs[SystemRuleSnapshotCodec.KEY_JSON] == null) {
+                // A classic hook reads the module's prefs file; a modern one reads the framework
+                // remote group. An empty read means the publisher did not reach this store, not
+                // that the user has no rules.
+                log("system-runtime prefs empty (keys=${prefs.size})")
+            }
             val applied = ruleSnapshots.refresh(prefs, ::log)
             if (!applied) {
                 log(
@@ -832,7 +882,7 @@ internal object SystemHook {
     private fun sendRuntimeStatus() {
         val context = systemContext ?: return
         safe("send runtime status") {
-            context.sendBroadcast(
+            context.sendToAppProcess(
                 Intent(SystemHookProtocol.ACTION_RUNTIME_STATUS)
                     .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
                     .putExtra(SystemHookProtocol.EXTRA_RUNTIME_RULES, ruleSnapshots.currentRules.size)
@@ -880,7 +930,7 @@ internal object SystemHook {
     }
 
     private fun startHeartbeat(context: Context?) {
-        if (context == null || !enabled.get()) {
+        if (context == null || !enabled.get() || !heartbeatNeeded()) {
             stopHeartbeat()
             return
         }
@@ -892,10 +942,15 @@ internal object SystemHook {
             val handler = Handler(Looper.getMainLooper())
             val task = object : Runnable {
                 override fun run() {
-                    safe("heartbeat") {
-                        sendHeartbeat(context)
-                        if (enabled.get()) handler.postDelayed(this, HEARTBEAT_MS)
+                    if (!enabled.get() || !heartbeatNeeded()) {
+                        synchronized(heartbeatLock) {
+                            if (heartbeat === this) heartbeat = null
+                        }
+                        return
                     }
+                    safe("heartbeat") { sendHeartbeat(context) }
+                    if (enabled.get() && heartbeatNeeded()) handler.postDelayed(this, HEARTBEAT_MS)
+                    else synchronized(heartbeatLock) { if (heartbeat === this) heartbeat = null }
                 }
             }
             heartbeat = task
@@ -903,8 +958,20 @@ internal object SystemHook {
         }
     }
 
+    /**
+     * Liveness is only useful to an app that is actually looking at it (settings screen open) or
+     * that runs rules consuming system events. With no rules and no visible screen the heartbeat
+     * used to wake a frozen background app every 20 s for nothing; after this window it stops and
+     * an ACTION_WATCH/STATE/CONFIG from the app starts it again.
+     */
+    private fun heartbeatNeeded(): Boolean =
+        enabled.get() &&
+            (triggerFamilies.get() != 0 ||
+                ruleSnapshots.currentRules.isNotEmpty() ||
+                SystemClock.elapsedRealtime() - lastAppContactAt <= APP_CONTACT_WINDOW_MS)
+
     private fun sendHeartbeat(context: Context) {
-        context.sendBroadcast(
+        context.sendToAppProcess(
             Intent(SystemHookProtocol.ACTION_HEARTBEAT)
                 .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
                 .putExtra(SystemHookProtocol.EXTRA_HOOKS, installedHooks())
@@ -924,6 +991,8 @@ internal object SystemHook {
     }
 
     private const val HEARTBEAT_MS = 20_000L
+    /** How long an app contact keeps the heartbeat alive while nothing else needs it. */
+    private const val APP_CONTACT_WINDOW_MS = 90_000L
     private const val STATE_LOG_MIN_INTERVAL_MS = 2_000L
     private const val LOADED_MIN_INTERVAL_MS = 2_000L
     private const val EVENT_QUEUE_CAPACITY = 32

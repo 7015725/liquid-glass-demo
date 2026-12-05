@@ -10,7 +10,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -252,25 +252,27 @@ fun FlowGlassApp() {
                 },
                 label = "page"
             ) { page ->
-                PageColumn(
-                    scrollOf(page), statusTop, navBottom, titleOf(page),
-                    collapse = { if (page == pageKey) collapse else 0f },
-                    onBack = if (page > 30) ({ state.settingsPage = 0 }) else null
-                ) {
-                    StorageErrorNotice(state.storageError)
-                    when {
-                        page == 0 -> HomeScreen(state) { setTab(it) }
-                        page == 1 -> AutoCommandsScreen(state)
-                        page == 2 -> OneTapCommandsScreen(state)
-                        else -> SettingsHost(
-                            state,
-                            page - 30,
-                            themeMode = themeMode,
-                            onThemeModeChange = { mode ->
-                                themeMode = mode
-                                AppearanceSettings.write(appContext, mode)
-                            },
-                        )
+                androidx.compose.runtime.CompositionLocalProvider(LocalStaggerScope provides page) {
+                    PageColumn(
+                        scrollOf(page), statusTop, navBottom, titleOf(page),
+                        collapse = { if (page == pageKey) collapse else 0f },
+                        onBack = if (page > 30) ({ state.settingsPage = 0 }) else null
+                    ) {
+                        StorageErrorNotice(state.storageError)
+                        when {
+                            page == 0 -> HomeScreen(state) { setTab(it) }
+                            page == 1 -> AutoCommandsScreen(state)
+                            page == 2 -> OneTapCommandsScreen(state)
+                            else -> SettingsHost(
+                                state,
+                                page - 30,
+                                themeMode = themeMode,
+                                onThemeModeChange = { mode ->
+                                    themeMode = mode
+                                    AppearanceSettings.write(appContext, mode)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -321,7 +323,7 @@ fun FlowGlassApp() {
                             role = Role.Button
                             contentDescription = "新建"
                         }
-                        .clickable(onClick = create),
+                        .pressable(0.92f) { create() },
                     contentAlignment = Alignment.Center
                 ) { LineIcon(Ic.Plus, C.OnSurface, 22.dp) }
             }
@@ -361,8 +363,14 @@ fun FlowGlassApp() {
                             i == 3 && state.settingsPage != SettingsPage.Main
                         },
                     ) {
-                        NavIcon(d.ic, selected = tab == i)
-                        T(d.label, 12.sp, FontWeight.Medium, C.OnSurfaceVar)
+                        val active = tab == i
+                        NavIcon(d.ic, selected = active)
+                        T(
+                            d.label,
+                            Type.Caption,
+                            if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            if (active) C.NavAccent else C.OnSurfaceVar,
+                        )
                     }
                 }
             }
@@ -412,7 +420,7 @@ private fun NavIcon(ic: Ic, selected: Boolean) {
         }
     }
     Box(Modifier.graphicsLayer { scaleX = s.value; scaleY = s.value }) {
-        LineIcon(ic, C.OnSurfaceVar, 24.dp, filled = selected)
+        LineIcon(ic, if (selected) C.NavAccent else C.OnSurfaceVar, 24.dp, filled = selected)
     }
 }
 
@@ -426,41 +434,54 @@ private fun PageColumn(
     onBack: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
-    Column(
+    Box(
         Modifier
             .fillMaxSize()
             .imePadding()
-            .verticalScroll(scroll)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .verticalScroll(scroll),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Spacer(Modifier.height(statusTop + 8.dp))
-        if (onBack == null) {
-            LargePageHeader(title = title, collapse = collapse)
-        } else {
-            DetailTopBar(
-                onBack = onBack,
-                title = { T(title, 20.sp, FontWeight.Bold, maxLines = 1) },
-            )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Spacer(Modifier.height(statusTop + 8.dp))
+            if (onBack == null) {
+                LargePageHeader(title = title, collapse = collapse)
+            } else {
+                DetailTopBar(
+                    onBack = onBack,
+                    title = { T(title, Type.Title, FontWeight.Bold, maxLines = 1) },
+                )
+            }
+            content()
+            Spacer(Modifier.height(navBottom + 100.dp))
         }
-        content()
-        Spacer(Modifier.height(navBottom + 100.dp))
     }
 }
 
 @Composable
 private fun ScrollThumb(scroll: ScrollState, statusTop: androidx.compose.ui.unit.Dp, modifier: Modifier) {
-    val visible by animateFloatAsState(if (scroll.isScrollInProgress) 1f else 0.35f, effect(), label = "thumb")
-    val frac = if (scroll.maxValue > 0) scroll.value / scroll.maxValue.toFloat() else 0f
-    val trackTop = statusTop + 80.dp
-    val trackH = 380.dp
-    val thumbH = 44.dp
-    Box(
-        modifier
-            .padding(top = trackTop + (trackH - thumbH) * frac, end = 4.dp)
-            .graphicsLayer { alpha = visible }
-            .size(4.dp, thumbH)
-            .clip(Capsule())
-            .background(C.OnSurface.copy(alpha = 0.35f))
-    )
+    if (scroll.maxValue <= 0) return
+    val visible by animateFloatAsState(if (scroll.isScrollInProgress) 1f else 0.28f, effect(), label = "thumb")
+    val frac = (scroll.value / scroll.maxValue.toFloat()).coerceIn(0f, 1f)
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
+        val trackTop = statusTop + 80.dp
+        val trackBottom = navBottom + 104.dp
+        val thumbH = 44.dp
+        val trackH = (maxHeight - trackTop - trackBottom).coerceAtLeast(thumbH + 24.dp)
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = trackTop + (trackH - thumbH) * frac, end = 4.dp)
+                .graphicsLayer { alpha = visible }
+                .size(4.dp, thumbH)
+                .clip(Capsule())
+                .background(C.OnSurface.copy(alpha = 0.32f))
+        )
+    }
 }

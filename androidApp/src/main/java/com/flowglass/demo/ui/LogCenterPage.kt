@@ -2,7 +2,6 @@ package com.flowglass.demo.ui
 
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -341,9 +340,9 @@ private fun LogSearchField(value: String, onValueChange: (String) -> Unit) {
         if (value.isNotEmpty()) {
             Box(
                 Modifier.width(30.dp).height(30.dp).clip(Capsule()).background(C.Tonal)
-                    .clickable { onValueChange("") },
+                    .pressable(0.92f) { onValueChange("") },
                 contentAlignment = Alignment.Center,
-            ) { T("✕", 12.sp, FontWeight.Bold, C.OnSurfaceVar) }
+            ) { LineIcon(Ic.Close, C.OnSurfaceVar, 15.dp) }
         }
     }
 }
@@ -400,17 +399,17 @@ private fun LogRow(event: TraceEvent, expanded: Boolean, onClick: (() -> Unit)?)
     }
     Column(
         Modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressable(0.985f, onClick) else Modifier)
             .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            T(event.kind.name, 12.sp, FontWeight.Bold, levelColor(event.level))
+            T(event.kind.name, Type.Caption, FontWeight.Bold, levelColor(event.level))
             Spacer(Modifier.width(8.dp))
-            T(time, 12.sp, color = C.Muted)
+            T(time, Type.Caption, color = C.Muted)
             Spacer(Modifier.width(8.dp))
-            T(event.ruleName ?: event.componentTypeId ?: "系统", 13.sp, FontWeight.Medium, maxLines = 1)
+            T(event.ruleName ?: event.componentTypeId ?: "系统", Type.Label, FontWeight.Medium, maxLines = 1)
             Spacer(Modifier.weight(1f))
-            if (onClick != null) T("›", 18.sp, color = C.Muted)
+            if (onClick != null) LineIcon(Ic.ChevronRight, C.Muted, 16.dp)
         }
         Spacer(Modifier.height(3.dp))
         T(

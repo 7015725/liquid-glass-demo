@@ -2,6 +2,8 @@ package com.flowglass.demo.system.clipboard
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import com.flowglass.demo.system.ProcessVisibility
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.xposed.SystemHookFamily
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +26,14 @@ internal object ClipboardArchive {
     private val listener = ClipboardManager.OnPrimaryClipChangedListener {
         val context = appContext.get() ?: return@OnPrimaryClipChangedListener
         if (!ClipboardSettings.isEnabled(context)) return@OnPrimaryClipChangedListener
+        // The system hook archives clipboard changes in system_server, including while this app
+        // is in the background, so there is nothing left to read here.
+        if (SystemHookSettings.isAlive(context)) return@OnPrimaryClipChangedListener
+        // Android 10+ denies clipboard reads to a background app. Trying anyway only produces a
+        // red "E ClipboardService: Denying clipboard access" line for every copy.
+        if (Build.VERSION.SDK_INT >= 29 && !ProcessVisibility.isForeground(context)) {
+            return@OnPrimaryClipChangedListener
+        }
         val manager = context.getSystemService(ClipboardManager::class.java)
             ?: return@OnPrimaryClipChangedListener
         val payload = ClipboardPayloadReader.fromClip(

@@ -23,6 +23,7 @@ import com.flowglass.demo.xposed.HookFailureGuard
 import com.flowglass.demo.xposed.HookSpec
 import com.flowglass.demo.xposed.ObserveCallback
 import com.flowglass.demo.xposed.observeOnlySpec
+import com.flowglass.demo.xposed.sendToAppProcess
 
 /**
  * system_server side of the multi-target keep-alive.
@@ -374,7 +375,7 @@ internal object A11yKeepAliveHook {
     private fun sendLoaded(ctx: Context) {
         if (!loadedLimiter.allow("loaded:$hookCount", System.currentTimeMillis())) return
         runCatching {
-            ctx.sendBroadcast(
+            ctx.sendToAppProcess(
                 Intent(A11yKeepAliveProtocol.ACTION_LOADED)
                     .setClassName(A11yKeepAliveProtocol.APP_PACKAGE, A11yKeepAliveProtocol.RECEIVER)
                     .putExtra(A11yKeepAliveProtocol.EXTRA_HOOKS, hookCount)
@@ -388,7 +389,7 @@ internal object A11yKeepAliveHook {
         val now = System.currentTimeMillis()
         if (!statusLimiter.allow("$component|$state", now)) return
         runCatching {
-            ctx.sendBroadcast(
+            ctx.sendToAppProcess(
                 Intent(A11yKeepAliveProtocol.ACTION_STATUS)
                     .setClassName(A11yKeepAliveProtocol.APP_PACKAGE, A11yKeepAliveProtocol.RECEIVER)
                     .putExtra(A11yKeepAliveProtocol.EXTRA_COMPONENT, component)

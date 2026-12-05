@@ -72,9 +72,32 @@ class AppLogStore(
 
     override fun record(event: TraceEvent) {
         if (!settings.accepts(event.level)) return
+        if (settings.writeLogcat) mirrorToLogcat(event)
         if (!enqueue(event)) {
             Log.w(TAG, "log queue is full; dropping ${event.kind}")
         }
+    }
+
+    /**
+     * The Logs screen is the source of truth, but a developer watching `adb logcat` should see the
+     * same events without pulling the SQLite database. Structured payloads and stacks stay in the
+     * database; only the human-readable summary is mirrored here.
+     */
+    private fun mirrorToLogcat(event: TraceEvent) {
+        val priority = when (event.level) {
+            TraceLevel.ERROR -> Log.ERROR
+            TraceLevel.WARN -> Log.WARN
+            TraceLevel.INFO -> Log.INFO
+            TraceLevel.DEBUG -> Log.DEBUG
+            TraceLevel.TRACE -> Log.VERBOSE
+        }
+        val line = buildString {
+            append('[').append(event.kind).append('/').append(event.status).append("] ")
+            event.source?.takeIf { it.isNotBlank() }?.let { append(it).append(": ") }
+            append(event.message)
+            if (event.detail.isNotBlank()) append(" — ").append(event.detail)
+        }
+        Log.println(priority, LOGCAT_TAG, line.take(LOGCAT_MAX_CHARS))
     }
 
     private fun enqueue(event: TraceEvent): Boolean = synchronized(queueLock) {
@@ -242,6 +265,8 @@ class AppLogStore(
 
     private companion object {
         const val TAG = "FlowGlassLog"
+        const val LOGCAT_TAG = "FlowGlass"
+        const val LOGCAT_MAX_CHARS = 800
         const val TRIM_EVERY = 256
         const val DAY_MS = 24L * 60L * 60L * 1000L
         const val DEFAULT_CLEANUP_MS = 6L * 60L * 60L * 1000L

@@ -68,3 +68,41 @@ LSPosed 层，不提供假的普通回退；没有系统钩子时规则显示「
 - `ActivityManagerService#startProcessLocked`、`#cleanUpApplicationRecordLocked`、
   `#handleApplicationCrashInner` 和 `AnrHelper#appNotResponding` 的实际重载因 ROM 而异，需在
   ColorOS 14 / Android 14 真机确认。
+
+## 空闲心跳与广播用户（alpha171）
+
+- **限定用户**：钩子位于 `system_server`，原来的 `Context.sendBroadcast` 每次都会打印
+  `Calling a method in the system process without a qualified user` 的调用栈。现在统一通过
+  `Context.sendBroadcastAsUser(..., UserHandle.of(ActivityManager.getCurrentUser()))` 发送，
+  保留普通广播作为受限 ROM 的回退。
+- **按需心跳**：`ACTION_STATE` / `ACTION_CONFIG` 新增 `trigger_families`，把「启用规则实际
+  订阅的族」与「剪贴板等辅助族」分开。只有
+  - 存在规则订阅系统事件，或
+  - 钩子持有系统侧规则快照，或
+  - App 在最近 90 秒内联系过钩子（前台界面每 30 秒发一次 `ACTION_WATCH`）
+
+  才继续每 20 秒发心跳；否则自动停发。这样既保留设置页的存活指示，又不会每 20 秒唤醒
+  已被 ROM 冻结的后台进程。
+- **空转事件**：接收器在规则已发布但对应事件族为 0 时，不再为一条无人消费的事件启动前台
+  服务（进程事件仍写入 `SystemEventCache`，保证「正在运行」条件后续可用）。
+- **前台剪贴板**：系统钩子在线时由 system_server 归档；App 侧监听器不再重复读取。Android 10+
+  且 App 不在前台时直接跳过读取，避免系统打印 `ClipboardService: Denying clipboard access`。
+
+## 规则快照投递与所有权（alpha171）
+
+- **双通道投递**：规则快照同时写入 App 普通 `SharedPreferences("system_runtime")` 和 API 101
+  框架的 remote preferences，并在 `ACTION_RULES_UPDATED` 广播中携带同一份 JSON
+  （`rules_json` / `rules_hash` / `rules_version`，上限 96 KB）。钩子优先使用广播内联快照，
+  读不到 remote prefs 或字号超限时回退到 prefs。`ACTION_LOADED` 和 App 进程启动时会用
+  `announce` 重发当前快照，system_server 重启后不必等下一次规则编辑。
+- **所有权以钩子确认为准**：`acceptedSystemIds` 只有同时满足
+  - 钩子回传的 `runtime_version >=` 已写入快照版本，且
+  - `SystemHookSettings.isAlive` 为真
+
+  才把规则视为系统侧持有。否则 App 继续执行，避免「快照写成功但钩子读不到」导致规则静默失效。
+  钩子确认新版本时，接收器会通知活动宿主立即重算 `lastRules`，防止短暂双跑。
+- **拒绝过期回滚**：`RuleSnapshotStore` 拒绝版本更旧且生成时间更早的快照，并记录
+  `system-runtime stale snapshot ignored`；从备份恢复的低版本但新时间戳仍可应用。
+- **Toast 归应用侧**：`action.toast` 从系统动作白名单移除。Toast 依赖应用窗口令牌，且
+  ColorOS 的 system_server 内 `Toast` 初始化会失败（`ExceptionInInitializerError`），
+  含 Toast 的规则整体回退到 App 执行。

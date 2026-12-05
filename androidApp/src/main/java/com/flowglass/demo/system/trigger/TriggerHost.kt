@@ -604,6 +604,19 @@ internal class TriggerHost(
     private fun hookReadyForForeground(): Boolean =
         SystemHookSettings.isAlive(context) && ModuleStatus.isActive()
 
+    /**
+     * Re-evaluates system ownership after the hook reports a new applied snapshot. Without this,
+     * the app would keep executing a rule the system side has just taken over (double run) until
+     * the next rule edit forced a reconcile.
+     */
+    fun refreshSystemRuleOwnership() {
+        val session = generation.get()
+        postControl(session) {
+            if (!started || generation.get() != session) return@postControl
+            reconcile(state.triggerInput())
+        }
+    }
+
     fun refreshAppSource() {
         val session = generation.get()
         synchronized(hookReadinessLock) {

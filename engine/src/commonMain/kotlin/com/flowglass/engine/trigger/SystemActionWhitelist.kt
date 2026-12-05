@@ -16,9 +16,10 @@ object SystemActionWhitelist {
         "action.set_volume",
         "action.vibrate",
         "action.open_url",
-        // Toast is shown by system_server itself; the rule's text is rendered with the trigger
-        // outputs (e.g. 按键名称) so the common "show what happened" rules stay system-side.
-        "action.toast",
+        // Toast intentionally stays on the app side: it is attributed to the app identity (window
+        // token), and some ROMs cannot initialize android.widget.Toast inside system_server at all
+        // (observed as ExceptionInInitializerError on ColorOS). Running it there either fails or
+        // shows the wrong owner, so the whole rule falls back to the app.
     )
 
     private val keyTriggers = setOf(

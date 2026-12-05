@@ -1,6 +1,10 @@
 package com.flowglass.demo
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.RunningNotification
 import com.flowglass.demo.system.SystemHookSettings
@@ -16,8 +20,41 @@ import com.flowglass.demo.xposed.method.MethodHookConfigPublisher
  * service or a boot receiver can execute a rule before any screen exists.
  */
 class FlowApp : Application() {
+    private var resumedActivities = 0
+    private val watchHandler = Handler(Looper.getMainLooper())
+    private val hookWatch = object : Runnable {
+        override fun run() {
+            if (resumedActivities == 0) return
+            SystemHookSettings.watchHook(this@FlowApp)
+            watchHandler.postDelayed(this, HOOK_WATCH_INTERVAL_MS)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        // While any screen is visible the app is not a frozen background process, so it is safe
+        // (and useful) to keep the system hook's liveness heartbeat running. It stops as soon as
+        // the last activity pauses; the hook also stops on its own after a short grace period.
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) {
+                if (resumedActivities++ == 0) {
+                    SystemHookSettings.watchHook(this@FlowApp)
+                    watchHandler.postDelayed(hookWatch, HOOK_WATCH_INTERVAL_MS)
+                }
+            }
+
+            override fun onActivityPaused(activity: Activity) {
+                if (resumedActivities > 0 && --resumedActivities == 0) {
+                    watchHandler.removeCallbacks(hookWatch)
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
         // Object-level Compose state must be initialized on main before any service or
         // broadcast receiver can touch it from a worker thread.
         primeComposeStateOnMainThread()
@@ -26,6 +63,10 @@ class FlowApp : Application() {
         // mark activation from that; the classic entry still marks itself through XposedEntry.
         ModernModuleStatus.install {
             MethodHookConfigPublisher.publish(this)
+            // A rule snapshot published before the framework service was bound only reached the
+            // module's normal SharedPreferences. Re-publish now so an API 101 hook can read the
+            // framework remote group too.
+            Thread { SystemRulePublisher.publish(this) }.start()
         }
         MethodHookConfigPublisher.publish(this)
         // Upgrade path: old builds created keepalive/triggers channels; only "running" remains.
@@ -35,6 +76,8 @@ class FlowApp : Application() {
         SystemHookSettings.broadcastState(this)
         // Seed the system-side rule snapshot; rule edits republish through TriggerHost.
         Thread { SystemRulePublisher.publish(this) }.start()
+        // The hook may have loaded before this process existed and holds no rules yet.
+        SystemRulePublisher.announce(this)
         com.flowglass.demo.system.clipboard.ClipboardArchive.sync(this)
         // A reboot, an alarm or a plain launch all end here; the service itself decides whether
         // the engine switch and the enabled-rule set still justify listening.
@@ -58,3 +101,6 @@ class FlowApp : Application() {
         }
     }
 }
+
+/** How often a visible app screen re-arms the system hook's liveness heartbeat. */
+private const val HOOK_WATCH_INTERVAL_MS = 30_000L

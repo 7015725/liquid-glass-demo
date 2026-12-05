@@ -50,11 +50,11 @@ fun EmptyState(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.size(58.dp).clip(PolygonShape(M3EShapes.Clover4)).background(C.Tonal),
+            Modifier.size(58.dp).clip(Capsule()).background(C.Tonal),
             contentAlignment = Alignment.Center,
         ) { LineIcon(ic, C.OnSurfaceVar, 26.dp) }
-        T(title, 15.sp, FontWeight.SemiBold, C.OnSurface, textAlign = TextAlign.Center)
-        T(hint, 13.sp, color = C.Muted, textAlign = TextAlign.Center, lineHeight = 19.sp)
+        T(title, Type.Body, FontWeight.SemiBold, C.OnSurface, textAlign = TextAlign.Center)
+        T(hint, Type.Label, color = C.Muted, textAlign = TextAlign.Center, lineHeight = 19.sp)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(2.dp))
             Box(
@@ -64,7 +64,7 @@ fun EmptyState(
                     .editorAction(actionLabel) { onAction() }
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center,
-            ) { T(actionLabel, 14.sp, FontWeight.SemiBold, C.Primary) }
+            ) { T(actionLabel, Type.BodySm, FontWeight.SemiBold, C.Primary) }
         }
     }
 }
@@ -73,9 +73,9 @@ fun EmptyState(
 @Composable
 fun BadgePill(text: String, fg: androidx.compose.ui.graphics.Color, bg: androidx.compose.ui.graphics.Color) {
     Box(
-        Modifier.clip(Capsule()).background(bg).padding(horizontal = 9.dp, vertical = 3.dp),
+        Modifier.clip(Capsule()).background(bg).padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
-    ) { T(text, 11.sp, FontWeight.Medium, fg) }
+    ) { T(text, Type.Caption, FontWeight.Medium, fg) }
 }
 
 /**

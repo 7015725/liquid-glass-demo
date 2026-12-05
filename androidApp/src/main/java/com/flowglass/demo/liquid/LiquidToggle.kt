@@ -258,7 +258,7 @@ fun LiquidToggle(
                     val fraction = dampedDragAnimation.value
                     drawRect(lerp(trackColor, accentColor, fraction))
                 }
-                .size(64f.dp, 28f.dp)
+                .size(60f.dp, 30f.dp)
         )
 
         Box(
@@ -266,7 +266,7 @@ fun LiquidToggle(
                 .testTag("liquid-toggle-thumb")
                 .graphicsLayer {
                     val fraction = dampedDragAnimation.value
-                    val padding = 2f.dp.toPx()
+                    val padding = 3f.dp.toPx()
                     translationX =
                         if (isLtr) lerp(padding, padding + dragWidth, fraction)
                         else lerp(-padding, -(padding + dragWidth), fraction)
@@ -327,7 +327,7 @@ fun LiquidToggle(
                         drawRect(C.ToggleThumb.copy(alpha = 1f - progress))
                     }
                 )
-                .size(40f.dp, 24f.dp)
+                .size(34f.dp, 24f.dp)
         )
     }
 }

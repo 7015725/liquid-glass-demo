@@ -9,6 +9,7 @@ internal data class RuleSetSnapshot(
     val version: Long,
     val rules: List<TriggerRule>,
     val entries: Map<String, SystemRuleEntry>,
+    val generatedAtEpochMs: Long = 0L,
 )
 
 /**
@@ -63,9 +64,23 @@ internal class RuleSnapshotStore {
             log("system-runtime snapshot rejected chars=${raw.length}")
             return false
         }
+        // The app can publish through two channels (inline broadcast and preferences) and a
+        // delayed older message must not roll the runtime back. A restore from backup writes a
+        // lower version with a fresh timestamp and is still accepted.
+        if (incomingVersion >= 0 && incomingVersion < snapshot.version &&
+            parsed.generatedAtEpochMs < snapshot.generatedAtEpochMs
+        ) {
+            log("system-runtime stale snapshot ignored: v$incomingVersion < v${snapshot.version}")
+            return false
+        }
         val next = parsed.triggerRules()
         retiredIds = emptySet()
-        snapshot = RuleSetSnapshot(parsed.version, next, parsed.rules.associateBy { it.id })
+        snapshot = RuleSetSnapshot(
+            parsed.version,
+            next,
+            parsed.rules.associateBy { it.id },
+            parsed.generatedAtEpochMs,
+        )
         appliedHash = hash
         log("system-runtime snapshot v=${parsed.version} rules=${next.size}")
         return true

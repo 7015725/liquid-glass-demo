@@ -116,17 +116,17 @@ data class Palette(
 
 val LightPalette = Palette(
     name = "浅色",
-    bg = Color(0xFFEFEEF2),
-    card = Color(0xFFFAF8FA),
-    tonal = Color(0xFFEAE8EE),
-    tonalStrong = Color(0xFFDEDCE3),
+    bg = Color(0xFFE9E8EE),
+    card = Color(0xFFFAF9FC),
+    tonal = Color(0xFFE4E2EA),
+    tonalStrong = Color(0xFFD9D6E0),
     primary = Color(0xFF0965CC),
     // Slightly lighter than the old #D6E7FF so Primary-on-PrimarySoft reaches 4.5:1.
     primarySoft = Color(0xFFD8E9FF),
     onSurface = Color(0xFF1B1B1F),
-    onSurfaceVar = Color(0xFF46464F),
-    muted = Color(0xFF67676F),
-    divider = Color(0x14000000),
+    onSurfaceVar = Color(0xFF45454E),
+    muted = Color(0xFF63636B),
+    divider = Color(0x12000000),
     good = Color(0xFF17A34A),
     goodSoft = Color(0xFFDDF5E4),
     goodText = Color(0xFF0F6B32),
@@ -148,17 +148,17 @@ val LightPalette = Palette(
     field = Color(0xCCFFFFFF),
     scrim = Color(0x4D000000),
     scrimSubtle = Color(0x1A000000),
-    navSurface = Color(0x66FAFAFA),
-    navAccent = Color(0xFF1A84FF),
+    navSurface = Color(0x73FAFAFA),
+    navAccent = Color(0xFF0965CC),
     navSelection = Color(0x1A000000),
     navPress = Color(0x08000000),
     navShadow = Color(0x1A000000),
-    toggleTrack = Color(0x33787878),
+    toggleTrack = Color(0x38787880),
     toggleThumb = Color(0xFFFFFFFF),
     toggleShadow = Color(0x0D000000),
     highlight = Color(0xFFFFFFFF),
     shimmer = Color(0xFFFFFFFF),
-    iconCutout = Color(0xFFFAF8FA),
+    iconCutout = Color(0xFFFAF9FC),
 )
 
 val DarkPalette = Palette(
@@ -172,7 +172,7 @@ val DarkPalette = Palette(
     onSurface = Color(0xFFF2F4F8),
     onSurfaceVar = Color(0xFFC3C8D2),
     muted = Color(0xFFA7AFBD),
-    divider = Color(0x33FFFFFF),
+    divider = Color(0x16FFFFFF),
     good = Color(0xFF4ADE80),
     goodSoft = Color(0xFF14351F),
     goodText = Color(0xFF7EE2A0),
@@ -196,7 +196,7 @@ val DarkPalette = Palette(
     scrimSubtle = Color(0x40000000),
     navSurface = Color(0x8C121820),
     navAccent = Color(0xFF7CB7FF),
-    navSelection = Color(0x1AFFFFFF),
+    navSelection = Color(0x227CB7FF),
     navPress = Color(0x0AFFFFFF),
     navShadow = Color(0x66000000),
     toggleTrack = Color(0x479AA3B2),
@@ -206,6 +206,27 @@ val DarkPalette = Palette(
     shimmer = Color(0xFFFFFFFF),
     iconCutout = Color(0xFF0B0D10),
 )
+
+/** Shared corner radius tokens (small control / medium container / card / sheet). */
+object Corners {
+    val Sm = androidx.compose.ui.unit.Dp(12f)
+    val Md = androidx.compose.ui.unit.Dp(20f)
+    val Card = androidx.compose.ui.unit.Dp(28f)
+    val Sheet = androidx.compose.ui.unit.Dp(32f)
+}
+
+/** Shared typography scale (minimum 12sp for Chinese legibility). */
+object Type {
+    val Hero = 44.sp
+    val PageTitle = 28.sp
+    val Title = 20.sp
+    val Section = 18.sp
+    val CardTitle = 16.sp
+    val Body = 15.sp
+    val BodySm = 14.sp
+    val Label = 13.sp
+    val Caption = 12.sp
+}
 
 /** Spatial springs (position / size / scale). */
 fun <T> spatial(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)

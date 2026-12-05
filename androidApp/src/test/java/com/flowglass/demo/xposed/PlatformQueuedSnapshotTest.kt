@@ -52,13 +52,13 @@ class PlatformQueuedSnapshotTest {
 
         publish(1L, 24, "action.vibrate")
         runtime.onKey(key(24))
-        publish(2L, 25, "action.toast")
+        publish(2L, 25, "action.set_volume")
         runtime.onKey(key(25))
         assertEquals(2, pending.size)
         assertEquals(emptyList<String>(), ran)
         pending.removeFirst().run()
         assertEquals("旧键匹配同一条规则的旧版动作", listOf("action.vibrate"), ran)
         pending.removeFirst().run()
-        assertEquals("新键使用新版动作，不泄漏前一任务的快照", listOf("action.vibrate", "action.toast"), ran)
+        assertEquals("新键使用新版动作，不泄漏前一任务的快照", listOf("action.vibrate", "action.set_volume"), ran)
     }
 }

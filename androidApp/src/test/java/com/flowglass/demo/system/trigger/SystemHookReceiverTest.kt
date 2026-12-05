@@ -2,6 +2,7 @@ package com.flowglass.demo.system.trigger
 
 import android.content.Context
 import android.content.Intent
+import com.flowglass.demo.xposed.SystemHookFamily
 import com.flowglass.demo.xposed.SystemHookProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -168,6 +169,44 @@ class SystemHookReceiverTest {
             .putExtra(SystemHookProtocol.EXTRA_KEY_GESTURE, "swipe"))
 
         assertNull(Shadows.shadowOf(app).nextStartedService)
+    }
+
+    @Test
+    fun eventWithNoSubscribedRuleFamilyDoesNotStartTheService() {
+        val app = app()
+        app.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit()
+            .putInt("subscribed_families", 0).commit()
+
+        SystemHookReceiver().onReceive(
+            app,
+            Intent(SystemHookProtocol.ACTION_EVENT)
+                .putExtra(SystemHookProtocol.EXTRA_EVENT, SystemHookProtocol.EVENT_PROCESS_STARTED)
+                .putExtra(SystemHookProtocol.EXTRA_PACKAGE, "com.example.app")
+                .putExtra(SystemHookProtocol.EXTRA_USER, 10),
+        )
+
+        assertNull("没有启用规则消费的事件不应启动前台服务", Shadows.shadowOf(app).nextStartedService)
+        assertTrue(
+            "事件缓存仍需记录进程状态，供之后的「正在运行」条件使用",
+            SystemEventCache.isProcessRunning("com.example.app", 10) == true,
+        )
+    }
+
+    @Test
+    fun eventForASubscribedFamilyStillStartsTheService() {
+        val app = app()
+        app.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit()
+            .putInt("subscribed_families", SystemHookFamily.PROCESS.mask).commit()
+
+        SystemHookReceiver().onReceive(
+            app,
+            Intent(SystemHookProtocol.ACTION_EVENT)
+                .putExtra(SystemHookProtocol.EXTRA_EVENT, SystemHookProtocol.EVENT_PROCESS_STARTED)
+                .putExtra(SystemHookProtocol.EXTRA_PACKAGE, "com.example.app")
+                .putExtra(SystemHookProtocol.EXTRA_USER, 10),
+        )
+
+        assertNotNull(Shadows.shadowOf(app).nextStartedService)
     }
 
     @Test

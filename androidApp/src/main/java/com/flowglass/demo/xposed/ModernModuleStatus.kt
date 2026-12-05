@@ -29,6 +29,12 @@ internal object ModernModuleStatus {
                 override fun onServiceBind(service: XposedService) {
                     current = service
                     runCatching {
+                        Log.i(
+                            TAG,
+                            "service bound api=${service.apiVersion} ${service.frameworkName} ${service.frameworkVersion}",
+                        )
+                    }
+                    runCatching {
                         ModuleStatus.markModern(
                             apiVersion = service.apiVersion,
                             frameworkName = service.frameworkName,

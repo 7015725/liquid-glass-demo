@@ -86,6 +86,10 @@ internal class LegacyHookBridge : HookBridge {
             val prefs = de.robv.android.xposed.XSharedPreferences(MODULE_PACKAGE, name)
             prefs.reload()
             prefs.all.mapValues { (_, value) -> value?.toString().orEmpty() }
+        }.onSuccess {
+            android.util.Log.i("FlowGlass/SystemHook", "legacy prefs $name keys=${it.size}")
+        }.onFailure {
+            android.util.Log.w("FlowGlass/SystemHook", "legacy prefs $name failed", it)
         }.getOrDefault(emptyMap())
     }
 

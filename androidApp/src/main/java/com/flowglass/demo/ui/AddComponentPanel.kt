@@ -173,7 +173,7 @@ private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
                 Modifier.size(30.dp).clip(Capsule()).background(C.Tonal)
                     .editorAction("清空搜索") { onQuery("") },
                 contentAlignment = Alignment.Center,
-            ) { T("✕", 12.sp, FontWeight.Bold, C.OnSurfaceVar) }
+            ) { LineIcon(Ic.Close, C.OnSurfaceVar, 15.dp) }
         }
     }
 }

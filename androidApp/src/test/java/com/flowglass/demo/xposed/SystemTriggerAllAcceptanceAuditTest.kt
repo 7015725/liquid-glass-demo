@@ -120,7 +120,7 @@ class SystemTriggerAllAcceptanceAuditTest {
     private companion object {
         const val A = 24
         const val B = 25
-        const val FIRST_STEP = "action.toast"
+        const val FIRST_STEP = "action.set_volume"
         const val SECOND_STEP = "action.vibrate"
     }
 }

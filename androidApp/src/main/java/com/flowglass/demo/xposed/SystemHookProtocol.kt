@@ -13,6 +13,11 @@ object SystemHookProtocol {
     const val ACTION_FOREGROUND = "com.flowglass.demo.SYSTEM_FOREGROUND"
     const val ACTION_EVENT = "com.flowglass.demo.SYSTEM_EVENT"
     const val ACTION_HEARTBEAT = "com.flowglass.demo.SYSTEM_HOOK_HEARTBEAT"
+    /**
+     * Lightweight "the settings screen is visible" ping. It carries no state; the hook only uses
+     * it to keep its liveness heartbeat running while someone is actually looking at it.
+     */
+    const val ACTION_WATCH = "com.flowglass.demo.SYSTEM_HOOK_WATCH"
     /** Runtime health from the hook: how many rules it holds and what it did with the last key. */
     const val ACTION_RUNTIME_STATUS = "com.flowglass.demo.SYSTEM_RUNTIME_STATUS"
     const val EXTRA_RUNTIME_RULES = "runtime_rules"
@@ -23,6 +28,14 @@ object SystemHookProtocol {
     const val EXTRA_RUNTIME_RESULT = "runtime_result"
     /** Tells the hook that the rule snapshot changed and must be re-read. */
     const val ACTION_RULES_UPDATED = "com.flowglass.demo.SYSTEM_RULES_UPDATED"
+    /**
+     * Inline snapshot carried by [ACTION_RULES_UPDATED]. A modern (API 101+) hook cannot always
+     * read the module's normal SharedPreferences, so the payload is delivered directly as well.
+     * The extras use the same names as the preference keys.
+     */
+    const val EXTRA_RULES_JSON = "rules_json"
+    const val EXTRA_RULES_HASH = "rules_hash"
+    const val EXTRA_RULES_VERSION = "rules_version"
     /**
      * Fail-closed retirement channel. If the app cannot commit a new snapshot, it names the
      * system rules that must stop executing until a later publish succeeds. This is a separate
@@ -40,6 +53,12 @@ object SystemHookProtocol {
     const val EXTRA_TIME = "time"
     const val EXTRA_HOOKS = "hooks"
     const val EXTRA_FAMILIES = "families"
+    /**
+     * Subset of [EXTRA_FAMILIES] that comes from enabled trigger rules, without feature-owned
+     * auxiliary families. The hook uses it to tell "the app is actually using system events"
+     * apart from "clipboard archiving is on", so it can stop its heartbeat when nothing needs it.
+     */
+    const val EXTRA_TRIGGER_FAMILIES = "trigger_families"
     const val EXTRA_AVAILABLE_FAMILIES = "available_families"
     const val EXTRA_WATCHED = "watched"
     const val EXTRA_EVENT = "event"

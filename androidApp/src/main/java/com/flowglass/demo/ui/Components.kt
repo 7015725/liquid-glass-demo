@@ -114,7 +114,7 @@ import kotlin.random.Random
 @Composable
 fun PressCard(
     modifier: Modifier = Modifier,
-    radius: Dp = 30.dp,
+    radius: Dp = Corners.Card,
     color: Color = C.Card,
     onClick: (() -> Unit)? = null,
     onLongPress: ((rootPosition: Offset) -> Unit)? = null,
@@ -232,11 +232,16 @@ fun Modifier.pressable(scaleTo: Float = 0.92f, onClick: () -> Unit): Modifier = 
 fun StatusPill(text: String, active: Boolean) {
     val bg by animateColorAsState(if (active) C.GoodSoft else C.Tonal, effect(), label = "pillBg")
     val fg by animateColorAsState(if (active) C.GoodText else C.OnSurfaceVar, effect(), label = "pillFg")
+    val motionOk = rememberMotionEnabled()
     val breath = rememberInfiniteTransition(label = "breath")
-    val a by breath.animateFloat(
-        0.25f, 1f,
-        infiniteRepeatable(tween(750), RepeatMode.Reverse), label = "dot"
-    )
+    val a by if (active && motionOk) {
+        breath.animateFloat(
+            0.35f, 1f,
+            infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "dot"
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
     Row(
         Modifier.clip(Capsule()).background(bg).padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -248,7 +253,7 @@ fun StatusPill(text: String, active: Boolean) {
         )
         Gap(Modifier.width(6.dp))
         AnimatedContent(text, transitionSpec = { fadeIn(effect()) togetherWith fadeOut(effect()) }, label = "pillText") {
-            T(it, 12.sp, FontWeight.Medium, fg)
+            T(it, Type.Caption, FontWeight.Medium, fg)
         }
     }
 }
@@ -347,10 +352,30 @@ fun rememberTime(): Float {
     return t
 }
 
-/** A slowly drifting, softly deforming fluid blob. */
+/** Whether system animator duration scale allows ambient decorative motion. */
 @Composable
-fun Blob(color: Color, modifier: Modifier = Modifier, seed: Int = 1) {
-    val time = produceState(0f) {
+fun rememberMotionEnabled(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(context) {
+        runCatching {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
+        }.getOrDefault(true)
+    }
+}
+
+/** A slowly drifting, softly deforming fluid blob. Pauses when [active] is false or reduced-motion is set. */
+@Composable
+fun Blob(color: Color, modifier: Modifier = Modifier, seed: Int = 1, active: Boolean = false) {
+    val motionOk = rememberMotionEnabled()
+    val time = produceState(0f, active, motionOk) {
+        if (!active || !motionOk) {
+            value = 0f
+            return@produceState
+        }
         val start = withFrameNanos { it }
         while (isActive) withFrameNanos { value = (it - start) / 1_000_000_000f }
     }
@@ -458,7 +483,7 @@ fun SegmentedSelector(options: List<Pair<Ic, String>>, selected: Int, onSelect: 
             val on = i == selected
             val fg by animateColorAsState(if (on) C.OnPrimary else C.OnSurfaceVar, effect(), label = "segFg")
             Box(
-                Modifier.heightIn(min = 80.dp).clip(RoundedRectangle(22.dp))
+                Modifier.heightIn(min = 80.dp).clip(RoundedRectangle(Corners.Md))
                     .background(if (on) C.Primary else C.Tonal)
                     .pressable(0.95f) { onSelect(i) }
                     .semantics { contentDescription = label }
@@ -471,7 +496,7 @@ fun SegmentedSelector(options: List<Pair<Ic, String>>, selected: Int, onSelect: 
                 ) {
                     LineIcon(ic, fg, 24.dp, filled = on)
                     Gap(Modifier.height(6.dp))
-                    T(label, 13.sp, FontWeight.SemiBold, fg, maxLines = 1)
+                    T(label, Type.Label, FontWeight.SemiBold, fg, maxLines = 1)
                 }
             }
         }
@@ -539,12 +564,22 @@ fun CheckBadge(visible: Boolean, size: Dp = 24.dp, modifier: Modifier = Modifier
 
 // ---------------------------------------------------------------- motion helpers
 
-/** Staggered entrance: fade in + rise 16dp, 30ms apart. */
+/** Track already-entered screens so staggered card rises play on first visit rather than every tab switch. */
+internal val SeenStaggerScopes = mutableSetOf<Int>()
+internal val LocalStaggerScope = androidx.compose.runtime.compositionLocalOf { -1 }
+
+/** Staggered entrance: fade in + rise 16dp, 30ms apart on initial visit. */
 fun Modifier.staggerIn(index: Int): Modifier = composed {
-    val p = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(index * 30L)
-        p.animateTo(1f, spatial())
+    val scopeKey = LocalStaggerScope.current
+    val motionOk = rememberMotionEnabled()
+    val shouldAnimate = remember(scopeKey) { motionOk && (scopeKey < 0 || scopeKey !in SeenStaggerScopes) }
+    val p = remember { Animatable(if (shouldAnimate) 0f else 1f) }
+    LaunchedEffect(shouldAnimate) {
+        if (shouldAnimate) {
+            delay(index * 30L)
+            p.animateTo(1f, spatial())
+            if (scopeKey >= 0) SeenStaggerScopes.add(scopeKey)
+        }
     }
     val d = LocalDensity.current
     graphicsLayer {

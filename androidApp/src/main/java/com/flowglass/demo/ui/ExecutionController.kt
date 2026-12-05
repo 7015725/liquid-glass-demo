@@ -1,0 +1,288 @@
+package com.flowglass.demo.ui
+
+import android.content.Context
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import com.flowglass.demo.system.exec.ExecutionEngine
+import com.flowglass.demo.system.exec.ExecutionRuntime
+import com.flowglass.demo.system.exec.RunResult
+import com.flowglass.demo.system.exec.StepResult
+import com.flowglass.demo.system.exec.StepStatus
+import com.flowglass.engine.ActionOutcome
+import com.flowglass.engine.RunMode
+import com.flowglass.engine.log.TraceSink
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Owns execution engine binding, concurrency/run-mode policy, cancellation barriers,
+ * and execution history log recording.
+ * Must be instantiated synchronously during [AppState] construction on the main thread.
+ */
+internal class ExecutionController(
+    private val doc: AppDocumentState,
+    private val variables: VariableStoreController,
+) {
+    private var executionEngine: ExecutionEngine? = null
+    private val executionTokens = mutableMapOf<Long, MutableSet<Any>>()
+    private val executionJobs = mutableMapOf<Long, MutableList<Job>>()
+
+    val executing: SnapshotStateMap<Long, Int> = mutableStateMapOf() // id -> 1 running, 2 done, 3 failed
+    val executionMessages: SnapshotStateMap<Long, String> = mutableStateMapOf()
+
+    fun bindExecutionContext(context: Context, traceSink: TraceSink? = null) {
+        variables.bindContext(context)
+        val engine = ExecutionRuntime.engine(context)
+        if (traceSink != null) engine.traceSink = traceSink
+        bindExecutionEngine(engine)
+    }
+
+    fun bindExecutionEngine(engine: ExecutionEngine) {
+        executionEngine = engine
+        // Async run_rule starts a normal AppState run: its own log row, job, stop button and budget.
+        engine.ruleLookup = { target ->
+            doc.allCommands().firstOrNull { it.title.trim() == target.trim() }
+        }
+        engine.globalsProvider = { doc.engineGlobals to doc.engineGlobalMeta }
+        engine.ruleResolver = { cmdId ->
+            val ruleId = doc.engineUi.presentation.entries.firstOrNull { it.value.legacyId == cmdId }?.key
+            doc.engineRules.firstOrNull { it.id == ruleId }
+        }
+        engine.ruleLauncher = { target, reason, vars ->
+            val cmd = doc.allCommands().firstOrNull { it.title.trim() == target.trim() }
+            if (cmd == null) ActionOutcome(
+                com.flowglass.engine.StepStatus.FAILURE, "找不到指令：$target",
+            ) else if (executing.containsKey(cmd.id)) ActionOutcome(
+                com.flowglass.engine.StepStatus.FAILURE, "「$target」正在运行，已跳过本次调用",
+            ) else {
+                ExecutionRuntime.scope.launch {
+                    execute(cmd, ExecutionRuntime.scope, reason, vars)
+                }
+                ActionOutcome(com.flowglass.engine.StepStatus.SUCCESS, "已发起「$target」")
+            }
+        }
+        engine.documentEpoch = { doc.documentEpoch }
+        engine.variableWriter = { ruleId, ruleWrites, globalWrites, epoch ->
+            ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
+                if (epoch == doc.documentEpoch) variables.applyVariableWrites(ruleId, ruleWrites, globalWrites)
+            }
+        }
+        engine.variableDefinitionWriter = { ruleId, locals, globals, epoch ->
+            ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
+                if (epoch == doc.documentEpoch) variables.applyVariableDefinitions(ruleId, locals, globals)
+            }
+        }
+    }
+
+    /** Cancels a running execution; the job records no result, matching a manual stop. */
+    fun stopExecution(cmdId: Long) {
+        val cmd = doc.find(cmdId) ?: return
+        cancelExecution(cmdId)
+        executing[cmdId] = 0
+        executionMessages[cmdId] = "已手动停止"
+        doc.logs.add(
+            0,
+            RunLog(newId(), cmd.title, "手动停止", now(), false, cmd.ic, "已手动停止", emptyList(), skipped = true, at = nowEpochMs()),
+        )
+        if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
+    }
+
+    /** Cancels every active run without adding a manual-stop log row (used by RESTART). */
+    fun cancelExecution(cmdId: Long) {
+        executionJobs.remove(cmdId)?.forEach { it.cancel() }
+        executionTokens.remove(cmdId)
+        executing.remove(cmdId)
+        executionMessages.remove(cmdId)
+    }
+
+    /** Restore barrier: invalidates the previous document epoch and cancels all in-flight runs. */
+    fun cancelAllForRestore() {
+        doc.documentEpoch++
+        executionJobs.values.flatten().forEach { it.cancel() }
+        executionJobs.clear()
+        executionTokens.clear()
+        executing.clear()
+        executionMessages.clear()
+    }
+
+    fun activeExecutionCount(cmdId: Long): Int = executionJobs[cmdId]?.size ?: 0
+
+    fun execute(
+        cmd: Cmd,
+        scope: CoroutineScope,
+        reason: String = "手动执行",
+        variables: Map<String, Any?> = emptyMap(),
+        readOnlyNames: Set<String> = emptySet(),
+    ): Job? {
+        if (activeExecutionCount(cmd.id) > 0) return null
+        return launchExecution(cmd, scope, reason, variables, allowParallel = false, readOnlyNames = readOnlyNames)
+    }
+
+    /** Trigger-host entry point; queue policy is owned by TriggerDispatcher. */
+    fun executeWithPolicy(
+        cmd: Cmd,
+        scope: CoroutineScope,
+        reason: String,
+        variables: Map<String, Any?>,
+        mode: RunMode,
+        readOnlyNames: Set<String> = emptySet(),
+        traceId: String? = null,
+    ): Job? {
+        val active = activeExecutionCount(cmd.id)
+        return when (mode) {
+            RunMode.DROP -> if (active > 0) null
+            else launchExecution(cmd, scope, reason, variables, allowParallel = false, readOnlyNames = readOnlyNames, traceId = traceId)
+            RunMode.QUEUE -> if (active > 0) null
+            else launchExecution(cmd, scope, reason, variables, allowParallel = false, readOnlyNames = readOnlyNames, traceId = traceId)
+            RunMode.RESTART -> {
+                if (active > 0) cancelExecution(cmd.id)
+                launchExecution(cmd, scope, reason, variables, allowParallel = false, readOnlyNames = readOnlyNames, traceId = traceId)
+            }
+            RunMode.PARALLEL -> if (active >= 3) null
+            else launchExecution(cmd, scope, reason, variables, allowParallel = true, readOnlyNames = readOnlyNames, traceId = traceId)
+        }
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    private fun launchExecution(
+        cmd: Cmd,
+        scope: CoroutineScope,
+        reason: String,
+        variables: Map<String, Any?>,
+        allowParallel: Boolean = false,
+        readOnlyNames: Set<String> = emptySet(),
+        traceId: String? = null,
+    ): Job {
+        val engine = executionEngine
+        val token = Any()
+        val epoch = doc.documentEpoch
+        executionTokens.getOrPut(cmd.id) { mutableSetOf() }.add(token)
+        executionMessages.remove(cmd.id)
+        executing[cmd.id] = 1
+        val job = ExecutionRuntime.scope.launch {
+            try {
+                val result = try {
+                    engine?.run(cmd, reason, variables, allowParallel, readOnlyNames, traceId) ?: RunResult(
+                        cmd.id,
+                        reason,
+                        listOf(
+                            StepResult(
+                                cmd.id, "执行环境检查", StepStatus.FAILURE,
+                                "执行环境未就绪", 0,
+                            ),
+                        ),
+                        0,
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    internalFailure(cmd.id, reason, failure)
+                }
+                if (result.ignored) return@launch
+                if (epoch != doc.documentEpoch) return@launch
+                withContext(Dispatchers.Main.immediate) {
+                    if (epoch != doc.documentEpoch) return@withContext
+                    executionMessages[cmd.id] = result.detail
+                    executing[cmd.id] = if (result.ok) 2 else 3
+                    val t = now()
+                    doc.update(cmd.id) { it.copy(lastRun = t) }
+                    doc.logs.add(
+                        0,
+                        RunLog(
+                            newId(), cmd.title, reason, t, result.ok, cmd.ic, result.detail, result.steps.toList(),
+                            at = nowEpochMs(), durationMs = result.durationMs,
+                        ),
+                    )
+                    if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
+                }
+                delay(if (result.ok) 1600 else 2000)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                if (epoch != doc.documentEpoch) return@launch
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    if (epoch == doc.documentEpoch) recordInternalFailure(cmd, reason, failure)
+                }
+                delay(2000)
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    val tokens = executionTokens[cmd.id]
+                    tokens?.remove(token)
+                    if (tokens?.isEmpty() != false) {
+                        executionTokens.remove(cmd.id)
+                        executing.remove(cmd.id)
+                        executionMessages.remove(cmd.id)
+                    }
+                }
+            }
+        }
+        executionJobs.getOrPut(cmd.id) { mutableListOf() }.add(job)
+        job.invokeOnCompletion {
+            executionJobs[cmd.id]?.remove(job)
+            if (executionJobs[cmd.id]?.isEmpty() == true) executionJobs.remove(cmd.id)
+        }
+        return job
+    }
+
+    /** A condition/support failure is visible in the same list but never counts as an execution. */
+    fun recordSkippedRun(cmdId: Long, reason: String, detail: String) {
+        val cmd = doc.find(cmdId) ?: return
+        val time = now()
+        doc.logs.add(
+            0,
+            RunLog(
+                newId(), cmd.title, reason, time, false, cmd.ic, detail,
+                emptyList(), skipped = true, at = nowEpochMs(),
+            ),
+        )
+        if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
+    }
+
+    /** A trigger that could not start its background host; a real failure, not a condition skip. */
+    fun recordTriggerFailure(cmdId: Long, reason: String, detail: String) {
+        val cmd = doc.find(cmdId) ?: return
+        val time = now()
+        doc.update(cmdId) { it.copy(lastRun = time) }
+        doc.logs.add(0, RunLog(newId(), cmd.title, reason, time, false, cmd.ic, detail, at = nowEpochMs()))
+        if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
+    }
+
+    private fun internalFailure(cmdId: Long, reason: String, failure: Throwable): RunResult {
+        val detail = internalErrorDetail(failure)
+        return RunResult(
+            cmdId,
+            reason,
+            listOf(StepResult(cmdId, "执行", StepStatus.FAILURE, detail, 0)),
+            0,
+        )
+    }
+
+    private fun recordInternalFailure(cmd: Cmd, reason: String, failure: Throwable) {
+        val detail = internalErrorDetail(failure)
+        executionMessages[cmd.id] = detail
+        executing[cmd.id] = 3
+        val time = now()
+        doc.update(cmd.id) { it.copy(lastRun = time) }
+        doc.logs.add(
+            0,
+            RunLog(
+                newId(), cmd.title, reason, time, false, cmd.ic, detail,
+                listOf(StepResult(cmd.id, "执行", StepStatus.FAILURE, detail, 0)),
+                at = nowEpochMs(),
+            ),
+        )
+        if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
+    }
+}
+
+private fun internalErrorDetail(failure: Throwable): String {
+    val name = failure.javaClass.simpleName.ifBlank { failure.javaClass.name }
+    val message = failure.message?.takeIf { it.isNotBlank() } ?: "无消息"
+    return "内部错误：$name: $message"
+}
