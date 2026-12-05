@@ -280,22 +280,13 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
             Box(
                 Modifier.size(46.dp)
                     .clip(iconShape)
-                    .background(
-                        when {
-                            cmd.auto && cmd.enabled -> C.PrimarySoft
-                            !cmd.auto -> C.Tonal
-                            else -> C.Tonal
-                        }
-                    ),
+                    // Neutral chip: the toggle and status pill carry the accent in this row.
+                    .background(C.Tonal),
                 contentAlignment = Alignment.Center
             ) {
                 LineIcon(
                     cmd.ic,
-                    when {
-                        cmd.auto && cmd.enabled -> C.Primary
-                        !cmd.auto -> C.OnSurface
-                        else -> C.Muted
-                    },
+                    if (activeAppearance) C.OnSurfaceVar else C.Muted,
                     22.dp,
                 )
             }

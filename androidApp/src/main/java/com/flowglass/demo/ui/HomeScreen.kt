@@ -122,7 +122,7 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
             if (warningText != null) {
                 Spacer(Modifier.height(12.dp))
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Sm)).background(C.WarnSoft)
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.WarnSoft)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

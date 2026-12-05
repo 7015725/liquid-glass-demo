@@ -1157,7 +1157,7 @@ private fun BackupRestorePage(
                     if (files.isEmpty()) T("暂无可恢复的安全副本", Type.Label, color = C.Muted)
                     files.forEach { file ->
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
+                            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
                                 .pressable {
                                     safetyFiles = null
                                     val previewState = AppState(state.snapshot())

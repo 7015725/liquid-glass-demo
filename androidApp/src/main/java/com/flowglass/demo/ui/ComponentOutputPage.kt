@@ -183,7 +183,7 @@ private fun OutputRow(
             binding.name,
             { onChange(binding.copy(name = it)) },
             Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
+                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
                 .padding(horizontal = 12.dp, vertical = 11.dp)
                 .testTag("output-name-${spec.key}-$index"),
             textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),

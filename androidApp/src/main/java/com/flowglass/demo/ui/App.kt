@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -277,6 +278,20 @@ fun FlowGlassApp() {
                     }
                 }
             }
+            // Painted inside the backdrop layer so the nav glass samples faded content, not text.
+            if (state.editing == null) Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(navBottom + 150.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.72f to C.Bg,
+                            1f to C.Bg,
+                        )
+                    )
+            )
         }
 
         // ---------------- glass top bar that fades in once the title collapses

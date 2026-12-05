@@ -355,7 +355,7 @@ private fun RuleField(targets: List<String>, current: String, tag: String, onVal
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         filtered.take(12).forEach { name ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input))
+                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md))
                     .background(if (name == current) C.PrimarySoft else C.Card)
                     .editorAction("选择目标：$name") { onValue(name) }
                     .padding(horizontal = 12.dp, vertical = 10.dp),

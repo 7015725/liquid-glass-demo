@@ -1,0 +1,104 @@
+# 视觉规范（强制）
+
+这份规范不是建议。`UiDesignSpecTest` 会在每次 `:androidApp:testDebugUnitTest`（CI 同款）里执行，
+违反即构建失败。目的是防止「每块单看还行、合起来不协调」再次出现。
+
+## 1. 明度阶梯（最优先）
+
+界面层级靠**明度差**建立，不靠阴影。
+
+| 层级 | Token | 浅色 | 深色 |
+| --- | --- | --- | --- |
+| 页面 | `C.Bg` | `#DFDDE6` | `#090B0E` |
+| 卡片 | `C.Card` | `#FBFAFD` | `#1E232B` |
+| 内嵌块 | `C.Tonal` | `#ECE9F2` | `#2B313B` |
+| 更深内嵌 | `C.TonalStrong` | `#E2DFE9` | `#353C47` |
+| 输入 | `C.Field` | `#FFFFFF` | `#14181F` |
+
+硬性阈值（测试会算 WCAG 对比度）：
+
+- 浅色：卡片/页面 ≥ **1.25:1**；内嵌/卡片 ≥ **1.12:1**
+- 深色：卡片/页面 ≥ **1.20:1**；内嵌/卡片 ≥ **1.12:1**
+- 正文/卡片 ≥ 7:1，次要文字 ≥ 4.5:1，弱化文字/卡片和内嵌 ≥ 4.5:1
+- 主色/主色浅底、成功/成功浅底、危险/危险浅底、提示/提示浅底、警告/警告浅底 ≥ 4.5:1
+
+新增或修改颜色必须同时满足以上阈值。不要用阴影去「补」层级。
+
+## 2. 圆角
+
+只有三种容器圆角，其余一律胶囊：
+
+- `Corners.Md`（20dp）：行、内嵌块、输入框、小卡片
+- `Corners.Card`（28dp）：页面级卡片
+- `Corners.Sheet`（32dp）：仅模态面板
+- 控件（按钮、chip、开关、图标按钮）用 `Capsule()`
+
+**禁止**：在 `RoundedRectangle(...)` / `RoundedCornerShape(...)` 里写死 `xx.dp`；
+禁止新增第四种容器圆角。`Corners.Sm`、`Corners.Input` 已删除。
+
+有机形状（`PolygonShape(Clover4/Cookie9)`）只用于指令图标底，不得用于容器或装饰。
+
+## 3. 强调色
+
+蓝色（`C.Primary`）只表达三件事：
+
+1. 主操作（运行、创建、确认）
+2. 选中态（当前分类、当前导航、开关）
+3. 链接
+
+其余一律中性：
+
+- 行内图标：`C.OnSurfaceVar`（禁用态 `C.Muted`）
+- 普通按钮/胶囊：`C.Tonal` 底 + `C.OnSurface` 字（`EditorPill` 已按此实现）
+- 行内删除：`C.Tonal` 底 + `C.Muted` 图标；危险红只出现在菜单项和确认对话框
+- 状态色（成功/危险/警告）只用于真实状态，不用于装饰
+
+基线禁止增加 `LineIcon(..., C.Primary` 的数量。
+
+## 4. 玻璃
+
+`drawBackdrop(...)` 只允许出现在浮动层：导航、顶栏、面板、菜单、浮动按钮。
+内容卡片必须不透明。允许的文件白名单在 `UiDesignSpecTest.GLASS_FILES`，新增需评审。
+
+## 5. 字号与间距
+
+- 字号只能用 `Type.*`；禁止新增 `xx.sp`（`lineHeight` 同理）。**自动强制**。
+- 间距走 8dp 网格：4/8/16/24；历史遗留的 6/10/14/18 只允许减少。**靠评审**（未纳入自动检查）。
+- 字重只用 `Normal` 与 `SemiBold`；标题可用 `Bold`，正文不要 Bold。**靠评审**。
+
+## 6. 图标
+
+- 尺寸只允许 16、20、24dp。
+- 图标颜色遵循第 3 节。
+- 新增图标必须补 `editorLabel`（穷举 `when` 会强制你补）。
+
+## 7. 强制执行与基线
+
+`UiDesignSpecTest` 扫描 `androidApp/src/main/java/com/flowglass/demo/ui/*.kt`（`Tokens.kt` 除外）：
+
+| 规则 | 含义 | 状态 |
+| --- | --- | --- |
+| `rawColor` | `Color(0x...)` 只能出现在 `Tokens.kt` | 强制 |
+| `rawRadius` | 圆角不得写死 dp | 强制 |
+| `hardcodedSp` | 字号不得写死 sp | 强制（基线冻结） |
+| `iconSize` | `LineIcon` 尺寸必须在 16/20/24 | 强制（基线冻结） |
+| `primaryIcon` | 行内图标不得新增主色用法 | 强制（基线冻结） |
+| 明度阶梯 / 文本对比 | 第 1 节的所有比值 | 强制（数值断言） |
+| 玻璃白名单 | 只有浮动层可以 `drawBackdrop` | 强制 |
+
+历史债冻结在 `.github/ui-design-baseline.json`：只允许持平或减少。
+确实要调整时：
+
+```bash
+# 先改代码，再重算基线，然后人工检查 diff
+FLOWGLASS_UI_BASELINE_UPDATE=1 ./gradlew :androidApp:testDebugUnitTest --tests "com.flowglass.demo.design.UiDesignSpecTest"
+```
+
+Windows PowerShell:
+
+```powershell
+$env:FLOWGLASS_UI_BASELINE_UPDATE="1"; ./gradlew :androidApp:testDebugUnitTest --tests "com.flowglass.demo.design.UiDesignSpecTest"
+Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
+```
+
+基线数字变大必须在 PR 里说明理由；`rawColor`、`rawRadius` 和玻璃白名单应当保持为零/不扩张。

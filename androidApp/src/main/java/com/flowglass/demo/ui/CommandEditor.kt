@@ -640,7 +640,7 @@ private fun LoopBlockSections(
                         }
                     },
                     Modifier.width(84.dp).testTag("loop-times-field").imeAutoScroll()
-                        .clip(RoundedRectangle(Corners.Sm)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
+                        .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
                     textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
                     singleLine = true,
                     cursorBrush = SolidColor(C.Primary),
@@ -697,7 +697,7 @@ private fun WaitBlockSections(
                     }
                 },
                 Modifier.width(84.dp).testTag("wait-timeout-field").imeAutoScroll()
-                    .clip(RoundedRectangle(Corners.Sm)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
+                    .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
                 textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
                 singleLine = true,
                 cursorBrush = SolidColor(C.Primary),
@@ -746,7 +746,7 @@ private fun ConditionLine(
     compact: Boolean = false,
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
             .editorAction("编辑条件${condition.name}") {
                 state.openComponentEditor(cmd.id, CommandSection.CONDITIONS, condition, item.id, branch)
             }
@@ -869,7 +869,7 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
     BasicTextField(
         text, { text = it.take(500) },
         Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll()
-            .clip(RoundedRectangle(Corners.Sm)).background(C.Tonal).padding(12.dp),
+            .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
         textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
         maxLines = 2,
         cursorBrush = SolidColor(C.Primary),
@@ -895,11 +895,12 @@ private fun DeleteItemButton(
 ) {
     Box(
         Modifier.size(size).testTag(testTag)
-            .clip(Capsule()).background(C.BadSoft)
+            // Neutral until the user actually commits a removal; danger colour lives in menus and dialogs.
+            .clip(Capsule()).background(C.Tonal)
             .editorAction(label, onClick),
         contentAlignment = Alignment.Center,
     ) {
-        LineIcon(Ic.Close, C.Bad, if (size < 48.dp) 20.dp else 22.dp)
+        LineIcon(Ic.Close, C.Muted, if (size < 48.dp) 20.dp else 22.dp)
     }
 }
 
@@ -952,7 +953,7 @@ private fun ConfigItemRow(
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LineIcon(item.ic, C.Primary, 22.dp)
+            LineIcon(item.ic, C.OnSurfaceVar, 22.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).testTag("item-text-${item.id}")) {
                 T(item.name, Type.Body, FontWeight.SemiBold, maxLines = 1)
@@ -1086,7 +1087,7 @@ private fun ConfigItemList(
 
 @Composable
 private fun NoticeCard(text: String, color: androidx.compose.ui.graphics.Color, background: androidx.compose.ui.graphics.Color, onDismiss: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(background).padding(12.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(background).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         T(text, Type.Caption, color = color, lineHeight = 17.sp, modifier = Modifier.weight(1f))
         if (onDismiss != null) EditorIconButton(Ic.Close, "关闭提示") { onDismiss() }
@@ -1134,7 +1135,7 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
 private fun VariableRow(name: String, value: String, onName: (String) -> Unit, onValue: (String) -> Unit, onDelete: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         T(name, Type.Label, color = C.OnSurfaceVar, modifier = Modifier.weight(0.4f))
-        BasicTextField(value, onValue, Modifier.weight(0.6f).imeAutoScroll().clip(RoundedRectangle(Corners.Sm)).background(C.Card).padding(8.dp),
+        BasicTextField(value, onValue, Modifier.weight(0.6f).imeAutoScroll().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(8.dp),
             textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label), singleLine = true,
             cursorBrush = SolidColor(C.Primary),
             decorationBox = { inner -> Box { if (value.isEmpty()) T("值", Type.Label, color = C.Muted); inner() } })
@@ -1269,11 +1270,12 @@ private fun ActionOutputButton(
     val size = if (compact) 40.dp else 48.dp
     Box(
         Modifier.size(size).testTag("output-item-${item.id}")
-            .clip(Capsule()).background(C.PrimarySoft)
+            // Secondary affordance: same neutral treatment as the delete button next to it.
+            .clip(Capsule()).background(C.TonalStrong)
             .editorAction("配置输出变量${item.name}") { state.outputItemId = item.id },
         contentAlignment = Alignment.Center,
     ) {
-        LineIcon(Ic.Output, C.Primary, if (size < 48.dp) 20.dp else 22.dp)
+        LineIcon(Ic.Output, C.OnSurfaceVar, if (size < 48.dp) 20.dp else 22.dp)
     }
 }
 
@@ -1518,13 +1520,13 @@ private fun BlockCardRow(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LineIcon(item.ic, C.Primary, if (compact) 20.dp else 24.dp)
+            LineIcon(item.ic, C.OnSurfaceVar, if (compact) 20.dp else 24.dp)
             Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
             Column(Modifier.weight(1f).testTag("action-text-${item.id}"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T(item.name, Type.CardTitle, FontWeight.SemiBold, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
-                    T("块", Type.Caption, FontWeight.SemiBold, C.Primary)
+                    T("块", Type.Caption, FontWeight.SemiBold, C.Muted)
                 }
                 T(summary, Type.Label, color = C.OnSurfaceVar, maxLines = 2)
                 T(preview, Type.Caption, color = C.Muted, maxLines = 1)
@@ -1635,7 +1637,7 @@ private fun ActionTreeRow(
                 }
                 Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
             }
-            LineIcon(item.ic, C.Primary, if (compact) 18.dp else 22.dp)
+            LineIcon(item.ic, C.OnSurfaceVar, if (compact) 18.dp else 22.dp)
             Spacer(Modifier.width(if (compact) 6.dp else 10.dp))
             Column(
                 Modifier.weight(1f).then(if (compact) Modifier else Modifier.widthIn(min = 120.dp))
@@ -1699,7 +1701,7 @@ private fun ActionTreeRow(
                         }
                     }
                     branch.conditions.forEach { condition ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Card)
+                        Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
                             .editorAction("编辑条件${condition.name}") {
                                 state.openComponentEditor(cmd.id, CommandSection.CONDITIONS, condition, item.id, branchIndex)
                             }.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),

@@ -94,7 +94,7 @@ internal fun VariableTextField(
         )
         if (variables.isNotEmpty()) {
             Box(
-                Modifier.size(44.dp).clip(RoundedRectangle(Corners.Sm)).background(C.Tonal)
+                Modifier.size(44.dp).clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
                     .testTag("$tag-insert-variable")
                     .editorAction("插入变量") {
                         // The caret is only meaningful after the field owns focus.
@@ -108,7 +108,7 @@ internal fun VariableTextField(
         }
         if (canConfigureOutputs && onConfigureOutputs != null) {
             Box(
-                Modifier.size(44.dp).clip(RoundedRectangle(Corners.Sm)).background(C.Tonal)
+                Modifier.size(44.dp).clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
                     .testTag("$tag-configure-outputs")
                     .editorAction("配置输出变量", onConfigureOutputs),
                 contentAlignment = Alignment.Center,
@@ -154,7 +154,7 @@ internal fun VariableListDialog(variables: List<VariableOption>, onDismiss: () -
                             }
                             items(rows, key = { "${it.scope}-${it.ownerId}-${it.name}" }) { option ->
                                 Column(
-                                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Sm)).background(C.Tonal)
+                                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
                                         .pressable { onPick(option) }.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
@@ -251,7 +251,7 @@ private fun NumberWheel(values: IntRange, selected: Int, label: String, modifier
             items(values.toList()) { value ->
                 val on = value == selected
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Sm))
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md))
                         .background(if (on) C.Primary else C.Tonal)
                         .pressable { onSelect(value) }.padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
@@ -346,7 +346,7 @@ internal fun StepperField(spec: ParamSpec, value: String, tag: String, onValue: 
             value,
             { text -> text.toLongOrNull()?.let(::commit) },
             Modifier.weight(1f).heightIn(min = 48.dp).testTag(tag).imeAutoScroll()
-                .clip(RoundedRectangle(Corners.Input)).background(C.Tonal).padding(10.dp),
+                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(10.dp),
             textStyle = TextStyle(color = C.OnSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
             cursorBrush = SolidColor(C.Primary),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(

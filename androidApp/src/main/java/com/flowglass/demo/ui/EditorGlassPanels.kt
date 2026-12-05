@@ -62,8 +62,9 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
 
 @Composable
 internal fun EditorPill(text: String, label: String, modifier: Modifier = Modifier, action: () -> Unit) {
-    Box(modifier.heightIn(min = 48.dp).clip(Capsule()).background(C.PrimarySoft)
+    // Ordinary actions are neutral; blue is reserved for selection and the single primary action.
+    Box(modifier.heightIn(min = 48.dp).clip(Capsule()).background(C.TonalStrong)
         .editorAction(label, action).padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-        T(text, 14.sp, FontWeight.SemiBold, C.Primary, maxLines = 1)
+        T(text, 14.sp, FontWeight.SemiBold, C.OnSurface, maxLines = 1)
     }
 }

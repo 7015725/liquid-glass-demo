@@ -116,16 +116,20 @@ data class Palette(
 
 val LightPalette = Palette(
     name = "浅色",
-    bg = Color(0xFFE9E8EE),
-    card = Color(0xFFFAF9FC),
-    tonal = Color(0xFFE4E2EA),
-    tonalStrong = Color(0xFFD9D6E0),
+    // Restrained ladder: page, card and inset are ~1.29 / 1.15 apart in luminance so the
+    // hierarchy is visible without shadows. UiDesignSpecTest enforces these ratios.
+    bg = Color(0xFFDFDDE6),
+    card = Color(0xFFFBFAFD),
+    tonal = Color(0xFFECE9F2),
+    tonalStrong = Color(0xFFE2DFE9),
     primary = Color(0xFF0965CC),
     // Slightly lighter than the old #D6E7FF so Primary-on-PrimarySoft reaches 4.5:1.
     primarySoft = Color(0xFFD8E9FF),
     onSurface = Color(0xFF1B1B1F),
     onSurfaceVar = Color(0xFF45454E),
-    muted = Color(0xFF63636B),
+    // Slightly darker than before: the page background is deeper now, and muted text must still
+    // reach 4.5:1 on it (tokens contrast test).
+    muted = Color(0xFF5C5C64),
     divider = Color(0x12000000),
     good = Color(0xFF17A34A),
     goodSoft = Color(0xFFDDF5E4),
@@ -144,29 +148,30 @@ val LightPalette = Palette(
     inversePrimary = Color(0xFF8CC2FF),
     glass = Color(0x59FFFFFF),
     glassStrong = Color(0xD9FFFFFF),
-    glassBase = Color(0xFFF7F7FA),
-    field = Color(0xCCFFFFFF),
+    glassBase = Color(0xFFF5F4F9),
+    field = Color(0xFFFFFFFF),
     scrim = Color(0x4D000000),
     scrimSubtle = Color(0x1A000000),
     navSurface = Color(0x66FAFAFA),
     navAccent = Color(0xFF0965CC),
-    navSelection = Color(0x24000000),
+    navSelection = Color(0x2E0965CC),
     navPress = Color(0x08000000),
-    navShadow = Color(0x1A000000),
+    navShadow = Color(0x14000000),
     toggleTrack = Color(0x38787880),
     toggleThumb = Color(0xFFFFFFFF),
     toggleShadow = Color(0x0D000000),
     highlight = Color(0xFFFFFFFF),
     shimmer = Color(0xFFFFFFFF),
-    iconCutout = Color(0xFFFAF9FC),
+    iconCutout = Color(0xFFFBFAFD),
 )
 
 val DarkPalette = Palette(
     name = "深色",
-    bg = Color(0xFF0B0D10),
-    card = Color(0xFF171A1F),
-    tonal = Color(0xFF20242B),
-    tonalStrong = Color(0xFF2A3039),
+    // Same ladder in dark: card/page ≈ 1.25, inset/card ≈ 1.21.
+    bg = Color(0xFF090B0E),
+    card = Color(0xFF1E232B),
+    tonal = Color(0xFF2B313B),
+    tonalStrong = Color(0xFF353C47),
     primary = Color(0xFF7CB7FF),
     primarySoft = Color(0xFF16324D),
     onSurface = Color(0xFFF2F4F8),
@@ -190,13 +195,13 @@ val DarkPalette = Palette(
     inversePrimary = Color(0xFF0965CC),
     glass = Color(0x99141A22),
     glassStrong = Color(0xE01A2028),
-    glassBase = Color(0xFF151A21),
-    field = Color(0xFF242A33),
+    glassBase = Color(0xFF171C24),
+    field = Color(0xFF14181F),
     scrim = Color(0x8C000000),
     scrimSubtle = Color(0x40000000),
     navSurface = Color(0x9E121820),
     navAccent = Color(0xFF7CB7FF),
-    navSelection = Color(0x227CB7FF),
+    navSelection = Color(0x337CB7FF),
     navPress = Color(0x0AFFFFFF),
     navShadow = Color(0x66000000),
     toggleTrack = Color(0x479AA3B2),
@@ -207,10 +212,11 @@ val DarkPalette = Palette(
     iconCutout = Color(0xFF0B0D10),
 )
 
-/** Shared corner radius tokens (small control / input / medium container / card / sheet). */
+/**
+ * Two content radii plus the modal sheet. Anything smaller is a control and uses [Capsule];
+ * the design spec forbids adding more container radii.
+ */
 object Corners {
-    val Sm = androidx.compose.ui.unit.Dp(12f)
-    val Input = androidx.compose.ui.unit.Dp(16f)
     val Md = androidx.compose.ui.unit.Dp(20f)
     val Card = androidx.compose.ui.unit.Dp(28f)
     val Sheet = androidx.compose.ui.unit.Dp(32f)

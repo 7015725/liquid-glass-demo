@@ -230,9 +230,9 @@ private fun ComponentRow(
     ) {
         Box(
             Modifier.size(40.dp).clip(PolygonShape(M3EShapes.Clover4))
-                .background(if (blocked) C.TonalStrong else C.PrimarySoft),
+                .background(if (blocked) C.TonalStrong else C.Tonal),
             contentAlignment = Alignment.Center,
-        ) { LineIcon(option.ic, if (blocked) C.Muted else C.Primary, 20.dp) }
+        ) { LineIcon(option.ic, if (blocked) C.Muted else C.OnSurfaceVar, 20.dp) }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             T(option.name, 15.sp, FontWeight.SemiBold, if (blocked) C.OnSurfaceVar else C.OnSurface, maxLines = 1)

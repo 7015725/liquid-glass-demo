@@ -167,7 +167,7 @@ private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit)
                         T(group.label, 12.sp, color = C.Muted, modifier = Modifier.padding(top = 6.dp))
                         group.operators.forEach { (id, label) ->
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Sm))
+                                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md))
                                     .background(if (id == current) C.PrimarySoft else C.Tonal)
                                     .testTag("condition-op-$id")
                                     .pressable { onSelect(id); open = false }

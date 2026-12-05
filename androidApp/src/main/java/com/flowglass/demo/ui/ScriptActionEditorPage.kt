@@ -266,7 +266,7 @@ internal fun ScriptActionEditorPage(
         runResult?.let { info ->
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp)
-                    .clip(RoundedRectangle(Corners.Input))
+                    .clip(RoundedRectangle(Corners.Md))
                     .background(if (info.ok) C.GoodSoft else C.BadSoft)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -311,7 +311,7 @@ internal fun ScriptActionEditorPage(
         if (needsConfirm) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)
-                    .clip(RoundedRectangle(Corners.Sm)).background(C.BadSoft)
+                    .clip(RoundedRectangle(Corners.Md)).background(C.BadSoft)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

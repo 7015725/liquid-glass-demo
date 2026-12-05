@@ -104,7 +104,7 @@ internal fun ShareCommandDialog(state: AppState, cmd: Cmd, onDismiss: () -> Unit
 @Composable
 private fun DialogAction(title: String, subtitle: String?, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
             .pressable { onClick() }.padding(14.dp),
     ) {
         T(title, 15.sp, FontWeight.SemiBold)
@@ -150,7 +150,7 @@ internal fun ImportPreviewDialog(
             ) {
                 preview.commands.forEach { command ->
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
+                        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {

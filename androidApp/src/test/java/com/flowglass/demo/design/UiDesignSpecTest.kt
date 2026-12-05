@@ -1,0 +1,285 @@
+package com.flowglass.demo.design
+
+import androidx.compose.ui.graphics.Color
+import com.flowglass.demo.ui.DarkPalette
+import com.flowglass.demo.ui.LightPalette
+import com.flowglass.demo.ui.Palette
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.math.pow
+
+/**
+ * Enforces docs/design-system.md. The palette checks are numeric; the source checks freeze the
+ * current debt in .github/ui-design-baseline.json and fail whenever it grows. A deliberate change
+ * regenerates the baseline with FLOWGLASS_UI_BASELINE_UPDATE=1 (see the doc).
+ */
+class UiDesignSpecTest {
+    // ---------------------------------------------------------------- palette
+
+    @Test
+    fun surfaceLadderKeepsLayersDistinguishable() {
+        verifyLadder(LightPalette, minCardOverBg = 1.25, minTonalOverCard = 1.12)
+        verifyLadder(DarkPalette, minCardOverBg = 1.20, minTonalOverCard = 1.12)
+    }
+
+    @Test
+    fun textStaysReadableOnEverySurface() {
+        for (palette in listOf(LightPalette, DarkPalette)) {
+            atLeast(palette.onSurface, palette.card, 7.0, "${palette.name}: 正文/卡片")
+            atLeast(palette.onSurfaceVar, palette.card, 4.5, "${palette.name}: 次要文字/卡片")
+            atLeast(palette.muted, palette.card, 4.5, "${palette.name}: 弱化文字/卡片")
+            atLeast(palette.muted, palette.tonal, 4.5, "${palette.name}: 弱化文字/内嵌")
+            atLeast(palette.primary, palette.primarySoft, 4.5, "${palette.name}: 主色/主色浅底")
+            atLeast(palette.goodText, palette.goodSoft, 4.5, "${palette.name}: 成功文字/成功浅底")
+            atLeast(palette.bad, palette.badSoft, 4.5, "${palette.name}: 危险文字/危险浅底")
+            atLeast(palette.mid, palette.midSoft, 4.5, "${palette.name}: 提示文字/提示浅底")
+            atLeast(palette.warnText, palette.warnSoft, 4.5, "${palette.name}: 警告文字/警告浅底")
+            atLeast(palette.onPrimary, palette.primary, 4.5, "${palette.name}: 主色按钮文字")
+            atLeast(palette.onBad, palette.bad, 4.5, "${palette.name}: 危险按钮文字")
+        }
+    }
+
+    private fun verifyLadder(palette: Palette, minCardOverBg: Double, minTonalOverCard: Double) {
+        val cardOverBg = contrast(palette.card, palette.bg)
+        val tonalOverCard = contrast(palette.tonal, palette.card)
+        assertTrue(
+            "${palette.name}: 卡片与页面只有 ${fmt(cardOverBg)}:1，至少需要 $minCardOverBg:1。" +
+                "层次靠明度，不靠阴影。",
+            cardOverBg >= minCardOverBg,
+        )
+        assertTrue(
+            "${palette.name}: 内嵌块与卡片只有 ${fmt(tonalOverCard)}:1，至少需要 $minTonalOverCard:1。",
+            tonalOverCard >= minTonalOverCard,
+        )
+        assertTrue(
+            "${palette.name}: 主色浅底与卡片几乎没有区别（${fmt(contrast(palette.primarySoft, palette.card))}:1），" +
+                "选中态必须能被看出来。",
+            contrast(palette.primarySoft, palette.card) >= 1.05 || contrast(palette.primarySoft, palette.bg) >= 1.05,
+        )
+    }
+
+    private fun atLeast(foreground: Color, background: Color, minimum: Double, label: String) {
+        val ratio = contrast(foreground, background)
+        assertTrue("$label 只有 ${fmt(ratio)}:1，低于 $minimum:1", ratio >= minimum)
+    }
+
+    // ---------------------------------------------------------------- source rules
+
+    @Test
+    fun sourceStylingMatchesTheFrozenBaseline() {
+        val found = RULES.associateWith { rule -> countViolations(rule) }
+        val baseline = readBaseline()
+        if (System.getenv("FLOWGLASS_UI_BASELINE_UPDATE") == "1") {
+            writeBaseline(found)
+            println("已重写 .github/ui-design-baseline.json：请检查 diff 后再提交。")
+            return
+        }
+        val problems = mutableListOf<String>()
+        for ((rule, counts) in found) {
+            val allowed = baseline[rule].orEmpty()
+            for ((file, count) in counts) {
+                val budget = allowed[file] ?: 0
+                if (count > budget) {
+                    problems += "$rule: $file 现有 $count 处，基线只允许 $budget 处"
+                }
+            }
+        }
+        if (problems.isNotEmpty()) {
+            throw AssertionError(
+                "违反 docs/design-system.md：\n" + problems.joinToString("\n") +
+                    "\n\n请改用 token；确属历史遗留时，用 FLOWGLASS_UI_BASELINE_UPDATE=1 重算基线并说明原因。",
+            )
+        }
+    }
+
+    @Test
+    fun glassBlurStaysOnFloatingChrome() {
+        val offenders = uiSources().filter { file ->
+            file.name !in GLASS_FILES && "drawBackdrop(" in file.readText()
+        }.map { it.name }
+        assertTrue(
+            "玻璃模糊只允许用于浮动层（导航、顶栏、面板、菜单、按钮），内容卡片必须不透明；违规文件：$offenders",
+            offenders.isEmpty(),
+        )
+    }
+
+    private fun countViolations(rule: String): Map<String, Int> = uiSources()
+        .map { file -> file.name to violations(rule, stripComments(file.readText())) }
+        .filter { it.second > 0 }
+        .toMap()
+
+    /** Removes comments so an example such as `// 12.sp` in prose is not counted as code. */
+    private fun stripComments(text: String): String {
+        val out = StringBuilder(text.length)
+        var i = 0
+        var quote: Char? = null
+        while (i < text.length) {
+            val ch = text[i]
+            if (quote != null) {
+                out.append(ch)
+                if (ch == '\\' && i + 1 < text.length) {
+                    out.append(text[i + 1])
+                    i += 2
+                    continue
+                }
+                if (ch == quote) quote = null
+                i++
+                continue
+            }
+            when {
+                ch == '"' || ch == '\'' -> { quote = ch; out.append(ch); i++ }
+                ch == '/' && i + 1 < text.length && text[i + 1] == '/' -> {
+                    while (i < text.length && text[i] != '\n') { out.append(' '); i++ }
+                }
+                ch == '/' && i + 1 < text.length && text[i + 1] == '*' -> {
+                    while (i + 1 < text.length && !(text[i] == '*' && text[i + 1] == '/')) {
+                        out.append(if (text[i] == '\n') '\n' else ' ')
+                        i++
+                    }
+                    if (i + 1 < text.length) { out.append("  "); i += 2 }
+                }
+                else -> { out.append(ch); i++ }
+            }
+        }
+        return out.toString()
+    }
+
+    private fun violations(rule: String, text: String): Int = when (rule) {
+        "rawColor" -> Regex("""Color\(0x""").findAll(text).count()
+        "rawRadius" -> Regex("""(?:RoundedRectangle|RoundedCornerShape)\([^)]*\b\d+(?:\.\d+)?\.dp""")
+            .findAll(text).count()
+        "hardcodedSp" -> Regex("""\b\d+(?:\.\d+)?\.sp\b""").findAll(text).count()
+        "iconSize" -> lineIconCalls(text).count { args ->
+            val size = args.getOrNull(2)?.trim() ?: return@count false
+            val literal = Regex("""^(\d+(?:\.\d+)?)\.dp$""").matchEntire(size) ?: return@count false
+            literal.groupValues[1].toFloat() !in ICON_SIZES
+        }
+        "primaryIcon" -> lineIconCalls(text).count { it.getOrNull(1)?.trim() == "C.Primary" }
+        else -> error("unknown rule $rule")
+    }
+
+    /** Splits a composable call's argument list, honouring nested (), {}, [] and string literals. */
+    private fun lineIconCalls(text: String): List<List<String>> {
+        val calls = mutableListOf<List<String>>()
+        var searchFrom = 0
+        while (true) {
+            val start = text.indexOf("LineIcon(", searchFrom)
+            if (start < 0) break
+            val open = start + "LineIcon".length
+            var depth = 0
+            var j = open
+            var quote: Char? = null
+            while (j < text.length) {
+                val ch = text[j]
+                if (quote != null) {
+                    if (ch == '\\') j++ else if (ch == quote) quote = null
+                } else when (ch) {
+                    '"', '\'' -> quote = ch
+                    '(', '{', '[' -> depth++
+                    ')', '}', ']' -> {
+                        depth--
+                        if (depth == 0) break
+                    }
+                }
+                j++
+            }
+            if (j >= text.length) break
+            calls += splitArguments(text.substring(open + 1, j))
+            searchFrom = j + 1
+        }
+        return calls
+    }
+
+    private fun splitArguments(args: String): List<String> {
+        val out = mutableListOf<String>()
+        val current = StringBuilder()
+        var depth = 0
+        var quote: Char? = null
+        for (ch in args) {
+            if (quote != null) {
+                current.append(ch)
+                if (ch == quote) quote = null
+                continue
+            }
+            when (ch) {
+                '"', '\'' -> { quote = ch; current.append(ch) }
+                '(', '{', '[' -> { depth++; current.append(ch) }
+                ')', '}', ']' -> { depth--; current.append(ch) }
+                ',' -> if (depth == 0) { out += current.toString(); current.clear() } else current.append(ch)
+                else -> current.append(ch)
+            }
+        }
+        if (current.isNotBlank()) out += current.toString()
+        return out.map { it.trim() }
+    }
+
+    // ---------------------------------------------------------------- files
+
+    private fun uiSources(): List<File> =
+        UI_DIR.listFiles { file -> file.isFile && file.name.endsWith(".kt") && file.name != "Tokens.kt" }
+            ?.sortedBy { it.name }
+            ?: error("找不到 UI 源码目录：$UI_DIR")
+
+    private fun readBaseline(): Map<String, Map<String, Int>> {
+        if (!BASELINE_FILE.exists()) return emptyMap()
+        val root = Json.parseToJsonElement(BASELINE_FILE.readText()).jsonObject["rules"]?.jsonObject ?: return emptyMap()
+        return root.mapValues { (_, value) ->
+            value.jsonObject.mapValues { (_, count) -> count.jsonPrimitive.int }
+        }
+    }
+
+    private fun writeBaseline(found: Map<String, Map<String, Int>>) {
+        val json = buildJsonObject {
+            put("version", 1)
+            put("comment", "由 UiDesignSpecTest 生成：只记录历史遗留数量，禁止增长。")
+            put("rules", buildJsonObject {
+                for ((rule, counts) in found) {
+                    put(rule, buildJsonObject {
+                        for ((file, count) in counts) put(file, count)
+                    })
+                }
+            })
+        }
+        BASELINE_FILE.parentFile?.mkdirs()
+        BASELINE_FILE.writeText(Json { prettyPrint = true }.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), json) + "\n")
+    }
+
+    private fun contrast(a: Color, b: Color): Double {
+        val la = luminance(a)
+        val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    private fun luminance(color: Color): Double =
+        0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
+
+    private fun channel(value: Float): Double {
+        val v = value.toDouble()
+        return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+    }
+
+    private fun fmt(value: Double) = String.format(java.util.Locale.US, "%.2f", value)
+
+    private companion object {
+        val RULES = listOf("rawColor", "rawRadius", "hardcodedSp", "iconSize", "primaryIcon")
+        val ICON_SIZES = setOf(16f, 20f, 24f)
+
+        /** Floating chrome may blur the backdrop; content surfaces must stay opaque. */
+        val GLASS_FILES = setOf("AnchoredMenu.kt", "App.kt", "CommandList.kt", "EditorGlassPanels.kt")
+
+        val REPO_ROOT: File by lazy {
+            var dir = File(System.getProperty("user.dir")).absoluteFile
+            while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) dir = dir.parentFile
+            dir
+        }
+        val UI_DIR: File by lazy { REPO_ROOT.resolve("androidApp/src/main/java/com/flowglass/demo/ui") }
+        val BASELINE_FILE: File by lazy { REPO_ROOT.resolve(".github/ui-design-baseline.json") }
+    }
+}
