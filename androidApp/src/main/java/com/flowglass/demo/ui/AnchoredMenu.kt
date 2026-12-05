@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -151,6 +153,18 @@ internal fun <T : Any> MenuTransitionHost(request: T?, content: @Composable (T, 
     val current = shown ?: return
     content(current, progress)
 }
+
+private const val MENU_MIN_SCALE = 0.25f
+
+/** Grows from the press point with the fade: [pivotX]/[pivotY] are fractions of the menu box and may sit just outside it. */
+internal fun Modifier.pressOriginTransition(progress: MenuProgress, pivotX: Float, pivotY: Float): Modifier =
+    graphicsLayer {
+        val p = progress.value
+        alpha = p.coerceIn(0f, 1f)
+        val s = MENU_MIN_SCALE + (1f - MENU_MIN_SCALE) * p
+        scaleX = s; scaleY = s
+        transformOrigin = TransformOrigin(pivotX, pivotY)
+    }
 
 @Composable
 internal fun MenuSurface(

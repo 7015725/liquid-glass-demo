@@ -531,8 +531,8 @@ private fun CommandActionMenu(state: AppState, r: MenuReq, progress: MenuProgres
         val actualMh = boundedMenuPx(mh, h - 2 * margin)
         val maxY = (h - actualMh - margin).coerceAtLeast(margin)
         val y = if (openUp) (r.anchor.y - actualMh - with(density) { 12.dp.toPx() }).coerceIn(margin, maxY) else below
-        val originX = ((r.anchor.x - x) / mw).coerceIn(0f, 1f)
-        val originY = if (openUp) 1f else 0f
+        val pivotX = (r.anchor.x - x) / mw
+        val pivotY = (r.anchor.y - y) / actualMh
 
         // scrim
         Box(
@@ -546,13 +546,7 @@ private fun CommandActionMenu(state: AppState, r: MenuReq, progress: MenuProgres
             onDismiss = { state.menu = null },
             modifier = Modifier
                 .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                .graphicsLayer {
-                    val p = progress.value
-                    alpha = p.coerceIn(0f, 1f)
-                    val s = 0.6f + 0.4f * p
-                    scaleX = s; scaleY = s
-                    transformOrigin = TransformOrigin(originX, originY)
-                },
+                .pressOriginTransition(progress, pivotX, pivotY),
             width = menuW,
             itemHeight = itemH,
             maxHeight = with(density) { actualMh.toDp() },

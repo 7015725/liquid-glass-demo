@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -27,11 +25,14 @@ internal fun CommandCreateMenu(anchor: Rect?, auto: Boolean, progress: MenuProgr
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
         val width = maxWidth.coerceAtMost(232.dp)
+        val popup = if (measured == IntSize.Zero) with(density) { IntSize(width.roundToPx(), 112.dp.roundToPx()) } else measured
         val offset = menuOffset(
             IntRect(anchor.left.toInt(), anchor.top.toInt(), anchor.right.toInt(), anchor.bottom.toInt()),
-            window, if (measured == IntSize.Zero) with(density) { IntSize(width.roundToPx(), 112.dp.roundToPx()) } else measured,
+            window, popup,
             with(density) { 8.dp.roundToPx() }, with(density) { 6.dp.roundToPx() },
         )
+        val pivotX = (anchor.center.x - offset.x) / popup.width
+        val pivotY = (anchor.center.y - offset.y) / popup.height
         Box(Modifier.fillMaxSize().testTag("command-create-dismiss")
             .pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
         MenuSurface(
@@ -40,13 +41,7 @@ internal fun CommandCreateMenu(anchor: Rect?, auto: Boolean, progress: MenuProgr
                 MenuItemSpec("新建分类", Ic.Grid, onClick = onCategory),
             ), onDismiss,
             Modifier.offset { offset }
-                .graphicsLayer {
-                    val p = progress.value
-                    alpha = p.coerceIn(0f, 1f)
-                    val s = 0.6f + 0.4f * p
-                    scaleX = s; scaleY = s
-                    transformOrigin = TransformOrigin(1f, 0f)
-                }
+                .pressOriginTransition(progress, pivotX, pivotY)
                 .onSizeChanged { measured = it }.testTag("command-create-menu"),
             width = width, itemHeight = 48.dp, maxHeight = maxHeight - 16.dp,
             dividers = true, flexibleRows = true, backdrop = backdrop,
