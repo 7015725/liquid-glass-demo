@@ -325,8 +325,17 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
     val modes = listOf("省电", "均衡", "极速")
 
     var k = 0
-    GroupTitle("运行与激活", k++)
+    // Four groups with at most five rows each. Status rows stay in 运行环境 so the page reads as
+    // "what is ready, what needs setup", then data, then appearance.
+    GroupTitle("运行环境", k++)
     GroupCard(k++) {
+        val layersHeadline = LayerHeadline.of(layers)
+        // Only repeat the action/event split when it differs from the headline; "普通" twice is noise.
+        val layersDetail = "动作：${layersHeadline.actionLabel} · 事件：${layersHeadline.eventLabel}"
+            .takeIf { layersHeadline.actionLabel != layersHeadline.big || layersHeadline.eventLabel != layersHeadline.big }
+        ListRow(Row1(Ic.Layers, "执行层级", layersHeadline.big,
+            sub = layersDetail,
+            valueColor = if (layersHeadline.ok) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Layers }, true)
         ListRow(Row1(Ic.Shield, "App 保活", "$keepReady/5 项就绪", sub = "前台服务、自启动、电池",
             valueColor = if (keepReady >= 4) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.KeepAlive }, true)
         ListRow(Row1(Ic.Key, "Root 激活",
@@ -338,33 +347,32 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
         ListRow(Row1(Ic.Accessibility, "无障碍管理",
             if (masterA11y) "系统已开启" else "系统未开启",
             sub = "选择要保活的无障碍服务",
-            valueColor = if (masterA11y) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.A11yManager }, true)
-        val layersHeadline = LayerHeadline.of(layers)
-        ListRow(Row1(Ic.Layers, "执行层级", layersHeadline.big,
-            sub = "动作：${layersHeadline.actionLabel} · 事件：${layersHeadline.eventLabel}",
-            valueColor = if (layersHeadline.ok) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Layers }, true)
-        ListRow(Row1(Ic.Lock, "权限声明管理", "$granted/${Perms.all.size} 已授权", sub = "查看每项权限的用途",
-            valueColor = if (granted == Perms.all.size) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Permissions }, false)
+            valueColor = if (masterA11y) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.A11yManager }, false)
     }
-    GroupTitle("通用", k++)
+    GroupTitle("权限与数据", k++)
     GroupCard(k++) {
-        ListRow(Row1(themeMode.icon(), "外观", themeMode.label, sub = themeMode.description) { state.settingsPage = SettingsPage.Appearance }, true)
-        ListRow(Row1(Ic.Copy, "变量", sub = "内置、局部、全局变量与备注") { state.settingsPage = SettingsPage.Variables }, true)
-        ListRow(Row1(Ic.Timer, "日志记录", sub = "查看、筛选、导出完整日志") { state.settingsPage = SettingsPage.Logs }, true)
-        ListRow(Row1(Ic.Copy, "全局剪贴板", sub = "记录剪贴板历史 · 全局浮窗查看") {
+        ListRow(Row1(Ic.Lock, "权限声明管理", "$granted/${Perms.all.size} 已授权", sub = "查看每项权限的用途",
+            valueColor = if (granted == Perms.all.size) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Permissions }, true)
+        ListRow(Row1(Ic.Copy, "全局剪贴板", sub = "历史记录与全局浮窗") {
             state.settingsPage = SettingsPage.Clipboard
         }, true)
-        ListRow(Row1(Ic.Archive, "备份与恢复", sub = "导入导出指令、备份全部数据") { state.settingsPage = SettingsPage.Backup }, true)
-        ListRow(Row1(Ic.Bell, "通知提醒") {}, true)
+        ListRow(Row1(Ic.Variable, "变量", sub = "内置、局部与全局变量") { state.settingsPage = SettingsPage.Variables }, true)
+        ListRow(Row1(Ic.Timer, "日志记录", sub = "查看、筛选与导出") { state.settingsPage = SettingsPage.Logs }, true)
+        ListRow(Row1(Ic.Archive, "备份与恢复", sub = "导入导出与整体备份") { state.settingsPage = SettingsPage.Backup }, false)
+    }
+    GroupTitle(if (UiFeatures.SHOW_RUN_MODE) "外观与行为" else "外观", k++)
+    GroupCard(k++) {
+        ListRow(Row1(themeMode.icon(), "主题", themeMode.label, sub = themeMode.description) {
+            state.settingsPage = SettingsPage.Appearance
+        }, UiFeatures.SHOW_RUN_MODE)
         if (UiFeatures.SHOW_RUN_MODE) {
-            ListRow(Row1(Ic.Gauge, "运行模式", modes[state.mode], upDown = true) { state.mode = (state.mode + 1) % 3 }, true)
+            ListRow(Row1(Ic.Gauge, "运行模式", modes[state.mode], upDown = true) { state.mode = (state.mode + 1) % 3 }, false)
         }
-        ListRow(Row1(Ic.Moon, "夜间静默", "23:00", upDown = true) {}, false)
     }
     GroupTitle("关于", k++)
     GroupCard(k++) {
         ListRow(Row1(Ic.Info, "版本", appVersionName(ctx)), true)
-        ListRow(Row1(Ic.Puzzle, "开源组件", sub = "AndroidLiquidGlass · graphics-shapes") {}, false)
+        ListRow(Row1(Ic.Puzzle, "开源组件", sub = "AndroidLiquidGlass · graphics-shapes"), false)
     }
 }
 
