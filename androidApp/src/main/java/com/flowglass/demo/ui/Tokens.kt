@@ -142,15 +142,15 @@ val LightPalette = Palette(
     inverseSurface = Color(0xFF1B1B1F),
     inverseOnSurface = Color(0xFFFFFFFF),
     inversePrimary = Color(0xFF8CC2FF),
-    glass = Color(0x8CFFFFFF),
-    glassStrong = Color(0xE6FFFFFF),
+    glass = Color(0x59FFFFFF),
+    glassStrong = Color(0xD9FFFFFF),
     glassBase = Color(0xFFF7F7FA),
     field = Color(0xCCFFFFFF),
     scrim = Color(0x4D000000),
     scrimSubtle = Color(0x1A000000),
-    navSurface = Color(0x73FAFAFA),
+    navSurface = Color(0x66FAFAFA),
     navAccent = Color(0xFF0965CC),
-    navSelection = Color(0x1A000000),
+    navSelection = Color(0x24000000),
     navPress = Color(0x08000000),
     navShadow = Color(0x1A000000),
     toggleTrack = Color(0x38787880),
@@ -188,13 +188,13 @@ val DarkPalette = Palette(
     inverseSurface = Color(0xFFF2F4F8),
     inverseOnSurface = Color(0xFF11151A),
     inversePrimary = Color(0xFF0965CC),
-    glass = Color(0xB3141A22),
-    glassStrong = Color(0xE61A2028),
+    glass = Color(0x99141A22),
+    glassStrong = Color(0xE01A2028),
     glassBase = Color(0xFF151A21),
     field = Color(0xFF242A33),
     scrim = Color(0x8C000000),
     scrimSubtle = Color(0x40000000),
-    navSurface = Color(0x8C121820),
+    navSurface = Color(0x9E121820),
     navAccent = Color(0xFF7CB7FF),
     navSelection = Color(0x227CB7FF),
     navPress = Color(0x0AFFFFFF),
@@ -207,9 +207,10 @@ val DarkPalette = Palette(
     iconCutout = Color(0xFF0B0D10),
 )
 
-/** Shared corner radius tokens (small control / medium container / card / sheet). */
+/** Shared corner radius tokens (small control / input / medium container / card / sheet). */
 object Corners {
     val Sm = androidx.compose.ui.unit.Dp(12f)
+    val Input = androidx.compose.ui.unit.Dp(16f)
     val Md = androidx.compose.ui.unit.Dp(20f)
     val Card = androidx.compose.ui.unit.Dp(28f)
     val Sheet = androidx.compose.ui.unit.Dp(32f)
@@ -222,6 +223,7 @@ object Type {
     val Title = 20.sp
     val Section = 18.sp
     val CardTitle = 16.sp
+    val Field = 16.sp
     val Body = 15.sp
     val BodySm = 14.sp
     val Label = 13.sp
@@ -239,7 +241,7 @@ val AppFont: FontFamily = FontFamily.SansSerif
 @Composable
 fun T(
     text: String,
-    size: TextUnit = 15.sp,
+    size: TextUnit = Type.Body,
     weight: FontWeight = FontWeight.Normal,
     color: Color = C.OnSurface,
     modifier: Modifier = Modifier,

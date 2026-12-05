@@ -70,7 +70,7 @@ internal fun ShareCommandDialog(state: AppState, cmd: Cmd, onDismiss: () -> Unit
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(28.dp).clip(RoundedRectangle(28.dp))
+            Modifier.fillMaxWidth().padding(28.dp).clip(RoundedRectangle(Corners.Card))
                 .background(C.Card).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -104,7 +104,7 @@ internal fun ShareCommandDialog(state: AppState, cmd: Cmd, onDismiss: () -> Unit
 @Composable
 private fun DialogAction(title: String, subtitle: String?, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(C.Tonal)
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
             .pressable { onClick() }.padding(14.dp),
     ) {
         T(title, 15.sp, FontWeight.SemiBold)
@@ -133,7 +133,7 @@ internal fun ImportPreviewDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(28.dp))
+            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Card))
                 .background(C.Card).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -150,7 +150,7 @@ internal fun ImportPreviewDialog(
             ) {
                 preview.commands.forEach { command ->
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(C.Tonal)
+                        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {

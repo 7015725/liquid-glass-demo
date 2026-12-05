@@ -216,7 +216,7 @@ private fun ComponentRow(
     }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).testTag("component-option-$tag").staggerIn(index.coerceAtMost(10))
-            .clip(RoundedRectangle(22.dp)).background(if (blocked) C.Tonal else C.Card)
+            .clip(RoundedRectangle(Corners.Md)).background(if (blocked) C.Tonal else C.Card)
             .then(
                 if (option.comingSoon || checking) Modifier.semantics(mergeDescendants = true) {
                     contentDescription = actionLabel

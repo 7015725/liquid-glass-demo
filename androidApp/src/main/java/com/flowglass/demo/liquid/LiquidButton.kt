@@ -30,6 +30,7 @@ import com.flowglass.demo.ui.themedBlur
 import com.flowglass.demo.ui.themedLensX
 import com.flowglass.demo.ui.themedLensY
 import com.flowglass.demo.ui.themedVibrancy
+import com.flowglass.demo.ui.chromeShadow
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -100,7 +101,8 @@ fun LiquidButton(
                     if (surfaceColor.isSpecified) {
                         drawRect(surfaceColor)
                     }
-                }
+                },
+                shadow = { chromeShadow(20.dp) },
             )
             .then(
                 if (onClick != null) {

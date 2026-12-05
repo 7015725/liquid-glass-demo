@@ -48,9 +48,9 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
             .navigationBarsPadding().statusBarsPadding().padding(16.dp).fillMaxWidth()
             .heightIn(max = maxHeight * 0.78f)
             .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
-            .drawBackdrop(backdrop, shape = { RoundedRectangle(28.dp) }, effects = {
+            .drawBackdrop(backdrop, shape = { RoundedRectangle(Corners.Card) }, effects = {
                 themedVibrancy(); blur(themedBlur(20.dp.toPx())); lens(themedLensX(18.dp.toPx()), themedLensY(28.dp.toPx()))
-            }, onDrawSurface = { drawRect(C.GlassStrong) })
+            }, shadow = { sheetShadow(32.dp) }, onDrawSurface = { drawRect(C.GlassStrong) })
             .pointerInput(Unit) { detectTapGestures { } }.padding(16.dp)) {
             SheetTopBar(title, onClose)
             Spacer(Modifier.height(12.dp))

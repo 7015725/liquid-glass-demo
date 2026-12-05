@@ -45,7 +45,7 @@ internal fun RunLogPanel(log: RunLog, backdrop: Backdrop, onClose: () -> Unit) {
                     StepStatus.SKIPPED -> "跳过" to C.Muted
                 }
                 Column(Modifier.fillMaxWidth().testTag("run-log-step-$index").staggerIn(index.coerceAtMost(8))
-                    .clip(RoundedRectangle(24.dp)).background(C.Tonal).padding(12.dp),
+                    .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         T("${index + 1}. ${step.name}", 14.sp, FontWeight.SemiBold, modifier = Modifier.weight(1f))

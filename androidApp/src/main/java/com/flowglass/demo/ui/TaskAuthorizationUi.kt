@@ -120,7 +120,7 @@ internal fun MissingPermissionNotice(cmd: Cmd, onOpenPermissions: () -> Unit) {
     if (missing.isEmpty()) return
     Column(
         Modifier.fillMaxWidth().testTag("editor-missing-permission")
-            .clip(RoundedRectangle(24.dp)).background(C.WarnSoft)
+            .clip(RoundedRectangle(Corners.Md)).background(C.WarnSoft)
             .editorAction("缺少权限，去授权") { onOpenPermissions() }
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {

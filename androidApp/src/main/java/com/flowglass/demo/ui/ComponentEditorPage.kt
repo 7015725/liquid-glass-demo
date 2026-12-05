@@ -279,7 +279,7 @@ private fun AppMethodCallStatus(cmd: Cmd, item: CommandItem) {
         .filter { it.hookId == hookId && target?.first == it.packageName }
         .maxByOrNull { it.updatedAt }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(C.Tonal).padding(16.dp),
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         T("状态", 14.sp, FontWeight.SemiBold)
@@ -352,7 +352,7 @@ private fun DiscardDraftDialog(
     Dialog(onDismissRequest = onKeep, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(C.ScrimSubtle).padding(24.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(28.dp)).background(C.Card).padding(20.dp),
+                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 T(title, 18.sp, FontWeight.Bold)

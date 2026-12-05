@@ -78,7 +78,7 @@ internal fun VariableTextField(
     }
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (multiline) 120.dp else 64.dp)
-            .clip(RoundedRectangle(24.dp)).background(C.Card)
+            .clip(RoundedRectangle(Corners.Md)).background(C.Card)
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -94,7 +94,7 @@ internal fun VariableTextField(
         )
         if (variables.isNotEmpty()) {
             Box(
-                Modifier.size(44.dp).clip(RoundedRectangle(14.dp)).background(C.Tonal)
+                Modifier.size(44.dp).clip(RoundedRectangle(Corners.Sm)).background(C.Tonal)
                     .testTag("$tag-insert-variable")
                     .editorAction("插入变量") {
                         // The caret is only meaningful after the field owns focus.
@@ -108,7 +108,7 @@ internal fun VariableTextField(
         }
         if (canConfigureOutputs && onConfigureOutputs != null) {
             Box(
-                Modifier.size(44.dp).clip(RoundedRectangle(14.dp)).background(C.Tonal)
+                Modifier.size(44.dp).clip(RoundedRectangle(Corners.Sm)).background(C.Tonal)
                     .testTag("$tag-configure-outputs")
                     .editorAction("配置输出变量", onConfigureOutputs),
                 contentAlignment = Alignment.Center,
@@ -135,7 +135,7 @@ internal fun VariableListDialog(variables: List<VariableOption>, onDismiss: () -
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(C.Card).padding(14.dp),
+                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 T("插入变量", 16.sp, FontWeight.SemiBold)
@@ -154,7 +154,7 @@ internal fun VariableListDialog(variables: List<VariableOption>, onDismiss: () -
                             }
                             items(rows, key = { "${it.scope}-${it.ownerId}-${it.name}" }) { option ->
                                 Column(
-                                    Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp)).background(C.Tonal)
+                                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Sm)).background(C.Tonal)
                                         .pressable { onPick(option) }.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
@@ -180,7 +180,7 @@ internal fun VariableListDialog(variables: List<VariableOption>, onDismiss: () -
 internal fun TimeField(value: String, tag: String, onValue: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(C.Card)
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
             .testTag(tag)
             .pressable { open = true }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +217,7 @@ private fun TimePickerDialog(initial: String, onDismiss: () -> Unit, onConfirm: 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(C.Card).padding(16.dp),
+                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 T("选择时间", 17.sp, FontWeight.SemiBold)
@@ -251,7 +251,7 @@ private fun NumberWheel(values: IntRange, selected: Int, label: String, modifier
             items(values.toList()) { value ->
                 val on = value == selected
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp))
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Sm))
                         .background(if (on) C.Primary else C.Tonal)
                         .pressable { onSelect(value) }.padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
@@ -306,7 +306,7 @@ internal fun DurationField(value: String, tag: String, onValue: (String) -> Unit
             draft.number,
             { next -> edit(draft.copy(number = next)) },
             Modifier.weight(1f).heightIn(min = 56.dp).testTag(tag).imeAutoScroll()
-                .clip(RoundedRectangle(20.dp)).background(C.Card).padding(12.dp),
+                .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(12.dp),
             textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp),
             cursorBrush = SolidColor(C.Primary),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -337,7 +337,7 @@ internal fun StepperField(spec: ParamSpec, value: String, tag: String, onValue: 
     val max = spec.maxValue ?: Long.MAX_VALUE
     fun commit(next: Long) = onValue(next.coerceIn(min, max).toString())
     Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(C.Card).padding(8.dp),
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -346,7 +346,7 @@ internal fun StepperField(spec: ParamSpec, value: String, tag: String, onValue: 
             value,
             { text -> text.toLongOrNull()?.let(::commit) },
             Modifier.weight(1f).heightIn(min = 48.dp).testTag(tag).imeAutoScroll()
-                .clip(RoundedRectangle(16.dp)).background(C.Tonal).padding(10.dp),
+                .clip(RoundedRectangle(Corners.Input)).background(C.Tonal).padding(10.dp),
             textStyle = TextStyle(color = C.OnSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
             cursorBrush = SolidColor(C.Primary),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(

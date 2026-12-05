@@ -65,7 +65,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.flowglass.demo.liquid.LiquidBottomTab
 import com.flowglass.demo.liquid.LiquidBottomTabs
@@ -74,6 +73,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.highlight.Highlight
 import com.kyant.shapes.Capsule
 
 private data class Dest(val title: String, val label: String, val ic: Ic)
@@ -245,6 +245,7 @@ fun FlowGlassApp() {
                 .background(C.Bg)
                 .nestedScroll(connection)
         ) {
+            AmbientBackground(Modifier.matchParentSize())
             AnimatedContent(
                 targetState = pageKey,
                 transitionSpec = {
@@ -291,13 +292,21 @@ fun FlowGlassApp() {
                         themedVibrancy()
                         blur(themedBlur(18.dp.toPx()))
                     },
-                    highlight = null,
+                    highlight = { Highlight.Default },
                     shadow = null,
-                    onDrawSurface = { drawRect(C.Bg.copy(alpha = 0.55f)) }
+                    onDrawSurface = {
+                        drawRect(C.Bg.copy(alpha = 0.38f))
+                        drawLine(
+                            color = C.Divider,
+                            start = Offset(0f, size.height),
+                            end = Offset(size.width, size.height),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
                 )
         ) {
             T(
-                titleOf(pageKey), 18.sp, FontWeight.Bold,
+                titleOf(pageKey), Type.Section, FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 20.dp)
             )
         }
@@ -446,7 +455,7 @@ private fun PageColumn(
                 .fillMaxWidth()
                 .widthIn(max = 680.dp)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Spacer(Modifier.height(statusTop + 8.dp))
             if (onBack == null) {

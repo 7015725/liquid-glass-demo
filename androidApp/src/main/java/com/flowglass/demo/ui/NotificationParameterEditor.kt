@@ -117,7 +117,7 @@ private fun NotificationField(
     BasicTextField(value, onValue,
         Modifier.fillMaxWidth().heightIn(min = minHeight).testTag(tag).imeAutoScroll()
             .semantics { contentDescription = label }
-            .clip(RoundedRectangle(24.dp)).background(C.Card).padding(16.dp),
+            .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp),
         textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
         cursorBrush = SolidColor(C.Primary))
 }

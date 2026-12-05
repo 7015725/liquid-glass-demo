@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kyant.shapes.Capsule
 
 /** Shared header tokens: 44dp of visible surface inside a 48dp touch target. */
@@ -76,15 +75,18 @@ internal fun DetailTopBar(
             TopBarIconButton(Ic.Back, "返回", onClick = onBack)
             Spacer(Modifier.width(8.dp))
         }
-        // Android 10 / ZUI drops text drawn on a transparent strip above the first glass card;
-        // an opaque background behind the title column keeps the title and subtitle composited.
+        // Android 10 / ZUI drops text drawn on a transparent strip above the first glass card; an
+        // opaque background keeps the title composited there. Newer devices get the ambient
+        // background instead, so the title strip does not turn into a solid rectangle.
+        val legacyCompositing = android.os.Build.VERSION.SDK_INT <= 29
         Column(
-            Modifier.weight(1f).fillMaxHeight().fillMaxWidth().background(C.Bg),
+            Modifier.weight(1f).fillMaxHeight().fillMaxWidth()
+                .then(if (legacyCompositing) Modifier.background(C.Bg) else Modifier),
             verticalArrangement = Arrangement.Center,
         ) {
             Box(Modifier.fillMaxWidth()) { title() }
             if (subtitle != null) {
-                T(subtitle, 12.sp, color = C.Muted, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                T(subtitle, Type.Caption, color = C.Muted, maxLines = 1, modifier = Modifier.fillMaxWidth())
             }
         }
         trailing()
@@ -112,7 +114,7 @@ internal fun TopBarTextButton(
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
-            T(label, 13.sp, FontWeight.SemiBold, C.Primary, maxLines = 1)
+            T(label, Type.Label, FontWeight.SemiBold, C.Primary, maxLines = 1)
         }
     }
 }
@@ -124,7 +126,7 @@ internal fun LargePageHeader(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     collapse: () -> Float = { 0f },
-    fontSize: TextUnit = 28.sp,
+    fontSize: TextUnit = Type.PageTitle,
 ) {
     Row(
         modifier
@@ -168,7 +170,7 @@ internal fun SheetTopBar(
             .height(TopBarControlTouch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(title, 21.sp, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+        T(title, Type.Title, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
         TopBarIconButton(Ic.Back, "返回", onClick = onClose)
     }
 }

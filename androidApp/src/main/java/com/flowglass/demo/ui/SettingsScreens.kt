@@ -157,9 +157,11 @@ internal fun GroupTitle(text: String, index: Int) {
 @Composable
 internal fun GroupCard(index: Int, content: @Composable ColumnScope.(Backdrop) -> Unit) {
     val bd = rememberLayerBackdrop()
-    Box(Modifier.fillMaxWidth().staggerIn(index).clip(RoundedRectangle(Corners.Card))) {
+    val shape = RoundedRectangle(Corners.Card)
+    Box(Modifier.fillMaxWidth().staggerIn(index).clip(shape)) {
         Box(Modifier.matchParentSize().layerBackdrop(bd).background(C.Card))
         Column(Modifier.fillMaxWidth()) { content(bd) }
+        Box(Modifier.matchParentSize().cardRim(shape))
     }
 }
 
@@ -209,7 +211,7 @@ private fun StatusPillButton(text: String, primary: Boolean, onClick: () -> Unit
     val fg by animateColorAsState(if (primary) C.OnPrimary else C.GoodText, effect(), label = "pbFg")
     Box(
         Modifier.clip(Capsule()).background(bg).pressable { onClick() }.padding(horizontal = 14.dp, vertical = 7.dp)
-    ) { T(text, 13.sp, FontWeight.SemiBold, fg) }
+    ) { T(text, Type.Label, FontWeight.SemiBold, fg) }
 }
 
 @Composable
@@ -222,7 +224,7 @@ internal fun PrimaryButton(text: String, ic: Ic, onClick: () -> Unit, modifier: 
     ) {
         LineIcon(ic, C.OnPrimary, 18.dp)
         Spacer(Modifier.width(8.dp))
-        T(text, 15.sp, FontWeight.SemiBold, C.OnPrimary)
+        T(text, Type.Body, FontWeight.SemiBold, C.OnPrimary)
     }
 }
 
@@ -262,7 +264,7 @@ internal fun StatusCard(
                     contentAlignment = Alignment.Center
                 ) { LineIcon(ic, if (ok) C.Primary else C.OnSurfaceVar, 18.dp) }
                 Spacer(Modifier.width(10.dp))
-                T(title, 18.sp, FontWeight.Bold, modifier = Modifier.weight(1f))
+                T(title, Type.Section, FontWeight.Bold, modifier = Modifier.weight(1f))
                 StatusPill(pill, ok)
             }
             Spacer(Modifier.height(16.dp))
@@ -271,7 +273,7 @@ internal fun StatusCard(
                     T(it, 40.sp, FontWeight.Bold, tabular = true)
                 }
                 Spacer(Modifier.width(6.dp))
-                T(unit, 13.sp, color = C.Muted, modifier = Modifier.padding(bottom = 8.dp))
+                T(unit, Type.Label, color = C.Muted, modifier = Modifier.padding(bottom = 8.dp))
             }
             Spacer(Modifier.height(10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { chips.forEach { TonalChip(it) } }
@@ -286,11 +288,11 @@ internal fun StatusCard(
 @Composable
 internal fun NoteCard(index: Int, text: String) {
     Row(
-        Modifier.fillMaxWidth().staggerIn(index).clip(RoundedRectangle(24.dp)).background(C.Tonal).padding(16.dp)
+        Modifier.fillMaxWidth().staggerIn(index).clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(16.dp)
     ) {
         LineIcon(Ic.Info, C.OnSurfaceVar, 18.dp)
         Spacer(Modifier.width(10.dp))
-        T(text, 13.sp, color = C.OnSurfaceVar, lineHeight = 19.sp)
+        T(text, Type.Label, color = C.OnSurfaceVar, lineHeight = 19.sp)
     }
 }
 
@@ -582,11 +584,11 @@ private fun RootGrantDialog(count: Int, busy: Boolean, onCancel: () -> Unit, onC
                     .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                T("用 Root 授予所需权限？", 18.sp, FontWeight.Bold)
+                T("用 Root 授予所需权限？", Type.Section, FontWeight.Bold)
                 T(
                     "将逐项执行 $count 组固定命令（pm grant、appops、settings put、cmd notification 等），" +
                         "每项执行后都会重新检查结果。此操作不会自动运行，也不会修改规则。",
-                    13.sp,
+                    Type.Label,
                     color = C.OnSurfaceVar,
                     lineHeight = 19.sp,
                 )
@@ -595,12 +597,12 @@ private fun RootGrantDialog(count: Int, busy: Boolean, onCancel: () -> Unit, onC
                         Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
                             .pressable { onCancel() },
                         contentAlignment = Alignment.Center,
-                    ) { T("取消", 14.sp, FontWeight.SemiBold) }
+                    ) { T("取消", Type.BodySm, FontWeight.SemiBold) }
                     Box(
                         Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Primary)
                             .pressable { if (!busy) onConfirm() },
                         contentAlignment = Alignment.Center,
-                    ) { T(if (busy) "执行中…" else "开始授予", 14.sp, FontWeight.SemiBold, C.OnPrimary) }
+                    ) { T(if (busy) "执行中…" else "开始授予", Type.BodySm, FontWeight.SemiBold, C.OnPrimary) }
                 }
             }
         }
@@ -846,8 +848,8 @@ private fun KeyTimingDialog(
                 .background(C.Card).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            T(title, 17.sp, FontWeight.SemiBold)
-            T("毫秒；越大越不容易误触，手感也越慢。", 12.sp, color = C.OnSurfaceVar)
+            T(title, Type.CardTitle, FontWeight.SemiBold)
+            T("毫秒；越大越不容易误触，手感也越慢。", Type.Caption, color = C.OnSurfaceVar)
             FilterChips(
                 items = presets.map { "$it 毫秒" },
                 selected = presets.indexOf(current),
@@ -925,14 +927,14 @@ private fun StepRow(n: Int, title: String, sub: String, done: Boolean, divider: 
                     CheckBadge(true, 26.dp)
                 } else {
                     Box(Modifier.size(26.dp).clip(Capsule()).background(C.Tonal), contentAlignment = Alignment.Center) {
-                        T("$n", 13.sp, FontWeight.Bold, C.OnSurfaceVar)
+                        T("$n", Type.Label, FontWeight.Bold, C.OnSurfaceVar)
                     }
                 }
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                T(title, 15.sp, FontWeight.SemiBold, if (done) C.OnSurface else C.OnSurfaceVar)
-                T(sub, 12.sp, color = C.Muted, lineHeight = 16.sp)
+                T(title, Type.Body, FontWeight.SemiBold, if (done) C.OnSurface else C.OnSurfaceVar)
+                T(sub, Type.Caption, color = C.Muted, lineHeight = 16.sp)
             }
         }
         if (divider) Box(Modifier.padding(start = 60.dp, end = 20.dp).fillMaxWidth().height(1.dp).background(C.Divider))
@@ -1143,19 +1145,19 @@ private fun BackupRestorePage(
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(28.dp))
+                Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Card))
                     .background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                T("恢复前自动副本", 20.sp, FontWeight.Bold)
+                T("恢复前自动副本", Type.Title, FontWeight.Bold)
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (files.isEmpty()) T("暂无可恢复的安全副本", 13.sp, color = C.Muted)
+                    if (files.isEmpty()) T("暂无可恢复的安全副本", Type.Label, color = C.Muted)
                     files.forEach { file ->
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(C.Tonal)
+                            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
                                 .pressable {
                                     safetyFiles = null
                                     val previewState = AppState(state.snapshot())
@@ -1170,13 +1172,13 @@ private fun BackupRestorePage(
                                         }
                                     }
                                 }.padding(14.dp),
-                        ) { T(file.name, 13.sp, FontWeight.SemiBold) }
+                        ) { T(file.name, Type.Label, FontWeight.SemiBold) }
                     }
                 }
                 Column(
                     Modifier.fillMaxWidth().clip(Capsule()).background(C.Tonal)
                         .pressable { safetyFiles = null }.padding(horizontal = 16.dp, vertical = 12.dp),
-                ) { T("取消", 14.sp, FontWeight.SemiBold) }
+                ) { T("取消", Type.BodySm, FontWeight.SemiBold) }
             }
         }
     }

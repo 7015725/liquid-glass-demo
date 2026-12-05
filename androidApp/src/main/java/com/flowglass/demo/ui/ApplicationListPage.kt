@@ -278,7 +278,7 @@ private fun ApplicationSearchField(value: String, onQueryChange: (String) -> Uni
         value = value,
         onValueChange = onQueryChange,
         modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("application-search").imeAutoScroll()
-            .clip(RoundedRectangle(22.dp)).background(C.Card).padding(horizontal = 16.dp, vertical = 14.dp),
+            .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(horizontal = 16.dp, vertical = 14.dp),
         singleLine = true,
         textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 22.sp),
         cursorBrush = SolidColor(C.Primary),
@@ -328,7 +328,7 @@ private fun RootScanStatus(
 @Composable
 private fun ApplicationRow(app: LaunchableApp, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(22.dp))
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md))
             .background(if (selected) C.PrimarySoft else C.Card)
             .semantics { this.selected = selected }
             .editorAction("选择应用：${app.label}") { onClick() }
@@ -375,7 +375,7 @@ private fun ManualApplicationDialog(
         ) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .clip(RoundedRectangle(28.dp)).background(C.Card).padding(20.dp),
+                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 T("手动输入应用", 18.sp, FontWeight.Bold)
@@ -393,7 +393,7 @@ private fun ManualApplicationDialog(
                     value = value,
                     onValueChange = onValueChange,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("application-manual-field").imeAutoScroll()
-                        .clip(RoundedRectangle(20.dp)).background(C.Tonal).padding(14.dp),
+                        .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(14.dp),
                     singleLine = true,
                     textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
                     cursorBrush = SolidColor(C.Primary),

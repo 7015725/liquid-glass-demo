@@ -146,7 +146,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 Box(Modifier.fillMaxWidth()) {
                     if (!titleFocused) {
                         T(
-                            cmd.title.ifEmpty { "指令名称" }, 20.sp, FontWeight.Bold,
+                            cmd.title.ifEmpty { "指令名称" }, Type.Title, FontWeight.Bold,
                             if (cmd.title.isEmpty()) C.Muted else C.OnSurface,
                             modifier = Modifier.fillMaxWidth(), maxLines = 1,
                         )
@@ -160,10 +160,10 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                                 if (wasFocused && !it.isFocused) state.clearTitleDraft()
                             }
                             .alpha(if (titleFocused) 1f else 0f),
-                        textStyle = TextStyle(color = C.OnSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Title, fontWeight = FontWeight.Bold),
                         singleLine = true,
                         cursorBrush = SolidColor(C.Primary),
-                        decorationBox = { inner -> Box { if (titleText.isEmpty() && titleFocused) T("指令名称", 20.sp, color = C.Muted, maxLines = 1); inner() } },
+                        decorationBox = { inner -> Box { if (titleText.isEmpty() && titleFocused) T("指令名称", Type.Title, color = C.Muted, maxLines = 1); inner() } },
                     )
                 }
             },
@@ -208,7 +208,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             },
         )
         if (cmd.descriptionEdited && cmd.desc.isNotBlank()) {
-            T(cmd.desc, 13.sp, color = C.OnSurfaceVar, maxLines = 2, lineHeight = 18.sp)
+            T(cmd.desc, Type.Label, color = C.OnSurfaceVar, maxLines = 2, lineHeight = 18.sp)
         }
         if (cmd.auto) {
             val listen = cmd.listenState(state.running, context)
@@ -274,15 +274,15 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         val sections = if (cmd.auto) CommandSection.entries else listOf(CommandSection.ACTIONS)
         sections.forEachIndexed { i, section ->
             Column(Modifier.fillMaxWidth().testTag("section-${section.name}")
-                .staggerIn(i).clip(com.kyant.shapes.RoundedRectangle(28.dp)).background(C.Card).padding(14.dp),
+                .staggerIn(i).clip(com.kyant.shapes.RoundedRectangle(Corners.Card)).background(C.Card).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    T(section.label, 20.sp, FontWeight.Bold, modifier = Modifier.weight(1f))
-                    T("${if (section == CommandSection.ACTIONS) cmd.actions.size else cmd.items(section).size}", 13.sp, color = C.Muted)
+                    T(section.label, Type.Title, FontWeight.Bold, modifier = Modifier.weight(1f))
+                    T("${if (section == CommandSection.ACTIONS) cmd.actions.size else cmd.items(section).size}", Type.Label, color = C.Muted)
                     Spacer(Modifier.width(10.dp))
                     EditorPill("添加", "添加${section.label}") { panel = EditorPanel.Add(section) }
                 }
-                if (cmd.items(section).isEmpty()) T("尚未添加${section.label}", 14.sp, color = C.Muted)
+                if (cmd.items(section).isEmpty()) T("尚未添加${section.label}", Type.BodySm, color = C.Muted)
                 if (section == CommandSection.ACTIONS) {
                     ActionList(
                         state = state, cmd = cmd, items = cmd.actions, depth = 0,
@@ -293,7 +293,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     ConfigItemList(state, cmd, section, cmd.items(section))
                 }
                 if (section == CommandSection.CONDITIONS && cmd.items(section).isNotEmpty()) {
-                    T("多个条件需要全部满足才会执行。", 11.sp, color = C.Muted, lineHeight = 16.sp)
+                    T("多个条件需要全部满足才会执行。", Type.Caption, color = C.Muted, lineHeight = 16.sp)
                 }
             }
         }
@@ -301,10 +301,10 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             Column(
                 Modifier.fillMaxWidth().testTag("section-advanced")
                     .staggerIn(sections.size)
-                    .clip(com.kyant.shapes.RoundedRectangle(28.dp)).background(C.Card).padding(14.dp),
+                    .clip(com.kyant.shapes.RoundedRectangle(Corners.Card)).background(C.Card).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                T("进阶选项", 20.sp, FontWeight.Bold)
+                T("进阶选项", Type.Title, FontWeight.Bold)
                 ExecutionSideControls(state, cmd)
                 TriggerPolicyControls(state, cmd)
             }
@@ -474,7 +474,7 @@ private fun BlockPage(
     ) {
         DetailTopBar(
             onBack = { state.backBlock() },
-            title = { T(block.name, 20.sp, FontWeight.Bold, modifier = Modifier.fillMaxWidth(), maxLines = 1) },
+            title = { T(block.name, Type.Title, FontWeight.Bold, modifier = Modifier.fillMaxWidth(), maxLines = 1) },
             trailing = {
                 TopBarIconButton(Ic.UpDown, "移动到其他位置") { onPanel(EditorPanel.Move(block.id)) }
                 if (meta != null) TopBarIconButton(Ic.OutputVars, "配置输出变量") { outputPage = true }
@@ -518,10 +518,10 @@ private fun BlockPage(
 @Composable
 private fun PageSection(title: String, tag: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().testTag(tag).clip(RoundedRectangle(26.dp)).background(C.Card).padding(14.dp),
+        Modifier.fillMaxWidth().testTag(tag).clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        T(title, 18.sp, FontWeight.Bold)
+        T(title, Type.Section, FontWeight.Bold)
         content()
     }
 }
@@ -533,7 +533,7 @@ private fun ConditionSection(
     block: CommandItem,
     onPanel: (EditorPanel) -> Unit,
 ) {
-    if (block.conditions.isEmpty()) T("还没有条件", 13.sp, color = C.Muted)
+    if (block.conditions.isEmpty()) T("还没有条件", Type.Label, color = C.Muted)
     block.conditions.forEach { condition ->
         ConditionLine(
             state = state, cmd = cmd, item = block, branch = null,
@@ -556,7 +556,7 @@ private fun StepSection(
     addLabel: String,
     onPanel: (EditorPanel) -> Unit,
 ) {
-    if (items.isEmpty()) T("还没有步骤", 13.sp, color = C.Muted)
+    if (items.isEmpty()) T("还没有步骤", Type.Label, color = C.Muted)
     ActionList(
         state = state, cmd = cmd, items = items, depth = 0,
         parentId = parentId, branch = branch, onPanel = onPanel,
@@ -629,7 +629,7 @@ private fun LoopBlockSections(
         }
         if (timesLoop) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                T("次数", 14.sp, color = C.OnSurfaceVar)
+                T("次数", Type.BodySm, color = C.OnSurfaceVar)
                 BasicTextField(
                     timesText,
                     { raw ->
@@ -640,12 +640,12 @@ private fun LoopBlockSections(
                         }
                     },
                     Modifier.width(84.dp).testTag("loop-times-field").imeAutoScroll()
-                        .clip(RoundedRectangle(12.dp)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
-                    textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
+                        .clip(RoundedRectangle(Corners.Sm)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
+                    textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
                     singleLine = true,
                     cursorBrush = SolidColor(C.Primary),
                 )
-                T("1–1000 次", 12.sp, color = C.Muted)
+                T("1–1000 次", Type.Caption, color = C.Muted)
             }
         } else {
             ConditionSection(state, cmd, block, onPanel)
@@ -665,7 +665,7 @@ private fun ModeChip(label: String, selected: Boolean, description: String, onCl
     Box(
         Modifier.clip(Capsule()).background(if (selected) C.PrimarySoft else C.Tonal)
             .editorAction(description, onClick).padding(horizontal = 14.dp, vertical = 8.dp),
-    ) { T(label, 13.sp, FontWeight.SemiBold, if (selected) C.Primary else C.OnSurfaceVar, maxLines = 1) }
+    ) { T(label, Type.Label, FontWeight.SemiBold, if (selected) C.Primary else C.OnSurfaceVar, maxLines = 1) }
 }
 
 @Composable
@@ -685,7 +685,7 @@ private fun WaitBlockSections(
     }
     PageSection("超时", "block-page-section-timeout") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            T("最长等待", 14.sp, color = C.OnSurfaceVar)
+            T("最长等待", Type.BodySm, color = C.OnSurfaceVar)
             BasicTextField(
                 timeoutText,
                 { raw ->
@@ -697,12 +697,12 @@ private fun WaitBlockSections(
                     }
                 },
                 Modifier.width(84.dp).testTag("wait-timeout-field").imeAutoScroll()
-                    .clip(RoundedRectangle(12.dp)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
+                    .clip(RoundedRectangle(Corners.Sm)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
                 singleLine = true,
                 cursorBrush = SolidColor(C.Primary),
             )
-            T("秒（1–3600）", 12.sp, color = C.Muted)
+            T("秒（1–3600）", Type.Caption, color = C.Muted)
         }
     }
 }
@@ -746,14 +746,14 @@ private fun ConditionLine(
     compact: Boolean = false,
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(C.Tonal)
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
             .editorAction("编辑条件${condition.name}") {
                 state.openComponentEditor(cmd.id, CommandSection.CONDITIONS, condition, item.id, branch)
             }
             .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(ActionSummary.conditionRowText(condition), 12.sp, color = C.OnSurfaceVar,
+        T(ActionSummary.conditionRowText(condition), Type.Caption, color = C.OnSurfaceVar,
             maxLines = 1, modifier = Modifier.weight(1f))
         ConditionDeleteButton(state, cmd, item, condition, branch, compact)
     }
@@ -769,8 +769,8 @@ internal sealed interface EditorPanel {
 
 @Composable
 internal fun StorageErrorNotice(error: String?) {
-    if (error != null) T(error, 14.sp, color = C.Bad,
-        modifier = Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(C.Card).padding(16.dp))
+    if (error != null) T(error, Type.BodySm, color = C.Bad,
+        modifier = Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp))
 }
 
 internal val CommandSection.label: String
@@ -867,12 +867,12 @@ private fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationI
 @Composable
 private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
     var text by remember(cmd.id) { mutableStateOf(if (cmd.descriptionEdited) cmd.desc else "") }
-    T("只显示你手写的描述；留空则列表不显示说明。", 12.sp, color = C.Muted, lineHeight = 17.sp)
+    T("只显示你手写的描述；留空则列表不显示说明。", Type.Caption, color = C.Muted, lineHeight = 17.sp)
     BasicTextField(
         text, { text = it.take(500) },
         Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll()
-            .clip(RoundedRectangle(14.dp)).background(C.Tonal).padding(12.dp),
-        textStyle = TextStyle(color = C.OnSurface, fontSize = 14.sp, lineHeight = 20.sp),
+            .clip(RoundedRectangle(Corners.Sm)).background(C.Tonal).padding(12.dp),
+        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
         maxLines = 2,
         cursorBrush = SolidColor(C.Primary),
     )
@@ -930,7 +930,7 @@ private fun ConfigItemRow(
     Column(
         Modifier.fillMaxWidth().testTag("item-${item.id}")
             .onGloballyPositioned { onMeasuredHeight(it.size.height) }
-            .clip(RoundedRectangle(24.dp)).background(C.Tonal)
+            .clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
             .pointerInput(item.id) {
                 detectTapGestures(onTap = {
                     state.openComponentEditor(cmd.id, section, item)
@@ -957,8 +957,8 @@ private fun ConfigItemRow(
             LineIcon(item.ic, C.Primary, 22.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).testTag("item-text-${item.id}")) {
-                T(item.name, 15.sp, FontWeight.SemiBold, maxLines = 1)
-                T(itemParameterLabel(section, item), 13.sp, color = C.OnSurfaceVar, maxLines = 1)
+                T(item.name, Type.Body, FontWeight.SemiBold, maxLines = 1)
+                T(itemParameterLabel(section, item), Type.Label, color = C.OnSurfaceVar, maxLines = 1)
             }
             val rowHasOutputs = itemMeta != null &&
                 itemMeta.kind != com.flowglass.engine.ComponentKind.CONDITION &&
@@ -975,7 +975,7 @@ private fun ConfigItemRow(
             }
         }
         if (itemMeta?.comingSoon == true) {
-            T("即将支持，暂不会自动运行", 11.sp, color = C.Mid)
+            T("即将支持，暂不会自动运行", Type.Caption, color = C.Mid)
         }
     }
 }
@@ -1088,9 +1088,9 @@ private fun ConfigItemList(
 
 @Composable
 private fun NoticeCard(text: String, color: androidx.compose.ui.graphics.Color, background: androidx.compose.ui.graphics.Color, onDismiss: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(background).padding(12.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(background).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        T(text, 12.sp, color = color, lineHeight = 17.sp, modifier = Modifier.weight(1f))
+        T(text, Type.Caption, color = color, lineHeight = 17.sp, modifier = Modifier.weight(1f))
         if (onDismiss != null) EditorIconButton(Ic.Close, "关闭提示") { onDismiss() }
     }
 }
@@ -1098,8 +1098,8 @@ private fun NoticeCard(text: String, color: androidx.compose.ui.graphics.Color, 
 @Composable
 internal fun VariablePanel(state: AppState, cmd: Cmd) {
     val locals = state.localsOf(cmd.id)
-    T("指令变量", 15.sp, FontWeight.SemiBold)
-    T("只在这条指令里有效，运行结束后写回初始值。", 12.sp, color = C.Muted)
+    T("指令变量", Type.Body, FontWeight.SemiBold)
+    T("只在这条指令里有效，运行结束后写回初始值。", Type.Caption, color = C.Muted)
     locals.forEach { variable ->
         VariableRow(
             name = variable.name,
@@ -1113,8 +1113,8 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
         state.addEditorVariable(cmd.id, com.flowglass.engine.VariableScope.LOCAL)
     }
     Spacer(Modifier.height(6.dp))
-    T("全局变量", 15.sp, FontWeight.SemiBold)
-    T("所有指令共用；运行成功或失败都会写回，手动停止不写。", 12.sp, color = C.Muted)
+    T("全局变量", Type.Body, FontWeight.SemiBold)
+    T("所有指令共用；运行成功或失败都会写回，手动停止不写。", Type.Caption, color = C.Muted)
     state.engineGlobals.toSortedMap().forEach { (name, json) ->
         VariableRow(
             name = name,
@@ -1129,17 +1129,17 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
     }
     Spacer(Modifier.height(6.dp))
     T("在参数里用 {rule.变量名} 或 {global.变量名} 引用；运行期临时变量用 {run.变量名}。旧写法 %{...} 同样可用。",
-        12.sp, color = C.Muted, lineHeight = 17.sp)
+        Type.Caption, color = C.Muted, lineHeight = 17.sp)
 }
 
 @Composable
 private fun VariableRow(name: String, value: String, onName: (String) -> Unit, onValue: (String) -> Unit, onDelete: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        T(name, 13.sp, color = C.OnSurfaceVar, modifier = Modifier.weight(0.4f))
-        BasicTextField(value, onValue, Modifier.weight(0.6f).imeAutoScroll().clip(RoundedRectangle(12.dp)).background(C.Card).padding(8.dp),
-            textStyle = TextStyle(color = C.OnSurface, fontSize = 13.sp), singleLine = true,
+        T(name, Type.Label, color = C.OnSurfaceVar, modifier = Modifier.weight(0.4f))
+        BasicTextField(value, onValue, Modifier.weight(0.6f).imeAutoScroll().clip(RoundedRectangle(Corners.Sm)).background(C.Card).padding(8.dp),
+            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label), singleLine = true,
             cursorBrush = SolidColor(C.Primary),
-            decorationBox = { inner -> Box { if (value.isEmpty()) T("值", 13.sp, color = C.Muted); inner() } })
+            decorationBox = { inner -> Box { if (value.isEmpty()) T("值", Type.Label, color = C.Muted); inner() } })
         EditorIconButton(Ic.Close, "删除变量$name") { onDelete() }
     }
 }
@@ -1194,7 +1194,7 @@ private fun EditorRunButton(
                     modifier = if (!running && exec == 0) Modifier.testTag("editor-execute-play") else Modifier,
                 )
                 Spacer(Modifier.width(4.dp))
-                T(label, 13.sp, FontWeight.SemiBold, fg, maxLines = 1)
+                T(label, Type.Label, FontWeight.SemiBold, fg, maxLines = 1)
             }
         }
     }
@@ -1496,7 +1496,7 @@ private fun BlockCardRow(
         Row(
             Modifier.fillMaxWidth().onGloballyPositioned { onMeasuredHeight(it.size.height) }
                 .testTag("block-card-${item.id}")
-                .clip(RoundedRectangle(26.dp)).background(C.Tonal).padding(rowPadding)
+                .clip(RoundedRectangle(Corners.Card)).background(C.Tonal).padding(rowPadding)
                 .pointerInput(item.id) {
                     detectTapGestures(onTap = { onOpenBlock(item.id) })
                 }
@@ -1518,13 +1518,13 @@ private fun BlockCardRow(
             Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
             Column(Modifier.weight(1f).testTag("action-text-${item.id}"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(item.name, 16.sp, FontWeight.SemiBold, maxLines = 1)
+                    T(item.name, Type.CardTitle, FontWeight.SemiBold, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
                     T("块", 10.sp, FontWeight.SemiBold, C.Primary)
                 }
-                T(summary, 13.sp, color = C.OnSurfaceVar, maxLines = 2)
-                T(preview, 12.sp, color = C.Muted, maxLines = 1)
-                if (issueCount > 0) T("块内有 $issueCount 个问题", 11.sp, color = C.Bad, maxLines = 1)
+                T(summary, Type.Label, color = C.OnSurfaceVar, maxLines = 2)
+                T(preview, Type.Caption, color = C.Muted, maxLines = 1)
+                if (issueCount > 0) T("块内有 $issueCount 个问题", Type.Caption, color = C.Bad, maxLines = 1)
             }
             Spacer(Modifier.width(4.dp))
             LineIcon(Ic.ChevronRight, C.Muted, 18.dp)
@@ -1594,7 +1594,7 @@ private fun ActionTreeRow(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth().onGloballyPositioned { onMeasuredHeight(it.size.height) }
-                .clip(RoundedRectangle(24.dp)).background(C.Tonal).padding(rowPadding)
+                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(rowPadding)
                 // Tap opens the parameter page; the drag detector only starts after a 300 ms
                 // hold, and a scroll gesture cancels the tap because the list consumes it.
                 .pointerInput(item.id) {
@@ -1636,10 +1636,10 @@ private fun ActionTreeRow(
                     .testTag("action-text-${item.id}"),
             ) {
                 if (depth >= MaxIndentLevels) T("第 ${depth + 1} 级", 10.sp, color = C.Muted, maxLines = 1)
-                T(item.name, 15.sp, FontWeight.SemiBold, maxLines = 1)
+                T(item.name, Type.Body, FontWeight.SemiBold, maxLines = 1)
                 val summary = ActionSummary.summarize(item, nested, open)
-                T(summary, 13.sp, color = C.OnSurfaceVar, maxLines = 2)
-                hint?.let { T(it, 11.sp, color = C.Bad, maxLines = 1) }
+                T(summary, Type.Label, color = C.OnSurfaceVar, maxLines = 2)
+                hint?.let { T(it, Type.Caption, color = C.Bad, maxLines = 1) }
             }
             Spacer(Modifier.width(if (compact) 2.dp else 4.dp))
             if (hasOutputs) {
@@ -1650,22 +1650,22 @@ private fun ActionTreeRow(
         }
         if (open) {
             item.conditions.forEach { condition ->
-                Row(Modifier.fillMaxWidth().padding(start = 10.dp).clip(RoundedRectangle(20.dp))
+                Row(Modifier.fillMaxWidth().padding(start = 10.dp).clip(RoundedRectangle(Corners.Md))
                     .background(C.Card)
                     .editorAction("编辑条件${condition.name}") {
                         state.openComponentEditor(cmd.id, CommandSection.CONDITIONS, condition, item.id, null)
                     }
                     .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    T("条件", 11.sp, color = C.Muted)
+                    T("条件", Type.Caption, color = C.Muted)
                     Spacer(Modifier.width(8.dp))
                     T(ActionSummary.conditionRowText(condition),
-                        12.sp, color = C.OnSurfaceVar, maxLines = 1, modifier = Modifier.weight(1f))
+                        Type.Caption, color = C.OnSurfaceVar, maxLines = 1, modifier = Modifier.weight(1f))
                     ConditionDeleteButton(state, cmd, item, condition, null, compact)
                 }
             }
             if (timesLoop && item.conditions.isNotEmpty()) {
-                T("按次数循环不会使用这些条件；需要条件循环请切换方式。", 11.sp, color = C.Mid,
+                T("按次数循环不会使用这些条件；需要条件循环请切换方式。", Type.Caption, color = C.Mid,
                     modifier = Modifier.padding(start = 16.dp))
             }
             if (item.children.isNotEmpty()) {
@@ -1687,18 +1687,18 @@ private fun ActionTreeRow(
                 if (branch.conditions.isNotEmpty()) return@forEachIndexed
                 Column(Modifier.fillMaxWidth().padding(start = childIndent(depth)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        T("否则", 12.sp, color = C.Mid, modifier = Modifier.weight(1f))
+                        T("否则", Type.Caption, color = C.Mid, modifier = Modifier.weight(1f))
                         EditorIconButton(Ic.Close, "删除分支${branchIndex + 1}") {
                             state.removeBranch(cmd.id, item.id, branchIndex)
                         }
                     }
                     branch.conditions.forEach { condition ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(C.Card)
+                        Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Card)
                             .editorAction("编辑条件${condition.name}") {
                                 state.openComponentEditor(cmd.id, CommandSection.CONDITIONS, condition, item.id, branchIndex)
                             }.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            T(ActionSummary.conditionRowText(condition), 12.sp, color = C.OnSurfaceVar,
+                            T(ActionSummary.conditionRowText(condition), Type.Caption, color = C.OnSurfaceVar,
                                 maxLines = 1, modifier = Modifier.weight(1f))
                             ConditionDeleteButton(state, cmd, item, condition, branchIndex, compact)
                         }
@@ -1763,7 +1763,7 @@ private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
         }.getOrDefault("app")
     }
     var confirmSystem by remember(cmd.id) { mutableStateOf(false) }
-    T("执行位置", 12.sp, FontWeight.SemiBold, C.OnSurfaceVar)
+    T("执行位置", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         PolicyChip("自动", cmd.executionSide == "auto", Modifier.weight(1f)) {
             state.setExecutionSide(cmd.id, "auto")
@@ -1790,7 +1790,7 @@ private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
                     "划掉流光后不会触发。"
             else -> "自动：触发器不是按键类，当前在应用侧执行。"
         },
-        11.sp,
+        Type.Caption,
         color = if (cmd.executionSide == "system" && blocked.isNotEmpty()) C.Bad else C.Muted,
         lineHeight = 16.sp,
     )
@@ -1824,14 +1824,14 @@ private fun SystemSideWarningDialog(
                     .pointerInput(Unit) { detectTapGestures { } },
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                T("在系统进程执行？", 18.sp, FontWeight.Bold)
+                T("在系统进程执行？", Type.Section, FontWeight.Bold)
                 T(
                     "这条规则包含只能在应用侧执行的动作：${blocked.joinToString("、")}。",
-                    14.sp, color = C.OnSurfaceVar, lineHeight = 20.sp,
+                    Type.BodySm, color = C.OnSurfaceVar, lineHeight = 20.sp,
                 )
                 T(
                     "这些动作无法在系统进程运行，规则会整条回退到应用侧；应用被划掉时按键不会触发。",
-                    12.sp, color = C.Bad, lineHeight = 18.sp,
+                    Type.Caption, color = C.Bad, lineHeight = 18.sp,
                 )
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1841,12 +1841,12 @@ private fun SystemSideWarningDialog(
                         Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
                             .editorAction("取消切换执行位置") { onCancel() }.padding(10.dp),
                         contentAlignment = Alignment.Center,
-                    ) { T("取消", 14.sp, FontWeight.SemiBold, maxLines = 1) }
+                    ) { T("取消", Type.BodySm, FontWeight.SemiBold, maxLines = 1) }
                     Box(
                         Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Bad)
                             .editorAction("确认切换执行位置") { onConfirm() }.padding(10.dp),
                         contentAlignment = Alignment.Center,
-                    ) { T("仍然选择系统", 14.sp, FontWeight.SemiBold, C.OnBad, maxLines = 1) }
+                    ) { T("仍然选择系统", Type.BodySm, FontWeight.SemiBold, C.OnBad, maxLines = 1) }
                 }
             }
         }
@@ -1857,7 +1857,7 @@ private fun SystemSideWarningDialog(
 @Composable
 private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
     val all = cmd.triggerMatch.mode == com.flowglass.engine.MatchMode.ALL
-    T("触发器匹配", 12.sp, FontWeight.SemiBold, C.OnSurfaceVar)
+    T("触发器匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         PolicyChip("任一满足", !all, Modifier.weight(1f)) {
             state.setTriggerMatch(cmd.id, com.flowglass.engine.MatchMode.ANY)
@@ -1867,7 +1867,7 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
         }
     }
     if (all) {
-        T("事件触发器的有效窗口", 11.sp, color = C.Muted)
+        T("事件触发器的有效窗口", Type.Caption, color = C.Muted)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(30 to "30 秒", 60 to "60 秒", 300 to "5 分钟").forEach { (seconds, label) ->
                 PolicyChip(label, cmd.triggerMatch.windowSeconds == seconds, Modifier.weight(1f)) {
@@ -1876,7 +1876,7 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
             }
         }
     }
-    T("重复触发策略", 12.sp, FontWeight.SemiBold, C.OnSurfaceVar)
+    T("重复触发策略", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         com.flowglass.engine.RunMode.entries.forEach { mode ->
             PolicyChip(
@@ -1894,7 +1894,7 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
     T(
         if (all) "全部满足：状态型触发器按当前状态判断，事件型触发器需在窗口内都发生过。"
         else "任一满足：任一触发器命中即可执行。",
-        11.sp, color = C.Muted, lineHeight = 16.sp,
+        Type.Caption, color = C.Muted, lineHeight = 16.sp,
     )
     T(
         when (cmd.runMode) {
@@ -1903,7 +1903,7 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
             com.flowglass.engine.RunMode.RESTART -> "新的触发会停止当前运行并重新开始。"
             com.flowglass.engine.RunMode.PARALLEL -> "最多同时运行 3 个实例，超出后丢弃。"
         },
-        11.sp, color = C.Muted, lineHeight = 16.sp,
+        Type.Caption, color = C.Muted, lineHeight = 16.sp,
     )
 }
 
@@ -1919,6 +1919,6 @@ private fun PolicyChip(
             .pressable { onClick() }.padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        T(label, 12.sp, FontWeight.SemiBold, if (selected) C.Primary else C.OnSurfaceVar)
+        T(label, Type.Caption, FontWeight.SemiBold, if (selected) C.Primary else C.OnSurfaceVar)
     }
 }

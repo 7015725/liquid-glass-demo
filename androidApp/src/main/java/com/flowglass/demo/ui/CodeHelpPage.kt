@@ -232,7 +232,7 @@ private fun HelpCode(code: String) {
             lineHeight = 19.sp,
         ),
         modifier = Modifier.fillMaxWidth()
-            .clip(RoundedRectangle(12.dp))
+            .clip(RoundedRectangle(Corners.Sm))
             .background(C.Card)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     )

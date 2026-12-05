@@ -60,7 +60,7 @@ internal fun ApplicationParameterPicker(
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedRectangle(22.dp))
+            Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedRectangle(Corners.Md))
                 .background(C.Card).editorAction("选择应用") { open = true }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

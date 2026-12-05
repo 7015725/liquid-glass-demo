@@ -51,6 +51,7 @@ import com.flowglass.demo.ui.themedBlur
 import com.flowglass.demo.ui.themedLensX
 import com.flowglass.demo.ui.themedLensY
 import com.flowglass.demo.ui.themedVibrancy
+import com.flowglass.demo.ui.chromeShadow
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -201,6 +202,7 @@ fun LiquidBottomTabs(
                         scaleX = scale
                         scaleY = scale
                     },
+                    shadow = { chromeShadow(24.dp) },
                     onDrawSurface = { drawRect(containerColor) }
                 )
                 .then(interactiveHighlight.modifier)

@@ -281,7 +281,7 @@ private fun MultiParameterEditor(
 
     if (item.typeId == "trigger.time" && !canScheduleExactAlarms(androidx.compose.ui.platform.LocalContext.current)) {
         FlowRow(
-            Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(C.Tonal).padding(12.dp),
+            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -424,7 +424,7 @@ private fun TriggerMatchPreview(meta: ComponentMeta, fields: Map<String, String>
 internal fun ParameterTextField(value: String, tag: String, onValue: (String) -> Unit) {
     BasicTextField(value, onValue,
         Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(tag).imeAutoScroll()
-            .clip(RoundedRectangle(24.dp)).background(C.Card).padding(16.dp),
+            .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp),
         textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
         cursorBrush = SolidColor(C.Primary))
 }

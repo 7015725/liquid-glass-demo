@@ -122,7 +122,7 @@ private fun VariableSelectorField(
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedRectangle(20.dp))
+            Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedRectangle(Corners.Md))
                 .background(C.Card).padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             BasicTextField(
@@ -147,7 +147,7 @@ private fun VariableSelectorField(
 private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(C.Card)
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
             .testTag("condition-op").pressable { open = true }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -158,7 +158,7 @@ private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit)
         Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(24.dp))
+                    Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(Corners.Md))
                         .background(C.Card).verticalScroll(rememberScrollState()).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -167,7 +167,7 @@ private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit)
                         T(group.label, 12.sp, color = C.Muted, modifier = Modifier.padding(top = 6.dp))
                         group.operators.forEach { (id, label) ->
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedRectangle(14.dp))
+                                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Sm))
                                     .background(if (id == current) C.PrimarySoft else C.Tonal)
                                     .testTag("condition-op-$id")
                                     .pressable { onSelect(id); open = false }

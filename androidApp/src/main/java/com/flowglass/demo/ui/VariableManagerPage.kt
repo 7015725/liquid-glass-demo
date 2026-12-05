@@ -56,7 +56,7 @@ fun VariableManagerPage(state: AppState) {
                 T(VariableCatalog.scopeLabel(scope), 13.sp, FontWeight.SemiBold, color = C.Muted)
                 rows.forEach { option ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(C.Card)
+                        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
                             .pressable { editing = option }.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -107,7 +107,7 @@ private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(24.dp))
+                Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(Corners.Md))
                     .background(C.Card).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
@@ -183,7 +183,7 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedRectangle(24.dp))
+                Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedRectangle(Corners.Md))
                     .background(C.Card).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

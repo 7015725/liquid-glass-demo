@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -61,6 +62,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -109,6 +111,21 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 // ---------------------------------------------------------------- cards
+
+/**
+ * A 1px rim instead of a heavy drop shadow. Opaque cards sit on a low-contrast page background;
+ * a top highlight plus a soft bottom edge gives them the same "lit glass" thickness as the
+ * floating chrome without turning the UI into a Material elevation stack.
+ */
+fun Modifier.cardRim(shape: Shape, strength: Float = 1f): Modifier = border(
+    width = 1.dp,
+    brush = Brush.verticalGradient(
+        0f to C.Highlight.copy(alpha = (if (C.dark) 0.10f else 0.62f) * strength),
+        0.45f to Color.Transparent,
+        1f to Color.Black.copy(alpha = (if (C.dark) 0.24f else 0.06f) * strength),
+    ),
+    shape = shape,
+)
 
 /** Large rounded card; scales to 0.97 and rounds its corners a bit more while pressed. */
 @Composable
@@ -177,6 +194,8 @@ fun PressCard(
     ) {
         background?.invoke(this)
         Box(Modifier.padding(contentPadding)) { content() }
+        // Drawn after the content so an opaque card background cannot cover the rim.
+        Box(Modifier.matchParentSize().cardRim(shape))
         if (foreground != null) Box(Modifier.matchParentSize().then(foreground))
     }
 }
@@ -268,7 +287,7 @@ fun TonalChip(text: String, icon: Ic? = null) {
             LineIcon(icon, C.OnSurfaceVar, 16.dp)
             Gap(Modifier.width(6.dp))
         }
-        T(text, 13.sp, FontWeight.Medium, C.OnSurfaceVar, maxLines = 1)
+        T(text, Type.Label, FontWeight.Medium, C.OnSurfaceVar, maxLines = 1)
     }
 }
 
@@ -303,7 +322,7 @@ fun BigValue(value: String, unit: String, size: TextUnit = 40.sp, color: Color =
     Row(verticalAlignment = Alignment.Bottom) {
         RollingText(value, size, FontWeight.Bold, color)
         Gap(Modifier.width(4.dp))
-        T(unit, 13.sp, FontWeight.Normal, C.Muted, Modifier.padding(bottom = (size.value * 0.16f).dp))
+        T(unit, Type.Label, FontWeight.Normal, C.Muted, Modifier.padding(bottom = (size.value * 0.16f).dp))
     }
 }
 
@@ -626,7 +645,7 @@ fun CircleIconButton(ic: Ic, onClick: () -> Unit, bg: Color = C.Tonal, size: Dp 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        T(text, 18.sp, FontWeight.Bold, C.OnSurface, Modifier.weight(1f))
+        T(text, Type.Section, FontWeight.Bold, C.OnSurface, Modifier.weight(1f))
         trailing()
     }
 }

@@ -231,7 +231,7 @@ internal fun ScriptActionEditorPage(
         }
         Box(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)
-                .clip(RoundedRectangle(22.dp)).background(C.Card)
+                .clip(RoundedRectangle(Corners.Md)).background(C.Card)
                 .pointerInput(item.id) {
                     val slop = viewConfiguration.touchSlop
                     awaitPointerEventScope {
@@ -266,7 +266,7 @@ internal fun ScriptActionEditorPage(
         runResult?.let { info ->
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp)
-                    .clip(RoundedRectangle(16.dp))
+                    .clip(RoundedRectangle(Corners.Input))
                     .background(if (info.ok) C.GoodSoft else C.BadSoft)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -311,7 +311,7 @@ internal fun ScriptActionEditorPage(
         if (needsConfirm) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)
-                    .clip(RoundedRectangle(14.dp)).background(C.BadSoft)
+                    .clip(RoundedRectangle(Corners.Sm)).background(C.BadSoft)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -370,7 +370,7 @@ internal fun ScriptActionEditorPage(
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(24.dp))
+                Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Md))
                     .background(C.Card).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

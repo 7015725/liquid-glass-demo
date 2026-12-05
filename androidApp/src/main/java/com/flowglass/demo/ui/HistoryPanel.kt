@@ -65,7 +65,7 @@ internal fun HistoryPanel(state: AppState, backdrop: Backdrop, onClose: () -> Un
                 T("正在运行", 13.sp, FontWeight.SemiBold, C.OnSurfaceVar)
                 runningNow.forEach { id ->
                     state.find(id)?.let { command ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(C.Card)
+                        Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input)).background(C.Card)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             T(command.title, 14.sp, FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
@@ -96,7 +96,7 @@ internal fun HistoryPanel(state: AppState, backdrop: Backdrop, onClose: () -> Un
 private fun HistoryRow(log: RunLog, open: Boolean, onToggle: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().testTag("history-row-${log.id}")
-            .clip(RoundedRectangle(20.dp)).background(C.Card)
+            .clip(RoundedRectangle(Corners.Md)).background(C.Card)
             .editorAction("${if (open) "收起" else "展开"}执行记录：${log.title}") { onToggle() }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -7,6 +7,7 @@ import android.view.ViewTreeObserver
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,6 +35,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -84,6 +87,7 @@ fun LiquidToggle(
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val dragWidth = with(density) { 20f.dp.toPx() }
     val animationScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentIsLtr by rememberUpdatedState(isLtr)
@@ -165,11 +169,13 @@ fun LiquidToggle(
                     } else {
                         fraction = if (desired) 1f else 0f
                         currentOnSelect(desired)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         settleAfterRelease(generation, preview = desired)
                     }
                 } else {
                     didDrag = false
                     currentOnSelect(!latest)
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     settleAfterRelease(generation)
                 }
             },
@@ -239,6 +245,7 @@ fun LiquidToggle(
             }
             .onFocusChanged { if (!it.isFocused) pressedKeys.clear() }
             .focusable()
+            .heightIn(min = 48.dp)
             .semantics(mergeDescendants = true) {
                 role = Role.Switch
                 toggleableState = if (currentSelected()) ToggleableState.On else ToggleableState.Off

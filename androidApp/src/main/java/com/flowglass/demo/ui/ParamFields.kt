@@ -114,7 +114,7 @@ private fun TokenField(current: String, tag: String, onValue: (String) -> Unit) 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                .clip(RoundedRectangle(24.dp)).background(C.Card)
+                .clip(RoundedRectangle(Corners.Md)).background(C.Card)
                 .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -198,7 +198,7 @@ private fun ExtractionEditorField(
     } else {
         rows.forEachIndexed { index, row ->
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(C.Card)
+                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -337,7 +337,7 @@ private fun WeekdayField(current: String, onValue: (String) -> Unit) {
 private fun NumberTextField(value: String, tag: String, onValue: (String) -> Unit) {
     BasicTextField(value, onValue,
         Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(tag).imeAutoScroll()
-            .clip(RoundedRectangle(24.dp)).background(C.Card).padding(16.dp),
+            .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp),
         textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
         cursorBrush = SolidColor(C.Primary),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -355,7 +355,7 @@ private fun RuleField(targets: List<String>, current: String, tag: String, onVal
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         filtered.take(12).forEach { name ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp))
+                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Input))
                     .background(if (name == current) C.PrimarySoft else C.Card)
                     .editorAction("选择目标：$name") { onValue(name) }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -432,7 +432,7 @@ private fun KeyCodeField(current: String, tag: String, onValue: (String) -> Unit
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(24.dp))
+            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Md))
                 .background(C.Card).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

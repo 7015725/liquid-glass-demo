@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -115,21 +116,26 @@ fun AutoCommandsScreen(state: AppState) {
         T("已启用 $enabled / ${state.autoCmds.size} 条", Type.BodySm, FontWeight.Medium, C.OnSurfaceVar, Modifier.weight(1f))
         val filterActive = state.onlyEnabled
         Box(
-            Modifier.height(34.dp).clip(Capsule())
-                .background(if (filterActive) C.PrimarySoft else C.Card)
+            Modifier.heightIn(min = 48.dp)
                 .testTag("category-only-enabled")
                 .semantics { this.selected = filterActive; contentDescription = "仅已开启" }
-                .pressable(0.95f) { state.onlyEnabled = !state.onlyEnabled }
-                .padding(horizontal = 14.dp),
+                .pressable(0.95f) { state.onlyEnabled = !state.onlyEnabled },
             contentAlignment = Alignment.Center,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (filterActive) {
-                    LineIcon(Ic.Check, C.Primary, 14.dp)
-                    Spacer(Modifier.width(4.dp))
+            Box(
+                Modifier.height(34.dp).clip(Capsule())
+                    .background(if (filterActive) C.PrimarySoft else C.Card)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (filterActive) {
+                        LineIcon(Ic.Check, C.Primary, 14.dp)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    T("仅已开启", Type.Label, if (filterActive) FontWeight.SemiBold else FontWeight.Medium,
+                        if (filterActive) C.Primary else C.OnSurfaceVar)
                 }
-                T("仅已开启", Type.Label, if (filterActive) FontWeight.SemiBold else FontWeight.Medium,
-                    if (filterActive) C.Primary else C.OnSurfaceVar)
             }
         }
     }
@@ -620,6 +626,7 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
                         blur(themedBlur(14.dp.toPx()))
                         lens(themedLensX(18.dp.toPx()), themedLensY(32.dp.toPx()))
                     },
+                    shadow = { sheetShadow(30.dp) },
                     onDrawSurface = { drawRect(C.GlassStrong) }
                 )
                 .padding(22.dp)
@@ -757,6 +764,7 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
                     blur(themedBlur(8.dp.toPx()))
                     lens(themedLensX(14.dp.toPx()), themedLensY(24.dp.toPx()))
                 },
+                shadow = { chromeShadow(18.dp) },
                 onDrawSurface = { drawRect(C.Glass) }
             )
             .padding(start = 18.dp, end = 6.dp),
@@ -777,10 +785,15 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
             )
         }
         Box(
-            Modifier.size(40.dp).clip(Capsule()).background(C.Tonal.copy(alpha = 0.7f))
+            Modifier.size(48.dp)
                 .semantics { contentDescription = "关闭搜索" }
                 .pressable { state.query = null },
-            contentAlignment = Alignment.Center
-        ) { LineIcon(Ic.Close, C.OnSurfaceVar, 18.dp) }
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(Capsule()).background(C.Tonal.copy(alpha = 0.7f)),
+                contentAlignment = Alignment.Center,
+            ) { LineIcon(Ic.Close, C.OnSurfaceVar, 18.dp) }
+        }
     }
 }

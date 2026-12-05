@@ -131,7 +131,7 @@ internal fun PermissionPromptHost(state: AppState) {
         ) {
             Column(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedRectangle(28.dp))
+                    .clip(RoundedRectangle(Corners.Card))
                     .background(C.Card)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -167,7 +167,7 @@ private fun PermissionRow(
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedRectangle(20.dp))
+            .clip(RoundedRectangle(Corners.Md))
             .background(C.Tonal)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -100,7 +100,7 @@ internal fun ComponentOutputPage(
             },
         )
         Column(
-            Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(C.Tonal).padding(14.dp),
+            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             T(
@@ -134,7 +134,7 @@ internal fun ComponentOutputPage(
             }
             if (extractions.isNotEmpty()) {
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(C.Card).padding(14.dp),
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     T("提取输出（只读）", 15.sp, FontWeight.SemiBold)
@@ -169,7 +169,7 @@ private fun OutputRow(
     onRestore: () -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(C.Card).padding(14.dp)
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(14.dp)
             .testTag("output-row-${spec.key}"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -183,7 +183,7 @@ private fun OutputRow(
             binding.name,
             { onChange(binding.copy(name = it)) },
             Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .clip(RoundedRectangle(16.dp)).background(C.Tonal)
+                .clip(RoundedRectangle(Corners.Input)).background(C.Tonal)
                 .padding(horizontal = 12.dp, vertical = 11.dp)
                 .testTag("output-name-${spec.key}-$index"),
             textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
