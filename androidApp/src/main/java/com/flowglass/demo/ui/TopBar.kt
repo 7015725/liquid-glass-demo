@@ -147,7 +147,8 @@ internal fun LargePageHeader(
             FontWeight.Bold,
             modifier = Modifier.graphicsLayer {
                 val c = collapse()
-                alpha = 1f - c
+                // Fully gone at 60% collapse, so the glass bar title (which starts at 70%) never overlaps.
+                alpha = (1f - c / 0.6f).coerceIn(0f, 1f)
                 val sc = 1f - 0.25f * c
                 scaleX = sc
                 scaleY = sc

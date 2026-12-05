@@ -13,7 +13,14 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-xhdpi")
 class CommandCategoryCreateUiTest {
+    /** Same host limitation as CommandCategoryAssignUiTest: AtomicFile rename-over fails on Windows. */
+    private fun assumeAtomicRenameWorks() = org.junit.Assume.assumeFalse(
+        "AtomicFile 在 Windows 上无法覆盖已有文件，本地 Robolectric 不可用，请在 Linux CI 上运行",
+        System.getProperty("os.name").startsWith("Windows"),
+    )
+
     @Test fun failedAtomicCreationKeepsDraftAndOriginalDiskThenRetrySucceeds() {
+        assumeAtomicRenameWorks()
         val ctx = RuntimeEnvironment.getApplication()
         val runtime = AppRuntime.of(ctx)
         val state = runtime.load().apply { setEngineRunning(false); root = RootInfo(false, false, "", "", "") }
@@ -38,6 +45,7 @@ class CommandCategoryCreateUiTest {
         } finally { obstacle.deleteRecursively() }
     }
     @Test fun realCreateCancelValidationAndAtomicReceiptOnBothPages() {
+        assumeAtomicRenameWorks()
         val ctx = RuntimeEnvironment.getApplication()
         val state = AppRuntime.of(ctx).load().apply { setEngineRunning(false); root = RootInfo(false, false, "", "", "") }
         ScreenHarness { FlowGlassApp() }.use { ui ->

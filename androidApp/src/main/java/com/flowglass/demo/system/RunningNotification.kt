@@ -55,9 +55,12 @@ object RunningNotification {
 
     /** Called by the trigger host whenever the listening rule count changes. */
     fun onTriggerStatus(ctx: Context, count: Int) {
+        val changed = count != triggerCount
         triggerCount = count
         refreshLocationStatus()
-        refresh(ctx)
+        // Rule edits call this on every snapshot; re-posting an identical notification makes the
+        // system log a change each time, so only refresh when the visible count actually moved.
+        if (changed) refresh(ctx)
     }
 
     fun start(service: Service, owner: String, includeLocation: Boolean = false) {

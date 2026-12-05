@@ -255,8 +255,8 @@ fun StatusPill(text: String, active: Boolean) {
     val breath = rememberInfiniteTransition(label = "breath")
     val a by if (active && motionOk) {
         breath.animateFloat(
-            0.35f, 1f,
-            infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "dot"
+            0.55f, 1f,
+            infiniteRepeatable(tween(3200), RepeatMode.Reverse), label = "dot"
         )
     } else {
         remember { mutableFloatStateOf(1f) }
@@ -437,8 +437,8 @@ fun ScallopButton(running: Boolean, onToggle: () -> Unit, size: Dp = 120.dp) {
         }
     }
     val glow = rememberInfiniteTransition(label = "glow")
-    val glowA by glow.animateFloat(0.30f, 0.62f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "glowA")
-    val glowS by glow.animateFloat(1.0f, 1.12f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "glowS")
+    val glowA by glow.animateFloat(0.25f, 0.45f, infiniteRepeatable(tween(2400), RepeatMode.Reverse), label = "glowA")
+    val glowS by glow.animateFloat(1.0f, 1.08f, infiniteRepeatable(tween(2400), RepeatMode.Reverse), label = "glowS")
 
     var pressed by remember { mutableStateOf(false) }
     val press by animateFloatAsState(if (pressed) 1f else 0f, spatial(), label = "press")

@@ -13,6 +13,11 @@ import java.nio.file.Files
 @Config(sdk = [35])
 class CommandCategoryMigrationTest {
     @Test fun oldSixIsBackedUpAndUpgradedWithoutAutomaticCategories() {
+        // AtomicFile rename-over cannot overwrite an existing file on Windows; Linux CI covers this.
+        org.junit.Assume.assumeFalse(
+            "AtomicFile 在 Windows 上无法覆盖已有文件，请在 Linux CI 上运行",
+            System.getProperty("os.name").startsWith("Windows"),
+        )
         val state = AppState().also { it.autoCmds += Cmd(72, true, Ic.Bolt, "旧亮屏", "保留",
             actions = emptyList(), category = 4, enabled = true, executionSide = "system") }
         val old = JSONObject(AppStateJson.encode(state.snapshot())).put("formatVersion", 6).apply {

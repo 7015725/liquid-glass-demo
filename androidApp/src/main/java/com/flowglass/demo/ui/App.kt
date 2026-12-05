@@ -307,7 +307,12 @@ fun FlowGlassApp() {
         ) {
             T(
                 titleOf(pageKey), Type.Section, FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 20.dp)
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 20.dp, bottom = 20.dp)
+                    // The large title fades out by 60% collapse; the bar title only appears once
+                    // the large title is gone, so the two never show at the same time.
+                    .graphicsLayer { alpha = ((collapse - 0.7f) / 0.3f).coerceIn(0f, 1f) }
             )
         }
 
