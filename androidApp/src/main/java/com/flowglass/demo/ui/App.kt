@@ -459,10 +459,10 @@ private fun PageColumn(
             Modifier
                 .fillMaxWidth()
                 .widthIn(max = 680.dp)
-                .padding(horizontal = 16.dp),
+                // Same top as the floating top-right capsule, so title and actions share one centerline.
+                .padding(start = 16.dp, end = 16.dp, top = statusTop + 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Spacer(Modifier.height(statusTop + 8.dp))
             if (onBack == null) {
                 LargePageHeader(title = title, collapse = collapse)
             } else {
