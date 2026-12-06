@@ -142,7 +142,7 @@ internal class AppDocumentState(saved: PersistedAppState?) {
         return RulePresentation(
             category = cmd.category,
             userCategoryId = cmd.userCategoryId,
-            icon = cmd.ic.name,
+            icon = cmd.iconString,
             pinned = cmd.pinned,
             lastRun = cmd.lastRun,
             descriptionEdited = cmd.descriptionEdited,

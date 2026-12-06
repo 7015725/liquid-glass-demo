@@ -282,7 +282,8 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
                     .background(C.Tonal),
                 contentAlignment = Alignment.Center
             ) {
-                LineIcon(
+                CommandGlyph(
+                    cmd.iconId,
                     cmd.ic,
                     if (activeAppearance) C.OnSurfaceVar else C.Muted,
                     22.dp,

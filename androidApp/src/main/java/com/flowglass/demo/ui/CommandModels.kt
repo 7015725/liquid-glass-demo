@@ -31,7 +31,12 @@ data class Cmd(
     val executionSide: String = "auto",
     /** UI-only user category, independent from the legacy integer bucket. */
     val userCategoryId: String? = null,
+    /** Library icon id ("tabler:rocket"); null keeps the hand-drawn [ic]. */
+    val iconId: String? = null,
 ) {
+    /** One persisted icon string: legacy enum name or "set:name". */
+    val iconString: String get() = iconId ?: ic.name
+
     val meta: String
         get() = if (auto) "触发器 ${triggers.size} · 条件 ${conditions.size} · 任务 ${actions.allItems().size}"
         else "任务 ${actions.allItems().size} 项"
@@ -65,7 +70,11 @@ data class RunLog(
     val skipped: Boolean = false,
     val at: Long = 0,
     val durationMs: Long = 0,
-)
+    /** Library icon id when the command used one; see [Cmd.iconId]. */
+    val iconId: String? = null,
+) {
+    val iconString: String get() = iconId ?: ic.name
+}
 
 data class MenuReq(val cmdId: Long, val auto: Boolean, val anchor: Offset)
 

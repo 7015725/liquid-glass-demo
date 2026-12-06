@@ -76,7 +76,7 @@ internal fun PersistedAppState.toRuleDocument(includeTriggersAndConditions: Bool
                 reason = log.reason,
                 time = log.time,
                 ok = log.ok,
-                icon = log.ic.name,
+                icon = log.iconString,
                 detail = log.detail,
                 steps = log.steps.map { step ->
                     PersistedLogStep(step.itemId, step.name, step.status.name, step.detail, step.durationMs,
@@ -96,7 +96,7 @@ internal fun PersistedAppState.toRuleDocument(includeTriggersAndConditions: Bool
                 ruleId to RulePresentation(
                     category = command.category,
                     userCategoryId = command.userCategoryId,
-                    icon = command.ic.name,
+                    icon = command.iconString,
                     pinned = command.pinned,
                     lastRun = command.lastRun,
                     descriptionEdited = command.descriptionEdited,
@@ -191,6 +191,7 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
             id = commandId,
             auto = auto,
             ic = iconOrDefault(sidecar.icon),
+            iconId = sidecar.icon.takeIf { it.contains(':') },
             title = rule.name,
             desc = rule.description,
             triggers = triggers,
@@ -244,7 +245,8 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
                             runCatching { com.flowglass.engine.ExecutionLayer.valueOf(name) }.getOrNull()
                         })
                 },
-                log.skipped, at = log.at, durationMs = log.durationMs)
+                log.skipped, at = log.at, durationMs = log.durationMs,
+                iconId = log.icon.takeIf { it.contains(':') })
         },
         running = this.ui.running,
         mode = this.ui.mode,

@@ -32,6 +32,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 
 @Composable
 internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean, onClose: () -> Unit,
+    contentScrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit) {
     val close by rememberUpdatedState(onClose)
     // Export the panel surface so nested controls can refract the sheet itself, not just the page.
@@ -67,8 +68,12 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
             CompositionLocalProvider(LocalGlassBackdrop provides nestedBackdrop) {
                 SheetTopBar(title, onClose)
                 Spacer(Modifier.height(12.dp))
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .then(if (contentScrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier.fillMaxHeight()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content,
+                )
             }
         }
     }

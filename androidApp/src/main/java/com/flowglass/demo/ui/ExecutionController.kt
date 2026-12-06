@@ -88,7 +88,10 @@ internal class ExecutionController(
         executionMessages[cmdId] = "已手动停止"
         doc.logs.add(
             0,
-            RunLog(newId(), cmd.title, "手动停止", now(), false, cmd.ic, "已手动停止", emptyList(), skipped = true, at = nowEpochMs()),
+            RunLog(
+                newId(), cmd.title, "手动停止", now(), false, cmd.ic, "已手动停止", emptyList(),
+                skipped = true, at = nowEpochMs(), iconId = cmd.iconId,
+            ),
         )
         if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
     }
@@ -196,7 +199,7 @@ internal class ExecutionController(
                         0,
                         RunLog(
                             newId(), cmd.title, reason, t, result.ok, cmd.ic, result.detail, result.steps.toList(),
-                            at = nowEpochMs(), durationMs = result.durationMs,
+                            at = nowEpochMs(), durationMs = result.durationMs, iconId = cmd.iconId,
                         ),
                     )
                     if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
@@ -238,7 +241,7 @@ internal class ExecutionController(
             0,
             RunLog(
                 newId(), cmd.title, reason, time, false, cmd.ic, detail,
-                emptyList(), skipped = true, at = nowEpochMs(),
+                emptyList(), skipped = true, at = nowEpochMs(), iconId = cmd.iconId,
             ),
         )
         if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
@@ -249,7 +252,10 @@ internal class ExecutionController(
         val cmd = doc.find(cmdId) ?: return
         val time = now()
         doc.update(cmdId) { it.copy(lastRun = time) }
-        doc.logs.add(0, RunLog(newId(), cmd.title, reason, time, false, cmd.ic, detail, at = nowEpochMs()))
+        doc.logs.add(
+            0,
+            RunLog(newId(), cmd.title, reason, time, false, cmd.ic, detail, at = nowEpochMs(), iconId = cmd.iconId),
+        )
         if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
     }
 
@@ -274,7 +280,7 @@ internal class ExecutionController(
             RunLog(
                 newId(), cmd.title, reason, time, false, cmd.ic, detail,
                 listOf(StepResult(cmd.id, "执行", StepStatus.FAILURE, detail, 0)),
-                at = nowEpochMs(),
+                at = nowEpochMs(), iconId = cmd.iconId,
             ),
         )
         if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)

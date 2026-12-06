@@ -245,7 +245,7 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                             1 -> Spinner(C.Primary, 18.dp)
                             2 -> CheckBadge(true, 20.dp)
                             3 -> LineIcon(Ic.Info, C.Bad, 20.dp)
-                            else -> LineIcon(cmd.ic, C.OnSurface, 20.dp)
+                            else -> CommandGlyph(cmd.iconId, cmd.ic, C.OnSurface, 20.dp)
                         }
                     }
                     Spacer(Modifier.width(14.dp))
@@ -305,7 +305,7 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                                     1 -> Spinner(C.Primary, 16.dp)
                                     2 -> CheckBadge(true, 18.dp)
                                     3 -> LineIcon(Ic.Info, C.Bad, 18.dp)
-                                    else -> LineIcon(cmd.ic, C.OnSurface, 18.dp)
+                                    else -> CommandGlyph(cmd.iconId, cmd.ic, C.OnSurface, 18.dp)
                                 }
                             }
                             Spacer(Modifier.weight(1f))
@@ -356,7 +356,7 @@ private fun RecentRuns(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modi
                             Box(
                                 Modifier.size(36.dp).clip(Capsule()).background(C.Tonal),
                                 contentAlignment = Alignment.Center
-                            ) { LineIcon(log.ic, C.OnSurfaceVar, 18.dp) }
+                            ) { CommandGlyph(log.iconId, log.ic, C.OnSurfaceVar, 18.dp) }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 T(log.title, Type.Body, FontWeight.SemiBold, maxLines = 1)

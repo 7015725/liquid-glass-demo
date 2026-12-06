@@ -431,7 +431,7 @@ internal fun AppState.planCommandImport(parsed: ParsedImport): CommandImportPlan
         val clonedSidecar = sourceSidecar?.let { sidecar ->
             RulePresentation(
                 category = sidecar.category,
-                icon = clonedCommand.ic.name,
+                icon = clonedCommand.iconString,
                 pinned = clonedCommand.pinned,
                 lastRun = "从未",
                 descriptionEdited = clonedCommand.descriptionEdited,

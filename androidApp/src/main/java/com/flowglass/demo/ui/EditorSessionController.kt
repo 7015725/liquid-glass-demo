@@ -126,7 +126,9 @@ internal class EditorSessionController(
 
     fun setDescription(id: Long, text: String) = doc.update(id) { it.copy(desc = text, descriptionEdited = true) }
 
-    fun setIcon(id: Long, ic: Ic) = doc.update(id) { it.copy(ic = ic) }
+    fun setIcon(id: Long, ic: Ic) = doc.update(id) { it.copy(ic = ic, iconId = null) }
+
+    fun setIconId(id: Long, iconId: String?) = doc.update(id) { it.copy(iconId = iconId) }
 
     /** Opens the shared parameter page for an existing component without touching the command yet. */
     fun openComponentEditor(

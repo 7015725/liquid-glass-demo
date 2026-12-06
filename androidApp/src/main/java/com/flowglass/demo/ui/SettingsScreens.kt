@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -102,6 +103,9 @@ object SettingsPage {
     const val Logs = 10
     const val Clipboard = 11
     const val UiStyle = 12
+    const val Licenses = 13
+    const val LicenseTabler = 14
+    const val LicenseLucide = 15
     fun title(p: Int) = when (p) {
         KeepAlive -> "App 保活"
         Root -> "Root 激活"
@@ -115,6 +119,9 @@ object SettingsPage {
         Logs -> "日志记录"
         Clipboard -> "全局剪贴板"
         UiStyle -> "界面风格"
+        Licenses -> "开源组件"
+        LicenseTabler -> "Tabler 许可证"
+        LicenseLucide -> "Lucide 许可证"
         else -> "设置"
     }
 }
@@ -139,6 +146,9 @@ fun SettingsHost(
         SettingsPage.Logs -> LogCenterPage(AppRuntime.of(LocalContext.current).logStore, state)
         SettingsPage.Clipboard -> ClipboardSettingsPage()
         SettingsPage.UiStyle -> UiStylePage()
+        SettingsPage.Licenses -> LicensesPage(state)
+        SettingsPage.LicenseTabler -> LicensePage("tabler", "Tabler Icons", "https://tabler.io/icons")
+        SettingsPage.LicenseLucide -> LicensePage("lucide", "Lucide", "https://lucide.dev")
         else -> SettingsMain(state, themeMode)
     }
 }
@@ -425,7 +435,9 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
     GroupTitle("关于", k++)
     GroupCard(k++) {
         ListRow(Row1(Ic.Info, "版本", appVersionName(ctx)), true)
-        ListRow(Row1(Ic.Puzzle, "开源组件", sub = "AndroidLiquidGlass · graphics-shapes"), false)
+        ListRow(Row1(Ic.Puzzle, "开源组件", sub = "图标、界面与图形库的许可") {
+            state.settingsPage = SettingsPage.Licenses
+        }, false)
     }
 }
 
@@ -433,6 +445,66 @@ private fun ThemeMode.icon(): Ic = when (this) {
     ThemeMode.SYSTEM -> Ic.Phone
     ThemeMode.LIGHT -> Ic.Sun
     ThemeMode.DARK -> Ic.Moon
+}
+
+@Composable
+private fun LicensesPage(state: AppState) {
+    val ctx = LocalContext.current
+    fun open(url: String) {
+        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+    }
+    var k = 0
+    GroupTitle("图标", k++)
+    GroupCard(k++) {
+        ListRow(Row1(Ic.Grid, "Tabler Icons", "查看", "6,898 个图标 · MIT · tabler.io/icons") {
+            state.settingsPage = SettingsPage.LicenseTabler
+        }, true)
+        ListRow(Row1(Ic.Puzzle, "Lucide", "查看", "2,181 个图标 · ISC · lucide.dev") {
+            state.settingsPage = SettingsPage.LicenseLucide
+        }, false)
+    }
+    GroupTitle("界面与图形", k++)
+    GroupCard(k++) {
+        ListRow(Row1(Ic.Layers, "Miuix", "Apache-2.0", sub = "HyperOS 风格组件库") {
+            open("https://github.com/compose-miuix-ui/miuix")
+        }, true)
+        ListRow(Row1(Ic.Bolt, "AndroidLiquidGlass", "Apache-2.0", sub = "液态玻璃与背板效果") {
+            open("https://github.com/Kyant0/AndroidLiquidGlass")
+        }, true)
+        ListRow(Row1(Ic.Gauge, "graphics-shapes", "Apache-2.0", sub = "Material 形状") {
+            open("https://developer.android.com/jetpack/androidx/releases/graphics")
+        }, false)
+    }
+    NoteCard(k, "Tabler 与 Lucide 的完整许可证随应用分发，可点击条目在应用内查看；其余项目点击后在浏览器打开主页。")
+}
+
+/** Full license text bundled with the icon assets, shown in-app. */
+@Composable
+private fun LicensePage(asset: String, project: String, url: String) {
+    val ctx = LocalContext.current
+    val text by produceState("正在读取许可证…") {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                ctx.assets.open("icons/licenses/$asset.txt").use { it.readBytes().decodeToString() }
+            }.getOrDefault("无法读取许可证文本。")
+        }
+    }
+    var k = 0
+    GroupTitle(project, k++)
+    GroupCard(k++) {
+        ListRow(Row1(Ic.Link, "$project 主页", sub = url) {
+            runCatching {
+                ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+            }
+        }, false)
+    }
+    GroupTitle("许可证全文", k++)
+    GroupCard(k++) {
+        Column(Modifier.padding(20.dp)) {
+            T(text, Type.Caption, color = C.OnSurfaceVar)
+        }
+    }
+    NoteCard(k, "此文本来自随应用打包的 $project 上游许可证。再分发或修改图标时请保留版权与许可声明。")
 }
 
 @Composable

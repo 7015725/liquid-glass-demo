@@ -309,20 +309,11 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             EditorPanel.Icons -> "选择图标"
             EditorPanel.Variables -> "变量"
         },
-            bottom = active is EditorPanel.Add || active is EditorPanel.Move, onClose = { panel = null }) {
+            bottom = active is EditorPanel.Add || active is EditorPanel.Move,
+            contentScrollable = active != EditorPanel.Icons,
+            onClose = { panel = null }) {
             when (active) {
-                EditorPanel.Icons -> CommandIcons.chunked(4).forEach { icons ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        icons.forEach { icon ->
-                            Box(Modifier.weight(1f).height(64.dp).clip(PolygonShape(M3EShapes.Clover4))
-                                .background(if (icon == cmd.ic) C.PrimarySoft else C.Tonal)
-                                .semantics { selected = icon == cmd.ic }
-                                .editorAction("图标：${icon.editorLabel}") { state.setIcon(cmd.id, icon); panel = null },
-                                contentAlignment = Alignment.Center) { LineIcon(icon, C.Primary, 26.dp) }
-                        }
-                        repeat(4 - icons.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
+                EditorPanel.Icons -> CommandIconPicker(state, cmd, onPicked = { panel = null })
                 is EditorPanel.Add -> {
                     ComponentPicker(
                         section = active.section,
@@ -781,14 +772,14 @@ internal val CommandSection.label: String
     }
 
 // Deliberate whitelist: UI affordances must not become new command identities.
-private val CommandIcons = listOf(
+internal val CommandIcons = listOf(
     Ic.Home, Ic.Bolt, Ic.Play, Ic.Bell, Ic.Shield, Ic.Wifi, Ic.Moon, Ic.Battery,
     Ic.Timer, Ic.Location, Ic.Leaf, Ic.Gauge, Ic.Rocket, Ic.Clock, Ic.Phone,
     Ic.Bluetooth, Ic.Message, Ic.Camera, Ic.Tap, Ic.Lock, Ic.Terminal, Ic.Puzzle, Ic.Key,
     Ic.Plane,
 )
 
-private val Ic.editorLabel: String
+internal val Ic.editorLabel: String
     get() = when (this) {
         Ic.Home -> "主页"; Ic.Grid -> "网格"; Ic.List -> "列表"; Ic.Settings -> "设置"
         Ic.Bolt -> "闪电"; Ic.Copy -> "复制"; Ic.ChevronRight -> "向右"; Ic.UpDown -> "排序"; Ic.More -> "更多"

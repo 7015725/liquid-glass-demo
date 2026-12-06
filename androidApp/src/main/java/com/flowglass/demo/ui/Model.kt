@@ -140,6 +140,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
     fun setDescription(id: Long, text: String) = editorSession.setDescription(id, text)
     fun setIcon(id: Long, ic: Ic) = editorSession.setIcon(id, ic)
 
+    fun setIconId(id: Long, iconId: String?) = editorSession.setIconId(id, iconId)
+
     // --- Tree editing & component draft actions ---
     fun addChildItem(cmdId: Long, parentId: Long, branch: Int?, option: CommandOption) =
         treeEditor.addChildItem(cmdId, parentId, branch, option)
