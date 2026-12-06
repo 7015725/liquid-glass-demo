@@ -604,8 +604,9 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
                     highlight = { GlassHighlight.Panel },
                     innerShadow = { glassInnerPanel() },
                     shadow = { sheetShadow(30.dp) },
-                    onDrawSurface = { drawRect(C.GlassStrong) }
+                    onDrawSurface = { drawRect(glassFill(C.GlassStrong)) }
                 )
+                .glassFallbackRim(RoundedRectangle(Corners.Sheet))
                 .padding(22.dp)
         ) {
             T("重命名", Type.Title, FontWeight.Bold)
@@ -738,8 +739,9 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
                 highlight = { GlassHighlight.Chrome },
                 innerShadow = { glassInnerControl() },
                 shadow = { chromeShadow(18.dp) },
-                onDrawSurface = { drawRect(C.Glass) }
+                onDrawSurface = { drawRect(glassFill(C.Glass)) }
             )
+            .glassFallbackRim(Capsule())
             .padding(start = 18.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

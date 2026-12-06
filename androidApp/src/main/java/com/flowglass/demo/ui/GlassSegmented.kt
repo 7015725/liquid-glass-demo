@@ -1,0 +1,99 @@
+package com.flowglass.demo.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.shapes.Capsule
+import kotlin.math.roundToInt
+
+/**
+ * Capsule segmented control on glass. Selection is the only accent; unselected labels stay
+ * neutral so the control does not compete with the page title.
+ */
+@Composable
+internal fun GlassSegmented(
+    options: List<String>,
+    selected: Int,
+    backdrop: Backdrop,
+    modifier: Modifier = Modifier,
+    onSelect: (Int) -> Unit,
+) {
+    if (options.isEmpty()) return
+    val index = selected.coerceIn(0, options.lastIndex)
+    val anim by animateFloatAsState(index.toFloat(), spatial(), label = "segment")
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { Capsule() },
+                effects = { glassEffects(GlassTokens.BarBlur, 10.dp, 18.dp) },
+                highlight = { GlassHighlight.Control },
+                innerShadow = { glassInnerControl() },
+                shadow = null,
+                // A neutral tint keeps the track readable on a white card while the edges still
+                // sample the page through the glass.
+                onDrawSurface = { drawRect(C.Tonal.copy(alpha = 0.72f)) },
+            )
+            .glassFallbackRim(Capsule())
+            .padding(3.dp),
+    ) {
+        val density = LocalDensity.current
+        val itemWidth = maxWidth / options.size
+        val itemWidthPx = with(density) { itemWidth.toPx() }
+        Box(
+            Modifier
+                .offset { IntOffset((anim * itemWidthPx).roundToInt(), 0) }
+                .width(itemWidth)
+                .fillMaxHeight()
+                .clip(Capsule())
+                .background(C.PrimarySoft)
+        )
+        Row(Modifier.fillMaxWidth().fillMaxHeight()) {
+            options.forEachIndexed { i, label ->
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pressable { onSelect(i) }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = label
+                            this.selected = i == index
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T(
+                        label,
+                        Type.Caption,
+                        if (i == index) FontWeight.SemiBold else FontWeight.Medium,
+                        if (i == index) C.Primary else C.OnSurfaceVar,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}

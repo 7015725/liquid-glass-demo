@@ -1,7 +1,10 @@
 package com.flowglass.demo.design
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.flowglass.demo.ui.Corners
 import com.flowglass.demo.ui.DarkPalette
+import com.flowglass.demo.ui.GlassTokens
 import com.flowglass.demo.ui.LightPalette
 import com.flowglass.demo.ui.Palette
 import kotlinx.serialization.json.Json
@@ -71,6 +74,28 @@ class UiDesignSpecTest {
     }
 
     // ---------------------------------------------------------------- source rules
+
+    @Test
+    fun glassTokensStayWithinShaderLimits() {
+        // The refraction height must not exceed the smallest corner radius or corners tear.
+        assertTrue(
+            "LensHeight ${GlassTokens.LensHeight} 超过最小圆角 ${Corners.Md}",
+            GlassTokens.LensHeight <= Corners.Md,
+        )
+        assertTrue(
+            "PanelLensHeight ${GlassTokens.PanelLensHeight} 超过最小圆角 ${Corners.Md}",
+            GlassTokens.PanelLensHeight <= Corners.Md,
+        )
+        assertTrue(
+            "LensAmount ${GlassTokens.LensAmount} 超过 48dp 控件高度",
+            GlassTokens.LensAmount <= 48.dp,
+        )
+        assertTrue(
+            "PanelLensAmount ${GlassTokens.PanelLensAmount} 超过 56dp",
+            GlassTokens.PanelLensAmount <= 56.dp,
+        )
+        assertTrue("Grain 应保持在 0..0.15 之间", GlassTokens.Grain in 0f..0.15f)
+    }
 
     @Test
     fun sourceStylingMatchesTheFrozenBaseline() {
@@ -277,7 +302,11 @@ class UiDesignSpecTest {
         val ICON_SIZES = setOf(16f, 20f, 24f)
 
         /** Floating chrome may blur the backdrop; content surfaces must stay opaque. */
-        val GLASS_FILES = setOf("AnchoredMenu.kt", "App.kt", "CommandList.kt", "EditorGlassPanels.kt")
+        val GLASS_FILES = setOf(
+            "AnchoredMenu.kt", "App.kt", "CommandList.kt", "EditorGlassPanels.kt",
+            // Controls that are themselves glass; they only draw inside a floating host.
+            "GlassSegmented.kt",
+        )
 
         val REPO_ROOT: File by lazy {
             var dir = File(System.getProperty("user.dir")).absoluteFile

@@ -35,6 +35,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -307,15 +308,29 @@ fun FlowGlassApp() {
                     innerShadow = { glassInnerPanel() },
                     shadow = null,
                     onDrawSurface = {
-                        drawRect(C.Bg.copy(alpha = 0.38f))
+                        drawRect(glassFill(C.Bg.copy(alpha = 0.38f)))
                         drawLine(
                             color = C.Divider,
                             start = Offset(0f, size.height),
                             end = Offset(size.width, size.height),
                             strokeWidth = 1.dp.toPx(),
                         )
-                    }
+                    },
+                    // Specular sweep: a faint diagonal sheen across the top edge.
+                    onDrawFront = {
+                        if (!C.dark) {
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    0f to Color.White.copy(alpha = 0.10f),
+                                    0.6f to Color.Transparent,
+                                    start = Offset(0f, 0f),
+                                    end = Offset(size.width * 0.7f, size.height),
+                                )
+                            )
+                        }
+                    },
                 )
+                .glassFallbackRim(RectangleShape)
         ) {
             T(
                 titleOf(pageKey), Type.Section, FontWeight.Bold,
@@ -403,14 +418,17 @@ fun FlowGlassApp() {
         }
 
         }
-        CommandEditorHost(state) { destination ->
-            // Edits are already in the persisted AppState; close overlays before changing tabs.
-            state.closeEditor()
-            state.settingsPage = destination
-            setTab(3)
-        }
-        ComponentEditorHost(state) { destination ->
-            state.componentAuthorizationPage = destination
+        // Deeply nested glass controls (slider, segmented) sample the page through this local.
+        CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+            CommandEditorHost(state) { destination ->
+                // Edits are already in the persisted AppState; close overlays before changing tabs.
+                state.closeEditor()
+                state.settingsPage = destination
+                setTab(3)
+            }
+            ComponentEditorHost(state) { destination ->
+                state.componentAuthorizationPage = destination
+            }
         }
         if (state.historyOpen) HistoryPanel(state, backdrop) { state.historyOpen = false }
         PermissionPromptHost(state)

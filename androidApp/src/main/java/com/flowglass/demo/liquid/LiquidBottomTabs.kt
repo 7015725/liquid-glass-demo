@@ -50,6 +50,7 @@ import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.GlassHighlight
 import com.flowglass.demo.ui.GlassTokens
 import com.flowglass.demo.ui.glassEffects
+import com.flowglass.demo.ui.glassFallbackRim
 import com.flowglass.demo.ui.glassInnerPanel
 import com.flowglass.demo.ui.themedBlur
 import com.flowglass.demo.ui.themedLensX
@@ -209,6 +210,7 @@ fun LiquidBottomTabs(
                     shadow = { chromeShadow(24.dp) },
                     onDrawSurface = { drawRect(containerColor) }
                 )
+                .glassFallbackRim(Capsule())
                 .then(interactiveHighlight.modifier)
                 .then(interactiveHighlight.gestureModifier)
                 .height(64f.dp)

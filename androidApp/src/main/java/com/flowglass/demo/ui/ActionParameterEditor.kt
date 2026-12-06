@@ -431,34 +431,11 @@ internal fun ParameterTextField(value: String, tag: String, onValue: (String) ->
 
 @Composable
 internal fun PercentSlider(value: Float, tag: String = "parameter-percent-slider", onValueChange: (Float) -> Unit) {
-    val currentChange by rememberUpdatedState(onValueChange)
-    val radius = with(LocalDensity.current) { 10.dp.toPx() }
-    Canvas(Modifier.fillMaxWidth().height(56.dp).testTag(tag)
-        .semantics {
-            progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..100f, 99)
-            setProgress { currentChange(it.coerceIn(0f, 100f)); true }
-        }
-        .pointerInput(radius) {
-            fun changeAt(x: Float) {
-                currentChange(((x - radius) / (size.width - 2 * radius).coerceAtLeast(1f) * 100).coerceIn(0f, 100f))
-            }
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                changeAt(down.position.x)
-                down.consume()
-                do {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (change.pressed) changeAt(change.position.x)
-                    change.consume()
-                } while (event.changes.any { it.id == down.id && it.pressed })
-            }
-        }) {
-        val left = Offset(radius, center.y)
-        val right = Offset((size.width - radius).coerceAtLeast(radius), center.y)
-        val thumb = Offset(left.x + (right.x - left.x) * value.coerceIn(0f, 100f) / 100, center.y)
-        drawLine(C.Tonal, left, right, 8.dp.toPx(), StrokeCap.Round)
-        drawLine(C.Primary, left, thumb, 8.dp.toPx(), StrokeCap.Round)
-        drawCircle(C.Primary, radius, thumb)
-    }
+    com.flowglass.demo.liquid.LiquidSlider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = 0f..100f,
+        backdrop = LocalGlassBackdrop.current,
+        tag = tag,
+    )
 }

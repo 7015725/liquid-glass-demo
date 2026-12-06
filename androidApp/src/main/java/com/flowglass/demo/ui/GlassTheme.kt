@@ -1,10 +1,14 @@
 package com.flowglass.demo.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.BackdropEffectScope
+import com.kyant.backdrop.isRenderEffectSupported
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
@@ -123,6 +127,17 @@ fun BackdropEffectScope.glassEffects(
         )
     }
 }
+
+/**
+ * Android 11 and below cannot run RenderEffects: blur, lens, grain and shader highlights all
+ * become no-ops. Give the surface enough fill and an edge so it still reads as a panel instead of
+ * a nearly transparent rectangle over scrolling content.
+ */
+fun glassFill(color: Color): Color =
+    if (isRenderEffectSupported()) color else color.copy(alpha = maxOf(color.alpha, 0.92f))
+
+fun Modifier.glassFallbackRim(shape: Shape): Modifier =
+    if (isRenderEffectSupported()) this else border(1.dp, C.Divider, shape)
 
 private const val GlassGrainShader = """
 uniform shader content;

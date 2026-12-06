@@ -29,6 +29,7 @@ import com.kyant.shapes.Capsule
 import com.flowglass.demo.ui.GlassHighlight
 import com.flowglass.demo.ui.GlassTokens
 import com.flowglass.demo.ui.glassEffects
+import com.flowglass.demo.ui.glassFallbackRim
 import com.flowglass.demo.ui.glassInnerControl
 import com.flowglass.demo.ui.chromeShadow
 import kotlin.math.abs
@@ -105,6 +106,7 @@ fun LiquidButton(
                 },
                 shadow = { chromeShadow(20.dp) },
             )
+            .glassFallbackRim(Capsule())
             .then(
                 if (onClick != null) {
                     Modifier.clickable(

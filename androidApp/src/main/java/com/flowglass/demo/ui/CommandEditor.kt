@@ -1772,16 +1772,14 @@ private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
     }
     var confirmSystem by remember(cmd.id) { mutableStateOf(false) }
     T("执行位置", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        PolicyChip("自动", cmd.executionSide == "auto", Modifier.weight(1f)) {
-            state.setExecutionSide(cmd.id, "auto")
-        }
-        PolicyChip("应用", cmd.executionSide == "app", Modifier.weight(1f)) {
-            state.setExecutionSide(cmd.id, "app")
-        }
-        PolicyChip("系统", cmd.executionSide == "system", Modifier.weight(1f)) {
-            if (blocked.isEmpty()) state.setExecutionSide(cmd.id, "system")
-            else confirmSystem = true
+    val sides = listOf("auto", "app", "system")
+    PolicySegmented(
+        options = listOf("自动", "应用", "系统"),
+        selected = sides.indexOf(cmd.executionSide).coerceAtLeast(0),
+    ) { index ->
+        when (sides[index]) {
+            "system" -> if (blocked.isEmpty()) state.setExecutionSide(cmd.id, "system") else confirmSystem = true
+            else -> state.setExecutionSide(cmd.id, sides[index])
         }
     }
     T(
@@ -1866,39 +1864,31 @@ private fun SystemSideWarningDialog(
 private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
     val all = cmd.triggerMatch.mode == com.flowglass.engine.MatchMode.ALL
     T("触发器匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        PolicyChip("任一满足", !all, Modifier.weight(1f)) {
-            state.setTriggerMatch(cmd.id, com.flowglass.engine.MatchMode.ANY)
-        }
-        PolicyChip("全部满足", all, Modifier.weight(1f)) {
-            state.setTriggerMatch(cmd.id, com.flowglass.engine.MatchMode.ALL)
-        }
+    PolicySegmented(listOf("任一满足", "全部满足"), if (all) 1 else 0) { index ->
+        state.setTriggerMatch(
+            cmd.id,
+            if (index == 1) com.flowglass.engine.MatchMode.ALL else com.flowglass.engine.MatchMode.ANY,
+        )
     }
     if (all) {
         T("事件触发器的有效窗口", Type.Caption, color = C.Muted)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(30 to "30 秒", 60 to "60 秒", 300 to "5 分钟").forEach { (seconds, label) ->
-                PolicyChip(label, cmd.triggerMatch.windowSeconds == seconds, Modifier.weight(1f)) {
-                    state.setTriggerWindow(cmd.id, seconds)
-                }
-            }
+        val windows = listOf(30, 60, 300)
+        PolicySegmented(listOf("30 秒", "60 秒", "5 分钟"), windows.indexOf(cmd.triggerMatch.windowSeconds).coerceAtLeast(0)) {
+            state.setTriggerWindow(cmd.id, windows[it])
         }
     }
     T("重复触发策略", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        com.flowglass.engine.RunMode.entries.forEach { mode ->
-            PolicyChip(
-                when (mode) {
-                    com.flowglass.engine.RunMode.DROP -> "丢弃"
-                    com.flowglass.engine.RunMode.QUEUE -> "排队"
-                    com.flowglass.engine.RunMode.RESTART -> "重启"
-                    com.flowglass.engine.RunMode.PARALLEL -> "并行"
-                },
-                cmd.runMode == mode,
-                Modifier.width(78.dp),
-            ) { state.setRunMode(cmd.id, mode) }
-        }
-    }
+    PolicySegmented(
+        com.flowglass.engine.RunMode.entries.map { mode ->
+            when (mode) {
+                com.flowglass.engine.RunMode.DROP -> "丢弃"
+                com.flowglass.engine.RunMode.QUEUE -> "排队"
+                com.flowglass.engine.RunMode.RESTART -> "重启"
+                com.flowglass.engine.RunMode.PARALLEL -> "并行"
+            }
+        },
+        cmd.runMode.ordinal,
+    ) { state.setRunMode(cmd.id, com.flowglass.engine.RunMode.entries[it]) }
     T(
         if (all) "全部满足：状态型触发器按当前状态判断，事件型触发器需在窗口内都发生过。"
         else "任一满足：任一触发器命中即可执行。",
@@ -1915,6 +1905,26 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
         },
         Type.Caption, color = C.Muted, lineHeight = 16.sp,
     )
+}
+
+/** Glass segmented control when a backdrop is available, plain chips otherwise (previews/tests). */
+@Composable
+private fun PolicySegmented(
+    options: List<String>,
+    selected: Int,
+    modifier: Modifier = Modifier,
+    onSelect: (Int) -> Unit,
+) {
+    val backdrop = LocalGlassBackdrop.current
+    if (backdrop != null) {
+        GlassSegmented(options, selected, backdrop, modifier, onSelect)
+    } else {
+        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEachIndexed { index, label ->
+                PolicyChip(label, index == selected, Modifier.weight(1f)) { onSelect(index) }
+            }
+        }
+    }
 }
 
 @Composable

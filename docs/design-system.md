@@ -69,6 +69,19 @@
 - 内阴影分级：`glassInnerPanel()` / `glassInnerControl()`，随主题变化。
 - 颗粒由内置 AGSL 噪点着色器提供，幅度在 `GlassTokens.Grain`，静态噪点，不要改成逐帧变化。
 
+### 玻璃控件
+
+- 参数滑块用 `LiquidSlider`（替换普通 Slider / 自绘滑条），分段选择用 `GlassSegmented`。
+- 两者都从 `LocalGlassBackdrop` 取背板；为 null 时会退化为不透明控件，因此不要在无宿主的地方硬编码 `drawBackdrop`。
+- 面板通过 `exportedBackdrop` 导出自身表面，内部控件拿到的是「页面 + 面板」的组合背板。
+
+### 旧系统降级
+
+- `RenderEffect` 需要 Android 12，`RuntimeShader`（折射/色散/高光/颗粒）需要 Android 13。
+- 所有玻璃填充必须经过 `glassFill(color)`：不支持特效时自动提升到 92% 不透明度。
+- 玻璃表面加 `glassFallbackRim(shape)`，不支持特效时补 1px 边线，避免只剩一块透明矩形。
+- 折射参数有硬上限（由 `GlassTokens` 测试强制）：高度 ≤ 最小圆角，强度 ≤ 控件高度。
+
 ## 5. 字号与间距
 
 - 字号只能用 `Type.*`；禁止新增 `xx.sp`（`lineHeight` 同理）。**自动强制**。

@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -31,6 +33,14 @@ import com.kyant.shapes.RoundedRectangle
 internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean, onClose: () -> Unit,
     content: @Composable ColumnScope.() -> Unit) {
     val close by rememberUpdatedState(onClose)
+    // Export the panel surface so nested controls can refract the sheet itself, not just the page.
+    val panelSurface = rememberLayerBackdrop()
+    val pageBackdrop = LocalGlassBackdrop.current
+    val nestedBackdrop = if (pageBackdrop != null) {
+        rememberCombinedBackdrop(pageBackdrop, panelSurface)
+    } else {
+        panelSurface
+    }
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val scale by animateFloatAsState(if (entered) 1f else 0.96f, spatial(), label = "panelScale")
@@ -49,12 +59,16 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
             .drawBackdrop(backdrop, shape = { RoundedRectangle(Corners.Card) }, effects = {
                 glassEffects(GlassTokens.PanelBlur, GlassTokens.PanelLensHeight, GlassTokens.PanelLensAmount)
             }, highlight = { GlassHighlight.Panel }, innerShadow = { glassInnerPanel() },
-                shadow = { sheetShadow(32.dp) }, onDrawSurface = { drawRect(C.GlassStrong) })
+                exportedBackdrop = panelSurface,
+                shadow = { sheetShadow(32.dp) }, onDrawSurface = { drawRect(glassFill(C.GlassStrong)) })
+            .glassFallbackRim(RoundedRectangle(Corners.Card))
             .pointerInput(Unit) { detectTapGestures { } }.padding(16.dp)) {
-            SheetTopBar(title, onClose)
-            Spacer(Modifier.height(12.dp))
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            CompositionLocalProvider(LocalGlassBackdrop provides nestedBackdrop) {
+                SheetTopBar(title, onClose)
+                Spacer(Modifier.height(12.dp))
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            }
         }
     }
 }

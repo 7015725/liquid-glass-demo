@@ -246,8 +246,9 @@ internal fun MenuSurface(
                 highlight = { GlassHighlight.Chrome },
                 innerShadow = { glassInnerControl() },
                 shadow = { sheetShadow(24.dp) },
-                onDrawSurface = { drawRect(C.GlassStrong) },
+                onDrawSurface = { drawRect(glassFill(C.GlassStrong)) },
             )
+            .glassFallbackRim(RoundedRectangle(Corners.Md))
             .clip(RoundedRectangle(Corners.Md))
     }
     Column(
