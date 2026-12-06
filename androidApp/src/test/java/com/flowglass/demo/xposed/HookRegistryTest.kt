@@ -22,6 +22,8 @@ class HookRegistryTest {
             SystemHookFamily.KEYS,
             SystemHookFamily.ACTIVITY,
             SystemHookFamily.TASK,
+            SystemHookFamily.AUDIO,
+            SystemHookFamily.IME,
         ).forEach { family ->
             assertTrue("family $family has no spec", byFamily[family].orEmpty().isNotEmpty())
         }

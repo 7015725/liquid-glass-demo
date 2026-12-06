@@ -530,6 +530,10 @@ private fun Intent.toTriggerEvent(
             SystemHookProtocol.EVENT_ACTIVITY_STOPPED -> "stopped"
             SystemHookProtocol.EVENT_ACTIVITY_DESTROYED -> "destroyed"
             SystemHookProtocol.EVENT_TASK_REMOVED -> "removed"
+            SystemHookProtocol.EVENT_AUDIO_FOCUS_GAINED -> "gained"
+            SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST -> "lost"
+            SystemHookProtocol.EVENT_IME_SHOWN -> "shown"
+            SystemHookProtocol.EVENT_IME_HIDDEN -> "hidden"
             else -> null
         }
         val kind = when (event) {
@@ -546,12 +550,24 @@ private fun Intent.toTriggerEvent(
             SystemHookProtocol.EVENT_ACTIVITY_STOPPED,
             SystemHookProtocol.EVENT_ACTIVITY_DESTROYED -> TriggerKinds.ACTIVITY
             SystemHookProtocol.EVENT_TASK_REMOVED -> TriggerKinds.TASK_REMOVED
+            SystemHookProtocol.EVENT_AUDIO_FOCUS_GAINED,
+            SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST -> TriggerKinds.AUDIO_FOCUS
+            SystemHookProtocol.EVENT_IME_SHOWN,
+            SystemHookProtocol.EVENT_IME_HIDDEN -> TriggerKinds.IME_VISIBILITY
             else -> return null
         }
         val data = buildMap {
             put("app", identity)
             put("app.user", userId.toString())
             put("event", lifecycleEvent ?: event)
+            when (event) {
+                SystemHookProtocol.EVENT_AUDIO_FOCUS_GAINED,
+                SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST ->
+                    lifecycleEvent?.let { put("audio.state", it) }
+                SystemHookProtocol.EVENT_IME_SHOWN,
+                SystemHookProtocol.EVENT_IME_HIDDEN ->
+                    lifecycleEvent?.let { put("ime.state", it) }
+            }
             getStringExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS)
                 ?.takeIf { it.isNotBlank() }
                 ?.let { put("activity.class", it) }

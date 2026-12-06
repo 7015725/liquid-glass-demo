@@ -18,6 +18,8 @@ internal enum class SystemHookFamily(val mask: Int, val label: String) {
     KEYS(1 shl 7, "按键"),
     ACTIVITY(1 shl 8, "Activity 生命周期"),
     TASK(1 shl 9, "任务移除"),
+    AUDIO(1 shl 10, "音频焦点"),
+    IME(1 shl 11, "输入法显隐"),
     ;
 
     companion object {

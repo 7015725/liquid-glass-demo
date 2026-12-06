@@ -89,6 +89,10 @@ object SystemHookProtocol {
     const val EVENT_ACTIVITY_STOPPED = "activity_stopped"
     const val EVENT_ACTIVITY_DESTROYED = "activity_destroyed"
     const val EVENT_TASK_REMOVED = "task_removed"
+    const val EVENT_AUDIO_FOCUS_GAINED = "audio_focus_gained"
+    const val EVENT_AUDIO_FOCUS_LOST = "audio_focus_lost"
+    const val EVENT_IME_SHOWN = "ime_shown"
+    const val EVENT_IME_HIDDEN = "ime_hidden"
 
     const val EXTRA_KEYS = "keys"
     const val EXTRA_KEY_CODE = "key_code"

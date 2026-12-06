@@ -80,6 +80,8 @@ class SystemHookInstallerTest {
         val expected = (
             SystemHookCandidates.resumed +
                 SystemHookCandidates.tasks +
+                SystemHookCandidates.audioFocus +
+                SystemHookCandidates.ime +
                 SystemHookCandidates.process +
                 SystemHookCandidates.keyguard +
                 SystemHookCandidates.media +
@@ -106,6 +108,8 @@ class SystemHookInstallerTest {
         assertEquals(SystemHookCandidates.resumed.size, counts[SystemHookFamily.FOREGROUND])
         assertEquals(1, counts[SystemHookFamily.ACTIVITY])
         assertEquals(1, counts[SystemHookFamily.TASK])
+        assertEquals(2, counts[SystemHookFamily.AUDIO])
+        assertEquals(4, counts[SystemHookFamily.IME])
         assertEquals(4, counts[SystemHookFamily.PROCESS])
         assertEquals(2, counts[SystemHookFamily.CRASH])
         assertEquals(listOf("register state receiver (initial)"), contexts)

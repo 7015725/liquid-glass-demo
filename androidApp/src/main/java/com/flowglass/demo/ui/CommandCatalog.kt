@@ -55,6 +55,8 @@ data class CommandItem(
             "trigger.wifi", "trigger.bluetooth", "trigger.notification",
             "trigger.app_foreground", "trigger.app_foreground_any", "trigger.app_process",
             "trigger.app_crash", "trigger.activity", "trigger.task_removed", "trigger.keyguard",
+            "trigger.window_focus", "trigger.audio_focus", "trigger.ime_visibility",
+            "trigger.screen_node", "trigger.logcat",
             "trigger.media", "trigger.foreground_service", "trigger.headset", "trigger.app_method_call" ->
                 parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
             "trigger.intent_received" -> parameter.split('|').drop(1).filter { it.isNotEmpty() }
@@ -261,8 +263,12 @@ object CommandCatalog {
         "trigger.notification_removed" -> Ic.Bell
         "trigger.media_track" -> Ic.Play
         "trigger.calendar_changed" -> Ic.Clock
-        "trigger.application_started", "trigger.app_foreground", "action.launch_app",
-        "action.force_stop", "trigger.app_method_call" -> Ic.Grid
+        "trigger.application_started", "trigger.app_foreground", "trigger.app_foreground_any",
+        "trigger.activity", "trigger.task_removed", "trigger.window_focus",
+        "action.launch_app", "action.force_stop", "trigger.app_method_call" -> Ic.Grid
+        "trigger.audio_focus" -> Ic.Play
+        "trigger.ime_visibility", "trigger.screen_node" -> Ic.Search
+        "trigger.logcat" -> Ic.Terminal
         "condition.dnd_state", "action.dnd_switch", "action.ringer_mode" -> Ic.Moon
         "action.set_brightness", "action.set_volume" -> Ic.Gauge
         "action.copy_clipboard" -> Ic.Copy

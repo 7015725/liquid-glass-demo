@@ -147,6 +147,8 @@ internal object SystemHookSubscriptions {
         TriggerTypes.APP_CRASH -> SystemHookFamily.CRASH
         TriggerTypes.ACTIVITY -> SystemHookFamily.ACTIVITY
         TriggerTypes.TASK_REMOVED -> SystemHookFamily.TASK
+        TriggerTypes.AUDIO_FOCUS -> SystemHookFamily.AUDIO
+        TriggerTypes.IME_VISIBILITY -> SystemHookFamily.IME
         TriggerTypes.KEYGUARD -> SystemHookFamily.KEYGUARD
         TriggerTypes.MEDIA -> SystemHookFamily.MEDIA
         TriggerTypes.FOREGROUND_SERVICE -> SystemHookFamily.FOREGROUND_SERVICE

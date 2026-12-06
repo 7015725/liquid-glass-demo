@@ -261,6 +261,10 @@ class SystemHookReceiver : BroadcastReceiver() {
         SystemHookProtocol.EVENT_ACTIVITY_STOPPED,
         SystemHookProtocol.EVENT_ACTIVITY_DESTROYED -> SystemHookFamily.ACTIVITY
         SystemHookProtocol.EVENT_TASK_REMOVED -> SystemHookFamily.TASK
+        SystemHookProtocol.EVENT_AUDIO_FOCUS_GAINED,
+        SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST -> SystemHookFamily.AUDIO
+        SystemHookProtocol.EVENT_IME_SHOWN,
+        SystemHookProtocol.EVENT_IME_HIDDEN -> SystemHookFamily.IME
         SystemHookProtocol.EVENT_KEY_DOWN,
         SystemHookProtocol.EVENT_KEY_GESTURE,
         SystemHookProtocol.EVENT_KEY_COMBINE -> SystemHookFamily.KEYS
@@ -291,6 +295,10 @@ class SystemHookReceiver : BroadcastReceiver() {
             SystemHookProtocol.EVENT_ACTIVITY_STOPPED,
             SystemHookProtocol.EVENT_ACTIVITY_DESTROYED,
             SystemHookProtocol.EVENT_TASK_REMOVED,
+            SystemHookProtocol.EVENT_AUDIO_FOCUS_GAINED,
+            SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST,
+            SystemHookProtocol.EVENT_IME_SHOWN,
+            SystemHookProtocol.EVENT_IME_HIDDEN,
         )
     }
     /**

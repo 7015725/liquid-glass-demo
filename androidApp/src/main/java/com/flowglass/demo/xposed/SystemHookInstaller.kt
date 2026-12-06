@@ -20,6 +20,8 @@ internal class SystemHookInstaller(
     fun installAll(classLoader: ClassLoader) {
         hookCandidates(classLoader, SystemHookCandidates.resumed, SystemHookFamily.FOREGROUND)
         hookCandidates(classLoader, SystemHookCandidates.tasks, SystemHookFamily.TASK)
+        hookCandidates(classLoader, SystemHookCandidates.audioFocus, SystemHookFamily.AUDIO)
+        hookCandidates(classLoader, SystemHookCandidates.ime, SystemHookFamily.IME)
         hookCandidates(classLoader, SystemHookCandidates.process, null)
         hookCandidates(classLoader, SystemHookCandidates.keyguard, SystemHookFamily.KEYGUARD)
         hookCandidates(classLoader, SystemHookCandidates.media, SystemHookFamily.MEDIA)

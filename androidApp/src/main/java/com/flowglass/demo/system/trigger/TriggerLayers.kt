@@ -23,6 +23,8 @@ internal object TriggerLayers {
         TriggerTypes.KEY_EVENT,
         TriggerTypes.KEY_ADVANCED,
         TriggerTypes.KEY_COMBINE,
+        TriggerTypes.AUDIO_FOCUS,
+        TriggerTypes.IME_VISIBILITY,
     )
 
     /** Sources that have both a normal fallback and a system-hook provider. */
@@ -38,7 +40,7 @@ internal object TriggerLayers {
         ExecutionLayer.XPOSED ->
             typeId == TriggerTypes.APP_FOREGROUND || typeId == TriggerTypes.APP_METHOD_CALL ||
                 typeId in xposedOnly || typeId in dualLayer
-        ExecutionLayer.ROOT -> typeId == TriggerTypes.APP_FOREGROUND
+        ExecutionLayer.ROOT -> typeId == TriggerTypes.APP_FOREGROUND || typeId == TriggerTypes.LOGCAT
     }
 
     /** True while the LSPosed hook can serve its event families: loaded, enabled, fresh heartbeat. */

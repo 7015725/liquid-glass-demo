@@ -343,6 +343,9 @@ internal class TriggerHost(
     private val phoneStateSource = PhoneStateSource(context, ::emit)
     private val calendarWatcher = CalendarWatcher(context, ::emit)
     private val mediaTrackSource = MediaTrackSource(context, ::emit)
+    private val windowFocusWatcher = WindowFocusWatcher(context, ::emitEvent)
+    private val screenNodeWatcher = ScreenNodeWatcher(context, ::emitEvent)
+    private val logcatSource = LogcatSource(scope, ::emitEvent)
     private val notificationListener: (NotificationInfo) -> Unit = { info ->
         // A clone and the main app share a package; the persisted app identity includes the
         // profile so a notification rule cannot fire for the wrong clone.
@@ -818,6 +821,9 @@ internal class TriggerHost(
         if (TriggerSource.BROADCAST in sourceRegistry.registered) {
             systemBroadcastSource.sync(runnable)
         }
+        if (TriggerSource.A11Y in sourceRegistry.registered) {
+            screenNodeWatcher.sync(runnable)
+        }
         if (TriggerSource.HTTP in sourceRegistry.registered) {
             httpTriggerServer.sync()
         }
@@ -917,6 +923,11 @@ internal class TriggerHost(
             TriggerSource.PHONE -> phoneStateSource.start()
             TriggerSource.CALENDAR -> calendarWatcher.start()
             TriggerSource.MEDIA -> mediaTrackSource.start()
+            TriggerSource.A11Y -> {
+                windowFocusWatcher.start()
+                screenNodeWatcher.start()
+            }
+            TriggerSource.LOGCAT -> logcatSource.start()
             // Time rules must rearm on a clock change even without a system-broadcast rule.
             TriggerSource.TIME -> register(TriggerSource.TIME, alarmClockReceiver, IntentFilter().apply {
                 addAction(Intent.ACTION_TIME_CHANGED)
@@ -956,6 +967,11 @@ internal class TriggerHost(
             TriggerSource.PHONE -> phoneStateSource.stop()
             TriggerSource.CALENDAR -> calendarWatcher.stop()
             TriggerSource.MEDIA -> mediaTrackSource.stop()
+            TriggerSource.A11Y -> {
+                windowFocusWatcher.stop()
+                screenNodeWatcher.stop()
+            }
+            TriggerSource.LOGCAT -> logcatSource.stop()
             TriggerSource.TIME -> unregister(alarmClockReceiver)
             TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
             TriggerSource.INTENT, TriggerSource.TILE, TriggerSource.SHARE, TriggerSource.SMS,

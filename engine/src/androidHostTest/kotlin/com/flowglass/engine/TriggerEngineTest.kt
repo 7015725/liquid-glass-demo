@@ -598,6 +598,11 @@ class TriggerEngineTest {
         assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.ACTIVITY))
         assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.TASK_REMOVED))
         assertEquals(TriggerSource.APP, TriggerTypes.sourceOf(TriggerTypes.APP_FOREGROUND_ANY))
+        assertEquals(TriggerSource.A11Y, TriggerTypes.sourceOf(TriggerTypes.WINDOW_FOCUS))
+        assertEquals(TriggerSource.A11Y, TriggerTypes.sourceOf(TriggerTypes.SCREEN_NODE))
+        assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.AUDIO_FOCUS))
+        assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.IME_VISIBILITY))
+        assertEquals(TriggerSource.LOGCAT, TriggerTypes.sourceOf(TriggerTypes.LOGCAT))
     }
 
     @Test
@@ -695,6 +700,128 @@ class TriggerEngineTest {
         )
         assertEquals(0, d.dispatch(first, listOf(background)).executions.size)
         assertEquals(1, d.dispatch(switched, listOf(filteredBackground)).executions.size)
+    }
+
+    @Test
+    fun windowFocusMatchesStatePackageAndTitle() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val gained = rule(
+            "window-gained",
+            listOf(
+                TriggerComponent(
+                    "trigger.window_focus",
+                    "window",
+                    mapOf(
+                        "state" to JsonPrimitive("gained"),
+                        "package" to JsonPrimitive("com.example.app"),
+                        "titleContains" to JsonPrimitive("设置"),
+                    ),
+                ),
+            ),
+        )
+        fun event(state: String, app: String, title: String) = TriggerEvent(
+            TriggerKinds.WINDOW_FOCUS, TriggerSource.A11Y, clock.now,
+            mapOf("app" to app, "window.title" to title, "window.state" to state),
+        )
+
+        assertEquals(1, d.dispatch(event("gained", "com.example.app", "系统设置"), listOf(gained)).executions.size)
+        assertEquals(0, d.dispatch(event("lost", "com.example.app", "系统设置"), listOf(gained)).executions.size)
+        assertEquals(0, d.dispatch(event("gained", "com.example.other", "系统设置"), listOf(gained)).executions.size)
+        assertEquals(0, d.dispatch(event("gained", "com.example.app", "主界面"), listOf(gained)).executions.size)
+    }
+
+    @Test
+    fun audioFocusAndImeVisibilityMatchTheirStateKeys() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val audio = rule(
+            "audio",
+            listOf(
+                TriggerComponent(
+                    "trigger.audio_focus",
+                    "audio",
+                    mapOf("state" to JsonPrimitive("gained"), "package" to JsonPrimitive("com.example.player")),
+                ),
+            ),
+        )
+        val ime = rule(
+            "ime",
+            listOf(TriggerComponent("trigger.ime_visibility", "ime", mapOf("state" to JsonPrimitive("shown")))),
+        )
+        fun audioEvent(state: String, app: String) = TriggerEvent(
+            TriggerKinds.AUDIO_FOCUS, TriggerSource.SYSTEM, clock.now,
+            mapOf("app" to app, "audio.state" to state),
+        )
+        fun imeEvent(state: String, app: String) = TriggerEvent(
+            TriggerKinds.IME_VISIBILITY, TriggerSource.SYSTEM, clock.now,
+            mapOf("app" to app, "ime.state" to state),
+        )
+
+        assertEquals(1, d.dispatch(audioEvent("gained", "com.example.player"), listOf(audio)).executions.size)
+        assertEquals(0, d.dispatch(audioEvent("lost", "com.example.player"), listOf(audio)).executions.size)
+        assertEquals(0, d.dispatch(audioEvent("gained", "com.example.other"), listOf(audio)).executions.size)
+        assertEquals(1, d.dispatch(imeEvent("shown", "com.example.ime"), listOf(ime)).executions.size)
+        assertEquals(0, d.dispatch(imeEvent("hidden", "com.example.ime"), listOf(ime)).executions.size)
+    }
+
+    @Test
+    fun screenNodeMatchesTextViewIdAndPackage() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val r = rule(
+            "node",
+            listOf(
+                TriggerComponent(
+                    "trigger.screen_node",
+                    "node",
+                    mapOf(
+                        "text" to JsonPrimitive("确定"),
+                        "viewId" to JsonPrimitive("button_ok"),
+                        "package" to JsonPrimitive("com.example.app"),
+                        "matchMode" to JsonPrimitive("contains"),
+                    ),
+                ),
+            ),
+        )
+        fun event(app: String, text: String, viewId: String) = TriggerEvent(
+            TriggerKinds.SCREEN_NODE, TriggerSource.A11Y, clock.now,
+            mapOf("node.text" to text, "node.viewId" to viewId, "node.package" to app),
+        )
+
+        assertEquals(1, d.dispatch(event("com.example.app", "确定", "com.example.app:id/button_ok"), listOf(r)).executions.size)
+        assertEquals(0, d.dispatch(event("com.example.other", "确定", "com.example.app:id/button_ok"), listOf(r)).executions.size)
+        assertEquals(0, d.dispatch(event("com.example.app", "取消", "com.example.app:id/button_ok"), listOf(r)).executions.size)
+        assertEquals(0, d.dispatch(event("com.example.app", "确定", "com.example.app:id/button_cancel"), listOf(r)).executions.size)
+    }
+
+    @Test
+    fun logcatMatchesPatternTagAndLevel() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val r = rule(
+            "logcat",
+            listOf(
+                TriggerComponent(
+                    "trigger.logcat",
+                    "log",
+                    mapOf(
+                        "pattern" to JsonPrimitive("Login.*success"),
+                        "tag" to JsonPrimitive("Auth"),
+                        "level" to JsonPrimitive("i"),
+                    ),
+                ),
+            ),
+        )
+        fun event(level: String, tag: String, line: String) = TriggerEvent(
+            TriggerKinds.LOGCAT, TriggerSource.LOGCAT, clock.now,
+            mapOf("log.level" to level, "log.tag" to tag, "log.line" to line),
+        )
+
+        assertEquals(1, d.dispatch(event("I", "Auth", "Login token success"), listOf(r)).executions.size)
+        assertEquals(0, d.dispatch(event("E", "Auth", "Login token success"), listOf(r)).executions.size)
+        assertEquals(0, d.dispatch(event("I", "Other", "Login token success"), listOf(r)).executions.size)
+        assertEquals(0, d.dispatch(event("I", "Auth", "Network timeout"), listOf(r)).executions.size)
     }
 
     @Test

@@ -29,7 +29,7 @@
 `HookInventory.describe()` 生成，当前输出：
 
 ```
-FOREGROUND(obs=5,int=0); TASK(obs=1,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1)
+FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1); TASK(obs=1,int=0); AUDIO(obs=2,int=0); IME(obs=4,int=0)
 ```
 
 `ACTIVITY` 拐点不单独占一行：它与 `FOREGROUND` 共用 `activityRecord.setState` 这一个检测点，
@@ -43,6 +43,12 @@ FOREGROUND(obs=5,int=0); TASK(obs=1,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,in
 | `taskFragment.setResumedActivity` | FOREGROUND | OBSERVE | 否 |
 | `activityRecord.setState` | FOREGROUND / ACTIVITY | OBSERVE | 否 |
 | `atms.cleanUpRemovedTaskLocked` | TASK | OBSERVE | 否 |
+| `mediaFocusControl.requestAudioFocus` | AUDIO | OBSERVE | 否 |
+| `mediaFocusControl.abandonAudioFocus` | AUDIO | OBSERVE | 否 |
+| `imms.showSoftInput` | IME | OBSERVE | 否 |
+| `imms.hideSoftInput` | IME | OBSERVE | 否 |
+| `legacyImms.showSoftInput` | IME | OBSERVE | 否 |
+| `legacyImms.hideSoftInput` | IME | OBSERVE | 否 |
 | `ams.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `processList.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `ams.cleanUpApplicationRecordLocked` | PROCESS | OBSERVE | 否 |

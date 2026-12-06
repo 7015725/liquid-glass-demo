@@ -809,6 +809,31 @@ class TriggerDispatcher(
                 putText("trigger.activity.class", data["activity.class"])
             }
             TriggerTypes.TASK_REMOVED -> putApp()
+            TriggerTypes.WINDOW_FOCUS -> {
+                putApp()
+                putText("trigger.window.title", data["window.title"])
+                putText("trigger.window.state", data["window.state"])
+            }
+            TriggerTypes.AUDIO_FOCUS -> {
+                putApp()
+                putText("trigger.audio.state", data["audio.state"])
+            }
+            TriggerTypes.IME_VISIBILITY -> {
+                putApp()
+                putText("trigger.ime.state", data["ime.state"])
+            }
+            TriggerTypes.SCREEN_NODE -> {
+                putText("trigger.node.text", data["node.text"])
+                putText("trigger.node.viewId", data["node.viewId"])
+                putText("trigger.node.class", data["node.class"])
+                putText("trigger.node.package", data["node.package"])
+            }
+            TriggerTypes.LOGCAT -> {
+                putText("trigger.log.line", data["log.line"])
+                putText("trigger.log.tag", data["log.tag"])
+                putText("trigger.log.level", data["log.level"])
+                data["log.pid"]?.toIntOrNull()?.let { values["trigger.log.pid"] = it }
+            }
             TriggerTypes.APP_PROCESS, TriggerTypes.FOREGROUND_SERVICE -> putApp()
             TriggerTypes.APP_CRASH, TriggerTypes.MEDIA -> {
                 putApp()

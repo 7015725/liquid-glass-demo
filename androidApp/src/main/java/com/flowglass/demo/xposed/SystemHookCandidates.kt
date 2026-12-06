@@ -40,6 +40,18 @@ internal enum class HookEventSource {
      */
     PROCESS_START_ARGUMENTS,
 
+    /** Audio-focus request; the calling package is the last package-shaped String argument. */
+    AUDIO_FOCUS_REQUEST,
+
+    /** Audio-focus abandon; the calling package is the last package-shaped String argument. */
+    AUDIO_FOCUS_ABANDON,
+
+    /** Input method shown; the service instance carries the current input method id. */
+    IME_SHOW,
+
+    /** Input method hidden; the service instance carries the current input method id. */
+    IME_HIDE,
+
     /** The first argument is a ProcessRecord (ActivityManagerService#cleanUpApplicationRecordLocked). */
     CLEANUP_PROCESS_RECORD,
 
@@ -141,6 +153,71 @@ internal object SystemHookCandidates {
             source = HookEventSource.FIRST_ARGUMENT_TASK,
             family = SystemHookFamily.TASK,
             kind = SystemHookProtocol.EVENT_TASK_REMOVED,
+        ),
+    )
+
+    /**
+     * Audio focus requests and abandons. MediaFocusControl is the AOSP owner of the focus stack on
+     * Android 10–15; the callback only reads string arguments and the integer result.
+     */
+    val audioFocus = listOf(
+        HookSpec(
+            label = "mediaFocusControl.requestAudioFocus",
+            className = "com.android.server.audio.MediaFocusControl",
+            methodName = "requestAudioFocus",
+            source = HookEventSource.AUDIO_FOCUS_REQUEST,
+            family = SystemHookFamily.AUDIO,
+            kind = SystemHookProtocol.EVENT_AUDIO_FOCUS_GAINED,
+            expectedHooks = 2,
+        ),
+        HookSpec(
+            label = "mediaFocusControl.abandonAudioFocus",
+            className = "com.android.server.audio.MediaFocusControl",
+            methodName = "abandonAudioFocus",
+            source = HookEventSource.AUDIO_FOCUS_ABANDON,
+            family = SystemHookFamily.AUDIO,
+            kind = SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST,
+            expectedHooks = 2,
+        ),
+    )
+
+    /**
+     * IME show/hide. Android 10 uses com.android.server.InputMethodManagerService; Android 11+
+     * moved it under com.android.server.inputmethod. Both are declared; a missing class is logged
+     * and skipped by the installer.
+     */
+    val ime = listOf(
+        HookSpec(
+            label = "imms.showSoftInput",
+            className = "com.android.server.inputmethod.InputMethodManagerService",
+            methodName = "showSoftInput",
+            source = HookEventSource.IME_SHOW,
+            family = SystemHookFamily.IME,
+            kind = SystemHookProtocol.EVENT_IME_SHOWN,
+        ),
+        HookSpec(
+            label = "imms.hideSoftInput",
+            className = "com.android.server.inputmethod.InputMethodManagerService",
+            methodName = "hideSoftInput",
+            source = HookEventSource.IME_HIDE,
+            family = SystemHookFamily.IME,
+            kind = SystemHookProtocol.EVENT_IME_HIDDEN,
+        ),
+        HookSpec(
+            label = "legacyImms.showSoftInput",
+            className = "com.android.server.InputMethodManagerService",
+            methodName = "showSoftInput",
+            source = HookEventSource.IME_SHOW,
+            family = SystemHookFamily.IME,
+            kind = SystemHookProtocol.EVENT_IME_SHOWN,
+        ),
+        HookSpec(
+            label = "legacyImms.hideSoftInput",
+            className = "com.android.server.InputMethodManagerService",
+            methodName = "hideSoftInput",
+            source = HookEventSource.IME_HIDE,
+            family = SystemHookFamily.IME,
+            kind = SystemHookProtocol.EVENT_IME_HIDDEN,
         ),
     )
 
@@ -321,7 +398,8 @@ internal object SystemHookCandidates {
 
     /** 全部系统侧钩子声明的唯一真源。 */
     fun allSpecs(): List<HookSpec> =
-        resumed + tasks + process + clipboard + keyguard + media + foregroundService + keys
+        resumed + tasks + audioFocus + ime + process + clipboard + keyguard + media +
+            foregroundService + keys
 }
 
 internal data class HookIdentity(val packageName: String, val userId: Int) {

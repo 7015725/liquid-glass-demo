@@ -19,6 +19,11 @@ system_server。
 | `trigger.activity` | Activity 启动 / 停止 / 销毁；只观察状态与类名，不读取页面内容 | LSPosed |
 | `trigger.task_removed` | 任务从最近列表移除；只观察任务身份，不读取快照 | LSPosed |
 | `trigger.app_foreground_any` | 任意应用前台 / 离开；与 `trigger.app_foreground` 共用前台事件源 | 普通 / Root / LSPosed |
+| `trigger.audio_focus` | 音频焦点获得 / 失去；只读取调用包名和请求结果 | LSPosed |
+| `trigger.ime_visibility` | 输入法显示 / 隐藏；只读取输入法包名 | LSPosed |
+| `trigger.window_focus` | 窗口焦点获得 / 失去；基于无障碍窗口信息 | 普通 |
+| `trigger.screen_node` | 屏幕节点文本 / View ID 匹配；只读节点树 | 普通 |
+| `trigger.logcat` | 系统日志正则匹配；需要 Root，可能包含敏感信息 | Root |
 | `condition.app_process_state` | 读取 App 侧最近一次进程事件缓存；缓存 120 秒过期后按不满足处理 | 普通 |
 
 `trigger.app_foreground` 仍保留普通、Root、LSPosed 三种执行方式。进程、崩溃/ANR、锁屏、媒体和前台服务触发器有意只声明
@@ -36,6 +41,8 @@ LSPosed 层，不提供假的普通回退；没有系统钩子时规则显示「
   - 前台服务规则：`FOREGROUND_SERVICE`
   - Activity 生命周期规则：`ACTIVITY`
   - 任务移除规则：`TASK`
+  - 音频焦点规则：`AUDIO`
+  - 输入法显隐规则：`IME`
 - 进程和崩溃事件额外携带启用规则中的应用 `package` / `package@userId` 白名单。钩子在
   system_server 内先按白名单过滤，不匹配的进程不进入队列。
 - 广播只包含包名、userId、事件类型、时间戳和序号，不含标题、正文、异常堆栈、ANR reason

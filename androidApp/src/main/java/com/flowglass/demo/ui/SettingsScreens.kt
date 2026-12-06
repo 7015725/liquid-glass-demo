@@ -964,6 +964,24 @@ private fun LSPosedPage() {
         )
         ListRow(
             Row1(
+                Ic.Play,
+                "音频焦点",
+                familyValue(SystemHookFamily.AUDIO),
+                sub = "trigger.audio_focus · 只观察焦点请求/放弃，不读取音频内容",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Edit,
+                "输入法显示 / 隐藏",
+                familyValue(SystemHookFamily.IME),
+                sub = "trigger.ime_visibility · 只读取输入法包名与显隐状态",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
                 Ic.Copy,
                 "全局剪贴板",
                 familyValue(SystemHookFamily.CLIPBOARD),

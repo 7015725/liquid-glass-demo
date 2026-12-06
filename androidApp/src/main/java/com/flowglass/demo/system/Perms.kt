@@ -180,13 +180,21 @@ object Perms {
     }
 }
 
+/** Focused application window reported by the accessibility service. */
+internal data class AccessibilityFocus(
+    val packageName: String?,
+    val title: String?,
+)
+
 class FlowAccessibilityService : android.accessibilityservice.AccessibilityService() {
     @Volatile private var lastPackage: String? = null
+    @Volatile private var lastFocusKey: String? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         lastPackage = null
+        lastFocusKey = null
     }
 
     override fun onDestroy() {
@@ -196,12 +204,52 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
 
     override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
         val change = event ?: return
-        if (change.eventType != android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val packageName = change.packageName?.toString() ?: return
-        if (packageName == lastPackage) return
-        lastPackage = packageName
-        foregroundListeners.forEach { listener ->
-            runCatching { listener(packageName) }
+        when (change.eventType) {
+            android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val packageName = change.packageName?.toString()
+                if (packageName != null && packageName != lastPackage) {
+                    lastPackage = packageName
+                    foregroundListeners.forEach { listener ->
+                        runCatching { listener(packageName) }
+                    }
+                }
+                notifyWindowFocus(change)
+                notifyNodes(change)
+            }
+            android.view.accessibility.AccessibilityEvent.TYPE_WINDOWS_CHANGED ->
+                notifyWindowFocus(change)
+            android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ->
+                notifyNodes(change)
+        }
+    }
+
+    /**
+     * Computes the currently focused application window. The raw window list is filtered so the
+     * status bar, navigation bar and IME do not look like app window focus changes.
+     */
+    private fun notifyWindowFocus(event: android.view.accessibility.AccessibilityEvent) {
+        if (windowFocusListeners.isEmpty()) return
+        val windows = runCatching { windows }.getOrNull().orEmpty()
+        val focused = windows.firstOrNull {
+            it.isFocused && it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+        } ?: windows.firstOrNull { it.isFocused } ?: return
+        val packageName = runCatching { focused.root?.packageName?.toString() }.getOrNull()
+            ?: event.packageName?.toString()
+        val title = focused.title?.toString()
+        val key = "${packageName.orEmpty()}|${title.orEmpty()}"
+        if (key == lastFocusKey) return
+        lastFocusKey = key
+        val info = AccessibilityFocus(packageName, title)
+        windowFocusListeners.forEach { listener ->
+            runCatching { listener(info) }
+        }
+    }
+
+    private fun notifyNodes(event: android.view.accessibility.AccessibilityEvent) {
+        if (nodeListeners.isEmpty()) return
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return
+        nodeListeners.forEach { listener ->
+            runCatching { listener(root, event) }
         }
     }
 
@@ -215,6 +263,11 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
             private set
 
         private val foregroundListeners = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
+        private val windowFocusListeners =
+            java.util.concurrent.CopyOnWriteArrayList<(AccessibilityFocus) -> Unit>()
+        private val nodeListeners = java.util.concurrent.CopyOnWriteArrayList<
+            (android.view.accessibility.AccessibilityNodeInfo, android.view.accessibility.AccessibilityEvent) -> Unit
+            >()
 
         fun addForegroundListener(listener: (String) -> Unit) {
             foregroundListeners.addIfAbsent(listener)
@@ -226,5 +279,41 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
 
         fun hasForegroundListener(listener: (String) -> Unit): Boolean =
             foregroundListeners.contains(listener)
+
+        internal fun addWindowFocusListener(listener: (AccessibilityFocus) -> Unit) {
+            windowFocusListeners.addIfAbsent(listener)
+        }
+
+        internal fun removeWindowFocusListener(listener: (AccessibilityFocus) -> Unit) {
+            windowFocusListeners.remove(listener)
+        }
+
+        internal fun hasWindowFocusListener(listener: (AccessibilityFocus) -> Unit): Boolean =
+            windowFocusListeners.contains(listener)
+
+        fun addNodeListener(
+            listener: (
+                android.view.accessibility.AccessibilityNodeInfo,
+                android.view.accessibility.AccessibilityEvent,
+            ) -> Unit,
+        ) {
+            nodeListeners.addIfAbsent(listener)
+        }
+
+        fun removeNodeListener(
+            listener: (
+                android.view.accessibility.AccessibilityNodeInfo,
+                android.view.accessibility.AccessibilityEvent,
+            ) -> Unit,
+        ) {
+            nodeListeners.remove(listener)
+        }
+
+        fun hasNodeListener(
+            listener: (
+                android.view.accessibility.AccessibilityNodeInfo,
+                android.view.accessibility.AccessibilityEvent,
+            ) -> Unit,
+        ): Boolean = nodeListeners.contains(listener)
     }
 }

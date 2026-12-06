@@ -53,6 +53,8 @@ internal object SystemHook {
     private val lastProcessEvent = ConcurrentHashMap<String, Long>()
     private val lastMediaState = ConcurrentHashMap<String, String>()
     private val lastForegroundServiceState = ConcurrentHashMap<String, String>()
+    private val lastAudioFocus = AtomicReference<String?>(null)
+    private val lastImeShown = AtomicReference<Boolean?>(null)
     /**
      * Last logical lifecycle state per ActivityRecord. Weak keys keep system-server records
      * collectable; the map exists only to avoid emitting the same STARTED/STOPPED twice.
@@ -346,6 +348,8 @@ internal object SystemHook {
         SystemHookFamily.FOREGROUND -> foregroundHook(candidate)
         SystemHookFamily.ACTIVITY -> foregroundHook(candidate)
         SystemHookFamily.TASK -> taskHook(candidate)
+        SystemHookFamily.AUDIO -> audioHook(candidate)
+        SystemHookFamily.IME -> imeHook(candidate)
         SystemHookFamily.PROCESS, SystemHookFamily.CRASH -> processHook(candidate)
         SystemHookFamily.KEYGUARD -> keyguardHook(candidate)
         SystemHookFamily.MEDIA -> mediaHook(candidate)
@@ -500,6 +504,75 @@ internal object SystemHook {
         val info = runCatching { bridge().getObjectField(record, "info") }.getOrNull()
         return runCatching { bridge().getObjectField(info, "name") as? String }.getOrNull()
     }
+
+    private fun audioHook(candidate: HookSpec): ObserveCallback =
+        ObserveCallback { _, args, result ->
+            safe("audio focus event ${candidate.label}") {
+                observeAudioFocus(candidate, args, result)
+            }
+        }
+
+    /**
+     * Reads the calling package from the last package-shaped string argument. `clientId` is
+     * usually a package name too; `callingPackageName` sits after it in every supported overload,
+     * so scanning from the end picks the caller.
+     */
+    private fun observeAudioFocus(candidate: HookSpec, args: Array<Any?>, result: Any?) {
+        if (!canEmit(SystemHookFamily.AUDIO)) return
+        val identity = args.asSequence()
+            .mapNotNull { it as? String }
+            .lastOrNull { HookIdentityReader.isValidPackage(it) }
+            ?.let { HookIdentityReader.of(it, 0) }
+            ?: return
+        when (candidate.source) {
+            HookEventSource.AUDIO_FOCUS_REQUEST -> {
+                // AudioManager.AUDIOFOCUS_REQUEST_GRANTED == 1.
+                if ((result as? Number)?.toInt() != 1) return
+                val previous = lastAudioFocus.getAndSet(identity.key)
+                if (previous == identity.key) return
+                previous?.let { HookIdentityReader.fromKey(it) }?.let {
+                    emit(SystemHookFamily.AUDIO, SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST, it)
+                }
+                emit(SystemHookFamily.AUDIO, SystemHookProtocol.EVENT_AUDIO_FOCUS_GAINED, identity)
+            }
+            HookEventSource.AUDIO_FOCUS_ABANDON -> {
+                lastAudioFocus.compareAndSet(identity.key, null)
+                emit(SystemHookFamily.AUDIO, SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST, identity)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun imeHook(candidate: HookSpec): ObserveCallback =
+        ObserveCallback { thisObject, _, result ->
+            safe("ime event ${candidate.label}") {
+                observeIme(candidate, thisObject, result)
+            }
+        }
+
+    private fun observeIme(candidate: HookSpec, service: Any?, result: Any?) {
+        if (!canEmit(SystemHookFamily.IME)) return
+        val shown = candidate.source == HookEventSource.IME_SHOW
+        // showSoftInput returns false when the request was rejected; hideSoftInput has no useful
+        // boolean on every ROM, so the call itself is the edge.
+        if (shown && (result as? Boolean) == false) return
+        if (lastImeShown.getAndSet(shown) == shown) return
+        val methodId = readStringField(service, "mCurMethodId")
+            ?: readStringField(service, "mCurId")
+            ?: readStringField(service, "mCurMethod")
+            ?: return
+        val packageName = methodId.substringBefore('/')
+        val identity = HookIdentityReader.of(packageName, 0) ?: return
+        val kind = if (shown) {
+            SystemHookProtocol.EVENT_IME_SHOWN
+        } else {
+            SystemHookProtocol.EVENT_IME_HIDDEN
+        }
+        emit(SystemHookFamily.IME, kind, identity)
+    }
+
+    private fun readStringField(instance: Any?, name: String): String? =
+        runCatching { bridge().getObjectField(instance, name) as? String }.getOrNull()
 
     private fun observeProcess(
         candidate: HookSpec,

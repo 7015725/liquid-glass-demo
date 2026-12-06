@@ -18,7 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
 enum class TriggerSource {
     TIME, SCREEN, POWER, BATTERY, BOOT, WIFI, BLUETOOTH, NOTIFICATION, APP, HEADSET, LOCATION,
     SYSTEM, METHOD_HOOK, BROADCAST, INTENT, HTTP, TILE, SHARE,
-    PHONE, SMS, CALENDAR, MEDIA, CLIPBOARD,
+    PHONE, SMS, CALENDAR, MEDIA, CLIPBOARD, A11Y, LOGCAT,
 }
 
 object TriggerTypes {
@@ -92,6 +92,11 @@ object TriggerTypes {
     const val ACTIVITY = "trigger.activity"
     const val TASK_REMOVED = "trigger.task_removed"
     const val APP_FOREGROUND_ANY = "trigger.app_foreground_any"
+    const val WINDOW_FOCUS = "trigger.window_focus"
+    const val AUDIO_FOCUS = "trigger.audio_focus"
+    const val IME_VISIBILITY = "trigger.ime_visibility"
+    const val SCREEN_NODE = "trigger.screen_node"
+    const val LOGCAT = "trigger.logcat"
 
     /** Old rules keep their type id; only these two are mapped onto the new listeners. */
     fun sourceOf(typeId: String): TriggerSource? = when (typeId) {
@@ -104,7 +109,10 @@ object TriggerTypes {
         BLUETOOTH, BLUETOOTH_STATUS -> TriggerSource.BLUETOOTH
         NOTIFICATION, NOTIFICATION_UPDATED -> TriggerSource.NOTIFICATION
         APP_FOREGROUND, APP_FOREGROUND_ANY -> TriggerSource.APP
-        APP_PROCESS, APP_CRASH, ACTIVITY, TASK_REMOVED -> TriggerSource.SYSTEM
+        APP_PROCESS, APP_CRASH, ACTIVITY, TASK_REMOVED, AUDIO_FOCUS, IME_VISIBILITY ->
+            TriggerSource.SYSTEM
+        WINDOW_FOCUS, SCREEN_NODE -> TriggerSource.A11Y
+        LOGCAT -> TriggerSource.LOGCAT
         KEYGUARD -> TriggerSource.SYSTEM
         MEDIA -> TriggerSource.SYSTEM
         FOREGROUND_SERVICE -> TriggerSource.SYSTEM
@@ -330,6 +338,11 @@ object TriggerKinds {
     const val USER_BROADCAST = "user_broadcast"
     const val ACTIVITY = "activity"
     const val TASK_REMOVED = "task_removed"
+    const val WINDOW_FOCUS = "window_focus"
+    const val AUDIO_FOCUS = "audio_focus"
+    const val IME_VISIBILITY = "ime_visibility"
+    const val SCREEN_NODE = "screen_node"
+    const val LOGCAT = "logcat"
 }
 
 /** Recomputes the listener set and reports the delta; the host installs/removes only changes. */
@@ -441,6 +454,15 @@ object TriggerMatcher {
                 matchesAnyForeground(binding, event)
             TriggerKinds.ACTIVITY -> matchesActivity(binding, event)
             TriggerKinds.TASK_REMOVED -> matchesTaskRemoved(binding, event)
+            TriggerKinds.WINDOW_FOCUS -> matchesWindowFocus(binding, event)
+            TriggerKinds.AUDIO_FOCUS -> matchesFocusState(
+                binding, event, TriggerTypes.AUDIO_FOCUS, "audio.state", "gained", "lost",
+            )
+            TriggerKinds.IME_VISIBILITY -> matchesFocusState(
+                binding, event, TriggerTypes.IME_VISIBILITY, "ime.state", "shown", "hidden",
+            )
+            TriggerKinds.SCREEN_NODE -> matchesScreenNode(binding, event)
+            TriggerKinds.LOGCAT -> matchesLogcat(binding, event)
             TriggerKinds.APP_PROCESS_STARTED -> matchesProcessEvent(binding, event, "started")
             TriggerKinds.APP_PROCESS_ENDED -> matchesProcessEvent(binding, event, "ended")
             TriggerKinds.APP_CRASH -> matchesCrashEvent(binding, event, "crash")
@@ -761,6 +783,77 @@ object TriggerMatcher {
         if (binding.component.typeId != TriggerTypes.TASK_REMOVED) return false
         val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
         return target.isEmpty() || sameApp(target, event.data["app"].orEmpty())
+    }
+
+    private fun matchesWindowFocus(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.WINDOW_FOCUS) return false
+        val state = binding.component.params["state"]?.stringValue() ?: return false
+        val actual = event.data["window.state"] ?: return false
+        if (state != "any" && state != actual) return false
+        val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
+        if (target.isNotEmpty() && !sameApp(target, event.data["app"].orEmpty())) return false
+        val title = binding.component.params["titleContains"]?.stringValue()?.trim().orEmpty()
+        return title.isEmpty() || textMatches(title, event.data["window.title"].orEmpty(), "contains")
+    }
+
+    /** Shared shape for audio-focus and IME visibility: state + optional app filter. */
+    private fun matchesFocusState(
+        binding: TriggerBinding,
+        event: TriggerEvent,
+        typeId: String,
+        stateKey: String,
+        positive: String,
+        negative: String,
+    ): Boolean {
+        if (binding.component.typeId != typeId) return false
+        val state = binding.component.params["state"]?.stringValue() ?: return false
+        val actual = event.data[stateKey] ?: return false
+        if (state != "any" && state != positive && state != negative) return false
+        if (state != "any" && state != actual) return false
+        val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
+        return target.isEmpty() || sameApp(target, event.data["app"].orEmpty())
+    }
+
+    private fun matchesScreenNode(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.SCREEN_NODE) return false
+        val text = binding.component.params["text"]?.stringValue()?.trim().orEmpty()
+        val viewId = binding.component.params["viewId"]?.stringValue()?.trim().orEmpty()
+        if (text.isEmpty() && viewId.isEmpty()) return false
+        val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
+        if (target.isNotEmpty() && !sameApp(target, event.data["node.package"].orEmpty())) return false
+        val mode = binding.component.params["matchMode"]?.stringValue().orEmpty().ifEmpty { "contains" }
+        if (text.isNotEmpty() && !textMatches(text, event.data["node.text"].orEmpty(), mode)) return false
+        if (viewId.isNotEmpty()) {
+            val actual = event.data["node.viewId"].orEmpty()
+            val matched = when (mode) {
+                "regex" -> runCatching {
+                    Regex(viewId, RegexOption.IGNORE_CASE).containsMatchIn(actual)
+                }.getOrDefault(false)
+                "exact" -> actual.equals(viewId, ignoreCase = true)
+                else -> actual.contains(viewId, ignoreCase = true)
+            }
+            if (!matched) return false
+        }
+        return true
+    }
+
+    private fun matchesLogcat(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.LOGCAT) return false
+        val line = event.data["log.line"].orEmpty()
+        if (line.isEmpty() || line.length > 4_096) return false
+        val pattern = binding.component.params["pattern"]?.stringValue()?.trim().orEmpty()
+        if (pattern.isEmpty()) return false
+        if (!runCatching {
+                Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(line)
+            }.getOrDefault(false)
+        ) {
+            return false
+        }
+        val tag = binding.component.params["tag"]?.stringValue()?.trim().orEmpty()
+        if (tag.isNotEmpty() && !textMatches(tag, event.data["log.tag"].orEmpty(), "contains")) return false
+        val level = binding.component.params["level"]?.stringValue().orEmpty()
+        return level.isEmpty() || level == "any" ||
+            level.equals(event.data["log.level"].orEmpty(), ignoreCase = true)
     }
 
     private fun matchesProcessEvent(
