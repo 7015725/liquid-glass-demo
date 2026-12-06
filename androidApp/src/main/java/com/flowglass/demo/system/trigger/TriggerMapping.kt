@@ -61,7 +61,9 @@ internal fun Cmd.toSystemRuleEntry(): SystemRuleEntry = SystemRuleEntry(
     enabled = enabled,
     triggers = triggers.map { it.toTriggerComponent().toEntry() },
     conditions = conditions.map { it.toTriggerComponent().toEntry() },
-    actions = actions.map { it.toTriggerComponent().toEntry() },
+    actions = actions.map { item ->
+        item.toTriggerComponent().toEntry().copy(onError = item.onError)
+    },
     permissions = (triggers + conditions + actions).mapNotNull { item ->
         item.typeId?.let(componentRegistry::find)
     }.flatMap { it.permissions }.distinct(),

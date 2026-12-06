@@ -73,12 +73,15 @@ internal data class TriggerInput(
 )
 
 private fun AppState.triggerInput(): TriggerInput {
-    val entries = autoCmds.mapNotNull { cmd ->
+    // A rule with no action can only produce a SKIPPED run; keep it out of the listening set so
+    // the engine does not wake the executor (and the UI does not show a phantom "running" state).
+    val runnable = autoCmds.filter { it.actions.isNotEmpty() }
+    val entries = runnable.mapNotNull { cmd ->
         runCatching { cmd.toSystemRuleEntry() }.getOrNull()
     }
     return TriggerInput(
         running = running,
-        rules = autoCmds.map(Cmd::toTriggerRule),
+        rules = runnable.map(Cmd::toTriggerRule),
         permissionsEpoch = permissionsEpoch,
         systemRevision = entries.hashCode(),
     )

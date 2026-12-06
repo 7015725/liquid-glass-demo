@@ -2,6 +2,7 @@ package com.flowglass.demo.xposed
 
 import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.engine.Clock
+import com.flowglass.engine.OnError
 import com.flowglass.engine.trigger.NetworkType
 import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.SystemRunReport
@@ -180,6 +181,8 @@ internal class SystemTriggerRuntime(
             if (!SystemActionWhitelist.canRunOnSystem(entry)) return false
             fun runActions() {
                 val values = variables.toMutableMap()
+                var firstFailure: String? = null
+                var executed = 0
                 for ((index, action) in entry.actions.withIndex()) {
                     val remaining = MAX_RULE_MS - durationMs()
                     if (remaining <= 0L ||
@@ -187,14 +190,23 @@ internal class SystemTriggerRuntime(
                     ) {
                         return finish(false, index, "执行超过 ${MAX_RULE_MS}ms 上限")
                     }
-                    val outcome = actions.run(action, values)
+                    var outcome = actions.run(action, values)
+                    if (!outcome.ok && action.onError == OnError.RETRY) {
+                        outcome = actions.run(action, values)
+                    }
+                    executed = index + 1
                     // Synchronous platform calls can return late; never report a late success.
-                    if (durationMs() >= MAX_RULE_MS) return finish(false, index + 1, "执行超过 ${MAX_RULE_MS}ms 上限")
+                    if (durationMs() >= MAX_RULE_MS) return finish(false, executed, "执行超过 ${MAX_RULE_MS}ms 上限")
                     if (!outcome.ok) {
-                        return finish(false, index + 1, "${action.typeId}: ${outcome.detail}")
+                        val detail = "${action.typeId}: ${outcome.detail}"
+                        if (firstFailure == null) firstFailure = detail
+                        if (action.onError != OnError.CONTINUE) {
+                            return finish(false, executed, detail)
+                        }
                     }
                 }
-                finish(true, entry.actions.size, "")
+                // CONTINUE is not success: the summary stays failed while later actions still run.
+                finish(firstFailure == null, executed, firstFailure.orEmpty())
             }
 
             runActions()

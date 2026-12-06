@@ -1,6 +1,7 @@
 package com.flowglass.engine.trigger
 
 import com.flowglass.engine.MatchSpec
+import com.flowglass.engine.OnError
 import com.flowglass.engine.OutputBinding
 import com.flowglass.engine.RunMode
 import kotlinx.serialization.Serializable
@@ -47,6 +48,8 @@ data class SystemComponentEntry(
     /** Parameter values as raw JSON literals (`"24"`, `"\"on\""`, `"true"`), never re-quoted. */
     val params: Map<String, String> = emptyMap(),
     val outputs: List<OutputBinding> = emptyList(),
+    /** Per-action failure policy; omitted legacy entries behave like STOP. */
+    val onError: OnError = OnError.STOP,
 )
 
 object SystemRuleSnapshotCodec {

@@ -178,6 +178,40 @@ class EngineCoreTest {
     }
 
     @Test
+    fun ifConditionIsEvaluatedOnceWhenItFails() = runSuspend {
+        var reads = 0
+        val environment = object : ConditionEnvironment {
+            override fun zoneOffsetMinutes(atEpochMs: Long): Int = 0
+            override fun batteryPercent(): Int = 50
+            override fun isCharging(): Boolean {
+                reads++
+                return false
+            }
+            override fun isScreenOn(): Boolean = true
+        }
+        val executor = RuleExecutor(
+            BuiltInComponents.registry(),
+            emptyMap(),
+            CancellationCheckpoint { },
+            environment = environment,
+        )
+        val rule = RuleFactory.create(RuleType.MANUAL, "条件单次求值").copy(
+            actions = listOf(
+                RuleComponent(
+                    "block.if",
+                    conditions = listOf(
+                        RuleComponent("condition.charging", mapOf("state" to JsonPrimitive("charging"))),
+                    ),
+                ),
+            ),
+        )
+
+        executor.run(rule, "manual")
+
+        assertEquals(1, reads)
+    }
+
+    @Test
     fun unsupportedMatchModesAreRejectedByTheValidator() {
         val registry = BuiltInComponents.registry()
         val customTrigger = RuleFactory.create(RuleType.AUTO, "custom").copy(

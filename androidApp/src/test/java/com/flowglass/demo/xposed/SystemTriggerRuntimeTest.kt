@@ -45,6 +45,20 @@ class SystemTriggerRuntimeTest {
         }
     }
 
+    private class RetryingRunner : SystemActionRunner {
+        val ran = mutableListOf<String>()
+        private var attempts = 0
+        override fun supports(typeId: String): Boolean = true
+        override fun run(
+            entry: SystemComponentEntry,
+            variables: MutableMap<String, Any?>,
+        ): SystemStepOutcome {
+            ran += entry.typeId
+            attempts++
+            return if (attempts == 1) SystemStepOutcome(false, "transient") else SystemStepOutcome(true)
+        }
+    }
+
     private class RecordingRunner(private val supported: Set<String>) : SystemActionRunner {
         val ran = mutableListOf<String>()
         override fun supports(typeId: String): Boolean = typeId in supported
@@ -301,6 +315,46 @@ class SystemTriggerRuntimeTest {
         assertTrue(report.detail.contains("action.delay"))
         assertTrue(report.detail.contains("boom"))
         assertEquals(1, report.steps)
+    }
+
+    @Test
+    fun continueRunsLaterActionsButStillReportsFailure() {
+        val runner = FailingRunner()
+        val actions = listOf(
+            SystemComponentEntry(
+                "action.delay", "延时",
+                params = mapOf("duration" to "10"), onError = com.flowglass.engine.OnError.CONTINUE,
+            ),
+            SystemComponentEntry(
+                "action.vibrate", "振动",
+                params = mapOf("duration" to "50"), onError = com.flowglass.engine.OnError.CONTINUE,
+            ),
+        )
+
+        runtime(storeWith(keyRule(actions = actions)), runner).onKey(plain())
+
+        assertEquals(listOf("action.delay", "action.vibrate"), runner.ran)
+        val report = reports.single()
+        assertEquals(SystemRunReport.STATUS_FAILED, report.status)
+        assertEquals(2, report.steps)
+        assertTrue("detail=${report.detail}", report.detail.contains("action.delay"))
+    }
+
+    @Test
+    fun retryRunsTheActionTwiceBeforeContinuing() {
+        val runner = RetryingRunner()
+        val actions = listOf(
+            SystemComponentEntry(
+                "action.delay", "延时",
+                params = mapOf("duration" to "10"), onError = com.flowglass.engine.OnError.RETRY,
+            ),
+            SystemComponentEntry("action.vibrate", "振动", params = mapOf("duration" to "50")),
+        )
+
+        runtime(storeWith(keyRule(actions = actions)), runner).onKey(plain())
+
+        assertEquals(listOf("action.delay", "action.delay", "action.vibrate"), runner.ran)
+        assertEquals(SystemRunReport.STATUS_SUCCESS, reports.single().status)
     }
 
     @Test

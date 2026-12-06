@@ -798,18 +798,24 @@ class RuleExecutor(
         val variables = scopes.flattened()
         fun results(conditions: List<RuleComponent>): List<ConditionEvaluation> =
             conditions.map { evaluate(it, variables, context) }
-        fun passes(conditions: List<RuleComponent>): Boolean {
-            val evaluated = results(conditions)
-            return conditions.isNotEmpty() && evaluated.all { it.passed }
-        }
+        // Evaluate each condition once. The failure detail and the branch decision must see the
+        // same live values (battery/time/process state can change between two calls).
+        val evaluated = results(node.conditions)
+        val passed = node.conditions.isNotEmpty() && evaluated.all { it.passed }
         val branchIndex: Int
         val children: List<RuleComponent>
         var missed: ConditionEvaluation? = null
         when {
-            passes(node.conditions) -> { branchIndex = -1; children = node.children }
+            passed -> { branchIndex = -1; children = node.children }
             else -> {
-                missed = results(node.conditions).firstOrNull { !it.passed }
-                val elseIf = node.branches.indexOfFirst { it.conditions.isNotEmpty() && passes(it.conditions) }
+                missed = evaluated.firstOrNull { !it.passed }
+                var elseIf = -1
+                for (index in node.branches.indices) {
+                    val branch = node.branches[index]
+                    if (branch.conditions.isEmpty() || !results(branch.conditions).all { it.passed }) continue
+                    elseIf = index
+                    break
+                }
                 if (elseIf >= 0) {
                     branchIndex = elseIf; children = node.branches[elseIf].children
                 } else {

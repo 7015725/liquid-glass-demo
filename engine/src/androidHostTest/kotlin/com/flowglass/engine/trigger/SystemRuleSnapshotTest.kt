@@ -167,6 +167,7 @@ class SystemRuleSnapshotTest {
                     typeId = "action.toast",
                     name = "Toast",
                     params = mapOf("text" to "\"hi\""),
+                    onError = com.flowglass.engine.OnError.CONTINUE,
                 ),
             ),
         )
@@ -181,5 +182,6 @@ class SystemRuleSnapshotTest {
         assertEquals(1, decoded.rules[0].actions.size)
         assertEquals("action.toast", decoded.rules[0].actions[0].typeId)
         assertEquals("\"hi\"", decoded.rules[0].actions[0].params["text"])
+        assertEquals(com.flowglass.engine.OnError.CONTINUE, decoded.rules[0].actions[0].onError)
     }
 }
