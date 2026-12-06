@@ -23,6 +23,8 @@ enum class TriggerSource {
 
 object TriggerTypes {
     const val TIME = "trigger.time"
+    const val TIME_RANDOM = "trigger.time_random"
+    const val TIME_FIXED = "trigger.time_fixed"
     const val SCREEN_ON = "trigger.screen_on"
     const val SCREEN_OFF = "trigger.screen_off"
     const val USER_PRESENT = "trigger.user_present"
@@ -83,13 +85,17 @@ object TriggerTypes {
     const val USB_DEVICE = "trigger.usb_device"
     const val SCREEN_ROTATION = "trigger.screen_rotation"
     const val NOTIFICATION_UPDATED = "trigger.notification_updated"
+    const val BATTERY_TEMPERATURE = "trigger.battery_temperature"
+    const val FIRST_UNLOCK = "trigger.first_unlock"
+    const val VPN_STATUS = "trigger.vpn_status"
+    const val USER_BROADCAST = "trigger.broadcast"
 
     /** Old rules keep their type id; only these two are mapped onto the new listeners. */
     fun sourceOf(typeId: String): TriggerSource? = when (typeId) {
-        TIME -> TriggerSource.TIME
-        SCREEN_ON, SCREEN_OFF, USER_PRESENT -> TriggerSource.SCREEN
+        TIME, TIME_RANDOM, TIME_FIXED -> TriggerSource.TIME
+        SCREEN_ON, SCREEN_OFF, USER_PRESENT, FIRST_UNLOCK -> TriggerSource.SCREEN
         POWER_CONNECTED, POWER_DISCONNECTED, CHARGING_LEGACY -> TriggerSource.POWER
-        BATTERY_LEVEL, BATTERY_LOW_LEGACY -> TriggerSource.BATTERY
+        BATTERY_LEVEL, BATTERY_LOW_LEGACY, BATTERY_TEMPERATURE -> TriggerSource.BATTERY
         BOOT_COMPLETED -> TriggerSource.BOOT
         WIFI, WIFI_STATUS, WIFI_SIGNAL -> TriggerSource.WIFI
         BLUETOOTH, BLUETOOTH_STATUS -> TriggerSource.BLUETOOTH
@@ -106,7 +112,8 @@ object TriggerTypes {
         SYSTEM_TIME_CHANGED, NEXT_ALARM_CHANGED, STORAGE_MEDIA, SHUTDOWN, STORAGE_LOW,
         LOCALE_CHANGED, PACKAGE_CHANGE, WALLPAPER_CHANGED, SETTING_CHANGED, TICK,
         ACCESSIBILITY_CHANGED, MOBILE_DATA_STATUS, LOCATION_STATUS, DND_STATUS,
-        DARK_MODE_STATUS, POWER_SAVE_STATUS, USB_DEVICE, SCREEN_ROTATION -> TriggerSource.BROADCAST
+        DARK_MODE_STATUS, POWER_SAVE_STATUS, USB_DEVICE, SCREEN_ROTATION,
+        VPN_STATUS, USER_BROADCAST -> TriggerSource.BROADCAST
         INTENT_RECEIVED -> TriggerSource.INTENT
         HTTP_REQUEST -> TriggerSource.HTTP
         QUICK_SETTING -> TriggerSource.TILE
@@ -314,6 +321,10 @@ object TriggerKinds {
     const val USB_DEVICE = "usb_device"
     const val SCREEN_ROTATION = "screen_rotation"
     const val NOTIFICATION_UPDATED = "notification_updated"
+    const val BATTERY_TEMPERATURE = "battery_temperature"
+    const val FIRST_UNLOCK = "first_unlock"
+    const val VPN_STATUS = "vpn_status"
+    const val USER_BROADCAST = "user_broadcast"
 }
 
 /** Recomputes the listener set and reports the delta; the host installs/removes only changes. */
@@ -474,6 +485,10 @@ object TriggerMatcher {
             TriggerKinds.KEY_COMBINE -> matchesKeyCombine(binding, event)
             TriggerKinds.CLIPBOARD_CHANGED -> binding.component.typeId == TriggerTypes.CLIPBOARD_CHANGED &&
                 !event.data["clipboard.text"].isNullOrBlank()
+            TriggerKinds.BATTERY_TEMPERATURE -> matchesBatteryTemperature(binding, event, states)
+            TriggerKinds.FIRST_UNLOCK -> binding.component.typeId == TriggerTypes.FIRST_UNLOCK
+            TriggerKinds.VPN_STATUS -> matchesEnabledStatus(binding, event, TriggerTypes.VPN_STATUS)
+            TriggerKinds.USER_BROADCAST -> matchesUserBroadcast(binding, event)
             TriggerKinds.WIFI_STATUS -> matchesEnabledStatus(binding, event, TriggerTypes.WIFI_STATUS)
             TriggerKinds.WIFI_SIGNAL -> matchesWifiSignal(binding, event)
             TriggerKinds.BLUETOOTH_STATUS ->
@@ -512,6 +527,7 @@ object TriggerMatcher {
         TriggerTypes.DND_STATUS,
         TriggerTypes.DARK_MODE_STATUS,
         TriggerTypes.POWER_SAVE_STATUS,
+        TriggerTypes.VPN_STATUS,
         -> true
         TriggerTypes.BATTERY_LEVEL ->
             binding.component.params["direction"]?.stringValue() != BATTERY_ANY
@@ -569,6 +585,10 @@ object TriggerMatcher {
             TriggerTypes.POWER_SAVE_STATUS -> statusStateMatches(
                 binding.component.params["state"]?.stringValue(),
                 environment.powerSaveEnabled() ?: return false,
+            )
+            TriggerTypes.VPN_STATUS -> statusStateMatches(
+                binding.component.params["state"]?.stringValue(),
+                environment.vpnConnected() ?: return false,
             )
             TriggerTypes.CHARGING_LEGACY -> {
                 val charging = environment.isCharging()
@@ -913,6 +933,44 @@ object TriggerMatcher {
         return states.crossed(binding.stateKey, temperature >= threshold)
     }
 
+    private fun matchesBatteryTemperature(
+        binding: TriggerBinding,
+        event: TriggerEvent,
+        states: TriggerStateStore,
+    ): Boolean {
+        if (binding.component.typeId != TriggerTypes.BATTERY_TEMPERATURE) return false
+        val temperature = event.data["battery.temperature"]?.toIntOrNull() ?: return false
+        return when (binding.component.params["direction"]?.stringValue() ?: "any") {
+            "any" -> {
+                val previous = states.text(binding.stateKey)
+                states.putText(binding.stateKey, temperature.toString())
+                previous != temperature.toString()
+            }
+            "above" -> {
+                val threshold = binding.component.params["temperature"]?.intValueOrNull() ?: return false
+                states.crossed(binding.stateKey, temperature >= threshold)
+            }
+            "below" -> {
+                val threshold = binding.component.params["temperature"]?.intValueOrNull() ?: return false
+                states.crossed(binding.stateKey, temperature <= threshold)
+            }
+            else -> false
+        }
+    }
+
+    private fun matchesUserBroadcast(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.USER_BROADCAST) return false
+        val actions = binding.component.params["actions"]?.stringValue()
+            .orEmpty()
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (actions.isEmpty() || event.data["broadcast.action"] !in actions) return false
+        val scheme = binding.component.params["dataScheme"]?.stringValue()?.trim().orEmpty()
+        return scheme.isEmpty() || scheme == event.data["broadcast.scheme"]
+    }
+
     private fun matchesStorageLow(
         binding: TriggerBinding,
         event: TriggerEvent,
@@ -1099,12 +1157,16 @@ object TriggerMatcher {
     }
 
     private fun matchesTime(binding: TriggerBinding, event: TriggerEvent): Boolean {
-        if (binding.component.typeId != TriggerTypes.TIME) return false
+        if (binding.component.typeId !in setOf(
+                TriggerTypes.TIME, TriggerTypes.TIME_RANDOM, TriggerTypes.TIME_FIXED,
+            )
+        ) return false
         if (event.targetRuleId != null) {
             if (event.targetRuleId != binding.rule.id) return false
             if (event.targetTriggerIndex != null && event.targetTriggerIndex != binding.triggerIndex) return false
             return true
         }
+        if (binding.component.typeId != TriggerTypes.TIME) return false
         val expected = binding.component.params["time"]?.stringValue() ?: return false
         if (expected != event.data["time"]) return false
         val days = weekdaySet(binding.component.params["days"]?.stringValue()) ?: return true

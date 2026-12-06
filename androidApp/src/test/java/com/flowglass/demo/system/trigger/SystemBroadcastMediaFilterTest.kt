@@ -8,9 +8,13 @@ import android.hardware.usb.UsbManager
 import android.location.LocationManager
 import android.net.Uri
 import android.os.PowerManager
+import com.flowglass.engine.trigger.TriggerComponent
 import com.flowglass.engine.trigger.TriggerEvent
 import com.flowglass.engine.trigger.TriggerKinds
+import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.TriggerSource
+import com.flowglass.engine.trigger.TriggerTypes
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -130,6 +134,44 @@ class SystemBroadcastMediaFilterTest {
                     matches(app, Intent(action)),
                 )
             }
+        } finally {
+            source.stop()
+        }
+    }
+
+    @Test
+    fun userBroadcastRegistersRequestedActionsAndEmitsTheirData() {
+        val app = app()
+        val events = mutableListOf<TriggerEvent>()
+        val source = source(app) { events += it }
+        source.start()
+        val component = TriggerComponent(
+            typeId = TriggerTypes.USER_BROADCAST,
+            name = "广播",
+            params = mapOf(
+                "actions" to JsonPrimitive("com.example.ONE\ncom.example.TWO"),
+                "dataScheme" to JsonPrimitive("https"),
+            ),
+        )
+        val rule = TriggerRule(
+            id = "broadcast-rule",
+            cmdId = 1L,
+            name = "广播规则",
+            enabled = true,
+            triggers = listOf(component),
+        )
+        source.sync(listOf(rule))
+        try {
+            val intent = Intent("com.example.ONE").setData(Uri.parse("https://example.com/path"))
+            val receivers = matchingReceivers(app, intent)
+            assertEquals("用户 action 必须注册一个接收器", 1, receivers.size)
+            events.clear()
+            receivers.single().broadcastReceiver.onReceive(app, intent)
+            val event = events.single()
+            assertEquals(TriggerKinds.USER_BROADCAST, event.kind)
+            assertEquals("com.example.ONE", event.data["broadcast.action"])
+            assertEquals("https", event.data["broadcast.scheme"])
+            assertEquals("https://example.com/path", event.data["broadcast.data"])
         } finally {
             source.stop()
         }

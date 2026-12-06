@@ -16,6 +16,7 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.UserManager
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.util.Log
@@ -61,9 +62,11 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.random.Random
 
 internal data class TriggerInput(
     val running: Boolean,
@@ -173,6 +176,12 @@ internal class AndroidTriggerEnvironment(
 
     override fun powerSaveEnabled(): Boolean? =
         runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode }.getOrNull()
+
+    override fun vpnConnected(): Boolean? = runCatching {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching false
+        val network = manager.activeNetwork ?: return@runCatching false
+        manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }.getOrNull()
 
     override fun networkType(): NetworkType {
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return NetworkType.NONE
@@ -363,6 +372,8 @@ internal class TriggerHost(
     private var snapshotJob: Job? = null
     @Volatile private var started = false
     @Volatile private var collectorReady = false
+    /** True until the first user unlock after boot; reset from UserManager when the host starts. */
+    private var firstUnlockPending = false
     /** Bumped when a session starts or a teardown is queued, so a stale teardown cannot apply. */
     private val generation = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var pendingCancelAlarms = false
@@ -410,6 +421,9 @@ internal class TriggerHost(
     fun start() {
         if (started) return
         started = true
+        firstUnlockPending = runCatching {
+            context.getSystemService(UserManager::class.java)?.isUserUnlocked == false
+        }.getOrDefault(false)
         MethodHookEventSink.listener = methodHookSink
         // Seed the rule set before any event is dispatched; a boot/alarm start otherwise races
         // the first snapshotFlow emission and drops the event against an empty rule list.
@@ -964,7 +978,17 @@ internal class TriggerHost(
             when (intent.action) {
                 Intent.ACTION_SCREEN_ON -> emitSimple(TriggerKinds.SCREEN_ON, TriggerSource.SCREEN)
                 Intent.ACTION_SCREEN_OFF -> emitSimple(TriggerKinds.SCREEN_OFF, TriggerSource.SCREEN)
-                Intent.ACTION_USER_PRESENT -> emitSimple(TriggerKinds.USER_PRESENT, TriggerSource.SCREEN)
+                Intent.ACTION_USER_PRESENT -> {
+                    emitSimple(TriggerKinds.USER_PRESENT, TriggerSource.SCREEN)
+                    if (firstUnlockPending) {
+                        firstUnlockPending = false
+                        val now = LocalTime.now()
+                        emitEvent(
+                            TriggerKinds.FIRST_UNLOCK, TriggerSource.SCREEN,
+                            mapOf("time" to String.format("%02d:%02d", now.hour, now.minute)),
+                        )
+                    }
+                }
             }
         }
     }
@@ -998,12 +1022,14 @@ internal class TriggerHost(
             )
             val temperature = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
             if (temperature > 0) {
+                val value = (temperature / 10).toString()
                 emitSimple(
                     TriggerKinds.BATTERY_OVERHEAT, TriggerSource.BATTERY,
-                    mapOf(
-                        "battery" to percent.toString(),
-                        "battery.temperature" to (temperature / 10).toString(),
-                    ),
+                    mapOf("battery" to percent.toString(), "battery.temperature" to value),
+                )
+                emitSimple(
+                    TriggerKinds.BATTERY_TEMPERATURE, TriggerSource.BATTERY,
+                    mapOf("battery" to percent.toString(), "battery.temperature" to value),
                 )
             }
         }
@@ -1080,6 +1106,7 @@ internal class AlarmScheduler(
     private val context: Context,
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    private val random: () -> Double = { Random.nextDouble() },
 ) {
     private val prefs = context.getSharedPreferences("trigger_alarms", Context.MODE_PRIVATE)
     private val manager = context.getSystemService(AlarmManager::class.java)
@@ -1099,29 +1126,97 @@ internal class AlarmScheduler(
 
     /** Arms the next occurrence of one binding; returns false when its parameters are unusable. */
     fun scheduleNext(binding: TriggerBinding, exact: Boolean): Boolean {
-        val time = binding.component.params["time"]?.toString()?.trim('"') ?: return false
-        val days = binding.component.params["days"]?.toString()?.trim('"')
-        val parts = time.split(':')
-        if (parts.size != 2) return false
-        val hour = parts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return false
-        val minute = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return false
-        val weekdays = TriggerMatcher.weekdaySet(days) ?: (1..7).toSet()
+        val component = binding.component
+        val days = TriggerMatcher.weekdaySet(component.params["days"]?.toString()?.trim('"')) ?: (1..7).toSet()
         val now = Instant.ofEpochMilli(clock()).atZone(zone())
-        val localTime = LocalTime.of(hour, minute)
-        // Resolve each target date against its own offset. atZone moves a nonexistent time
-        // forward across a gap and selects the first occurrence in an overlap (once per date).
-        val next = (0L..7L).asSequence()
-            .map { now.toLocalDate().plusDays(it) }
-            .filter { it.dayOfWeek.value in weekdays }
-            .map { it.atTime(localTime).atZone(now.zone) }
-            .firstOrNull { it.isAfter(now) }?.toInstant()?.toEpochMilli() ?: return false
-        Log.i(TriggerService.ALARM_TAG, "arming next alarm key=${binding.key} at=$next exact=$exact")
-        schedule(binding, next, exact)
+        val next = when (component.typeId) {
+            TriggerTypes.TIME -> nextFixedInstant(now, component.params["time"], days)
+            TriggerTypes.TIME_FIXED -> nextWindowFixed(now, component, days)
+            TriggerTypes.TIME_RANDOM -> nextWindowRandom(now, component, days)
+            else -> null
+        } ?: return false
+        Log.i(TriggerService.ALARM_TAG, "arming next alarm key=${binding.key} at=${next.toInstant().toEpochMilli()} exact=$exact")
+        schedule(binding, next.toInstant().toEpochMilli(), exact)
         // Remember the key even when this arm came from a single binding (e.g. a cold-start
         // recovery), so a later cancelAll can still find it.
         val remembered = prefs.getStringSet(KEY, emptySet()).orEmpty().toMutableSet()
         if (remembered.add(binding.key)) prefs.edit().putStringSet(KEY, remembered).apply()
         return true
+    }
+
+    private fun localTime(value: kotlinx.serialization.json.JsonElement?): LocalTime? {
+        val raw = value?.toString()?.trim('"') ?: return null
+        val parts = raw.split(':')
+        if (parts.size != 2) return null
+        val hour = parts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return null
+        val minute = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return null
+        return LocalTime.of(hour, minute)
+    }
+
+    private fun windowEnd(
+        date: java.time.LocalDate,
+        start: LocalTime,
+        end: LocalTime,
+        zone: java.time.ZoneId,
+    ): java.time.ZonedDateTime {
+        val endAt = date.atTime(end).atZone(zone)
+        val startAt = date.atTime(start).atZone(zone)
+        return if (endAt.isAfter(startAt)) endAt else date.plusDays(1).atTime(end).atZone(zone)
+    }
+
+    private fun nextFixedInstant(
+        now: java.time.ZonedDateTime,
+        time: kotlinx.serialization.json.JsonElement?,
+        days: Set<Int>,
+    ): java.time.ZonedDateTime? {
+        val localTime = localTime(time) ?: return null
+        return (0L..7L).asSequence()
+            .map { now.toLocalDate().plusDays(it) }
+            .filter { it.dayOfWeek.value in days }
+            .map { it.atTime(localTime).atZone(now.zone) }
+            .firstOrNull { it.isAfter(now) }
+    }
+
+    private fun nextWindowFixed(
+        now: java.time.ZonedDateTime,
+        component: com.flowglass.engine.trigger.TriggerComponent,
+        days: Set<Int>,
+    ): java.time.ZonedDateTime? {
+        val start = localTime(component.params["start"]) ?: return null
+        val end = localTime(component.params["end"]) ?: return null
+        val fixed = localTime(component.params["time"]) ?: return null
+        return (0L..7L).asSequence()
+            .map { now.toLocalDate().plusDays(it) }
+            .filter { it.dayOfWeek.value in days }
+            .mapNotNull { date ->
+                val candidate = date.atTime(fixed).atZone(now.zone)
+                if (!candidate.isAfter(now)) return@mapNotNull null
+                val startAt = date.atTime(start).atZone(now.zone)
+                val endAt = windowEnd(date, start, end, now.zone)
+                if (candidate.isBefore(startAt) || candidate.isAfter(endAt)) null else candidate
+            }
+            .firstOrNull()
+    }
+
+    private fun nextWindowRandom(
+        now: java.time.ZonedDateTime,
+        component: com.flowglass.engine.trigger.TriggerComponent,
+        days: Set<Int>,
+    ): java.time.ZonedDateTime? {
+        val start = localTime(component.params["start"]) ?: return null
+        val end = localTime(component.params["end"]) ?: return null
+        for (offset in 0L..7L) {
+            val date = now.toLocalDate().plusDays(offset)
+            if (date.dayOfWeek.value !in days) continue
+            val startAt = date.atTime(start).atZone(now.zone)
+            val endAt = windowEnd(date, start, end, now.zone)
+            val lower = if (startAt.isAfter(now)) startAt else now.plusSeconds(1)
+            if (!lower.isBefore(endAt)) continue
+            val span = Duration.between(lower, endAt).toMillis().coerceAtLeast(1L)
+            val extra = (random().coerceIn(0.0, 1.0) * span).toLong().coerceAtMost(span - 1)
+            return lower.plus(Duration.ofMillis(extra))
+        }
+        return null
     }
 
     fun cancelAll() {

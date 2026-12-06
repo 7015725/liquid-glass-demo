@@ -47,7 +47,8 @@ data class CommandItem(
                     ?: parameter
                 "Java · ${code.lineSequence().count()} 行"
             }.getOrDefault("Java")
-            "trigger.time" -> parameter.split('|').joinToString(" · ")
+            "trigger.time", "trigger.time_random", "trigger.time_fixed" ->
+                parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
             "trigger.battery_level" -> parameter.split('|').joinToString(" ").trim()
             "trigger.location_enter", "trigger.location_exit" ->
                 parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
@@ -60,7 +61,11 @@ data class CommandItem(
             "trigger.http_request" -> parameter.split('|').drop(1).filter { it.isNotEmpty() }
                 .joinToString(" · ")
             "trigger.share_received", "trigger.sms_received", "trigger.notification_removed",
-            "trigger.media_track" -> parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
+            "trigger.notification_updated", "trigger.media_track" ->
+                parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
+            "trigger.battery_temperature", "trigger.usb_device", "trigger.screen_rotation",
+            "trigger.broadcast" ->
+                parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
             "trigger.key_event", "trigger.key_advanced", "trigger.key_combine" -> keySummary(parameter)
             "condition.app_process_state" -> parameter.split('|').joinToString(" · ")
             "condition.variable" -> ActionSummary.conditionText(this)

@@ -101,6 +101,58 @@ class LocalTimeAlarmTest {
     }
 
     @Test
+    fun fixedWindowSchedulesTheConfiguredInstantInsideTheWindow() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val now = ZonedDateTime.of(2027, 2, 1, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val context = app()
+        val scheduler = AlarmScheduler(context, clock = { now }, zone = { zone })
+        val component = TriggerComponent(
+            typeId = TriggerTypes.TIME_FIXED,
+            name = "时段内定时",
+            params = mapOf(
+                "start" to JsonPrimitive("08:00"),
+                "end" to JsonPrimitive("18:00"),
+                "time" to JsonPrimitive("12:00"),
+                "days" to JsonPrimitive("1,2,3,4,5,6,7"),
+            ),
+        )
+        val rule = TriggerRule("fixed", 1L, "fixed", true, triggers = listOf(component))
+
+        assertTrue(scheduler.scheduleNext(TriggerBinding(rule, 0, component, TriggerSource.TIME), exact = true))
+        val alarm = nextAlarm(context)
+        assertNotNull(alarm)
+        assertEquals(
+            ZonedDateTime.of(2027, 2, 1, 12, 0, 0, 0, zone).toInstant().toEpochMilli(),
+            alarm!!.triggerAtTime,
+        )
+    }
+
+    @Test
+    fun randomWindowSchedulesInsideTheRemainingWindow() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val now = ZonedDateTime.of(2027, 2, 1, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val context = app()
+        val scheduler = AlarmScheduler(context, clock = { now }, zone = { zone }, random = { 0.5 })
+        val component = TriggerComponent(
+            typeId = TriggerTypes.TIME_RANDOM,
+            name = "时段内随机",
+            params = mapOf(
+                "start" to JsonPrimitive("08:00"),
+                "end" to JsonPrimitive("12:00"),
+                "days" to JsonPrimitive("1,2,3,4,5,6,7"),
+            ),
+        )
+        val rule = TriggerRule("random", 1L, "random", true, triggers = listOf(component))
+
+        assertTrue(scheduler.scheduleNext(TriggerBinding(rule, 0, component, TriggerSource.TIME), exact = true))
+        val alarm = nextAlarm(context)
+        assertNotNull(alarm)
+        val at = Instant.ofEpochMilli(alarm!!.triggerAtTime).atZone(zone)
+        assertTrue("随机时刻必须晚于当前时间", at.isAfter(Instant.ofEpochMilli(now).atZone(zone)))
+        assertTrue("随机时刻不能越过窗口结束", !at.isAfter(ZonedDateTime.of(2027, 2, 1, 12, 0, 0, 0, zone)))
+    }
+
+    @Test
     fun aSingleArmIsRememberedSoCancelAllCanFindIt() {
         val context = app()
         context.getSharedPreferences("trigger_alarms", 0).edit().clear().commit()

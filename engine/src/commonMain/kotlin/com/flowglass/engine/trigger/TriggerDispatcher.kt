@@ -42,6 +42,7 @@ interface TriggerEnvironment {
     fun locationEnabled(): Boolean? = null
     fun darkModeEnabled(): Boolean? = null
     fun powerSaveEnabled(): Boolean? = null
+    fun vpnConnected(): Boolean? = null
     fun appProcessRunning(packageName: String, userId: Int): Boolean? = null
     fun fileExists(path: String): Boolean? = null
 

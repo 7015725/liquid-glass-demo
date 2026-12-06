@@ -53,9 +53,27 @@ object BuiltInComponents {
                 param("days", "重复", allWeekdays, ParamType.WEEKDAYS, required = true,
                     hint = "可选每天、工作日、周末，或点选具体星期。"),
             ), supports = normalLayer),
+        ComponentMeta("trigger.time_random", "时段内随机", "定时", ComponentKind.TRIGGER,
+            listOf(
+                param("start", "开始", "08:00", ParamType.TIME, required = true),
+                param("end", "结束", "22:00", ParamType.TIME, required = true),
+                param("days", "重复", allWeekdays, ParamType.WEEKDAYS, required = true,
+                    hint = "所选星期内，每天在时段里重新随机一个时刻。"),
+            ), supports = normalLayer,
+            description = "在指定时段内随机选择一个时刻触发；不是精确时间点。"),
+        ComponentMeta("trigger.time_fixed", "时段内定时", "定时", ComponentKind.TRIGGER,
+            listOf(
+                param("start", "开始", "08:00", ParamType.TIME, required = true),
+                param("end", "结束", "22:00", ParamType.TIME, required = true),
+                param("time", "触发时刻", "12:00", ParamType.TIME, required = true),
+                param("days", "重复", allWeekdays, ParamType.WEEKDAYS, required = true),
+            ), supports = normalLayer,
+            description = "在指定时段内按固定时刻触发；时刻必须在时段内。"),
         ComponentMeta("trigger.screen_on", "亮屏", "设备", ComponentKind.TRIGGER, supports = normalLayer),
         ComponentMeta("trigger.screen_off", "熄屏", "设备", ComponentKind.TRIGGER, supports = normalLayer),
         ComponentMeta("trigger.user_present", "解锁", "设备", ComponentKind.TRIGGER, supports = normalLayer),
+        ComponentMeta("trigger.first_unlock", "首次解锁", "设备", ComponentKind.TRIGGER, supports = normalLayer,
+            description = "设备开机后第一次解锁时触发；如果规则启动时已经解锁，不会补触发。"),
         ComponentMeta("trigger.power_connected", "插入充电器", "设备", ComponentKind.TRIGGER, supports = normalLayer),
         ComponentMeta("trigger.power_disconnected", "拔出充电器", "设备", ComponentKind.TRIGGER, supports = normalLayer),
         ComponentMeta("trigger.battery_level", "电量", "设备", ComponentKind.TRIGGER,
@@ -84,6 +102,21 @@ object BuiltInComponents {
                 hint = "温度从低于阈值升到阈值以上时触发；部分设备不报告温度。",
             )), supports = normalLayer,
             description = "电池温度越过阈值时触发；同一段过热只触发一次。",
+            outputs = listOf(
+                out("trigger.battery.temperature", "电池温度", VariableType.INT, "电池温度", "触发时的电池温度（°C）"),
+            )),
+        ComponentMeta("trigger.battery_temperature", "电池温度变化", "设备", ComponentKind.TRIGGER,
+            listOf(
+                param("direction", "方向", "any", ParamType.ENUM, options = listOf(
+                    ParamOption("any", "任意变化"), ParamOption("above", "达到或超过"),
+                    ParamOption("below", "达到或低于"))),
+                ParamSpec(
+                    "temperature", "温度阈值", ParamType.INTEGER, required = false,
+                    defaultValue = JsonPrimitive(40), minValue = 0, maxValue = 100, suffix = "°C",
+                    hint = "方向为任意变化时不使用阈值；部分设备不报告温度。",
+                ),
+            ), supports = normalLayer,
+            description = "电池温度变化时触发；可只监听越过指定温度。",
             outputs = listOf(
                 out("trigger.battery.temperature", "电池温度", VariableType.INT, "电池温度", "触发时的电池温度（°C）"),
             )),
@@ -321,6 +354,14 @@ object BuiltInComponents {
                 out("trigger.bluetooth.enabled", "蓝牙开关", VariableType.BOOLEAN, "蓝牙开关", "true 或 false"),
                 out("trigger.bluetooth.state", "蓝牙状态", VariableType.TEXT, "蓝牙状态", "on 或 off"),
             )),
+        ComponentMeta("trigger.vpn_status", "VPN 连接状态", "网络", ComponentKind.TRIGGER,
+            listOf(param("state", "状态", "any", ParamType.ENUM, required = true, options = listOf(
+                ParamOption("any", "任意"), ParamOption("on", "已连接"), ParamOption("off", "已断开")))),
+            supports = normalLayer,
+            description = "系统 VPN 连接出现或消失时触发；不区分类别和配置名。",
+            outputs = listOf(
+                out("trigger.vpn.enabled", "VPN 状态", VariableType.BOOLEAN, "VPN状态", "true 或 false"),
+            )),
         ComponentMeta("trigger.notification", "收到通知", "通知", ComponentKind.TRIGGER,
             listOf(
                 param("app", "应用", "", ParamType.APPLICATION, required = false,
@@ -507,6 +548,23 @@ object BuiltInComponents {
             outputs = listOf(
                 out("trigger.location.lat", "纬度", VariableType.TEXT, "纬度", "位置事件的纬度"),
                 out("trigger.location.lng", "经度", VariableType.TEXT, "经度", "位置事件的经度"),
+            )),
+        ComponentMeta("trigger.broadcast", "收到广播", "系统", ComponentKind.TRIGGER,
+            listOf(
+                ParamSpec(
+                    "actions", "Action 列表", ParamType.MULTILINE_TEXT, required = true,
+                    defaultValue = JsonPrimitive(""),
+                    hint = "每行一个 action，例如 android.intent.action.HEADSET_PLUG；任意应用都可以发送这些 action。",
+                ),
+                param("dataScheme", "Data scheme", "", ParamType.TEXT, required = false,
+                    hint = "可选，例如 file、https；留空匹配任意 data。"),
+            ), supports = normalLayer,
+            description = "监听用户指定的广播 action；广播没有来源认证，任何应用都可以伪造。",
+            outputs = listOf(
+                out("trigger.broadcast.action", "广播 Action", VariableType.TEXT, "广播Action", "收到的 action"),
+                out("trigger.broadcast.scheme", "Data scheme", VariableType.TEXT, "广播scheme", "data 的 scheme"),
+                out("trigger.broadcast.data", "Data", VariableType.TEXT, "广播Data", "data URI"),
+                out("trigger.broadcast.extras", "额外参数", VariableType.TEXT, "广播参数", "字符串/数字/布尔 extras，每行 key=value"),
             )),
         ComponentMeta("trigger.intent_received", "收到 Intent", "系统", ComponentKind.TRIGGER,
             listOf(

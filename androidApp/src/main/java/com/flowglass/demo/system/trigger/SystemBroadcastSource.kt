@@ -12,6 +12,10 @@ import android.hardware.display.DisplayManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -69,6 +73,12 @@ internal class SystemBroadcastSource(
     private var lastDarkMode: Boolean? = null
     private var lastPowerSave: Boolean? = null
     private var lastRotation: Int? = null
+    private var lastVpn: Boolean? = null
+    private var userReceiver: BroadcastReceiver? = null
+    private var userSchemeReceiver: BroadcastReceiver? = null
+    private var userActions: Set<String> = emptySet()
+    private var userSchemes: Set<String> = emptySet()
+    private var vpnCallback: ConnectivityManager.NetworkCallback? = null
 
     fun start() {
         if (receiver != null) return
@@ -95,6 +105,19 @@ internal class SystemBroadcastSource(
         lastPowerSave = readPowerSaveEnabled()
         lastRotation = readRotation()
         lastMobileData = readMobileDataEnabled()
+        lastVpn = readVpnConnected()
+        runCatching {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = emitVpnStatus()
+                override fun onLost(network: Network) = emitVpnStatus()
+            }
+            connectivity.registerNetworkCallback(
+                NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_VPN).build(),
+                callback,
+            )
+            vpnCallback = callback
+        }
         runCatching {
             val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
@@ -147,6 +170,85 @@ internal class SystemBroadcastSource(
         syncSettingObservers(currentRules)
         syncAccessibilityObserver(currentRules)
         syncPeriodic(currentRules)
+        syncUserBroadcasts(currentRules)
+    }
+
+    private fun syncUserBroadcasts(currentRules: List<TriggerRule>) {
+        val components = currentRules.asSequence()
+            .filter { it.enabled }
+            .flatMap { it.triggers.asSequence() }
+            .filter { it.typeId == TriggerTypes.USER_BROADCAST }
+            .toList()
+        val actions = components.asSequence()
+            .flatMap { component ->
+                component.params["actions"]?.jsonPrimitive?.content.orEmpty().lineSequence()
+            }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val schemes = components.asSequence()
+            .map { it.params["dataScheme"]?.jsonPrimitive?.content?.trim().orEmpty() }
+            .toSet()
+        val wantsAnyData = schemes.isEmpty() || "" in schemes
+        val dataSchemes = schemes.filter { it.isNotEmpty() }
+        if (actions == userActions && schemes == userSchemes &&
+            (userReceiver != null || userSchemeReceiver != null)
+        ) return
+        userReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+        userSchemeReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+        userReceiver = null
+        userSchemeReceiver = null
+        userActions = actions
+        userSchemes = schemes
+        if (actions.isEmpty()) return
+        fun receiver() = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val action = intent.action ?: return
+                if (action !in userActions) return
+                val extras = intent.extras?.keySet().orEmpty()
+                    .asSequence()
+                    .take(32)
+                    .mapNotNull { key ->
+                        when (val value = intent.extras?.get(key)) {
+                            is String, is Number, is Boolean -> "$key=$value"
+                            else -> null
+                        }
+                    }
+                    .joinToString("\n")
+                    .take(4_000)
+                emit(
+                    TriggerEvent(
+                        kind = TriggerKinds.USER_BROADCAST,
+                        source = TriggerSource.BROADCAST,
+                        atEpochMs = System.currentTimeMillis(),
+                        data = mapOf(
+                            "broadcast.action" to action,
+                            "broadcast.scheme" to (intent.data?.scheme.orEmpty()),
+                            "broadcast.data" to (intent.dataString.orEmpty()),
+                            "broadcast.extras" to extras,
+                        ),
+                    ),
+                )
+            }
+        }
+        if (wantsAnyData) {
+            val noScheme = receiver()
+            register(context, noScheme, IntentFilter().apply { actions.forEach(::addAction) }, exported = true)
+            userReceiver = noScheme
+        }
+        if (dataSchemes.isNotEmpty()) {
+            val schemeReceiver = receiver()
+            register(
+                context,
+                schemeReceiver,
+                IntentFilter().apply {
+                    actions.forEach(::addAction)
+                    dataSchemes.forEach(::addDataScheme)
+                },
+                exported = true,
+            )
+            userSchemeReceiver = schemeReceiver
+        }
     }
 
     fun stop() {
@@ -169,6 +271,15 @@ internal class SystemBroadcastSource(
         lastDarkMode = null
         lastPowerSave = null
         lastRotation = null
+        lastVpn = null
+        userReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+        userReceiver = null
+        userSchemeReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+        userSchemeReceiver = null
+        userActions = emptySet()
+        userSchemes = emptySet()
+        vpnCallback?.let { runCatching { context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } }
+        vpnCallback = null
     }
 
     private fun onBroadcast(intent: Intent) {
@@ -253,6 +364,13 @@ internal class SystemBroadcastSource(
         emitEnabledStatus(TriggerKinds.MOBILE_DATA_STATUS, enabled)
     }
 
+    private fun emitVpnStatus() {
+        val enabled = readVpnConnected() ?: return
+        if (enabled == lastVpn) return
+        lastVpn = enabled
+        emitEnabledStatus(TriggerKinds.VPN_STATUS, enabled)
+    }
+
     private fun emitRotationStatus() {
         val rotation = readRotation() ?: return
         if (rotation == lastRotation) return
@@ -326,6 +444,12 @@ internal class SystemBroadcastSource(
             ?: Settings.Global.getInt(context.contentResolver, "mobile_data", -1)
                 .takeIf { it >= 0 }
                 ?.let { it != 0 }
+    }.getOrNull()
+
+    private fun readVpnConnected(): Boolean? = runCatching {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching false
+        val network = manager.activeNetwork ?: return@runCatching false
+        manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
     }.getOrNull()
 
     private fun readRotation(): Int? = runCatching {

@@ -77,6 +77,8 @@ class CanonicalLegacyMatrixTest {
                     "trigger.mobile_data_status", "trigger.location_status", "trigger.dnd_status",
                     "trigger.dark_mode_status", "trigger.power_save_status", "trigger.usb_device",
                     "trigger.screen_rotation", "trigger.notification_updated", // A1 新增
+                    "trigger.time_random", "trigger.time_fixed", "trigger.battery_temperature",
+                    "trigger.first_unlock", "trigger.vpn_status", "trigger.broadcast", // A2 新增
                 )
         }
         assertEquals(expected.keys, legacyComponents.map { it.typeId }.toSet())
@@ -142,6 +144,8 @@ class CanonicalLegacyMatrixTest {
             "trigger.mobile_data_status", "trigger.location_status", "trigger.dnd_status",
             "trigger.dark_mode_status", "trigger.power_save_status", "trigger.usb_device",
             "trigger.screen_rotation", "trigger.notification_updated",
+            "trigger.time_random", "trigger.time_fixed", "trigger.battery_temperature",
+            "trigger.first_unlock", "trigger.vpn_status", "trigger.broadcast",
         )
         for (meta in BuiltInComponents.all.filter {
             it.typeId != "trigger.keyguard" && it.typeId !in a1Triggers // no v0.5 legacy form

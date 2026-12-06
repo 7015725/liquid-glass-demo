@@ -49,6 +49,7 @@ class TriggerEngineTest {
         var locationEnabled: Boolean? = null,
         var darkModeEnabled: Boolean? = null,
         var powerSaveEnabled: Boolean? = null,
+        var vpnConnected: Boolean? = null,
     ) : TriggerEnvironment {
         override fun zoneOffsetMinutes(atEpochMs: Long): Int = offsetMinutes
         override fun batteryPercent(): Int? = battery
@@ -63,6 +64,7 @@ class TriggerEngineTest {
         override fun locationEnabled(): Boolean? = locationEnabled
         override fun darkModeEnabled(): Boolean? = darkModeEnabled
         override fun powerSaveEnabled(): Boolean? = powerSaveEnabled
+        override fun vpnConnected(): Boolean? = vpnConnected
         override fun appProcessRunning(packageName: String, userId: Int): Boolean? = processRunning
     }
 
@@ -466,6 +468,124 @@ class TriggerEngineTest {
             setOf("updated", "original"),
             d.dispatch(event, listOf(updated, original)).executions.map { it.rule.id }.toSet(),
         )
+    }
+
+    @Test
+    fun batteryTemperatureSupportsAnyChangeAndThresholds() {
+        val clock = FakeClock(0)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val any = rule(
+            "temp-any",
+            listOf(trigger("trigger.battery_temperature", "direction" to "any")),
+        )
+        val above = rule(
+            "temp-above",
+            listOf(
+                TriggerComponent(
+                    "trigger.battery_temperature",
+                    "temp",
+                    mapOf("direction" to JsonPrimitive("above"), "temperature" to JsonPrimitive(40)),
+                ),
+            ),
+        )
+        fun event(temp: Int) = TriggerEvent(
+            TriggerKinds.BATTERY_TEMPERATURE, TriggerSource.BATTERY, clock.now,
+            mapOf("battery.temperature" to temp.toString()),
+        )
+
+        assertEquals(1, d.dispatch(event(35), listOf(any)).executions.size)
+        assertEquals(0, d.dispatch(event(35), listOf(any)).executions.size)
+        clock.now += 3_000
+        assertEquals(1, d.dispatch(event(36), listOf(any)).executions.size)
+        assertEquals(0, d.dispatch(event(35), listOf(above)).executions.size)
+        clock.now += 3_000
+        assertEquals(1, d.dispatch(event(45), listOf(above)).executions.size)
+    }
+
+    @Test
+    fun firstUnlockOnlyMatchesItsOwnKind() {
+        val clock = FakeClock(0)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val r = rule("first", listOf(trigger("trigger.first_unlock")))
+
+        assertEquals(
+            0,
+            d.dispatch(TriggerEvent(TriggerKinds.USER_PRESENT, TriggerSource.SCREEN, clock.now), listOf(r)).executions.size,
+        )
+        assertEquals(
+            1,
+            d.dispatch(TriggerEvent(TriggerKinds.FIRST_UNLOCK, TriggerSource.SCREEN, clock.now), listOf(r)).executions.size,
+        )
+    }
+
+    @Test
+    fun vpnStatusMatchesEnabledState() {
+        val clock = FakeClock(0)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(vpnConnected = true), executor)
+        val r = rule("vpn", listOf(trigger("trigger.vpn_status", "state" to "on")))
+        val event = TriggerEvent(
+            TriggerKinds.VPN_STATUS, TriggerSource.BROADCAST, clock.now,
+            mapOf("enabled" to "true", "state" to "on"),
+        )
+
+        assertEquals(1, d.dispatch(event, listOf(r)).executions.size)
+        assertFalse(
+            TriggerMatcher.matchesState(
+                TriggerPlan.bindings(r).single(),
+                FakeEnvironment(vpnConnected = false),
+            ),
+        )
+    }
+
+    @Test
+    fun userBroadcastMatchesActionAndDataScheme() {
+        val clock = FakeClock(0)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val r = rule(
+            "broadcast",
+            listOf(
+                trigger(
+                    "trigger.broadcast",
+                    "actions" to "com.example.ONE\ncom.example.TWO",
+                    "dataScheme" to "https",
+                ),
+            ),
+        )
+        fun event(action: String, scheme: String) = TriggerEvent(
+            TriggerKinds.USER_BROADCAST, TriggerSource.BROADCAST, clock.now,
+            mapOf("broadcast.action" to action, "broadcast.scheme" to scheme),
+        )
+
+        assertEquals(1, d.dispatch(event("com.example.ONE", "https"), listOf(r)).executions.size)
+        assertEquals(0, d.dispatch(event("com.example.ONE", "file"), listOf(r)).executions.size)
+        assertEquals(0, d.dispatch(event("com.example.THREE", "https"), listOf(r)).executions.size)
+    }
+
+    @Test
+    fun randomAndFixedTimeTriggersUseTheTargetedBinding() {
+        val clock = FakeClock(0)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val random = rule(
+            "random",
+            listOf(trigger("trigger.time_random", "start" to "08:00", "end" to "22:00")),
+        )
+        val fixed = rule(
+            "fixed",
+            listOf(trigger("trigger.time_fixed", "start" to "08:00", "end" to "22:00", "time" to "12:00")),
+        )
+        val event = TriggerEvent(
+            TriggerKinds.TIME, TriggerSource.TIME, clock.now,
+            mapOf("time" to "12:00"),
+            targetRuleId = random.id,
+            targetTriggerIndex = 0,
+        )
+
+        assertEquals(listOf("random"), d.dispatch(event, listOf(random, fixed)).executions.map { it.rule.id })
     }
 
     @Test
