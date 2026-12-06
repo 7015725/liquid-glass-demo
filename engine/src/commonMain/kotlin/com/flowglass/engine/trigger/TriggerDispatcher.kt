@@ -36,6 +36,12 @@ interface TriggerEnvironment {
 
     /** SSID of the current Wi-Fi connection, or null when unknown/not connected. */
     fun wifiSsid(): String? = null
+    fun wifiEnabled(): Boolean? = null
+    fun bluetoothEnabled(): Boolean? = null
+    fun mobileDataEnabled(): Boolean? = null
+    fun locationEnabled(): Boolean? = null
+    fun darkModeEnabled(): Boolean? = null
+    fun powerSaveEnabled(): Boolean? = null
     fun appProcessRunning(packageName: String, userId: Int): Boolean? = null
     fun fileExists(path: String): Boolean? = null
 

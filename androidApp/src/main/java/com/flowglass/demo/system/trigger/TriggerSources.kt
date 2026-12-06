@@ -152,6 +152,9 @@ internal class WifiWatcher(
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private var pending: Job? = null
     private var lastSnapshot: WifiSnapshot? = null
+    private var lastEnabled: Boolean? = null
+    private var lastSignalLevel: Int? = null
+    private var statusReceiver: BroadcastReceiver? = null
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = schedule()
@@ -166,6 +169,30 @@ internal class WifiWatcher(
             connectivity?.registerNetworkCallback(request, callback)
         } catch (_: Throwable) {
         }
+        val manager = context.getSystemService(WifiManager::class.java)
+        lastEnabled = runCatching { manager?.isWifiEnabled }.getOrNull()
+        lastSignalLevel = currentSignalLevel()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    WifiManager.WIFI_STATE_CHANGED_ACTION -> emitStatus(manager)
+                    WifiManager.RSSI_CHANGED_ACTION -> emitSignal(manager)
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(WifiManager.RSSI_CHANGED_ACTION)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                context.registerReceiver(receiver, filter)
+            }
+            statusReceiver = receiver
+        }
         schedule(immediate = true)
     }
 
@@ -173,10 +200,53 @@ internal class WifiWatcher(
         pending?.cancel()
         pending = null
         lastSnapshot = null
+        lastEnabled = null
+        lastSignalLevel = null
+        statusReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+        statusReceiver = null
         try {
             connectivity?.unregisterNetworkCallback(callback)
         } catch (_: Throwable) {
         }
+    }
+
+    private fun emitStatus(manager: WifiManager?) {
+        val enabled = runCatching { manager?.isWifiEnabled }.getOrNull() ?: return
+        if (enabled == lastEnabled) return
+        lastEnabled = enabled
+        emit(
+            TriggerKinds.WIFI_STATUS, TriggerSource.WIFI,
+            mapOf("enabled" to enabled.toString(), "state" to if (enabled) "on" else "off"),
+        )
+    }
+
+    private fun emitSignal(manager: WifiManager?) {
+        if (manager == null) return
+        val connected = runCatching { manager.isWifiEnabled }.getOrDefault(false)
+        if (!connected) return
+        val level = currentSignalLevel() ?: return
+        if (level == lastSignalLevel) return
+        lastSignalLevel = level
+        val info = runCatching { manager.connectionInfo }.getOrNull()
+        val rssi = info?.rssi ?: return
+        val ssid = info.ssid
+            ?.trim()
+            ?.removeSurrounding("\"")
+            ?.takeIf { it.isNotEmpty() && !it.contains("unknown", ignoreCase = true) }
+        emit(
+            TriggerKinds.WIFI_SIGNAL, TriggerSource.WIFI,
+            buildMap {
+                put("rssi", rssi.toString())
+                put("level", level.toString())
+                if (ssid != null) put("ssid", ssid)
+            },
+        )
+    }
+
+    private fun currentSignalLevel(): Int? {
+        val manager = context.getSystemService(WifiManager::class.java) ?: return null
+        val rssi = runCatching { manager.connectionInfo?.rssi }.getOrNull() ?: return null
+        return runCatching { WifiManager.calculateSignalLevel(rssi, 5) }.getOrNull()
     }
 
     private fun schedule(immediate: Boolean = false) {
@@ -246,6 +316,11 @@ internal class BluetoothWatcher(
                 BluetoothDevice.ACTION_ACL_DISCONNECTED ->
                     emit(TriggerKinds.BLUETOOTH, TriggerSource.BLUETOOTH,
                         mapOf("state" to "disconnected", "name" to deviceName(device)))
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    val enabled = adapter?.isEnabled ?: return
+                    emit(TriggerKinds.BLUETOOTH_STATUS, TriggerSource.BLUETOOTH,
+                        mapOf("enabled" to enabled.toString(), "state" to if (enabled) "on" else "off"))
+                }
             }
         }
     }
@@ -273,6 +348,7 @@ internal class BluetoothWatcher(
         register(context, receiver, IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         }, exported = true)
     }
 

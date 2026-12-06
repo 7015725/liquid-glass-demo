@@ -1,9 +1,13 @@
 package com.flowglass.demo.system.trigger
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.usb.UsbManager
+import android.location.LocationManager
 import android.net.Uri
+import android.os.PowerManager
 import com.flowglass.engine.trigger.TriggerEvent
 import com.flowglass.engine.trigger.TriggerKinds
 import com.flowglass.engine.trigger.TriggerSource
@@ -113,6 +117,13 @@ class SystemBroadcastMediaFilterTest {
                 Intent.ACTION_TIMEZONE_CHANGED,
                 Intent.ACTION_SHUTDOWN,
                 Intent.ACTION_DEVICE_STORAGE_LOW,
+                LocationManager.PROVIDERS_CHANGED_ACTION,
+                LocationManager.MODE_CHANGED_ACTION,
+                NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED,
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED,
+                Intent.ACTION_CONFIGURATION_CHANGED,
+                UsbManager.ACTION_USB_DEVICE_ATTACHED,
+                UsbManager.ACTION_USB_DEVICE_DETACHED,
             )) {
                 assertTrue(
                     "$action 没有 data，仍必须由无 scheme 的过滤器接收",

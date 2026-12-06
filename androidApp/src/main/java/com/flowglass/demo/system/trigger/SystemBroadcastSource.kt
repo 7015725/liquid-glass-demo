@@ -1,17 +1,27 @@
 package com.flowglass.demo.system.trigger
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
+import android.hardware.display.DisplayManager
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
+import android.telephony.TelephonyManager
+import android.view.Display
+import android.view.Surface
 import com.flowglass.engine.trigger.TriggerBinding
 import com.flowglass.engine.trigger.TriggerEvent
 import com.flowglass.engine.trigger.TriggerKinds
@@ -52,6 +62,13 @@ internal class SystemBroadcastSource(
     private val lastTickAt = mutableMapOf<String, Long>()
     private var lastStorageCheckAt = 0L
     private var lastAccessibilityValue: String? = null
+    private var mobileObserver: ContentObserver? = null
+    private var lastMobileData: Boolean? = null
+    private var lastLocation: Boolean? = null
+    private var lastDnd: Boolean? = null
+    private var lastDarkMode: Boolean? = null
+    private var lastPowerSave: Boolean? = null
+    private var lastRotation: Int? = null
 
     fun start() {
         if (receiver != null) return
@@ -64,6 +81,32 @@ internal class SystemBroadcastSource(
             addAction(Intent.ACTION_SHUTDOWN)
             addAction(Intent.ACTION_DEVICE_STORAGE_LOW)
             addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
+            addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
+            addAction(LocationManager.MODE_CHANGED_ACTION)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        lastLocation = readLocationEnabled()
+        lastDnd = readDndEnabled()
+        lastDarkMode = readDarkModeEnabled()
+        lastPowerSave = readPowerSaveEnabled()
+        lastRotation = readRotation()
+        lastMobileData = readMobileDataEnabled()
+        runCatching {
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    emitMobileDataStatus()
+                }
+            }
+            context.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor("mobile_data"),
+                false,
+                observer,
+            )
+            mobileObserver = observer
         }
         val next = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -118,6 +161,14 @@ internal class SystemBroadcastSource(
         lastTickAt.clear()
         lastStorageCheckAt = 0L
         lastAccessibilityValue = null
+        mobileObserver?.let { runCatching { context.contentResolver.unregisterContentObserver(it) } }
+        mobileObserver = null
+        lastMobileData = null
+        lastLocation = null
+        lastDnd = null
+        lastDarkMode = null
+        lastPowerSave = null
+        lastRotation = null
     }
 
     private fun onBroadcast(intent: Intent) {
@@ -143,8 +194,145 @@ internal class SystemBroadcastSource(
             Intent.ACTION_PACKAGE_REMOVED -> emitPackage("removed", intent)
             Intent.ACTION_PACKAGE_REPLACED -> emitPackage("replaced", intent)
             AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED -> emitNextAlarm()
+            LocationManager.PROVIDERS_CHANGED_ACTION,
+            LocationManager.MODE_CHANGED_ACTION -> emitLocationStatus()
+            NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> emitDndStatus()
+            PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> emitPowerSaveStatus()
+            Intent.ACTION_CONFIGURATION_CHANGED -> {
+                emitDarkModeStatus()
+                emitRotationStatus()
+            }
+            UsbManager.ACTION_USB_DEVICE_ATTACHED -> emitUsbStatus(intent, "attached")
+            UsbManager.ACTION_USB_DEVICE_DETACHED -> emitUsbStatus(intent, "detached")
         }
     }
+
+    private fun emitEnabledStatus(kind: String, enabled: Boolean) {
+        emit(
+            TriggerEvent(
+                kind = kind,
+                source = TriggerSource.BROADCAST,
+                atEpochMs = System.currentTimeMillis(),
+                data = mapOf("enabled" to enabled.toString(), "state" to if (enabled) "on" else "off"),
+            ),
+        )
+    }
+
+    private fun emitLocationStatus() {
+        val enabled = readLocationEnabled() ?: return
+        if (enabled == lastLocation) return
+        lastLocation = enabled
+        emitEnabledStatus(TriggerKinds.LOCATION_STATUS, enabled)
+    }
+
+    private fun emitDndStatus() {
+        val enabled = readDndEnabled() ?: return
+        if (enabled == lastDnd) return
+        lastDnd = enabled
+        emitEnabledStatus(TriggerKinds.DND_STATUS, enabled)
+    }
+
+    private fun emitDarkModeStatus() {
+        val enabled = readDarkModeEnabled() ?: return
+        if (enabled == lastDarkMode) return
+        lastDarkMode = enabled
+        emitEnabledStatus(TriggerKinds.DARK_MODE_STATUS, enabled)
+    }
+
+    private fun emitPowerSaveStatus() {
+        val enabled = readPowerSaveEnabled() ?: return
+        if (enabled == lastPowerSave) return
+        lastPowerSave = enabled
+        emitEnabledStatus(TriggerKinds.POWER_SAVE_STATUS, enabled)
+    }
+
+    private fun emitMobileDataStatus() {
+        val enabled = readMobileDataEnabled() ?: return
+        if (enabled == lastMobileData) return
+        lastMobileData = enabled
+        emitEnabledStatus(TriggerKinds.MOBILE_DATA_STATUS, enabled)
+    }
+
+    private fun emitRotationStatus() {
+        val rotation = readRotation() ?: return
+        if (rotation == lastRotation) return
+        lastRotation = rotation
+        val degree = when (rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        emit(
+            TriggerEvent(
+                kind = TriggerKinds.SCREEN_ROTATION,
+                source = TriggerSource.BROADCAST,
+                atEpochMs = System.currentTimeMillis(),
+                data = mapOf("rotation.degree" to degree.toString(), "rotation.surface" to rotation.toString()),
+            ),
+        )
+    }
+
+    private fun emitUsbStatus(intent: Intent, action: String) {
+        @Suppress("DEPRECATION")
+        val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+        emit(
+            TriggerEvent(
+                kind = TriggerKinds.USB_DEVICE,
+                source = TriggerSource.BROADCAST,
+                atEpochMs = System.currentTimeMillis(),
+                data = buildMap {
+                    put("usb.action", action)
+                    put("usb.product", device?.productName.orEmpty())
+                    put("usb.manufacturer", device?.manufacturerName.orEmpty())
+                },
+            ),
+        )
+    }
+
+    private fun readLocationEnabled(): Boolean? = runCatching {
+        val manager = context.getSystemService(LocationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            manager?.isLocationEnabled
+        } else {
+            val mode = Settings.Secure.getInt(
+                context.contentResolver,
+                Settings.Secure.LOCATION_MODE,
+                Settings.Secure.LOCATION_MODE_OFF,
+            )
+            mode != Settings.Secure.LOCATION_MODE_OFF
+        }
+    }.getOrNull()
+
+    private fun readDndEnabled(): Boolean? {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return null
+        val filter = manager.currentInterruptionFilter
+        if (filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) return null
+        return filter != NotificationManager.INTERRUPTION_FILTER_ALL
+    }
+
+    private fun readDarkModeEnabled(): Boolean? = runCatching {
+        val mode = context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        mode == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }.getOrNull()
+
+    private fun readPowerSaveEnabled(): Boolean? =
+        runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode }.getOrNull()
+
+    private fun readMobileDataEnabled(): Boolean? = runCatching {
+        @Suppress("DEPRECATION")
+        context.getSystemService(TelephonyManager::class.java)?.isDataEnabled
+            ?: Settings.Global.getInt(context.contentResolver, "mobile_data", -1)
+                .takeIf { it >= 0 }
+                ?.let { it != 0 }
+    }.getOrNull()
+
+    private fun readRotation(): Int? = runCatching {
+        context.getSystemService(DisplayManager::class.java)
+            ?.getDisplay(Display.DEFAULT_DISPLAY)
+            ?.rotation
+    }.getOrNull()
 
     private fun emitTime(kind: String) {
         emit(

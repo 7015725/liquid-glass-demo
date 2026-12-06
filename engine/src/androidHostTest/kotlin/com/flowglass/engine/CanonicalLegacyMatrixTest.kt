@@ -73,6 +73,10 @@ class CanonicalLegacyMatrixTest {
                     "trigger.call_state", "trigger.sms_received", "trigger.missed_call",
                     "trigger.notification_removed", "trigger.media_track", "trigger.calendar_changed",
                     "trigger.key_event", "trigger.key_advanced", "trigger.key_combine", // 无 v0.5 形态
+                    "trigger.wifi_status", "trigger.wifi_signal", "trigger.bluetooth_status",
+                    "trigger.mobile_data_status", "trigger.location_status", "trigger.dnd_status",
+                    "trigger.dark_mode_status", "trigger.power_save_status", "trigger.usb_device",
+                    "trigger.screen_rotation", "trigger.notification_updated", // A1 新增
                 )
         }
         assertEquals(expected.keys, legacyComponents.map { it.typeId }.toSet())
@@ -133,8 +137,14 @@ class CanonicalLegacyMatrixTest {
     }
 
     @Test fun allEnumLabelsAndCanonicalTokensMigrateToValues() {
+        val a1Triggers = setOf(
+            "trigger.wifi_status", "trigger.wifi_signal", "trigger.bluetooth_status",
+            "trigger.mobile_data_status", "trigger.location_status", "trigger.dnd_status",
+            "trigger.dark_mode_status", "trigger.power_save_status", "trigger.usb_device",
+            "trigger.screen_rotation", "trigger.notification_updated",
+        )
         for (meta in BuiltInComponents.all.filter {
-            it.typeId != "trigger.keyguard" // alpha8, no v0.5 legacy form
+            it.typeId != "trigger.keyguard" && it.typeId !in a1Triggers // no v0.5 legacy form
         }.filter { it.params.singleOrNull()?.type in setOf(ParamType.TRI_STATE, ParamType.ENUM) }) {
             val spec = meta.params.single()
             for (option in spec.options) for (input in listOf(option.label, option.value)) {

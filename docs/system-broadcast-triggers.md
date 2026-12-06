@@ -65,3 +65,6 @@ adb uninstall com.example.test
 ```
 
 时间、时区、关机、低存储等系统保护广播无法由普通应用伪造，需要真机手动触发或使用系统镜像。
+
+WiFi/蓝牙/移动数据/定位/免打扰/深色模式/省电/USB/旋转/通知更新等状态类触发器见
+[`status-triggers.md`](status-triggers.md)。

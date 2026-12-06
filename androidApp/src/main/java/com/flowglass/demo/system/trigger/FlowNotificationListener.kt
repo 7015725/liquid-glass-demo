@@ -19,6 +19,8 @@ internal data class NotificationInfo(
     val tag: String,
     val postedAt: Long,
     val removed: Boolean,
+    /** True when the same notification key was already seen and its displayed fields changed. */
+    val updated: Boolean = false,
 )
 
 /** Process-wide fan-out from the system notification listener to the trigger host. */
@@ -44,9 +46,25 @@ internal object NotificationEvents {
  * flags; the full payload, RemoteViews and PendingIntents remain inside the system service.
  */
 class FlowNotificationListener : NotificationListenerService() {
+    /** Recent notification keys and their display fingerprints; bounded to avoid process growth. */
+    private val seen = LinkedHashMap<String, String>()
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val info = snapshot(sbn, removed = false) ?: return
-        NotificationEvents.dispatch(info)
+        val key = notificationKey(sbn)
+        val fingerprint = fingerprint(info)
+        val previous = synchronized(seen) {
+            val old = seen.put(key, fingerprint)
+            if (seen.size > 128) {
+                val oldest = seen.entries.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+            old
+        }
+        NotificationEvents.dispatch(info.copy(updated = previous != null && previous != fingerprint))
     }
 
     override fun onNotificationRemoved(
@@ -55,8 +73,21 @@ class FlowNotificationListener : NotificationListenerService() {
         reason: Int,
     ) {
         val info = snapshot(sbn, removed = true) ?: return
+        synchronized(seen) { seen.remove(notificationKey(sbn)) }
         NotificationEvents.dispatch(info)
     }
+
+    private fun notificationKey(sbn: StatusBarNotification?): String {
+        val packageName = sbn?.packageName.orEmpty()
+        val user = sbn?.user?.hashCode() ?: 0
+        return "$packageName|$user|${sbn?.id}|${sbn?.tag.orEmpty()}"
+    }
+
+    private fun fingerprint(info: NotificationInfo): String =
+        listOf(
+            info.title, info.text, info.subtext, info.category, info.channel,
+            info.ongoing.toString(), info.postedAt.toString(),
+        ).joinToString("\u0000")
 
     private fun snapshot(sbn: StatusBarNotification?, removed: Boolean): NotificationInfo? {
         val packageName = sbn?.packageName ?: return null

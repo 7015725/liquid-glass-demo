@@ -348,7 +348,7 @@ object ParameterCodec {
                 put("duration", JsonPrimitive(duration))
             }.toString()
         }
-        if (meta.typeId.startsWith("trigger.location_")) {
+        if (meta.typeId == "trigger.location_enter" || meta.typeId == "trigger.location_exit") {
             val location = format(meta.params.single { it.key == "location" }, params["location"])
             // Preview builds stored only the label; keep those rules readable until the user
             // supplies coordinates and a radius.

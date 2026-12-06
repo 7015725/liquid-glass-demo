@@ -184,6 +184,68 @@ object BuiltInComponents {
                 out("trigger.tick.interval", "间隔", VariableType.INT, "间隔", "本触发器配置的间隔（秒）"),
             )),
 
+        ComponentMeta("trigger.mobile_data_status", "移动数据开关", "网络", ComponentKind.TRIGGER,
+            listOf(param("state", "状态", "any", ParamType.ENUM, required = true, options = listOf(
+                ParamOption("any", "任意"), ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            supports = normalLayer,
+            description = "移动数据总开关变化时触发；不同 ROM 的广播和读取方式可能不同。",
+            outputs = listOf(
+                out("trigger.mobile_data.enabled", "移动数据开关", VariableType.BOOLEAN, "移动数据开关", "true 或 false"),
+            )),
+        ComponentMeta("trigger.location_status", "定位开关", "设备", ComponentKind.TRIGGER,
+            listOf(param("state", "状态", "any", ParamType.ENUM, required = true, options = listOf(
+                ParamOption("any", "任意"), ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            supports = normalLayer,
+            description = "系统定位总开关变化时触发；不读取具体位置。",
+            outputs = listOf(
+                out("trigger.location.enabled", "定位开关", VariableType.BOOLEAN, "定位开关", "true 或 false"),
+            )),
+        ComponentMeta("trigger.dnd_status", "免打扰开关", "设备", ComponentKind.TRIGGER,
+            listOf(param("state", "状态", "any", ParamType.ENUM, required = true, options = listOf(
+                ParamOption("any", "任意"), ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            supports = normalLayer,
+            description = "系统免打扰模式变化时触发。",
+            outputs = listOf(
+                out("trigger.dnd.enabled", "免打扰开关", VariableType.BOOLEAN, "免打扰开关", "true 或 false"),
+            )),
+        ComponentMeta("trigger.dark_mode_status", "深色模式开关", "设备", ComponentKind.TRIGGER,
+            listOf(param("state", "状态", "any", ParamType.ENUM, required = true, options = listOf(
+                ParamOption("any", "任意"), ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            supports = normalLayer,
+            description = "系统深色模式变化时触发；跟随系统主题的应用也会收到配置变化。",
+            outputs = listOf(
+                out("trigger.dark_mode.enabled", "深色模式开关", VariableType.BOOLEAN, "深色模式开关", "true 或 false"),
+            )),
+        ComponentMeta("trigger.power_save_status", "省电模式开关", "设备", ComponentKind.TRIGGER,
+            listOf(param("state", "状态", "any", ParamType.ENUM, required = true, options = listOf(
+                ParamOption("any", "任意"), ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            supports = normalLayer,
+            description = "系统省电模式变化时触发。",
+            outputs = listOf(
+                out("trigger.power_save.enabled", "省电模式开关", VariableType.BOOLEAN, "省电模式开关", "true 或 false"),
+            )),
+        ComponentMeta("trigger.usb_device", "USB 插入/拔出", "设备", ComponentKind.TRIGGER,
+            listOf(param("event", "事件", "any", ParamType.ENUM, required = true, options = listOf(
+                ParamOption("any", "任意"), ParamOption("attached", "已插入"),
+                ParamOption("detached", "已拔出")))),
+            supports = normalLayer,
+            description = "USB 设备插入或拔出时触发；部分设备不提供产品名或厂商名。",
+            outputs = listOf(
+                out("trigger.usb.action", "USB 事件", VariableType.TEXT, "USB事件", "attached 或 detached"),
+                out("trigger.usb.product", "产品名", VariableType.TEXT, "USB产品", "设备产品名；不可用时为空"),
+                out("trigger.usb.manufacturer", "厂商名", VariableType.TEXT, "USB厂商", "设备厂商名；不可用时为空"),
+            )),
+        ComponentMeta("trigger.screen_rotation", "屏幕旋转", "设备", ComponentKind.TRIGGER,
+            listOf(param("rotation", "角度", "any", ParamType.ENUM, options = listOf(
+                ParamOption("any", "任意"), ParamOption("rotation_zero", "0°"),
+                ParamOption("rotation_ninety", "90°"), ParamOption("rotation_one_eighty", "180°"),
+                ParamOption("rotation_two_seventy", "270°")))),
+            supports = normalLayer,
+            description = "默认屏幕旋转角度变化时触发；不代表应用是否支持旋转。",
+            outputs = listOf(
+                out("trigger.rotation.degree", "旋转角度", VariableType.INT, "旋转角度", "0、90、180 或 270"),
+                out("trigger.rotation.surface", "Surface 旋转值", VariableType.INT, "Surface旋转", "Surface.ROTATION_* 常量值"),
+            )),
         // Kept for rules saved by earlier builds. Hidden from the add panel; the runtime maps
         // them onto the new battery / power sources so existing rules keep working.
         ComponentMeta("trigger.battery_low", "电量低于", "设备", ComponentKind.TRIGGER,
@@ -226,6 +288,38 @@ object BuiltInComponents {
             outputs = listOf(
                 out("trigger.bluetooth.name", "蓝牙名称", VariableType.TEXT, "蓝牙名称", "本次事件的设备名称"),
                 out("trigger.bluetooth.state", "蓝牙状态", VariableType.TEXT, "蓝牙状态", "connected 或 disconnected"),
+            )),
+        ComponentMeta("trigger.wifi_status", "WiFi 开关", "网络", ComponentKind.TRIGGER,
+            listOf(param("state", "状态", "any", ParamType.ENUM, required = true, options = listOf(
+                ParamOption("any", "任意"), ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            supports = normalLayer,
+            description = "WiFi 总开关变化时触发；不是连接或断开某个网络。",
+            outputs = listOf(
+                out("trigger.wifi.enabled", "WiFi 开关", VariableType.BOOLEAN, "WiFi开关", "true 或 false"),
+                out("trigger.wifi.state", "WiFi 状态", VariableType.TEXT, "WiFi状态", "on 或 off"),
+            )),
+        ComponentMeta("trigger.wifi_signal", "WiFi 信号变化", "网络", ComponentKind.TRIGGER,
+            listOf(param("minLevel", "最低信号等级", "any", ParamType.ENUM, options = listOf(
+                ParamOption("any", "任意"),
+                ParamOption("level_zero", "0 级"), ParamOption("level_one", "1 级"),
+                ParamOption("level_two", "2 级"), ParamOption("level_three", "3 级"),
+                ParamOption("level_four", "4 级"),
+            ), hint = "只在信号等级变化时触发；SSID 需要定位权限，读不到时为空。")),
+            supports = normalLayer,
+            description = "当前 WiFi 的信号等级变化时触发；信号强度回调可能受系统和省电策略影响。",
+            outputs = listOf(
+                out("trigger.wifi.ssid", "WiFi 名称", VariableType.TEXT, "WiFi名称", "当前网络名称；需要定位权限"),
+                out("trigger.wifi.rssi", "信号强度", VariableType.INT, "信号强度", "RSSI，单位 dBm"),
+                out("trigger.wifi.level", "信号等级", VariableType.INT, "信号等级", "0–4 级"),
+            )),
+        ComponentMeta("trigger.bluetooth_status", "蓝牙开关", "网络", ComponentKind.TRIGGER,
+            listOf(param("state", "状态", "any", ParamType.ENUM, required = true, options = listOf(
+                ParamOption("any", "任意"), ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            permissions = listOf("bluetooth_connect"), supports = normalSupport("bluetooth_connect"),
+            description = "蓝牙总开关变化时触发；不是连接或断开某个设备。",
+            outputs = listOf(
+                out("trigger.bluetooth.enabled", "蓝牙开关", VariableType.BOOLEAN, "蓝牙开关", "true 或 false"),
+                out("trigger.bluetooth.state", "蓝牙状态", VariableType.TEXT, "蓝牙状态", "on 或 off"),
             )),
         ComponentMeta("trigger.notification", "收到通知", "通知", ComponentKind.TRIGGER,
             listOf(
@@ -522,6 +616,36 @@ object BuiltInComponents {
                 out("trigger.notification.subtext", "通知副文本", VariableType.TEXT, "移除通知副文本", "被移除通知的副文本"),
                 out("trigger.notification.category", "通知类别", VariableType.TEXT, "移除通知类别", "被移除通知的类别"),
                 out("trigger.notification.channel", "通知渠道", VariableType.TEXT, "移除通知渠道", "被移除通知的渠道 ID"),
+            )),
+        ComponentMeta("trigger.notification_updated", "通知更新", "通知", ComponentKind.TRIGGER,
+            listOf(
+                param("app", "应用", "", ParamType.APPLICATION, required = false,
+                    hint = "留空匹配任意应用。"),
+                param("title", "标题关键字", "", ParamType.TEXT, required = false),
+                param("text", "内容关键字", "", ParamType.TEXT, required = false),
+                param("subtext", "副文本关键字", "", ParamType.TEXT, required = false),
+                param("category", "类别", "", ParamType.TEXT, required = false,
+                    hint = "留空匹配任意类别；例如 msg、email、call。"),
+                param("channel", "渠道 ID", "", ParamType.TEXT, required = false,
+                    hint = "留空匹配任意渠道；按通知渠道 ID 精确匹配。"),
+                param("ongoing", "常驻通知", "any", ParamType.ENUM, options = listOf(
+                    ParamOption("any", "任意"), ParamOption("yes", "是"), ParamOption("no", "否"))),
+                param("matchMode", "关键字匹配方式", "contains", ParamType.ENUM, options = listOf(
+                    ParamOption("contains", "包含"), ParamOption("exact", "精确"),
+                    ParamOption("regex", "正则表达式")),
+                    hint = "作用于标题、正文和副文本；类别、渠道和应用仍为精确匹配。"),
+            ), permissions = listOf("notification_listener"), supports = normalSupport("notification_listener"),
+            description = "已有通知的内容或状态更新时触发；首次发布不算更新。",
+            outputs = listOf(
+                out("trigger.notification.app", "通知应用", VariableType.TEXT, "通知应用", "发出通知的应用包名；分身会带 @用户"),
+                out("trigger.notification.user", "通知用户", VariableType.INT, "通知用户", "通知所属的 Android 用户 ID"),
+                out("trigger.notification.title", "通知标题", VariableType.TEXT, "通知标题", "更新后的通知标题"),
+                out("trigger.notification.text", "通知内容", VariableType.TEXT, "通知内容", "更新后的通知正文"),
+                out("trigger.notification.subtext", "通知副文本", VariableType.TEXT, "通知副文本", "更新后的通知副文本"),
+                out("trigger.notification.category", "通知类别", VariableType.TEXT, "通知类别", "通知类别"),
+                out("trigger.notification.channel", "通知渠道", VariableType.TEXT, "通知渠道", "通知渠道 ID"),
+                out("trigger.notification.ongoing", "常驻标记", VariableType.TEXT, "常驻标记", "true 或 false"),
+                out("trigger.notification.updated", "已更新", VariableType.BOOLEAN, "通知已更新", "固定为 true"),
             )),
         ComponentMeta("trigger.media_track", "媒体曲目变化", "媒体", ComponentKind.TRIGGER,
             listOf(param("app", "应用", "", ParamType.APPLICATION, required = false,

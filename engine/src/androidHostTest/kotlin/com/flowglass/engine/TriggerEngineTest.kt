@@ -25,6 +25,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -42,6 +43,12 @@ class TriggerEngineTest {
         var network: NetworkType = NetworkType.NONE,
         var processRunning: Boolean? = null,
         var ssid: String? = null,
+        var wifiEnabled: Boolean? = null,
+        var bluetoothEnabled: Boolean? = null,
+        var mobileDataEnabled: Boolean? = null,
+        var locationEnabled: Boolean? = null,
+        var darkModeEnabled: Boolean? = null,
+        var powerSaveEnabled: Boolean? = null,
     ) : TriggerEnvironment {
         override fun zoneOffsetMinutes(atEpochMs: Long): Int = offsetMinutes
         override fun batteryPercent(): Int? = battery
@@ -50,6 +57,12 @@ class TriggerEngineTest {
         override fun isDndOn(): Boolean? = dnd
         override fun networkType(): NetworkType = network
         override fun wifiSsid(): String? = ssid
+        override fun wifiEnabled(): Boolean? = wifiEnabled
+        override fun bluetoothEnabled(): Boolean? = bluetoothEnabled
+        override fun mobileDataEnabled(): Boolean? = mobileDataEnabled
+        override fun locationEnabled(): Boolean? = locationEnabled
+        override fun darkModeEnabled(): Boolean? = darkModeEnabled
+        override fun powerSaveEnabled(): Boolean? = powerSaveEnabled
         override fun appProcessRunning(packageName: String, userId: Int): Boolean? = processRunning
     }
 
@@ -363,6 +376,105 @@ class TriggerEngineTest {
         assertEquals(1, first.executions.size)
         assertEquals("empty-none", first.executions.single().rule.id)
         assertEquals("没有可判断的条件", first.skips.single().detail)
+    }
+
+    @Test
+    fun statusTriggersMatchTheirEnabledState() {
+        val clock = FakeClock(12 * 3_600_000L)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(wifiEnabled = true), executor)
+        val on = rule("on", listOf(trigger("trigger.wifi_status", "state" to "on")))
+        val off = rule("off", listOf(trigger("trigger.wifi_status", "state" to "off")))
+        val event = TriggerEvent(
+            TriggerKinds.WIFI_STATUS, TriggerSource.WIFI, clock.now,
+            mapOf("enabled" to "true", "state" to "on"),
+        )
+
+        val outcome = d.dispatch(event, listOf(on, off))
+
+        assertEquals(listOf("on"), outcome.executions.map { it.rule.id })
+    }
+
+    @Test
+    fun statefulStatusUsesLiveEnvironmentForAllRules() {
+        val binding = TriggerPlan.bindings(
+            rule("wifi", listOf(trigger("trigger.wifi_status", "state" to "on"))),
+        ).single()
+
+        assertTrue(TriggerMatcher.matchesState(binding, FakeEnvironment(wifiEnabled = true)))
+        assertFalse(TriggerMatcher.matchesState(binding, FakeEnvironment(wifiEnabled = false)))
+        assertFalse(TriggerMatcher.matchesState(binding, FakeEnvironment(wifiEnabled = null)))
+    }
+
+    @Test
+    fun wifiSignalRespectsMinimumLevel() {
+        val clock = FakeClock(12 * 3_600_000L)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val strong = rule("strong", listOf(trigger("trigger.wifi_signal", "minLevel" to "level_three")))
+        val weak = TriggerEvent(
+            TriggerKinds.WIFI_SIGNAL, TriggerSource.WIFI, clock.now,
+            mapOf("level" to "2", "rssi" to "-80", "ssid" to "home"),
+        )
+        val strongEvent = weak.copy(data = weak.data + ("level" to "4"))
+
+        assertEquals(0, d.dispatch(weak, listOf(strong)).executions.size)
+        assertEquals(1, d.dispatch(strongEvent, listOf(strong)).executions.size)
+    }
+
+    @Test
+    fun usbAndRotationFiltersAreApplied() {
+        val clock = FakeClock(0)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val usb = rule("usb", listOf(trigger("trigger.usb_device", "event" to "attached")))
+        val rotation = rule("rotation", listOf(trigger("trigger.screen_rotation", "rotation" to "rotation_ninety")))
+        val usbEvent = TriggerEvent(
+            TriggerKinds.USB_DEVICE, TriggerSource.BROADCAST, clock.now,
+            mapOf("usb.action" to "attached"),
+        )
+        val rotationEvent = TriggerEvent(
+            TriggerKinds.SCREEN_ROTATION, TriggerSource.BROADCAST, clock.now,
+            mapOf("rotation.degree" to "90"),
+        )
+
+        assertEquals(listOf("usb"), d.dispatch(usbEvent, listOf(usb, rotation)).executions.map { it.rule.id })
+        assertEquals(
+            listOf("rotation"),
+            d.dispatch(rotationEvent, listOf(usb, rotation)).executions.map { it.rule.id },
+        )
+    }
+
+    @Test
+    fun notificationUpdatedRequiresTheUpdatedKind() {
+        val clock = FakeClock(0)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val updated = rule("updated", listOf(trigger("trigger.notification_updated")))
+        val original = rule("original", listOf(trigger("trigger.notification")))
+        val posted = TriggerEvent(
+            TriggerKinds.NOTIFICATION, TriggerSource.NOTIFICATION, clock.now,
+            mapOf("notification.updated" to "false"),
+        )
+        val event = TriggerEvent(
+            TriggerKinds.NOTIFICATION_UPDATED, TriggerSource.NOTIFICATION, clock.now,
+            mapOf("notification.updated" to "true"),
+        )
+
+        assertEquals(0, d.dispatch(posted, listOf(updated)).executions.size)
+        assertEquals(
+            setOf("updated", "original"),
+            d.dispatch(event, listOf(updated, original)).executions.map { it.rule.id }.toSet(),
+        )
+    }
+
+    @Test
+    fun newStatusTriggersUseExpectedSources() {
+        assertEquals(TriggerSource.WIFI, TriggerTypes.sourceOf(TriggerTypes.WIFI_STATUS))
+        assertEquals(TriggerSource.WIFI, TriggerTypes.sourceOf(TriggerTypes.WIFI_SIGNAL))
+        assertEquals(TriggerSource.BLUETOOTH, TriggerTypes.sourceOf(TriggerTypes.BLUETOOTH_STATUS))
+        assertEquals(TriggerSource.BROADCAST, TriggerTypes.sourceOf(TriggerTypes.USB_DEVICE))
+        assertEquals(TriggerSource.NOTIFICATION, TriggerTypes.sourceOf(TriggerTypes.NOTIFICATION_UPDATED))
     }
 
     @Test

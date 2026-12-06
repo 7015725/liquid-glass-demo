@@ -72,6 +72,17 @@ object TriggerTypes {
     const val KEY_EVENT = "trigger.key_event"
     const val KEY_ADVANCED = "trigger.key_advanced"
     const val KEY_COMBINE = "trigger.key_combine"
+    const val WIFI_STATUS = "trigger.wifi_status"
+    const val WIFI_SIGNAL = "trigger.wifi_signal"
+    const val BLUETOOTH_STATUS = "trigger.bluetooth_status"
+    const val MOBILE_DATA_STATUS = "trigger.mobile_data_status"
+    const val LOCATION_STATUS = "trigger.location_status"
+    const val DND_STATUS = "trigger.dnd_status"
+    const val DARK_MODE_STATUS = "trigger.dark_mode_status"
+    const val POWER_SAVE_STATUS = "trigger.power_save_status"
+    const val USB_DEVICE = "trigger.usb_device"
+    const val SCREEN_ROTATION = "trigger.screen_rotation"
+    const val NOTIFICATION_UPDATED = "trigger.notification_updated"
 
     /** Old rules keep their type id; only these two are mapped onto the new listeners. */
     fun sourceOf(typeId: String): TriggerSource? = when (typeId) {
@@ -80,9 +91,9 @@ object TriggerTypes {
         POWER_CONNECTED, POWER_DISCONNECTED, CHARGING_LEGACY -> TriggerSource.POWER
         BATTERY_LEVEL, BATTERY_LOW_LEGACY -> TriggerSource.BATTERY
         BOOT_COMPLETED -> TriggerSource.BOOT
-        WIFI -> TriggerSource.WIFI
-        BLUETOOTH -> TriggerSource.BLUETOOTH
-        NOTIFICATION -> TriggerSource.NOTIFICATION
+        WIFI, WIFI_STATUS, WIFI_SIGNAL -> TriggerSource.WIFI
+        BLUETOOTH, BLUETOOTH_STATUS -> TriggerSource.BLUETOOTH
+        NOTIFICATION, NOTIFICATION_UPDATED -> TriggerSource.NOTIFICATION
         APP_FOREGROUND -> TriggerSource.APP
         APP_PROCESS, APP_CRASH -> TriggerSource.SYSTEM
         KEYGUARD -> TriggerSource.SYSTEM
@@ -94,7 +105,8 @@ object TriggerTypes {
         BATTERY_FULL, BATTERY_OVERHEAT -> TriggerSource.BATTERY
         SYSTEM_TIME_CHANGED, NEXT_ALARM_CHANGED, STORAGE_MEDIA, SHUTDOWN, STORAGE_LOW,
         LOCALE_CHANGED, PACKAGE_CHANGE, WALLPAPER_CHANGED, SETTING_CHANGED, TICK,
-        ACCESSIBILITY_CHANGED -> TriggerSource.BROADCAST
+        ACCESSIBILITY_CHANGED, MOBILE_DATA_STATUS, LOCATION_STATUS, DND_STATUS,
+        DARK_MODE_STATUS, POWER_SAVE_STATUS, USB_DEVICE, SCREEN_ROTATION -> TriggerSource.BROADCAST
         INTENT_RECEIVED -> TriggerSource.INTENT
         HTTP_REQUEST -> TriggerSource.HTTP
         QUICK_SETTING -> TriggerSource.TILE
@@ -291,6 +303,17 @@ object TriggerKinds {
     const val KEY_DOWN = "key_down"
     const val KEY_GESTURE = "key_gesture"
     const val KEY_COMBINE = "key_combine"
+    const val WIFI_STATUS = "wifi_status"
+    const val WIFI_SIGNAL = "wifi_signal"
+    const val BLUETOOTH_STATUS = "bluetooth_status"
+    const val MOBILE_DATA_STATUS = "mobile_data_status"
+    const val LOCATION_STATUS = "location_status"
+    const val DND_STATUS = "dnd_status"
+    const val DARK_MODE_STATUS = "dark_mode_status"
+    const val POWER_SAVE_STATUS = "power_save_status"
+    const val USB_DEVICE = "usb_device"
+    const val SCREEN_ROTATION = "screen_rotation"
+    const val NOTIFICATION_UPDATED = "notification_updated"
 }
 
 /** Recomputes the listener set and reports the delta; the host installs/removes only changes. */
@@ -451,6 +474,26 @@ object TriggerMatcher {
             TriggerKinds.KEY_COMBINE -> matchesKeyCombine(binding, event)
             TriggerKinds.CLIPBOARD_CHANGED -> binding.component.typeId == TriggerTypes.CLIPBOARD_CHANGED &&
                 !event.data["clipboard.text"].isNullOrBlank()
+            TriggerKinds.WIFI_STATUS -> matchesEnabledStatus(binding, event, TriggerTypes.WIFI_STATUS)
+            TriggerKinds.WIFI_SIGNAL -> matchesWifiSignal(binding, event)
+            TriggerKinds.BLUETOOTH_STATUS ->
+                matchesEnabledStatus(binding, event, TriggerTypes.BLUETOOTH_STATUS)
+            TriggerKinds.MOBILE_DATA_STATUS ->
+                matchesEnabledStatus(binding, event, TriggerTypes.MOBILE_DATA_STATUS)
+            TriggerKinds.LOCATION_STATUS ->
+                matchesEnabledStatus(binding, event, TriggerTypes.LOCATION_STATUS)
+            TriggerKinds.DND_STATUS -> matchesEnabledStatus(binding, event, TriggerTypes.DND_STATUS)
+            TriggerKinds.DARK_MODE_STATUS ->
+                matchesEnabledStatus(binding, event, TriggerTypes.DARK_MODE_STATUS)
+            TriggerKinds.POWER_SAVE_STATUS ->
+                matchesEnabledStatus(binding, event, TriggerTypes.POWER_SAVE_STATUS)
+            TriggerKinds.USB_DEVICE -> matchesUsb(binding, event)
+            TriggerKinds.SCREEN_ROTATION -> matchesRotation(binding, event)
+            TriggerKinds.NOTIFICATION_UPDATED ->
+                matchesNotification(binding, event) || matchesNotificationFields(
+                    binding, event, TriggerTypes.NOTIFICATION_UPDATED,
+                    removed = false, expectedKind = TriggerKinds.NOTIFICATION_UPDATED,
+                )
             else -> false
         }
     }
@@ -462,6 +505,13 @@ object TriggerMatcher {
         TriggerTypes.POWER_CONNECTED,
         TriggerTypes.POWER_DISCONNECTED,
         TriggerTypes.BATTERY_LOW_LEGACY,
+        TriggerTypes.WIFI_STATUS,
+        TriggerTypes.BLUETOOTH_STATUS,
+        TriggerTypes.MOBILE_DATA_STATUS,
+        TriggerTypes.LOCATION_STATUS,
+        TriggerTypes.DND_STATUS,
+        TriggerTypes.DARK_MODE_STATUS,
+        TriggerTypes.POWER_SAVE_STATUS,
         -> true
         TriggerTypes.BATTERY_LEVEL ->
             binding.component.params["direction"]?.stringValue() != BATTERY_ANY
@@ -492,6 +542,34 @@ object TriggerMatcher {
                     else -> false
                 }
             }
+            TriggerTypes.WIFI_STATUS -> statusStateMatches(
+                binding.component.params["state"]?.stringValue(),
+                environment.wifiEnabled() ?: return false,
+            )
+            TriggerTypes.BLUETOOTH_STATUS -> statusStateMatches(
+                binding.component.params["state"]?.stringValue(),
+                environment.bluetoothEnabled() ?: return false,
+            )
+            TriggerTypes.MOBILE_DATA_STATUS -> statusStateMatches(
+                binding.component.params["state"]?.stringValue(),
+                environment.mobileDataEnabled() ?: return false,
+            )
+            TriggerTypes.LOCATION_STATUS -> statusStateMatches(
+                binding.component.params["state"]?.stringValue(),
+                environment.locationEnabled() ?: return false,
+            )
+            TriggerTypes.DND_STATUS -> statusStateMatches(
+                binding.component.params["state"]?.stringValue(),
+                environment.isDndOn() ?: return false,
+            )
+            TriggerTypes.DARK_MODE_STATUS -> statusStateMatches(
+                binding.component.params["state"]?.stringValue(),
+                environment.darkModeEnabled() ?: return false,
+            )
+            TriggerTypes.POWER_SAVE_STATUS -> statusStateMatches(
+                binding.component.params["state"]?.stringValue(),
+                environment.powerSaveEnabled() ?: return false,
+            )
             TriggerTypes.CHARGING_LEGACY -> {
                 val charging = environment.isCharging()
                 when (binding.component.params["state"]?.stringValue()) {
@@ -587,8 +665,16 @@ object TriggerMatcher {
         }
     }
 
-    private fun matchesNotification(binding: TriggerBinding, event: TriggerEvent): Boolean =
-        matchesNotificationFields(binding, event, TriggerTypes.NOTIFICATION, removed = false)
+    private fun matchesNotification(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        // The historical notification trigger fires for updates too; the dedicated updated trigger
+        // is the opt-in filter for callers that only care about changes.
+        if (event.kind != TriggerKinds.NOTIFICATION && event.kind != TriggerKinds.NOTIFICATION_UPDATED) {
+            return false
+        }
+        return matchesNotificationFields(
+            binding, event, TriggerTypes.NOTIFICATION, removed = false, expectedKind = event.kind,
+        )
+    }
 
     private fun matchesApp(
         binding: TriggerBinding,
@@ -905,6 +991,7 @@ object TriggerMatcher {
         event: TriggerEvent,
         expectedType: String,
         removed: Boolean,
+        expectedKind: String? = null,
     ): Boolean {
         if (binding.component.typeId != expectedType) return false
         fun param(key: String) = binding.component.params[key]?.stringValue()?.trim().orEmpty()
@@ -930,8 +1017,65 @@ object TriggerMatcher {
             if (expected != field("ongoing")) return false
         }
         // Kept as an explicit parameter so the caller and matcher cannot drift on removed-vs-posted.
-        return if (removed) event.kind == TriggerKinds.NOTIFICATION_REMOVED
-        else event.kind == TriggerKinds.NOTIFICATION
+        val kind = expectedKind ?: if (removed) TriggerKinds.NOTIFICATION_REMOVED else TriggerKinds.NOTIFICATION
+        if (event.kind != kind) return false
+        return kind != TriggerKinds.NOTIFICATION_UPDATED || event.data["notification.updated"] == "true"
+    }
+
+    private fun matchesEnabledStatus(
+        binding: TriggerBinding,
+        event: TriggerEvent,
+        type: String,
+    ): Boolean {
+        if (binding.component.typeId != type) return false
+        if (event.data[TriggerMatcher.BASELINE] == "true") return false
+        val enabled = event.data["enabled"]?.toBooleanStrictOrNull() ?: return false
+        return statusStateMatches(binding.component.params["state"]?.stringValue(), enabled)
+    }
+
+    private fun matchesWifiSignal(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.WIFI_SIGNAL) return false
+        if (event.kind != TriggerKinds.WIFI_SIGNAL) return false
+        val level = event.data["level"]?.toIntOrNull() ?: return false
+        val min = binding.component.params["minLevel"]?.stringValue()?.trim()
+        if (min.isNullOrEmpty() || min == "any") return true
+        val wanted = when (min) {
+            "level_zero" -> 0
+            "level_one" -> 1
+            "level_two" -> 2
+            "level_three" -> 3
+            "level_four" -> 4
+            else -> return false
+        }
+        return level >= wanted
+    }
+
+    private fun matchesUsb(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.USB_DEVICE) return false
+        val wanted = binding.component.params["event"]?.stringValue().orEmpty().ifEmpty { "any" }
+        if (wanted != "any" && wanted != event.data["usb.action"]) return false
+        return true
+    }
+
+    private fun matchesRotation(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.SCREEN_ROTATION) return false
+        val wanted = binding.component.params["rotation"]?.stringValue().orEmpty().ifEmpty { "any" }
+        if (wanted == "any") return true
+        val degree = when (wanted) {
+            "rotation_zero" -> "0"
+            "rotation_ninety" -> "90"
+            "rotation_one_eighty" -> "180"
+            "rotation_two_seventy" -> "270"
+            else -> return false
+        }
+        return degree == event.data["rotation.degree"]
+    }
+
+    private fun statusStateMatches(state: String?, enabled: Boolean): Boolean = when (state ?: "any") {
+        "any" -> true
+        "on" -> enabled
+        "off" -> !enabled
+        else -> false
     }
 
     private fun matchesMediaTrack(binding: TriggerBinding, event: TriggerEvent): Boolean {

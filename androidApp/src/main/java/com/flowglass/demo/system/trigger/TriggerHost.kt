@@ -3,16 +3,21 @@ package com.flowglass.demo.system.trigger
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
+import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.Settings
+import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import com.flowglass.demo.system.SystemHookSettings
@@ -135,6 +140,39 @@ internal class AndroidTriggerEnvironment(
         val ssid = raw.trim().removeSurrounding("\"")
         return ssid.takeIf { it.isNotEmpty() && !it.equals("<unknown ssid>", ignoreCase = true) }
     }
+
+    override fun wifiEnabled(): Boolean? =
+        runCatching { context.getSystemService(WifiManager::class.java)?.isWifiEnabled }.getOrNull()
+
+    override fun bluetoothEnabled(): Boolean? =
+        runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled }.getOrNull()
+
+    override fun mobileDataEnabled(): Boolean? = runCatching {
+        @Suppress("DEPRECATION")
+        context.getSystemService(TelephonyManager::class.java)?.isDataEnabled
+    }.getOrNull()
+
+    override fun locationEnabled(): Boolean? = runCatching {
+        val manager = context.getSystemService(LocationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            manager?.isLocationEnabled
+        } else {
+            val mode = Settings.Secure.getInt(
+                context.contentResolver,
+                Settings.Secure.LOCATION_MODE,
+                Settings.Secure.LOCATION_MODE_OFF,
+            )
+            mode != Settings.Secure.LOCATION_MODE_OFF
+        }
+    }.getOrNull()
+
+    override fun darkModeEnabled(): Boolean? = runCatching {
+        val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        mode == Configuration.UI_MODE_NIGHT_YES
+    }.getOrNull()
+
+    override fun powerSaveEnabled(): Boolean? =
+        runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode }.getOrNull()
 
     override fun networkType(): NetworkType {
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return NetworkType.NONE
@@ -300,8 +338,13 @@ internal class TriggerHost(
         // A clone and the main app share a package; the persisted app identity includes the
         // profile so a notification rule cannot fire for the wrong clone.
         val identity = if (info.userId == 0) info.app else "${info.app}@${info.userId}"
+        val kind = when {
+            info.removed -> TriggerKinds.NOTIFICATION_REMOVED
+            info.updated -> TriggerKinds.NOTIFICATION_UPDATED
+            else -> TriggerKinds.NOTIFICATION
+        }
         emitEvent(
-            if (info.removed) TriggerKinds.NOTIFICATION_REMOVED else TriggerKinds.NOTIFICATION,
+            kind,
             TriggerSource.NOTIFICATION,
             mapOf(
                 "notification.app" to identity,
@@ -312,6 +355,7 @@ internal class TriggerHost(
                 "notification.category" to info.category,
                 "notification.channel" to info.channel,
                 "notification.ongoing" to info.ongoing.toString(),
+                "notification.updated" to info.updated.toString(),
             ),
         )
     }
