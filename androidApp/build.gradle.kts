@@ -139,6 +139,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
     implementation(libs.kyant.shapes)
+    implementation(libs.miuix.ui)
     implementation(project(":backdrop"))
     implementation("org.mozilla:rhino:1.9.2")
     // Java 代码解释器：BeanShell 2.0b6（纯解释，不生成 dex）

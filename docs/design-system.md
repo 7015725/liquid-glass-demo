@@ -94,7 +94,29 @@
 - 图标颜色遵循第 3 节。
 - 新增图标必须补 `editorLabel`（穷举 `when` 会强制你补）。
 
-## 7. 强制执行与基线
+## 7. 双 UI（液态玻璃 / Miuix）
+
+设置 → 外观 → 界面风格 可以切换两套外观，切换立即生效并持久化。
+
+- **玻璃模式**：采用第 1–6 节的全部规则（明度阶梯、玻璃、色散、颗粒等）。
+- **Miuix 模式**：引入 `top.yukonga.miuix.kmp:miuix-ui`，使用扁平卡片、系统化排版与原生控件；
+  `glassEffects` 自动跳过渲染特效，`glassFill` 返回不透明填充，环境色斑关闭。
+
+组件通过 `AppStyle.current` 分流，同一份布局渲染两种 primitive：
+
+| 能力 | 玻璃 | Miuix |
+| --- | --- | --- |
+| 卡片 | `PressCard` / `GroupCard` 自绘 | `Card` |
+| 开关 | `LiquidToggle` | `Switch` |
+| 滑块 | `LiquidSlider` | `Slider` |
+| 按钮 | `EditorPill` / `PrimaryButton` | `TextButton` / `Button` |
+| 设置行 | `ListRow` 自绘 | `BasicComponent` |
+| 底部导航 | `LiquidBottomTabs` | `NavigationBar` |
+
+新增共享组件时必须同时提供两种渲染分支；玻璃规范只约束玻璃分支。
+Miuix 模式下的颜色、圆角由 `MiuixLightPalette` / `MiuixDarkPalette` 与 `Corners` 动态提供。
+
+## 8. 强制执行与基线
 
 `UiDesignSpecTest` 扫描 `androidApp/src/main/java/com/flowglass/demo/ui/*.kt`（`Tokens.kt` 除外）：
 

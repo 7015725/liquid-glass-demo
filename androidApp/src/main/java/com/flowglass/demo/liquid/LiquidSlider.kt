@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
+import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.C
+import com.flowglass.demo.ui.UiStyle
 import com.flowglass.demo.ui.spatial
 import com.flowglass.demo.ui.themedBlur
 import com.flowglass.demo.ui.themedLensX
@@ -57,6 +59,7 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.basic.Slider
 
 /**
  * Glass slider for percentage/range parameters.
@@ -74,6 +77,16 @@ fun LiquidSlider(
     modifier: Modifier = Modifier,
     tag: String? = null,
 ) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+            valueRange = valueRange,
+        )
+        return
+    }
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val progressOf = { v: Float -> ((v - valueRange.start) / span).fastCoerceIn(0f, 1f) }
     val trackBackdrop = rememberLayerBackdrop()

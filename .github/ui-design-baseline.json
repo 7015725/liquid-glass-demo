@@ -58,7 +58,7 @@
             "Components.kt": 2,
             "HomeScreen.kt": 4,
             "LogCenterPage.kt": 2,
-            "SettingsScreens.kt": 5,
+            "SettingsScreens.kt": 6,
             "States.kt": 2,
             "TaskAuthorizationUi.kt": 1,
             "TopBar.kt": 1
@@ -70,8 +70,9 @@
             "HomeScreen.kt": 4,
             "ParamPickers.kt": 2,
             "PermissionPrompt.kt": 1,
-            "SettingsScreens.kt": 1,
+            "SettingsScreens.kt": 2,
             "States.kt": 1
-        }
+        },
+        "rawGlassEffect": {}
     }
 }

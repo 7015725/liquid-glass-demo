@@ -28,6 +28,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import top.yukonga.miuix.kmp.basic.TextButton
 
 @Composable
 internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean, onClose: () -> Unit,
@@ -75,6 +76,14 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
 
 @Composable
 internal fun EditorPill(text: String, label: String, modifier: Modifier = Modifier, action: () -> Unit) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        TextButton(
+            text = text,
+            onClick = action,
+            modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
+        )
+        return
+    }
     // Ordinary actions are neutral; blue is reserved for selection and the single primary action.
     Box(modifier.heightIn(min = 48.dp).clip(Capsule()).background(C.TonalStrong)
         .editorAction(label, action).padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {

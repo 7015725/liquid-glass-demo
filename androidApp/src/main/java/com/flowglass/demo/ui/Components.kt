@@ -27,6 +27,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -103,6 +105,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
@@ -155,6 +160,15 @@ fun PressCard(
     foreground: Modifier? = null,
     content: @Composable () -> Unit,
 ) {
+    if (AppStyle.current == UiStyle.MIUIX && onLongPress == null) {
+        Card(
+            modifier = modifier,
+            cornerRadius = radius,
+            insideMargin = PaddingValues(contentPadding),
+            onClick = onClick,
+        ) { content() }
+        return
+    }
     var pressed by remember { mutableStateOf(false) }
     val p by animateFloatAsState(if (pressed) 1f else 0f, spatial(), label = "press")
     val shape = RoundedRectangle(radius + 6.dp * p)
@@ -443,6 +457,20 @@ fun Blob(color: Color, modifier: Modifier = Modifier, seed: Int = 1, active: Boo
 
 @Composable
 fun ScallopButton(running: Boolean, onToggle: () -> Unit, size: Dp = 120.dp) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        // The rotating scallop is a glass-mode signature; Miuix uses a plain action button.
+        Button(
+            onClick = onToggle,
+            modifier = Modifier.height(56.dp)
+                .semantics { contentDescription = if (running) "暂停自动化引擎" else "启动自动化引擎" },
+            colors = ButtonDefaults.buttonColors(color = C.Primary, contentColor = C.OnPrimary),
+        ) {
+            LineIcon(if (running) Ic.Stop else Ic.Play, C.OnPrimary, 20.dp)
+            Spacer(Modifier.width(8.dp))
+            T(if (running) "暂停" else "启动", Type.Body, FontWeight.SemiBold, C.OnPrimary)
+        }
+        return
+    }
     val rotation = remember { Animatable(0f) }
     LaunchedEffect(running) {
         if (running) {

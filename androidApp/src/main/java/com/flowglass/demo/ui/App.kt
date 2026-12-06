@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -75,6 +77,10 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
+import top.yukonga.miuix.kmp.basic.NavigationBar
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 private data class Dest(val title: String, val label: String, val ic: Ic)
 
@@ -235,6 +241,7 @@ fun FlowGlassApp() {
         }
     }
 
+    val appContent: @Composable () -> Unit = {
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Box(Modifier.fillMaxSize().then(if (state.editing != null || state.menu != null || state.renaming != null || state.historyOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
         // ---------------- content (also the backdrop the glass samples)
@@ -245,7 +252,8 @@ fun FlowGlassApp() {
                 .background(C.Bg)
                 .nestedScroll(connection)
         ) {
-            AmbientBackground(Modifier.matchParentSize())
+            // Miuix is flat; the ambient blobs only exist to give glass something to refract.
+            if (AppStyle.current != UiStyle.MIUIX) AmbientBackground(Modifier.matchParentSize())
             AnimatedContent(
                 targetState = pageKey,
                 transitionSpec = {
@@ -377,8 +385,44 @@ fun FlowGlassApp() {
         // ---------------- thin capsule scrollbar on the grid page
         if (tab == 1) ScrollThumb(scrollOf(1), statusTop, Modifier.align(Alignment.TopEnd))
 
-        // ---------------- floating liquid-glass bottom navigation
-        if (state.editing == null) Box(
+        // ---------------- bottom navigation (glass capsule or Miuix bar)
+        if (state.editing == null) {
+            fun selectBottomTab(index: Int) {
+                if (index == tab && index == 3) state.settingsPage = SettingsPage.Main
+                setTab(index)
+            }
+            if (AppStyle.current == UiStyle.MIUIX) {
+                NavigationBar(
+                    modifier = Modifier
+                        .testTag("bottom-navigation")
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .graphicsLayer { translationY = navHide * (96.dp.toPx() + navBottom.toPx()) },
+                    showDivider = true,
+                ) {
+                    Dests.forEachIndexed { i, d ->
+                        val active = tab == i
+                        Column(
+                            // NavigationBar does not constrain custom items; a fixed item height
+                            // keeps the bar at the bottom instead of stretching to the screen.
+                            Modifier.weight(1f).height(56.dp)
+                                .selectable(selected = active, role = Role.Tab) { selectBottomTab(i) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            NavIcon(d.ic, selected = active)
+                            Spacer(Modifier.height(2.dp))
+                            T(
+                                d.label,
+                                Type.Caption,
+                                if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                if (active) C.NavAccent else C.OnSurfaceVar,
+                            )
+                        }
+                    }
+                }
+            } else {
+        Box(
             Modifier
                 .testTag("bottom-navigation")
                 .align(Alignment.BottomCenter)
@@ -386,10 +430,6 @@ fun FlowGlassApp() {
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
         ) {
-            fun selectBottomTab(index: Int) {
-                if (index == tab && index == 3) state.settingsPage = SettingsPage.Main
-                setTab(index)
-            }
             LiquidBottomTabs(
                 selectedTabIndex = { tab },
                 onTabSelected = ::selectBottomTab,
@@ -414,6 +454,8 @@ fun FlowGlassApp() {
                         )
                     }
                 }
+            }
+        }
             }
         }
 
@@ -448,6 +490,15 @@ fun FlowGlassApp() {
                 onCategory = { state.categoryCreatingAuto = menuTab == 1 })
         }
 
+    }
+    }
+    // Miuix components need their theme locals; glass mode keeps the plain composition.
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixTheme(colors = if (dark) darkColorScheme() else lightColorScheme()) {
+            appContent()
+        }
+    } else {
+        appContent()
     }
 }
 

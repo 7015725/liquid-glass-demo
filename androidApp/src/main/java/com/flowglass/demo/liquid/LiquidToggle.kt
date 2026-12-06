@@ -62,12 +62,15 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
+import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.C
+import com.flowglass.demo.ui.UiStyle
 import com.flowglass.demo.ui.themedBlur
 import com.flowglass.demo.ui.themedLensX
 import com.flowglass.demo.ui.themedLensY
 import com.flowglass.demo.ui.themedVibrancy
 import kotlinx.coroutines.flow.collectLatest
+import top.yukonga.miuix.kmp.basic.Switch
 import kotlinx.coroutines.launch
 
 private data class ToggleKey(val keyCode: Int, val deviceId: Int, val source: Int, val scanCode: Int)
@@ -80,6 +83,15 @@ fun LiquidToggle(
     modifier: Modifier = Modifier,
     label: String? = null
 ) {
+    // Miuix switch: same state contract, native HyperOS look.
+    if (AppStyle.current == UiStyle.MIUIX) {
+        Switch(
+            checked = selected(),
+            onCheckedChange = { onSelect(it) },
+            modifier = modifier.semantics { if (label != null) contentDescription = label },
+        )
+        return
+    }
     val accentColor = C.Primary
     val trackColor = C.ToggleTrack
 

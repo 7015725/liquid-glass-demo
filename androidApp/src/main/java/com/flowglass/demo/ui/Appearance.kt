@@ -23,6 +23,7 @@ fun Context.isSystemDark(): Boolean =
 object AppearanceSettings {
     private const val PREFS = "appearance"
     private const val KEY_THEME = "theme_mode"
+    private const val KEY_UI_STYLE = "ui_style"
 
     fun read(context: Context): ThemeMode {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -34,6 +35,19 @@ object AppearanceSettings {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_THEME, mode.name)
+            .apply()
+    }
+
+    fun readUiStyle(context: Context): UiStyle {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_UI_STYLE, null)
+        return UiStyle.entries.firstOrNull { it.name == raw } ?: UiStyle.GLASS
+    }
+
+    fun writeUiStyle(context: Context, style: UiStyle) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_UI_STYLE, style.name)
             .apply()
     }
 }

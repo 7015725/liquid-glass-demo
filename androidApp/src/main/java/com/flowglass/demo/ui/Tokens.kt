@@ -21,7 +21,13 @@ object C {
     /** Kept observable so every component reading a token is invalidated by a theme switch. */
     var dark by mutableStateOf(false)
 
-    val palette: Palette get() = if (dark) DarkPalette else LightPalette
+    val palette: Palette
+        get() = when {
+            AppStyle.current == UiStyle.MIUIX && dark -> MiuixDarkPalette
+            AppStyle.current == UiStyle.MIUIX -> MiuixLightPalette
+            dark -> DarkPalette
+            else -> LightPalette
+        }
 
     val Bg get() = palette.bg
     val Card get() = palette.card
@@ -213,13 +219,65 @@ val DarkPalette = Palette(
 )
 
 /**
+ * Miuix style: flat HyperOS-like surfaces. Glass tokens stay defined so the glass palette compiles
+ * in both modes; the Miuix palette simply makes every glass surface opaque.
+ */
+val MiuixLightPalette = LightPalette.copy(
+    name = "Miuix 浅色",
+    bg = Color(0xFFF2F3F5),
+    card = Color(0xFFFFFFFF),
+    tonal = Color(0xFFF0F1F4),
+    tonalStrong = Color(0xFFE6E7EB),
+    primary = Color(0xFF3482FF),
+    primarySoft = Color(0xFFE4EEFF),
+    onSurface = Color(0xFF191919),
+    onSurfaceVar = Color(0xFF4A4A4A),
+    muted = Color(0xFF6B6B6B),
+    divider = Color(0x14000000),
+    field = Color(0xFFF7F7F9),
+    glass = Color(0xFFFFFFFF),
+    glassStrong = Color(0xFFFFFFFF),
+    glassBase = Color(0xFFF7F7F9),
+    navSurface = Color(0xFFFFFFFF),
+    navAccent = Color(0xFF3482FF),
+    navSelection = Color(0x1F3482FF),
+    navShadow = Color(0x14000000),
+    toggleTrack = Color(0x33787880),
+    iconCutout = Color(0xFFFFFFFF),
+)
+
+val MiuixDarkPalette = DarkPalette.copy(
+    name = "Miuix 深色",
+    bg = Color(0xFF121212),
+    card = Color(0xFF1E1E1E),
+    tonal = Color(0xFF2A2A2A),
+    tonalStrong = Color(0xFF333333),
+    primary = Color(0xFF5B9DFF),
+    primarySoft = Color(0xFF1B2C44),
+    onSurface = Color(0xFFF2F2F2),
+    onSurfaceVar = Color(0xFFC9C9C9),
+    muted = Color(0xFF9E9E9E),
+    divider = Color(0x1FFFFFFF),
+    field = Color(0xFF242424),
+    glass = Color(0xFF1E1E1E),
+    glassStrong = Color(0xFF1E1E1E),
+    glassBase = Color(0xFF171717),
+    navSurface = Color(0xFF1E1E1E),
+    navAccent = Color(0xFF5B9DFF),
+    navSelection = Color(0x335B9DFF),
+    navShadow = Color(0x66000000),
+    iconCutout = Color(0xFF1E1E1E),
+)
+
+/**
  * Two content radii plus the modal sheet. Anything smaller is a control and uses [Capsule];
- * the design spec forbids adding more container radii.
+ * the design spec forbids adding more container radii. Miuix uses slightly tighter corners.
  */
 object Corners {
-    val Md = androidx.compose.ui.unit.Dp(20f)
-    val Card = androidx.compose.ui.unit.Dp(28f)
-    val Sheet = androidx.compose.ui.unit.Dp(32f)
+    private val miuix get() = AppStyle.current == UiStyle.MIUIX
+    val Md: androidx.compose.ui.unit.Dp get() = androidx.compose.ui.unit.Dp(if (miuix) 16f else 20f)
+    val Card: androidx.compose.ui.unit.Dp get() = androidx.compose.ui.unit.Dp(if (miuix) 20f else 28f)
+    val Sheet: androidx.compose.ui.unit.Dp get() = androidx.compose.ui.unit.Dp(if (miuix) 24f else 32f)
 }
 
 /** Shared typography scale (minimum 12sp for Chinese legibility). */

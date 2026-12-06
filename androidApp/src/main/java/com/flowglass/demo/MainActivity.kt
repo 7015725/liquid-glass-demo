@@ -8,6 +8,7 @@ import com.flowglass.demo.system.KeepAlive
 import com.flowglass.demo.system.SysTick
 import com.flowglass.demo.system.trigger.TriggerService
 import com.flowglass.demo.ui.AppearanceSettings
+import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.FlowGlassApp
 import com.flowglass.demo.ui.isSystemDark
@@ -19,6 +20,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Seed the palette before the first frame to avoid a light flash on a dark launch.
         C.dark = AppearanceSettings.read(this).resolveDark(isSystemDark())
+        AppStyle.current = AppearanceSettings.readUiStyle(this)
         setContent { FlowGlassApp() }
     }
 

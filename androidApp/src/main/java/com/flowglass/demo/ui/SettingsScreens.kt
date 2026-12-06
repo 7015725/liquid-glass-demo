@@ -72,6 +72,10 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +101,7 @@ object SettingsPage {
     const val A11yManager = 9
     const val Logs = 10
     const val Clipboard = 11
+    const val UiStyle = 12
     fun title(p: Int) = when (p) {
         KeepAlive -> "App 保活"
         Root -> "Root 激活"
@@ -109,6 +114,7 @@ object SettingsPage {
         A11yManager -> "无障碍管理"
         Logs -> "日志记录"
         Clipboard -> "全局剪贴板"
+        UiStyle -> "界面风格"
         else -> "设置"
     }
 }
@@ -132,6 +138,7 @@ fun SettingsHost(
         SettingsPage.A11yManager -> A11yManagerPage()
         SettingsPage.Logs -> LogCenterPage(AppRuntime.of(LocalContext.current).logStore, state)
         SettingsPage.Clipboard -> ClipboardSettingsPage()
+        SettingsPage.UiStyle -> UiStylePage()
         else -> SettingsMain(state, themeMode)
     }
 }
@@ -156,6 +163,13 @@ internal fun GroupTitle(text: String, index: Int) {
 /** A grouped card; its background doubles as a backdrop so glass toggles inside can refract it. */
 @Composable
 internal fun GroupCard(index: Int, content: @Composable ColumnScope.(Backdrop) -> Unit) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        // Miuix card: flat surface, no exported backdrop needed because controls are native.
+        Card(Modifier.fillMaxWidth().staggerIn(index), cornerRadius = Corners.Card) {
+            content(rememberLayerBackdrop())
+        }
+        return
+    }
     val bd = rememberLayerBackdrop()
     val shape = RoundedRectangle(Corners.Card)
     Box(Modifier.fillMaxWidth().staggerIn(index).clip(shape)) {
@@ -172,6 +186,27 @@ private fun Divider() {
 
 @Composable
 internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> Unit)? = null) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        BasicComponent(
+            modifier = Modifier.fillMaxWidth(),
+            title = row.label,
+            summary = row.sub,
+            startAction = { LineIcon(row.ic, C.OnSurfaceVar, 22.dp) },
+            endActions = {
+                if (trailing != null) {
+                    trailing()
+                } else {
+                    if (row.value != null) T(row.value, Type.Body, color = row.valueColor)
+                    if (row.onClick != null || row.upDown) {
+                        LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.Muted, 20.dp)
+                    }
+                }
+            },
+            onClick = row.onClick,
+        )
+        if (divider) Divider()
+        return
+    }
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 72.dp)
@@ -216,6 +251,18 @@ private fun StatusPillButton(text: String, primary: Boolean, onClick: () -> Unit
 
 @Composable
 internal fun PrimaryButton(text: String, ic: Ic, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        Button(
+            onClick = onClick,
+            modifier = modifier,
+            colors = ButtonDefaults.buttonColors(color = C.Primary, contentColor = C.OnPrimary),
+        ) {
+            LineIcon(ic, C.OnPrimary, 20.dp)
+            Spacer(Modifier.width(8.dp))
+            T(text, Type.Body, FontWeight.SemiBold, C.OnPrimary)
+        }
+        return
+    }
     Row(
         modifier.clip(Capsule()).background(C.Primary).pressable { onClick() }
             .padding(horizontal = 20.dp, vertical = 13.dp),
@@ -364,7 +411,13 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
     GroupCard(k++) {
         ListRow(Row1(themeMode.icon(), "主题", themeMode.label, sub = themeMode.description) {
             state.settingsPage = SettingsPage.Appearance
-        }, UiFeatures.SHOW_RUN_MODE)
+        }, true)
+        ListRow(
+            Row1(Ic.Layers, "界面风格", AppStyle.current.label, sub = AppStyle.current.description) {
+                state.settingsPage = SettingsPage.UiStyle
+            },
+            UiFeatures.SHOW_RUN_MODE,
+        )
         if (UiFeatures.SHOW_RUN_MODE) {
             ListRow(Row1(Ic.Gauge, "运行模式", modes[state.mode], upDown = true) { state.mode = (state.mode + 1) % 3 }, false)
         }
@@ -380,6 +433,32 @@ private fun ThemeMode.icon(): Ic = when (this) {
     ThemeMode.SYSTEM -> Ic.Phone
     ThemeMode.LIGHT -> Ic.Sun
     ThemeMode.DARK -> Ic.Moon
+}
+
+@Composable
+private fun UiStylePage() {
+    val ctx = LocalContext.current
+    var k = 0
+    GroupTitle("界面风格", k++)
+    GroupCard(k++) {
+        UiStyle.entries.forEachIndexed { index, style ->
+            ListRow(
+                Row1(
+                    ic = if (style == UiStyle.GLASS) Ic.Layers else Ic.Grid,
+                    label = style.label,
+                    sub = style.description,
+                    onClick = {
+                        AppStyle.current = style
+                        AppearanceSettings.writeUiStyle(ctx, style)
+                    },
+                ),
+                divider = index < UiStyle.entries.lastIndex,
+            ) {
+                if (AppStyle.current == style) LineIcon(Ic.Check, C.Primary, 20.dp)
+            }
+        }
+    }
+    NoteCard(k, "切换会立即应用到整个 App。两种风格共用同一套数据、规则与权限，不改变任何行为。")
 }
 
 @Composable
