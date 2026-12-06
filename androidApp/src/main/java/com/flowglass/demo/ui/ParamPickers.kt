@@ -346,7 +346,7 @@ internal fun StepperField(spec: ParamSpec, value: String, tag: String, onValue: 
             value,
             { text -> text.toLongOrNull()?.let(::commit) },
             Modifier.weight(1f).heightIn(min = 48.dp).testTag(tag).imeAutoScroll()
-                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(10.dp),
+                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).insetWell().padding(10.dp),
             textStyle = TextStyle(color = C.OnSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
             cursorBrush = SolidColor(C.Primary),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(

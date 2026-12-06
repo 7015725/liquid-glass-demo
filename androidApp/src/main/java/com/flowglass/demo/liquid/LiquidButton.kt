@@ -26,10 +26,10 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.shapes.Capsule
-import com.flowglass.demo.ui.themedBlur
-import com.flowglass.demo.ui.themedLensX
-import com.flowglass.demo.ui.themedLensY
-import com.flowglass.demo.ui.themedVibrancy
+import com.flowglass.demo.ui.GlassHighlight
+import com.flowglass.demo.ui.GlassTokens
+import com.flowglass.demo.ui.glassEffects
+import com.flowglass.demo.ui.glassInnerControl
 import com.flowglass.demo.ui.chromeShadow
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -61,10 +61,11 @@ fun LiquidButton(
                 backdrop = backdrop,
                 shape = { Capsule() },
                 effects = {
-                    themedVibrancy()
-                    blur(themedBlur(2.dp.toPx()))
-                    lens(themedLensX(12.dp.toPx()), themedLensY(24.dp.toPx()))
+                    // Depth makes a press read as pushing into the glass, not just scaling.
+                    glassEffects(GlassTokens.ButtonBlur, depth = true, grain = false)
                 },
+                highlight = { GlassHighlight.Control },
+                innerShadow = { glassInnerControl() },
                 layerBlock = if (isInteractive) {
                     {
                         val width = size.width

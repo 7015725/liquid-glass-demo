@@ -47,6 +47,10 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.flowglass.demo.ui.C
+import com.flowglass.demo.ui.GlassHighlight
+import com.flowglass.demo.ui.GlassTokens
+import com.flowglass.demo.ui.glassEffects
+import com.flowglass.demo.ui.glassInnerPanel
 import com.flowglass.demo.ui.themedBlur
 import com.flowglass.demo.ui.themedLensX
 import com.flowglass.demo.ui.themedLensY
@@ -192,10 +196,10 @@ fun LiquidBottomTabs(
                     backdrop = backdrop,
                     shape = { Capsule() },
                     effects = {
-                        themedVibrancy()
-                        blur(themedBlur(8.dp.toPx()))
-                        lens(themedLensX(24.dp.toPx()), themedLensY(24.dp.toPx()))
+                        glassEffects(GlassTokens.BarBlur, 24.dp, 24.dp)
                     },
+                    highlight = { GlassHighlight.Panel },
+                    innerShadow = { glassInnerPanel() },
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
                         val scale = lerp(1f, 1f + 16f.dp.toPx() / size.width, progress)

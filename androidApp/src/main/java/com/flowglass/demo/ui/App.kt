@@ -73,8 +73,6 @@ import com.flowglass.demo.liquid.LiquidButton
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.highlight.Highlight
 import com.kyant.shapes.Capsule
 
 private data class Dest(val title: String, val label: String, val ic: Ic)
@@ -303,11 +301,10 @@ fun FlowGlassApp() {
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { RectangleShape },
-                    effects = {
-                        themedVibrancy()
-                        blur(themedBlur(18.dp.toPx()))
-                    },
-                    highlight = { Highlight.Default },
+                    // The bar is a full-width rectangle, which the lens shader cannot sample.
+                    effects = { glassEffects(GlassTokens.ChromeBlur, lensEnabled = false) },
+                    highlight = { GlassHighlight.Panel },
+                    innerShadow = { glassInnerPanel() },
                     shadow = null,
                     onDrawSurface = {
                         drawRect(C.Bg.copy(alpha = 0.38f))

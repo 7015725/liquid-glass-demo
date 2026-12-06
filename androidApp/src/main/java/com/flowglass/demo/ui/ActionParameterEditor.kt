@@ -424,7 +424,7 @@ private fun TriggerMatchPreview(meta: ComponentMeta, fields: Map<String, String>
 internal fun ParameterTextField(value: String, tag: String, onValue: (String) -> Unit) {
     BasicTextField(value, onValue,
         Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(tag).imeAutoScroll()
-            .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp),
+            .clip(RoundedRectangle(Corners.Md)).background(C.Card).insetWell().padding(16.dp),
         textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
         cursorBrush = SolidColor(C.Primary))
 }

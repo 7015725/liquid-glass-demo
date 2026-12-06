@@ -88,8 +88,6 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.delay
@@ -601,10 +599,10 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
                     backdrop = backdrop,
                     shape = { RoundedRectangle(Corners.Sheet) },
                     effects = {
-                        themedVibrancy()
-                        blur(themedBlur(14.dp.toPx()))
-                        lens(themedLensX(18.dp.toPx()), themedLensY(32.dp.toPx()))
+                        glassEffects(GlassTokens.PanelBlur, GlassTokens.PanelLensHeight, GlassTokens.PanelLensAmount)
                     },
+                    highlight = { GlassHighlight.Panel },
+                    innerShadow = { glassInnerPanel() },
                     shadow = { sheetShadow(30.dp) },
                     onDrawSurface = { drawRect(C.GlassStrong) }
                 )
@@ -695,11 +693,9 @@ fun UndoBar(state: AppState, backdrop: Backdrop, modifier: Modifier) {
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { Capsule() },
-                    effects = {
-                        themedVibrancy()
-                        blur(themedBlur(10.dp.toPx()))
-                        lens(themedLensX(14.dp.toPx()), themedLensY(24.dp.toPx()))
-                    },
+                    effects = { glassEffects(GlassTokens.BarBlur, 14.dp, 24.dp) },
+                    highlight = { GlassHighlight.Chrome },
+                    innerShadow = { glassInnerControl() },
                     onDrawSurface = { drawRect(C.InverseSurface) }
                 )
                 .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -738,11 +734,9 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { Capsule() },
-                effects = {
-                    themedVibrancy()
-                    blur(themedBlur(8.dp.toPx()))
-                    lens(themedLensX(14.dp.toPx()), themedLensY(24.dp.toPx()))
-                },
+                effects = { glassEffects(GlassTokens.BarBlur, 14.dp, 24.dp) },
+                highlight = { GlassHighlight.Chrome },
+                innerShadow = { glassInnerControl() },
                 shadow = { chromeShadow(18.dp) },
                 onDrawSurface = { drawRect(C.Glass) }
             )

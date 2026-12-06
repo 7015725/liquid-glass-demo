@@ -127,6 +127,21 @@ fun Modifier.cardRim(shape: Shape, strength: Float = 1f): Modifier = border(
     shape = shape,
 )
 
+/**
+ * A 1px dark line just inside the top edge. Used on inset fields so they read as recessed
+ * instead of painted on the card; the caller is expected to clip to the field shape first.
+ */
+fun Modifier.insetWell(): Modifier = drawWithContent {
+    drawContent()
+    val inset = 1.dp.toPx()
+    drawLine(
+        color = Color.Black.copy(alpha = if (C.dark) 0.38f else 0.16f),
+        start = Offset(inset * 2, inset),
+        end = Offset(size.width - inset * 2, inset),
+        strokeWidth = 1.dp.toPx(),
+    )
+}
+
 /** Large rounded card; scales to 0.97 and rounds its corners a bit more while pressed. */
 @Composable
 fun PressCard(

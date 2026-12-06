@@ -1,10 +1,17 @@
 package com.flowglass.demo.ui
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.BackdropEffectScope
+import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 
 /**
@@ -30,3 +37,114 @@ fun chromeShadow(radius: Dp = 24.dp): Shadow = Shadow(radius = radius, color = C
 
 /** A slightly heavier shadow for modal glass panels. */
 fun sheetShadow(radius: Dp = 32.dp): Shadow = Shadow(radius = radius, color = C.NavShadow)
+
+/**
+ * Glass parameters in one place. Components pass a semantic blur radius and the shared chain
+ * applies vibrancy → blur → grain → lens in the order the library requires
+ * (colour filter, blur, lens). Chromatic aberration and the depth term are what make the
+ * surfaces read as glass instead of a frosted white card.
+ */
+object GlassTokens {
+    /** Top bar. */
+    val ChromeBlur = 18.dp
+
+    /** Dropdown menus. */
+    val MenuBlur = 14.dp
+
+    /** Modal sheets and editor panels. */
+    val PanelBlur = 20.dp
+
+    /** Search, undo and bottom-bar chrome. */
+    val BarBlur = 8.dp
+
+    /** Small floating buttons. */
+    val ButtonBlur = 2.dp
+
+    val LensHeight = 12.dp
+    val LensAmount = 24.dp
+    val PanelLensHeight = 18.dp
+    val PanelLensAmount = 32.dp
+
+    /** Frosted grain amplitude in 0..1; ~4% reads as texture, not noise. */
+    const val Grain = 0.04f
+}
+
+object GlassHighlight {
+    /** Large surfaces: ambient light wraps the whole edge. */
+    val Panel = Highlight.Ambient.copy(width = 1.dp)
+
+    /** Medium surfaces (menus, bars): directional rim. */
+    val Chrome = Highlight.Default
+
+    /** Small controls. */
+    val Control = Highlight.Default
+
+    /** Inset or shadowed surfaces that should not add light. */
+    val Flat = Highlight.Plain
+}
+
+/** Theme-aware inner shadow: glass panels get a soft dark edge so they read as thick. */
+fun glassInnerPanel(): InnerShadow = if (C.dark) {
+    InnerShadow(radius = 12.dp, offset = DpOffset(0.dp, 1.dp), color = Color.Black.copy(alpha = 0.45f), alpha = 0.45f)
+} else {
+    InnerShadow(radius = 8.dp, offset = DpOffset(0.dp, 1.dp), color = Color.Black.copy(alpha = 0.28f), alpha = 0.32f)
+}
+
+/** Smaller inner shadow for controls and menus. */
+fun glassInnerControl(): InnerShadow = if (C.dark) {
+    InnerShadow(radius = 5.dp, offset = DpOffset(0.dp, 1.dp), color = Color.Black.copy(alpha = 0.4f), alpha = 0.4f)
+} else {
+    InnerShadow(radius = 4.dp, offset = DpOffset(0.dp, 1.dp), color = Color.Black.copy(alpha = 0.22f), alpha = 0.28f)
+}
+
+/**
+ * Shared effect chain for every glass surface. Callers only choose blur strength and, when the
+ * surface is interactive, `depth`. Keep this the only place that orders the effects.
+ */
+fun BackdropEffectScope.glassEffects(
+    blurRadius: Dp,
+    lensHeight: Dp = GlassTokens.LensHeight,
+    lensAmount: Dp = GlassTokens.LensAmount,
+    depth: Boolean = false,
+    grain: Boolean = true,
+    chromaticAberration: Boolean = true,
+    lensEnabled: Boolean = true,
+) {
+    themedVibrancy()
+    blur(themedBlur(blurRadius.toPx()))
+    if (grain) glassGrain(GlassTokens.Grain)
+    // lens() only supports rounded shapes; a full-width RectangleShape must skip it.
+    if (lensEnabled) {
+        lens(
+            themedLensX(lensHeight.toPx()),
+            themedLensY(lensAmount.toPx()),
+            depthEffect = depth,
+            chromaticAberration = chromaticAberration,
+        )
+    }
+}
+
+private const val GlassGrainShader = """
+uniform shader content;
+uniform float amount;
+
+float hash21(float2 p) {
+    p = fract(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+half4 main(float2 coord) {
+    half4 color = content.eval(coord);
+    float n = hash21(floor(coord)) - 0.5;
+    color.rgb += half3(n * amount, n * amount, n * amount);
+    return color;
+}
+"""
+
+/** Static (non-animated) frosted grain; animated noise would shimmer under blur. */
+private fun BackdropEffectScope.glassGrain(amount: Float) {
+    runtimeShaderEffect("GlassGrain", GlassGrainShader, "content") {
+        setFloatUniform("amount", amount)
+    }
+}

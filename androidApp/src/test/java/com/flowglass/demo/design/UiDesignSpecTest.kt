@@ -111,6 +111,7 @@ class UiDesignSpecTest {
     }
 
     private fun countViolations(rule: String): Map<String, Int> = uiSources()
+        .filter { file -> rule != "rawGlassEffect" || file.name != "GlassTheme.kt" }
         .map { file -> file.name to violations(rule, stripComments(file.readText())) }
         .filter { it.second > 0 }
         .toMap()
@@ -162,6 +163,10 @@ class UiDesignSpecTest {
             literal.groupValues[1].toFloat() !in ICON_SIZES
         }
         "primaryIcon" -> lineIconCalls(text).count { it.getOrNull(1)?.trim() == "C.Primary" }
+        // Every glass surface must go through glassEffects() so colour filter → blur → lens
+        // stay in order and the chromatic/depth flags cannot drift per call site.
+        "rawGlassEffect" -> Regex("""themedVibrancy\(\)|themedBlur\(|themedLens[XY]\(|\blens\(|\bblur\(""")
+            .findAll(text).count()
         else -> error("unknown rule $rule")
     }
 
@@ -268,7 +273,7 @@ class UiDesignSpecTest {
     private fun fmt(value: Double) = String.format(java.util.Locale.US, "%.2f", value)
 
     private companion object {
-        val RULES = listOf("rawColor", "rawRadius", "hardcodedSp", "iconSize", "primaryIcon")
+        val RULES = listOf("rawColor", "rawRadius", "hardcodedSp", "iconSize", "primaryIcon", "rawGlassEffect")
         val ICON_SIZES = setOf(16f, 20f, 24f)
 
         /** Floating chrome may blur the backdrop; content surfaces must stay opaque. */

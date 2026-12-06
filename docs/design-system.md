@@ -60,6 +60,15 @@
 `drawBackdrop(...)` 只允许出现在浮动层：导航、顶栏、面板、菜单、浮动按钮。
 内容卡片必须不透明。允许的文件白名单在 `UiDesignSpecTest.GLASS_FILES`，新增需评审。
 
+所有玻璃表面必须调用 `glassEffects(...)`，不要在调用点直接写 `vibrancy/blur/lens`：
+
+- 顺序固定为 `色控 → 模糊 → 颗粒 → 折射`（库要求 color filter ⇒ blur ⇒ lens）。
+- 参数只从 `GlassTokens` 取，新增档位要先加 token。
+- 折射默认开启色散；矩形之类的非圆角形状必须传 `lensEnabled = false`（否则 lens 会抛异常）。
+- 高光分级：`GlassHighlight.Panel`（大面，Ambient）、`Chrome`（菜单/条）、`Control`（小控件）、`Flat`（凹陷）。
+- 内阴影分级：`glassInnerPanel()` / `glassInnerControl()`，随主题变化。
+- 颗粒由内置 AGSL 噪点着色器提供，幅度在 `GlassTokens.Grain`，静态噪点，不要改成逐帧变化。
+
 ## 5. 字号与间距
 
 - 字号只能用 `Type.*`；禁止新增 `xx.sp`（`lineHeight` 同理）。**自动强制**。
@@ -83,6 +92,7 @@
 | `hardcodedSp` | 字号不得写死 sp | 强制（基线冻结） |
 | `iconSize` | `LineIcon` 尺寸必须在 16/20/24 | 强制（基线冻结） |
 | `primaryIcon` | 行内图标不得新增主色用法 | 强制（基线冻结） |
+| `rawGlassEffect` | 玻璃参数只能出现在 `GlassTheme.kt` | 强制 |
 | 明度阶梯 / 文本对比 | 第 1 节的所有比值 | 强制（数值断言） |
 | 玻璃白名单 | 只有浮动层可以 `drawBackdrop` | 强制 |
 

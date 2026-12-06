@@ -24,8 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
@@ -49,8 +47,9 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
             .heightIn(max = maxHeight * 0.78f)
             .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
             .drawBackdrop(backdrop, shape = { RoundedRectangle(Corners.Card) }, effects = {
-                themedVibrancy(); blur(themedBlur(20.dp.toPx())); lens(themedLensX(18.dp.toPx()), themedLensY(28.dp.toPx()))
-            }, shadow = { sheetShadow(32.dp) }, onDrawSurface = { drawRect(C.GlassStrong) })
+                glassEffects(GlassTokens.PanelBlur, GlassTokens.PanelLensHeight, GlassTokens.PanelLensAmount)
+            }, highlight = { GlassHighlight.Panel }, innerShadow = { glassInnerPanel() },
+                shadow = { sheetShadow(32.dp) }, onDrawSurface = { drawRect(C.GlassStrong) })
             .pointerInput(Unit) { detectTapGestures { } }.padding(16.dp)) {
             SheetTopBar(title, onClose)
             Spacer(Modifier.height(12.dp))

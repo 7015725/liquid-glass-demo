@@ -42,9 +42,12 @@ fun AmbientBackground(modifier: Modifier = Modifier) {
         }
     }
     val dark = C.dark
-    val primary = if (dark) C.Primary.copy(alpha = 0.16f) else C.Primary.copy(alpha = 0.10f)
-    val good = if (dark) C.Good.copy(alpha = 0.10f) else C.Good.copy(alpha = 0.06f)
-    val warm = if (dark) C.Mid.copy(alpha = 0.09f) else C.Mid.copy(alpha = 0.045f)
+    // Strong enough that blur and refraction have something to bend; cards stay opaque, so this
+    // only affects the margins, the top bar and the area behind the floating navigation.
+    val primary = if (dark) C.Primary.copy(alpha = 0.22f) else C.Primary.copy(alpha = 0.16f)
+    val good = if (dark) C.Good.copy(alpha = 0.14f) else C.Good.copy(alpha = 0.10f)
+    val warm = if (dark) C.Mid.copy(alpha = 0.12f) else C.Mid.copy(alpha = 0.07f)
+    val primarySoft = primary.copy(alpha = primary.alpha * 0.6f)
 
     Canvas(modifier) {
         drawRect(C.Bg)
@@ -67,5 +70,7 @@ fun AmbientBackground(modifier: Modifier = Modifier) {
         blob(primary, 0.12f, 0.06f, size.maxDimension * 0.80f, 0.4f)
         blob(good, 0.95f, 0.18f, size.maxDimension * 0.62f, 2.1f)
         blob(warm, 0.55f, 1.00f, size.maxDimension * 0.70f, 4.0f)
+        // Second cool blob behind the bottom bar so the nav and sheets refract more than one hue.
+        blob(primarySoft, 0.08f, 0.92f, size.maxDimension * 0.58f, 5.3f)
     }
 }

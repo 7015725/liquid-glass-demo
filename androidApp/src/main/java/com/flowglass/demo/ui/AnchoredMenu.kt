@@ -60,8 +60,6 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
 import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
 
@@ -244,11 +242,9 @@ internal fun MenuSurface(
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { RoundedRectangle(Corners.Md) },
-                effects = {
-                    themedVibrancy()
-                    blur(themedBlur(14.dp.toPx()))
-                    lens(themedLensX(12.dp.toPx()), themedLensY(20.dp.toPx()))
-                },
+                effects = { glassEffects(GlassTokens.MenuBlur, lensAmount = 20.dp) },
+                highlight = { GlassHighlight.Chrome },
+                innerShadow = { glassInnerControl() },
                 shadow = { sheetShadow(24.dp) },
                 onDrawSurface = { drawRect(C.GlassStrong) },
             )
