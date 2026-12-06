@@ -375,11 +375,16 @@ internal fun IntegerRangeField(spec: ParamSpec, value: String, tag: String, onVa
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) {
             T("$lower$suffix", 13.sp, color = C.OnSurfaceVar)
-            PercentSlider(lower.toFloat(), "parameter-range-slider") { emit(it.roundToInt(), upper) }
+            // Each endpoint is clamped by the other and never drags it along.
+            PercentSlider(lower.toFloat(), "parameter-range-lower") {
+                emit(it.roundToInt().coerceAtMost(upper), upper)
+            }
         }
         Box(Modifier.weight(1f)) {
             T("$upper$suffix", 13.sp, color = C.OnSurfaceVar)
-            PercentSlider(upper.toFloat(), "parameter-range-slider") { emit(lower, it.roundToInt()) }
+            PercentSlider(upper.toFloat(), "parameter-range-upper") {
+                emit(lower, it.roundToInt().coerceAtLeast(lower))
+            }
         }
     }
 }
