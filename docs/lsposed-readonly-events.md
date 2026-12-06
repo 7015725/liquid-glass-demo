@@ -16,6 +16,9 @@ system_server。
 | `trigger.media` | 媒体播放 / 暂停 / 停止；只观察媒体会话状态，不控制播放 | LSPosed |
 | `trigger.key_event` / `trigger.key_advanced` / `trigger.key_combine` | 按键、按键手势、双键组合；默认只读观察，可对单键开启拦截（电源键除外） | LSPosed |
 | `trigger.foreground_service` | 前台服务进入 / 退出；只观察状态，不读取通知内容 | LSPosed |
+| `trigger.activity` | Activity 启动 / 停止 / 销毁；只观察状态与类名，不读取页面内容 | LSPosed |
+| `trigger.task_removed` | 任务从最近列表移除；只观察任务身份，不读取快照 | LSPosed |
+| `trigger.app_foreground_any` | 任意应用前台 / 离开；与 `trigger.app_foreground` 共用前台事件源 | 普通 / Root / LSPosed |
 | `condition.app_process_state` | 读取 App 侧最近一次进程事件缓存；缓存 120 秒过期后按不满足处理 | 普通 |
 
 `trigger.app_foreground` 仍保留普通、Root、LSPosed 三种执行方式。进程、崩溃/ANR、锁屏、媒体和前台服务触发器有意只声明
@@ -31,6 +34,8 @@ LSPosed 层，不提供假的普通回退；没有系统钩子时规则显示「
   - 锁屏规则：`KEYGUARD`
   - 媒体规则：`MEDIA`
   - 前台服务规则：`FOREGROUND_SERVICE`
+  - Activity 生命周期规则：`ACTIVITY`
+  - 任务移除规则：`TASK`
 - 进程和崩溃事件额外携带启用规则中的应用 `package` / `package@userId` 白名单。钩子在
   system_server 内先按白名单过滤，不匹配的进程不进入队列。
 - 广播只包含包名、userId、事件类型、时间戳和序号，不含标题、正文、异常堆栈、ANR reason

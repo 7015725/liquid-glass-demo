@@ -19,6 +19,7 @@ internal class SystemHookInstaller(
 
     fun installAll(classLoader: ClassLoader) {
         hookCandidates(classLoader, SystemHookCandidates.resumed, SystemHookFamily.FOREGROUND)
+        hookCandidates(classLoader, SystemHookCandidates.tasks, SystemHookFamily.TASK)
         hookCandidates(classLoader, SystemHookCandidates.process, null)
         hookCandidates(classLoader, SystemHookCandidates.keyguard, SystemHookFamily.KEYGUARD)
         hookCandidates(classLoader, SystemHookCandidates.media, SystemHookFamily.MEDIA)
@@ -92,6 +93,10 @@ internal class SystemHookInstaller(
                     val targetFamily = family ?: candidate.family
                     counts.merge(targetFamily, count, Int::plus)
                     installed(targetFamily, count)
+                    candidate.alsoFamily?.let { extra ->
+                        counts.merge(extra, count, Int::plus)
+                        installed(extra, count)
+                    }
                 }
                 log(
                     "candidate ${candidate.label}: class=found family=${(family ?: candidate.family).name} " +

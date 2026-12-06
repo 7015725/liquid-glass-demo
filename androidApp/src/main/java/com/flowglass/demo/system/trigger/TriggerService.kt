@@ -525,6 +525,13 @@ private fun Intent.toTriggerEvent(
         val userId = getIntExtra(SystemHookProtocol.EXTRA_USER, -1)
         if (userId !in 0..999_999) return null
         val identity = if (userId == 0) packageName else "$packageName@$userId"
+        val lifecycleEvent = when (event) {
+            SystemHookProtocol.EVENT_ACTIVITY_STARTED -> "started"
+            SystemHookProtocol.EVENT_ACTIVITY_STOPPED -> "stopped"
+            SystemHookProtocol.EVENT_ACTIVITY_DESTROYED -> "destroyed"
+            SystemHookProtocol.EVENT_TASK_REMOVED -> "removed"
+            else -> null
+        }
         val kind = when (event) {
             SystemHookProtocol.EVENT_PROCESS_STARTED -> TriggerKinds.APP_PROCESS_STARTED
             SystemHookProtocol.EVENT_PROCESS_ENDED -> TriggerKinds.APP_PROCESS_ENDED
@@ -535,18 +542,26 @@ private fun Intent.toTriggerEvent(
             SystemHookProtocol.EVENT_MEDIA_STOPPED -> TriggerKinds.MEDIA_STOPPED
             SystemHookProtocol.EVENT_FOREGROUND_SERVICE_STARTED -> TriggerKinds.FOREGROUND_SERVICE_STARTED
             SystemHookProtocol.EVENT_FOREGROUND_SERVICE_STOPPED -> TriggerKinds.FOREGROUND_SERVICE_STOPPED
+            SystemHookProtocol.EVENT_ACTIVITY_STARTED,
+            SystemHookProtocol.EVENT_ACTIVITY_STOPPED,
+            SystemHookProtocol.EVENT_ACTIVITY_DESTROYED -> TriggerKinds.ACTIVITY
+            SystemHookProtocol.EVENT_TASK_REMOVED -> TriggerKinds.TASK_REMOVED
             else -> return null
+        }
+        val data = buildMap {
+            put("app", identity)
+            put("app.user", userId.toString())
+            put("event", lifecycleEvent ?: event)
+            getStringExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { put("activity.class", it) }
         }
         TriggerEvent(
             kind = kind,
             source = TriggerSource.SYSTEM,
             atEpochMs = eventTime,
             enqueuedAtEpochMs = enqueuedAtEpochMs,
-            data = mapOf(
-                "app" to identity,
-                "app.user" to userId.toString(),
-                "event" to event,
-            ),
+            data = data,
         )
     }
     TriggerService.ACTION_INTENT -> {

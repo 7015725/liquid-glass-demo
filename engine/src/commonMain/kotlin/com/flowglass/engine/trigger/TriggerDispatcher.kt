@@ -794,6 +794,21 @@ class TriggerDispatcher(
                 putText("trigger.notification.ongoing", data["notification.ongoing"])
             }
             TriggerTypes.APP_FOREGROUND -> putApp()
+            TriggerTypes.APP_FOREGROUND_ANY -> {
+                // "离开前台" reports the app that just left, not the new foreground app.
+                val state = binding.component.params["state"]?.stringValue() ?: "foreground"
+                val target = if (state == "background") data["app.previous"] else data["app"]
+                putText("trigger.app.package", target)
+                val user = target?.substringAfter('@', "")?.toIntOrNull()
+                if (user != null) values["trigger.app.user"] = user
+                putText("trigger.app.event", if (state == "background") "background" else "foreground")
+            }
+            TriggerTypes.ACTIVITY -> {
+                putApp()
+                putText("trigger.activity.event", data["event"])
+                putText("trigger.activity.class", data["activity.class"])
+            }
+            TriggerTypes.TASK_REMOVED -> putApp()
             TriggerTypes.APP_PROCESS, TriggerTypes.FOREGROUND_SERVICE -> putApp()
             TriggerTypes.APP_CRASH, TriggerTypes.MEDIA -> {
                 putApp()

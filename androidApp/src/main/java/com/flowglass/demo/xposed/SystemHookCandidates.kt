@@ -2,8 +2,11 @@ package com.flowglass.demo.xposed
 
 /** Where the event object is carried by a candidate method. */
 internal enum class HookEventSource {
-    /** The first argument is the ActivityRecord (ActivityTaskManagerService/Task/TaskFragment). */
+    /** The first argument is an ActivityRecord (ActivityTaskManagerService/Task/TaskFragment). */
     FIRST_ARGUMENT_ACTIVITY,
+
+    /** The first argument is a Task whose removal from recents is being cleaned up. */
+    FIRST_ARGUMENT_TASK,
 
     /** Called on the ActivityRecord itself; the first argument is the target state. */
     THIS_ACTIVITY_STATE,
@@ -120,6 +123,24 @@ internal object SystemHookCandidates {
             source = HookEventSource.THIS_ACTIVITY_STATE,
             family = SystemHookFamily.FOREGROUND,
             kind = SystemHookProtocol.EVENT_FOREGROUND,
+            // 同一个回调既提供“前台应用”，也提供 Activity 生命周期。
+            alsoFamily = SystemHookFamily.ACTIVITY,
+        ),
+    )
+
+    /**
+     * Recent-task removal. `cleanUpRemovedTaskLocked(Task, boolean, boolean)` is the AOSP path
+     * used when a task is removed from recents on Android 12–15. The Task carries realActivity
+     * (ComponentName), so no Intent or user state has to be reconstructed.
+     */
+    val tasks = listOf(
+        HookSpec(
+            label = "atms.cleanUpRemovedTaskLocked",
+            className = "com.android.server.wm.ActivityTaskManagerService",
+            methodName = "cleanUpRemovedTaskLocked",
+            source = HookEventSource.FIRST_ARGUMENT_TASK,
+            family = SystemHookFamily.TASK,
+            kind = SystemHookProtocol.EVENT_TASK_REMOVED,
         ),
     )
 
@@ -300,7 +321,7 @@ internal object SystemHookCandidates {
 
     /** 全部系统侧钩子声明的唯一真源。 */
     fun allSpecs(): List<HookSpec> =
-        resumed + process + clipboard + keyguard + media + foregroundService + keys
+        resumed + tasks + process + clipboard + keyguard + media + foregroundService + keys
 }
 
 internal data class HookIdentity(val packageName: String, val userId: Int) {

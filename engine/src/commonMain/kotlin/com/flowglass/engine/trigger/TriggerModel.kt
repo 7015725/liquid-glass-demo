@@ -89,6 +89,9 @@ object TriggerTypes {
     const val FIRST_UNLOCK = "trigger.first_unlock"
     const val VPN_STATUS = "trigger.vpn_status"
     const val USER_BROADCAST = "trigger.broadcast"
+    const val ACTIVITY = "trigger.activity"
+    const val TASK_REMOVED = "trigger.task_removed"
+    const val APP_FOREGROUND_ANY = "trigger.app_foreground_any"
 
     /** Old rules keep their type id; only these two are mapped onto the new listeners. */
     fun sourceOf(typeId: String): TriggerSource? = when (typeId) {
@@ -100,8 +103,8 @@ object TriggerTypes {
         WIFI, WIFI_STATUS, WIFI_SIGNAL -> TriggerSource.WIFI
         BLUETOOTH, BLUETOOTH_STATUS -> TriggerSource.BLUETOOTH
         NOTIFICATION, NOTIFICATION_UPDATED -> TriggerSource.NOTIFICATION
-        APP_FOREGROUND -> TriggerSource.APP
-        APP_PROCESS, APP_CRASH -> TriggerSource.SYSTEM
+        APP_FOREGROUND, APP_FOREGROUND_ANY -> TriggerSource.APP
+        APP_PROCESS, APP_CRASH, ACTIVITY, TASK_REMOVED -> TriggerSource.SYSTEM
         KEYGUARD -> TriggerSource.SYSTEM
         MEDIA -> TriggerSource.SYSTEM
         FOREGROUND_SERVICE -> TriggerSource.SYSTEM
@@ -325,6 +328,8 @@ object TriggerKinds {
     const val FIRST_UNLOCK = "first_unlock"
     const val VPN_STATUS = "vpn_status"
     const val USER_BROADCAST = "user_broadcast"
+    const val ACTIVITY = "activity"
+    const val TASK_REMOVED = "task_removed"
 }
 
 /** Recomputes the listener set and reports the delta; the host installs/removes only changes. */
@@ -432,7 +437,10 @@ object TriggerMatcher {
             TriggerKinds.WIFI -> matchesWifi(binding, event, states)
             TriggerKinds.BLUETOOTH -> matchesBluetooth(binding, event, states)
             TriggerKinds.NOTIFICATION -> matchesNotification(binding, event)
-            TriggerKinds.APP -> matchesApp(binding, event, states)
+            TriggerKinds.APP -> matchesApp(binding, event, states) ||
+                matchesAnyForeground(binding, event)
+            TriggerKinds.ACTIVITY -> matchesActivity(binding, event)
+            TriggerKinds.TASK_REMOVED -> matchesTaskRemoved(binding, event)
             TriggerKinds.APP_PROCESS_STARTED -> matchesProcessEvent(binding, event, "started")
             TriggerKinds.APP_PROCESS_ENDED -> matchesProcessEvent(binding, event, "ended")
             TriggerKinds.APP_CRASH -> matchesCrashEvent(binding, event, "crash")
@@ -712,6 +720,47 @@ object TriggerMatcher {
             "background" -> !foreground
             else -> false
         }
+    }
+
+    /**
+     * 任意应用前台/后台。事件携带新的前台应用，`app.previous` 是刚刚离开前台的应用；
+     * 因此“离开前台”输出的包名是前一个应用，而不是新应用。
+     */
+    private fun matchesAnyForeground(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.APP_FOREGROUND_ANY) return false
+        if (event.data[BASELINE] == "true") return false
+        val current = event.data["app"].orEmpty()
+        if (current.isEmpty()) return false
+        val previous = event.data["app.previous"].orEmpty()
+        val state = binding.component.params["state"]?.stringValue() ?: return false
+        val target = when (state) {
+            "foreground" -> current
+            "background" -> {
+                if (previous.isEmpty() || previous == current) return false
+                previous
+            }
+            else -> return false
+        }
+        val filter = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
+        return filter.isEmpty() || sameApp(filter, target)
+    }
+
+    private fun matchesActivity(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.ACTIVITY) return false
+        val expected = binding.component.params["event"]?.stringValue() ?: return false
+        val actual = event.data["event"] ?: return false
+        if (expected != "any" && expected != actual) return false
+        val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
+        if (target.isNotEmpty() && !sameApp(target, event.data["app"].orEmpty())) return false
+        val className = binding.component.params["className"]?.stringValue()?.trim().orEmpty()
+        if (className.isEmpty()) return true
+        return className == event.data["activity.class"].orEmpty()
+    }
+
+    private fun matchesTaskRemoved(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.TASK_REMOVED) return false
+        val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
+        return target.isEmpty() || sameApp(target, event.data["app"].orEmpty())
     }
 
     private fun matchesProcessEvent(

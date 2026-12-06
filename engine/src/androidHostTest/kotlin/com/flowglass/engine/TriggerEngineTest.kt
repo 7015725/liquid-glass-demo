@@ -595,6 +595,106 @@ class TriggerEngineTest {
         assertEquals(TriggerSource.BLUETOOTH, TriggerTypes.sourceOf(TriggerTypes.BLUETOOTH_STATUS))
         assertEquals(TriggerSource.BROADCAST, TriggerTypes.sourceOf(TriggerTypes.USB_DEVICE))
         assertEquals(TriggerSource.NOTIFICATION, TriggerTypes.sourceOf(TriggerTypes.NOTIFICATION_UPDATED))
+        assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.ACTIVITY))
+        assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.TASK_REMOVED))
+        assertEquals(TriggerSource.APP, TriggerTypes.sourceOf(TriggerTypes.APP_FOREGROUND_ANY))
+    }
+
+    @Test
+    fun activityLifecycleMatchesEventPackageAndClass() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val r = rule(
+            "activity",
+            listOf(
+                TriggerComponent(
+                    "trigger.activity",
+                    "activity",
+                    mapOf(
+                        "event" to JsonPrimitive("started"),
+                        "package" to JsonPrimitive("com.example.app"),
+                        "className" to JsonPrimitive("com.example.app.MainActivity"),
+                    ),
+                ),
+            ),
+        )
+        fun event(name: String, app: String, className: String) = TriggerEvent(
+            TriggerKinds.ACTIVITY, TriggerSource.SYSTEM, clock.now,
+            mapOf("app" to app, "event" to name, "activity.class" to className),
+        )
+
+        assertEquals(
+            1,
+            d.dispatch(event("started", "com.example.app", "com.example.app.MainActivity"), listOf(r)).executions.size,
+        )
+        assertEquals(
+            0,
+            d.dispatch(event("stopped", "com.example.app", "com.example.app.MainActivity"), listOf(r)).executions.size,
+        )
+        assertEquals(
+            0,
+            d.dispatch(event("started", "com.example.other", "com.example.app.MainActivity"), listOf(r)).executions.size,
+        )
+        assertEquals(
+            0,
+            d.dispatch(event("started", "com.example.app", "com.example.app.SecondActivity"), listOf(r)).executions.size,
+        )
+    }
+
+    @Test
+    fun taskRemovalMatchesAnyOrAFilteredPackage() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val any = rule("task-any", listOf(trigger("trigger.task_removed")))
+        val filtered = rule(
+            "task-filtered",
+            listOf(TriggerComponent("trigger.task_removed", "task", mapOf("package" to JsonPrimitive("com.example.app")))),
+        )
+        fun event(app: String) = TriggerEvent(
+            TriggerKinds.TASK_REMOVED, TriggerSource.SYSTEM, clock.now, mapOf("app" to app),
+        )
+
+        assertEquals(1, d.dispatch(event("com.example.app"), listOf(any)).executions.size)
+        assertEquals(1, d.dispatch(event("com.example.app"), listOf(filtered)).executions.size)
+        assertEquals(0, d.dispatch(event("com.example.other"), listOf(filtered)).executions.size)
+    }
+
+    @Test
+    fun anyForegroundReportsTheAppThatLeftOnBackground() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val foreground = rule(
+            "foreground-any",
+            listOf(trigger("trigger.app_foreground_any", "state" to "foreground")),
+        )
+        val background = rule(
+            "background-any",
+            listOf(trigger("trigger.app_foreground_any", "state" to "background")),
+        )
+        val filteredBackground = rule(
+            "background-filtered",
+            listOf(
+                TriggerComponent(
+                    "trigger.app_foreground_any",
+                    "background",
+                    mapOf("state" to JsonPrimitive("background"), "package" to JsonPrimitive("com.example.old")),
+                ),
+            ),
+        )
+        val switched = TriggerEvent(
+            TriggerKinds.APP, TriggerSource.APP, clock.now,
+            mapOf("app" to "com.example.new", "app.previous" to "com.example.old"),
+        )
+        val first = TriggerEvent(
+            TriggerKinds.APP, TriggerSource.APP, clock.now, mapOf("app" to "com.example.new"),
+        )
+
+        assertEquals(
+            setOf("foreground-any", "background-any"),
+            d.dispatch(switched, listOf(foreground, background)).executions.map { it.rule.id }.toSet(),
+        )
+        assertEquals(0, d.dispatch(first, listOf(background)).executions.size)
+        assertEquals(1, d.dispatch(switched, listOf(filteredBackground)).executions.size)
     }
 
     @Test

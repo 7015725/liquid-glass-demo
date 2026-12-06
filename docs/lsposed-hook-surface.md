@@ -29,8 +29,11 @@
 `HookInventory.describe()` 生成，当前输出：
 
 ```
-FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1)
+FOREGROUND(obs=5,int=0); TASK(obs=1,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1)
 ```
+
+`ACTIVITY` 拐点不单独占一行：它与 `FOREGROUND` 共用 `activityRecord.setState` 这一个检测点，
+安装计数会同时记到两个 family。
 
 | label | family | intent | 可拦截 |
 | --- | --- | --- | --- |
@@ -38,7 +41,8 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 | `atms.setLastResumedActivityUncheckLocked` | FOREGROUND | OBSERVE | 否 |
 | `task.setResumedActivity` | FOREGROUND | OBSERVE | 否 |
 | `taskFragment.setResumedActivity` | FOREGROUND | OBSERVE | 否 |
-| `activityRecord.setState` | FOREGROUND | OBSERVE | 否 |
+| `activityRecord.setState` | FOREGROUND / ACTIVITY | OBSERVE | 否 |
+| `atms.cleanUpRemovedTaskLocked` | TASK | OBSERVE | 否 |
 | `ams.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `processList.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `ams.cleanUpApplicationRecordLocked` | PROCESS | OBSERVE | 否 |

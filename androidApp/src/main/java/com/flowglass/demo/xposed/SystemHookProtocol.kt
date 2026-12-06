@@ -63,6 +63,8 @@ object SystemHookProtocol {
     const val EXTRA_WATCHED = "watched"
     const val EXTRA_EVENT = "event"
     const val EXTRA_SEQ = "seq"
+    /** Full activity class name carried by activity lifecycle and task-removal events. */
+    const val EXTRA_ACTIVITY_CLASS = "activity_class"
     const val EXTRA_CLIP_TEXT = "clip_text"
     const val EXTRA_CLIP_MIME = "clip_mime"
     const val EXTRA_CLIP_LABEL = "clip_label"
@@ -83,6 +85,10 @@ object SystemHookProtocol {
     const val EVENT_FOREGROUND_SERVICE_STARTED = "foreground_service_started"
     const val EVENT_FOREGROUND_SERVICE_STOPPED = "foreground_service_stopped"
     const val EVENT_CLIPBOARD_CHANGED = "clipboard_changed"
+    const val EVENT_ACTIVITY_STARTED = "activity_started"
+    const val EVENT_ACTIVITY_STOPPED = "activity_stopped"
+    const val EVENT_ACTIVITY_DESTROYED = "activity_destroyed"
+    const val EVENT_TASK_REMOVED = "task_removed"
 
     const val EXTRA_KEYS = "keys"
     const val EXTRA_KEY_CODE = "key_code"

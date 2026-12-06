@@ -79,6 +79,7 @@ class CanonicalLegacyMatrixTest {
                     "trigger.screen_rotation", "trigger.notification_updated", // A1 新增
                     "trigger.time_random", "trigger.time_fixed", "trigger.battery_temperature",
                     "trigger.first_unlock", "trigger.vpn_status", "trigger.broadcast", // A2 新增
+                    "trigger.app_foreground_any", "trigger.activity", "trigger.task_removed", // C1 新增
                 )
         }
         assertEquals(expected.keys, legacyComponents.map { it.typeId }.toSet())
@@ -116,6 +117,7 @@ class CanonicalLegacyMatrixTest {
         val metas = BuiltInComponents.all.filter {
             it.typeId != "action.force_stop" && // alpha11, no v0.5 form
                 it.typeId != "trigger.app_method_call" && // alpha21, no v0.5 form
+                it.typeId != "trigger.task_removed" && // C1, no v0.5 form
                 it.params.size == 1 &&
                 it.params.single().type in setOf(ParamType.TEXT, ParamType.MULTILINE_TEXT, ParamType.APPLICATION)
         }
@@ -146,6 +148,7 @@ class CanonicalLegacyMatrixTest {
             "trigger.screen_rotation", "trigger.notification_updated",
             "trigger.time_random", "trigger.time_fixed", "trigger.battery_temperature",
             "trigger.first_unlock", "trigger.vpn_status", "trigger.broadcast",
+            "trigger.app_foreground_any", "trigger.activity", "trigger.task_removed",
         )
         for (meta in BuiltInComponents.all.filter {
             it.typeId != "trigger.keyguard" && it.typeId !in a1Triggers // no v0.5 legacy form

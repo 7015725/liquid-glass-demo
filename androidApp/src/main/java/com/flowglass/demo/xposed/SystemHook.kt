@@ -13,6 +13,8 @@ import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
 import com.flowglass.engine.trigger.SystemRunReport
 import com.flowglass.engine.trigger.SystemRunReportCodec
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -51,6 +53,11 @@ internal object SystemHook {
     private val lastProcessEvent = ConcurrentHashMap<String, Long>()
     private val lastMediaState = ConcurrentHashMap<String, String>()
     private val lastForegroundServiceState = ConcurrentHashMap<String, String>()
+    /**
+     * Last logical lifecycle state per ActivityRecord. Weak keys keep system-server records
+     * collectable; the map exists only to avoid emitting the same STARTED/STOPPED twice.
+     */
+    private val lastActivityState = Collections.synchronizedMap(WeakHashMap<Any, String>())
     private val stateGate = ContentGate()
     private val stateLogLimiter = BroadcastRateLimiter(STATE_LOG_MIN_INTERVAL_MS)
     private val loadedLimiter = BroadcastRateLimiter(LOADED_MIN_INTERVAL_MS)
@@ -337,6 +344,8 @@ internal object SystemHook {
      */
     private fun eventHook(candidate: HookSpec): ObserveCallback = when (candidate.family) {
         SystemHookFamily.FOREGROUND -> foregroundHook(candidate)
+        SystemHookFamily.ACTIVITY -> foregroundHook(candidate)
+        SystemHookFamily.TASK -> taskHook(candidate)
         SystemHookFamily.PROCESS, SystemHookFamily.CRASH -> processHook(candidate)
         SystemHookFamily.KEYGUARD -> keyguardHook(candidate)
         SystemHookFamily.MEDIA -> mediaHook(candidate)
@@ -390,18 +399,25 @@ internal object SystemHook {
         arguments: Array<Any?>,
         result: Any?,
     ) {
-        if (!canEmit(SystemHookFamily.FOREGROUND)) return
+        val activityState = when (candidate.source) {
+            HookEventSource.THIS_ACTIVITY_STATE -> stateName(arguments.getOrNull(0))
+            else -> null
+        }
         val record = when (candidate.source) {
             HookEventSource.FIRST_ARGUMENT_ACTIVITY -> arguments.getOrNull(0)
-            HookEventSource.THIS_ACTIVITY_STATE -> {
-                if (!isResumedState(arguments.getOrNull(0))) return
-                thisObject
-            }
+            HookEventSource.THIS_ACTIVITY_STATE -> thisObject
             else -> return
         } ?: run {
             logSkip(candidate, "activity record is null")
             return
         }
+        // Activity lifecycle is independent from “top resumed app”: a rule may subscribe to
+        // one family without the other. Both are fed by the same ActivityRecord.setState hook.
+        if (activityState != null && canEmit(SystemHookFamily.ACTIVITY)) {
+            observeActivityLifecycle(candidate, record, activityState)
+        }
+        if (!canEmit(SystemHookFamily.FOREGROUND)) return
+        if (activityState != null && activityState != "RESUMED") return
         val identity = readActivityIdentity(record) ?: run {
             logSkip(candidate, "packageName/mUserId unavailable")
             return
@@ -409,6 +425,80 @@ internal object SystemHook {
         if (lastIdentity.get() == identity.key) return
         lastIdentity.set(identity.key)
         emit(SystemHookFamily.FOREGROUND, SystemHookProtocol.EVENT_FOREGROUND, identity)
+    }
+
+    /** Maps an ActivityRecord.State name to one lifecycle event, deduped per record. */
+    private fun observeActivityLifecycle(candidate: HookSpec, record: Any, state: String) {
+        val logical = when (state) {
+            "STOPPING", "STOPPED" -> "STOPPED"
+            else -> state
+        }
+        val previous = lastActivityState.put(record, logical)
+        if (previous == logical) return
+        val event = when (logical) {
+            "RESUMED" -> SystemHookProtocol.EVENT_ACTIVITY_STARTED
+            "STOPPED" -> SystemHookProtocol.EVENT_ACTIVITY_STOPPED
+            "DESTROYED", "DESTROYING" -> SystemHookProtocol.EVENT_ACTIVITY_DESTROYED
+            else -> return
+        }
+        val identity = readActivityIdentity(record) ?: run {
+            logSkip(candidate, "packageName/mUserId unavailable")
+            return
+        }
+        emit(SystemHookFamily.ACTIVITY, event, identity, readActivityClass(record))
+    }
+
+    private fun stateName(state: Any?): String? =
+        runCatching { bridge().callMethod(state, "name") as? String }.getOrNull()
+
+    private fun taskHook(candidate: HookSpec): ObserveCallback =
+        ObserveCallback { _, args, _ ->
+            safe("task event ${candidate.label}") {
+                if (!canEmit(SystemHookFamily.TASK)) return@safe
+                val task = args.getOrNull(0) ?: return@safe
+                val (identity, className) = readTaskIdentity(task) ?: run {
+                    logSkip(candidate, "task realActivity unavailable")
+                    return@safe
+                }
+                emit(SystemHookFamily.TASK, candidate.kind, identity, className)
+            }
+        }
+
+    private fun readTaskIdentity(task: Any): Pair<HookIdentity, String?>? {
+        val component = runCatching { bridge().getObjectField(task, "realActivity") }.getOrNull()
+            ?: runCatching { bridge().getObjectField(task, "mRealActivity") }.getOrNull()
+        val packageName = runCatching {
+            bridge().callMethod(component, "getPackageName") as? String
+        }.getOrNull() ?: runCatching {
+            bridge().getObjectField(task, "mCallingPackage") as? String
+        }.getOrNull()
+        val className = runCatching {
+            bridge().callMethod(component, "getClassName") as? String
+        }.getOrNull()
+        val userId = when (val raw = runCatching {
+            bridge().getObjectField(task, "userId")
+        }.getOrNull() ?: runCatching {
+            bridge().getObjectField(task, "mUserId")
+        }.getOrNull() ?: runCatching {
+            bridge().callMethod(task, "getUserId")
+        }.getOrNull()) {
+            is Number -> raw.toInt()
+            else -> 0
+        }
+        val identity = HookIdentityReader.of(packageName, userId) ?: return null
+        return identity to className
+    }
+
+    private fun readActivityClass(record: Any?): String? {
+        val component = runCatching {
+            bridge().getObjectField(record, "mActivityComponent")
+        }.getOrNull()
+        val fromComponent = runCatching {
+            bridge().callMethod(component, "getClassName") as? String
+        }.getOrNull()
+        if (!fromComponent.isNullOrBlank()) return fromComponent
+        val info = runCatching { bridge().getObjectField(record, "info") }.getOrNull()
+        return runCatching { bridge().getObjectField(info, "name") as? String }.getOrNull()
     }
 
     private fun observeProcess(
@@ -555,7 +645,12 @@ internal object SystemHook {
         emit(SystemHookFamily.FOREGROUND_SERVICE, kind, identity)
     }
 
-    private fun emit(family: SystemHookFamily, kind: String, identity: HookIdentity?) {
+    private fun emit(
+        family: SystemHookFamily,
+        kind: String,
+        identity: HookIdentity?,
+        activityClass: String? = null,
+    ) {
         if (!canEmit(family)) return
         dispatcher.enqueue(
             HookEvent(
@@ -564,6 +659,7 @@ internal object SystemHook {
                 packageName = identity?.packageName,
                 userId = identity?.userId,
                 atEpochMs = System.currentTimeMillis(),
+                activityClass = activityClass,
             )
         )
     }
@@ -580,12 +676,6 @@ internal object SystemHook {
         val previous = lastProcessEvent.put(key, now) ?: return true
         if (now - previous < PROCESS_DEDUPE_MS) return false
         return true
-    }
-
-    private fun isResumedState(state: Any?): Boolean {
-        if (state == null) return false
-        val name = runCatching { bridge().callMethod(state, "name") as? String }.getOrNull()
-        return name == "RESUMED"
     }
 
     private fun readActivityIdentity(record: Any?): HookIdentity? {
@@ -714,6 +804,9 @@ internal object SystemHook {
             .putExtra(SystemHookProtocol.EXTRA_SEQ, sequence.incrementAndGet())
         event.packageName?.let { intent.putExtra(SystemHookProtocol.EXTRA_PACKAGE, it) }
         event.userId?.let { intent.putExtra(SystemHookProtocol.EXTRA_USER, it) }
+        event.activityClass?.let {
+            intent.putExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS, it)
+        }
         event.text?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_TEXT, it) }
         event.mimeType?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_MIME, it) }
         event.label?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_LABEL, it) }

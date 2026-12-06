@@ -206,11 +206,15 @@ class SystemHookReceiver : BroadcastReceiver() {
         // so keep it accurate even when no rule starts the foreground service.
         SystemEventCache.record(event, packageName, userId, occurredAt)
         if (!hasRuleConsumer(context, family)) return
+        val activityClass = intent.getStringExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS)
         startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
             putExtra(SystemHookProtocol.EXTRA_EVENT, event)
             putExtra(SystemHookProtocol.EXTRA_PACKAGE, packageName)
             putExtra(SystemHookProtocol.EXTRA_USER, userId)
             putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
+            if (!activityClass.isNullOrBlank()) {
+                putExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS, activityClass)
+            }
         }
     }
 
@@ -253,6 +257,10 @@ class SystemHookReceiver : BroadcastReceiver() {
         SystemHookProtocol.EVENT_KEYGUARD_LOCKED,
         SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED -> SystemHookFamily.KEYGUARD
         SystemHookProtocol.EVENT_FOREGROUND -> SystemHookFamily.FOREGROUND
+        SystemHookProtocol.EVENT_ACTIVITY_STARTED,
+        SystemHookProtocol.EVENT_ACTIVITY_STOPPED,
+        SystemHookProtocol.EVENT_ACTIVITY_DESTROYED -> SystemHookFamily.ACTIVITY
+        SystemHookProtocol.EVENT_TASK_REMOVED -> SystemHookFamily.TASK
         SystemHookProtocol.EVENT_KEY_DOWN,
         SystemHookProtocol.EVENT_KEY_GESTURE,
         SystemHookProtocol.EVENT_KEY_COMBINE -> SystemHookFamily.KEYS
@@ -279,6 +287,10 @@ class SystemHookReceiver : BroadcastReceiver() {
             SystemHookProtocol.EVENT_FOREGROUND_SERVICE_STARTED,
             SystemHookProtocol.EVENT_FOREGROUND_SERVICE_STOPPED,
             SystemHookProtocol.EVENT_CLIPBOARD_CHANGED,
+            SystemHookProtocol.EVENT_ACTIVITY_STARTED,
+            SystemHookProtocol.EVENT_ACTIVITY_STOPPED,
+            SystemHookProtocol.EVENT_ACTIVITY_DESTROYED,
+            SystemHookProtocol.EVENT_TASK_REMOVED,
         )
     }
     /**

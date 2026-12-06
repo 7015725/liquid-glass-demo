@@ -108,10 +108,15 @@ class HookEventDispatcherTest {
         }
         assertEquals("activityRecord.setState", stateCandidate.label)
         assertEquals("ActivityRecord", stateCandidate.className.substringAfterLast('.'))
+        assertEquals(SystemHookFamily.ACTIVITY, stateCandidate.alsoFamily)
         assertEquals(
             HookEventSource.FIRST_ARGUMENT_ACTIVITY,
             SystemHookCandidates.resumed.single { it.label == "taskFragment.setResumedActivity" }.source,
         )
+        val taskCandidate = SystemHookCandidates.tasks.single()
+        assertEquals(HookEventSource.FIRST_ARGUMENT_TASK, taskCandidate.source)
+        assertEquals(SystemHookFamily.TASK, taskCandidate.family)
+        assertEquals(SystemHookProtocol.EVENT_TASK_REMOVED, taskCandidate.kind)
     }
 
     @Test
@@ -124,13 +129,17 @@ class HookEventDispatcherTest {
         assertEquals(32, SystemHookFamily.FOREGROUND_SERVICE.mask)
         assertEquals(64, SystemHookFamily.CLIPBOARD.mask)
         assertEquals(128, SystemHookFamily.KEYS.mask)
+        assertEquals(256, SystemHookFamily.ACTIVITY.mask)
+        assertEquals(512, SystemHookFamily.TASK.mask)
         val mask = SystemHookFamily.maskOf(
             listOf(SystemHookFamily.FOREGROUND, SystemHookFamily.PROCESS, SystemHookFamily.CRASH),
         )
         assertEquals(setOf(SystemHookFamily.FOREGROUND, SystemHookFamily.PROCESS, SystemHookFamily.CRASH), SystemHookFamily.fromMask(mask))
         assertEquals(setOf(SystemHookFamily.CLIPBOARD), SystemHookFamily.fromMask(0x40))
         assertEquals(setOf(SystemHookFamily.KEYS), SystemHookFamily.fromMask(0x80))
-        assertEquals(emptySet<SystemHookFamily>(), SystemHookFamily.fromMask(0x100))
+        assertEquals(setOf(SystemHookFamily.ACTIVITY), SystemHookFamily.fromMask(0x100))
+        assertEquals(setOf(SystemHookFamily.TASK), SystemHookFamily.fromMask(0x200))
+        assertEquals(emptySet<SystemHookFamily>(), SystemHookFamily.fromMask(0x400))
         assertEquals(SystemHookFamily.FOREGROUND.mask, SystemHookFamily.defaultMask)
     }
 

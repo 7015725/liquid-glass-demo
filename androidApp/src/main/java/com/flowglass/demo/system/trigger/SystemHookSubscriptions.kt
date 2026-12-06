@@ -142,9 +142,11 @@ internal object SystemHookSubscriptions {
         }
 
     private fun familyOf(typeId: String): SystemHookFamily? = when (typeId) {
-        TriggerTypes.APP_FOREGROUND -> SystemHookFamily.FOREGROUND
+        TriggerTypes.APP_FOREGROUND, TriggerTypes.APP_FOREGROUND_ANY -> SystemHookFamily.FOREGROUND
         TriggerTypes.APP_PROCESS -> SystemHookFamily.PROCESS
         TriggerTypes.APP_CRASH -> SystemHookFamily.CRASH
+        TriggerTypes.ACTIVITY -> SystemHookFamily.ACTIVITY
+        TriggerTypes.TASK_REMOVED -> SystemHookFamily.TASK
         TriggerTypes.KEYGUARD -> SystemHookFamily.KEYGUARD
         TriggerTypes.MEDIA -> SystemHookFamily.MEDIA
         TriggerTypes.FOREGROUND_SERVICE -> SystemHookFamily.FOREGROUND_SERVICE

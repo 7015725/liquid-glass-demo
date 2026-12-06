@@ -14,6 +14,8 @@ internal enum class HookIntent {
  *
  * @param expectedHooks 该 spec 在目标类上期望命中的重载数量；用于安装后自检与日志。
  * @param interceptAllowed 注册表层面的白名单：即使 intent=INTERCEPT，这里为 false 也不得跳过。
+ * @param alsoFamily 同一个检测点同时服务的另一个 family；安装计数要把它一并记上，
+ *   否则应用会以为该 family 在当前 ROM 上不可用。
  */
 internal data class HookSpec(
     val label: String,
@@ -25,6 +27,7 @@ internal data class HookSpec(
     val intent: HookIntent = HookIntent.OBSERVE,
     val interceptAllowed: Boolean = false,
     val expectedHooks: Int = 1,
+    val alsoFamily: SystemHookFamily? = null,
 ) {
     init {
         require(label.isNotBlank()) { "hook spec needs a label" }

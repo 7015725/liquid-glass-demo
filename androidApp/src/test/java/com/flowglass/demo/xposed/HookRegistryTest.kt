@@ -8,7 +8,9 @@ class HookRegistryTest {
 
     @Test
     fun everyFamilyHasAtLeastOneSpec() {
-        val byFamily = SystemHookCandidates.allSpecs().groupBy { it.family }
+        val byFamily = SystemHookCandidates.allSpecs()
+            .flatMap { spec -> listOfNotNull(spec.family, spec.alsoFamily).map { it to spec } }
+            .groupBy({ it.first }, { it.second })
         listOf(
             SystemHookFamily.FOREGROUND,
             SystemHookFamily.PROCESS,
@@ -18,6 +20,8 @@ class HookRegistryTest {
             SystemHookFamily.FOREGROUND_SERVICE,
             SystemHookFamily.CLIPBOARD,
             SystemHookFamily.KEYS,
+            SystemHookFamily.ACTIVITY,
+            SystemHookFamily.TASK,
         ).forEach { family ->
             assertTrue("family $family has no spec", byFamily[family].orEmpty().isNotEmpty())
         }

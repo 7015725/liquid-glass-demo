@@ -379,6 +379,8 @@ internal class TriggerHost(
     @Volatile private var pendingCancelAlarms = false
     private var alarmSignature: String? = null
     @Volatile private var lastRules: List<TriggerRule> = emptyList()
+    /** Previous foreground app; used to give “任意应用离开前台” the app that actually left. */
+    private var lastForegroundApp: String? = null
     private var lastBlockedSources: Set<TriggerSource> = emptySet()
     // Only the worker changes the selected layer. The small lock coalesces notifications from
     // broadcasts, settings and the module binder before they wake the worker.
@@ -474,17 +476,18 @@ internal class TriggerHost(
     }
 
     private fun handle(event: TriggerEvent) {
-        alarmRecovery.forget(event.alarmTargetKey())
-        val outcome = dispatcher.dispatch(event, lastRules)
+        val resolved = withForegroundHistory(event)
+        alarmRecovery.forget(resolved.alarmTargetKey())
+        val outcome = dispatcher.dispatch(resolved, lastRules)
         if (outcome.dropped > 0) TriggerStatus.droppedEvents += outcome.dropped
-        if (event.kind == TriggerKinds.TIME) {
+        if (resolved.kind == TriggerKinds.TIME) {
             // A one-shot alarm must arm its next occurrence after this run. Only re-arm the
             // binding that fired: re-syncing every alarm at the same minute could cancel a
             // sibling alarm whose broadcast has not arrived yet.
-            val target = event.targetRuleId?.let { ruleId ->
+            val target = resolved.targetRuleId?.let { ruleId ->
                 TriggerPlan.timeBindings(lastRules).firstOrNull { binding ->
                     binding.rule.id == ruleId &&
-                        (event.targetTriggerIndex == null || binding.triggerIndex == event.targetTriggerIndex)
+                        (resolved.targetTriggerIndex == null || binding.triggerIndex == resolved.targetTriggerIndex)
                 }
             }
             if (target != null) alarms.scheduleNext(target, canScheduleExactAlarms(context))
@@ -493,6 +496,21 @@ internal class TriggerHost(
         if (outcome.executions.isNotEmpty() || outcome.skips.isNotEmpty()) {
             AppRuntime.of(context).requestSave { state.snapshot() }
         }
+    }
+
+    /**
+     * Foreground events only name the new app. “任意应用离开前台” needs the previous app, so the
+     * dispatcher input is enriched once here; the original event stays untouched for every other
+     * trigger.
+     */
+    private fun withForegroundHistory(event: TriggerEvent): TriggerEvent {
+        if (event.kind != TriggerKinds.APP || event.source != TriggerSource.APP) return event
+        val current = event.data["app"].orEmpty()
+        if (current.isEmpty()) return event
+        val previous = lastForegroundApp
+        lastForegroundApp = current
+        if (previous.isNullOrEmpty() || previous == current) return event
+        return event.copy(data = event.data + ("app.previous" to previous))
     }
 
     /** Cold-start replay; shares the producer mailbox and is bounded like any other ingress. */
@@ -621,6 +639,7 @@ internal class TriggerHost(
             // serial worker, which may still be inside a blocking condition.
             started = false
             collectorReady = false
+            lastForegroundApp = null
             MethodHookEventSink.listener = null
             // Cancelling a job is safe from any thread; a run already inside a blocking condition
             // keeps the worker busy, so the collection teardown below still has to wait its turn.

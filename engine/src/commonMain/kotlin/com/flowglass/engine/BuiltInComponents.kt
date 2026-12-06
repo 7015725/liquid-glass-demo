@@ -407,6 +407,25 @@ object BuiltInComponents {
                 out("trigger.app.package", "应用包名", VariableType.TEXT, "应用包名", "事件所属应用包名；分身会带 @用户"),
                 out("trigger.app.user", "应用用户", VariableType.INT, "应用用户", "事件所属的 Android 用户 ID"),
             )),
+        ComponentMeta("trigger.app_foreground_any", "任意应用前台/离开", "应用", ComponentKind.TRIGGER,
+            listOf(
+                param("state", "状态", "foreground", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("foreground", "切到前台"), ParamOption("background", "离开前台"))),
+                param("package", "应用", "", ParamType.APPLICATION, required = false,
+                    hint = "留空匹配任意应用；填写后只匹配该应用。",
+                    applicationScope = ApplicationScope.ALL_PROFILES),
+            ), permissions = listOf("foreground_app"), supports = listOf(
+                LayerSupport(ExecutionLayer.XPOSED),
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL, permissions = listOf("foreground_app")),
+            ),
+            applicationCapability = ApplicationCapability.FOREGROUND_EVENTS,
+            description = "不预先指定包名，任何应用切换前台或离开前台时触发；离开时输出刚离开的应用。",
+            outputs = listOf(
+                out("trigger.app.package", "应用包名", VariableType.TEXT, "应用包名", "事件所属应用包名；分身会带 @用户"),
+                out("trigger.app.user", "应用用户", VariableType.INT, "应用用户", "事件所属的 Android 用户 ID"),
+                out("trigger.app.event", "应用事件", VariableType.TEXT, "应用事件", "foreground 或 background"),
+            )),
         ComponentMeta("trigger.app_process", "应用进程启动/结束", "应用", ComponentKind.TRIGGER,
             listOf(
                 param("event", "事件", "started", ParamType.ENUM, required = true, options = listOf(
@@ -436,6 +455,41 @@ object BuiltInComponents {
                 out("trigger.app.package", "应用包名", VariableType.TEXT, "应用包名", "事件所属应用包名；分身会带 @用户"),
                 out("trigger.app.user", "应用用户", VariableType.INT, "应用用户", "事件所属的 Android 用户 ID"),
                 out("trigger.app.event", "应用事件", VariableType.TEXT, "应用事件", "crash 或 anr"),
+            ),
+        ),
+        ComponentMeta("trigger.activity", "Activity 生命周期", "应用", ComponentKind.TRIGGER,
+            listOf(
+                param("event", "事件", "started", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("started", "启动/回到前台"),
+                    ParamOption("stopped", "停止"),
+                    ParamOption("destroyed", "销毁"),
+                    ParamOption("any", "任意事件"))),
+                param("package", "应用", "", ParamType.APPLICATION, required = false,
+                    hint = "留空匹配任意应用；填写后只匹配该应用。",
+                    applicationScope = ApplicationScope.ALL_PROFILES),
+                param("className", "Activity 类名", "", ParamType.TEXT, required = false,
+                    hint = "留空匹配任意 Activity；填写完整类名，例如 com.example.app.MainActivity。"),
+            ), supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            minTier = Tier.XPOSED,
+            description = "观察 Activity 进入前台、停止和销毁；需要 LSPosed 系统钩子，只读生命周期状态。",
+            outputs = listOf(
+                out("trigger.app.package", "应用包名", VariableType.TEXT, "应用包名", "事件所属应用包名；分身会带 @用户"),
+                out("trigger.app.user", "应用用户", VariableType.INT, "应用用户", "事件所属的 Android 用户 ID"),
+                out("trigger.activity.event", "Activity 事件", VariableType.TEXT, "Activity事件", "started、stopped 或 destroyed"),
+                out("trigger.activity.class", "Activity 类名", VariableType.TEXT, "Activity类名", "事件的完整 Activity 类名"),
+            ),
+        ),
+        ComponentMeta("trigger.task_removed", "任务从最近列表移除", "应用", ComponentKind.TRIGGER,
+            listOf(
+                param("package", "应用", "", ParamType.APPLICATION, required = false,
+                    hint = "留空匹配任意应用；填写后只匹配该应用。",
+                    applicationScope = ApplicationScope.ALL_PROFILES),
+            ), supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            minTier = Tier.XPOSED,
+            description = "任务从最近任务列表移除时触发；需要 LSPosed 系统钩子，不区分是用户滑动还是系统清理。",
+            outputs = listOf(
+                out("trigger.app.package", "应用包名", VariableType.TEXT, "应用包名", "被移除任务所属应用包名；分身会带 @用户"),
+                out("trigger.app.user", "应用用户", VariableType.INT, "应用用户", "任务所属的 Android 用户 ID"),
             ),
         ),
         ComponentMeta("trigger.keyguard", "锁屏 / 解锁", "设备", ComponentKind.TRIGGER,

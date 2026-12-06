@@ -946,6 +946,24 @@ private fun LSPosedPage() {
         )
         ListRow(
             Row1(
+                Ic.Bolt,
+                "Activity 生命周期",
+                familyValue(SystemHookFamily.ACTIVITY),
+                sub = "trigger.activity · 只观察启动/停止/销毁，不读取页面内容",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Info,
+                "任务从最近列表移除",
+                familyValue(SystemHookFamily.TASK),
+                sub = "trigger.task_removed · 只观察任务清理，不读取最近任务快照",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
                 Ic.Copy,
                 "全局剪贴板",
                 familyValue(SystemHookFamily.CLIPBOARD),

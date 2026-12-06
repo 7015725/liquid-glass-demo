@@ -53,7 +53,8 @@ data class CommandItem(
             "trigger.location_enter", "trigger.location_exit" ->
                 parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
             "trigger.wifi", "trigger.bluetooth", "trigger.notification",
-            "trigger.app_foreground", "trigger.app_process", "trigger.app_crash", "trigger.keyguard",
+            "trigger.app_foreground", "trigger.app_foreground_any", "trigger.app_process",
+            "trigger.app_crash", "trigger.activity", "trigger.task_removed", "trigger.keyguard",
             "trigger.media", "trigger.foreground_service", "trigger.headset", "trigger.app_method_call" ->
                 parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
             "trigger.intent_received" -> parameter.split('|').drop(1).filter { it.isNotEmpty() }
