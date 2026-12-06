@@ -160,7 +160,7 @@ internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = M
         Spacer(Modifier.height(10.dp))
         if (setFilter == SetBuiltin) {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(5),
+                columns = GridCells.Fixed(4),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(2.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -187,7 +187,7 @@ internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = M
                 )
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(5),
+                    columns = GridCells.Fixed(4),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(2.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -196,7 +196,7 @@ internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = M
                     items(library, key = { it.id }) { entry ->
                         IconTile(
                             selected = cmd.iconId == entry.id,
-                            label = (if (entry.style == "filled") "实心 " else "") + entry.zh.ifBlank { entry.name },
+                            label = entry.zh.ifBlank { entry.name.replace('-', ' ') },
                             filled = entry.style == "filled",
                             onClick = {
                                 IconRecents.push(context, entry.id)
@@ -238,15 +238,30 @@ private fun IconTile(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(60.dp)
+            .height(72.dp)
             .clip(com.kyant.shapes.RoundedRectangle(Corners.Md))
             .background(if (selected) C.PrimarySoft else C.Tonal)
             .then(if (selected) Modifier.border(1.5.dp, C.Primary, com.kyant.shapes.RoundedRectangle(Corners.Md)) else Modifier)
             .pressable { onClick() }
-            .semantics { contentDescription = label },
+            .semantics { contentDescription = (if (filled) "实心 " else "") + label },
         contentAlignment = Alignment.Center,
     ) {
-        content()
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp),
+        ) {
+            content()
+            Spacer(Modifier.height(3.dp))
+            T(
+                label,
+                Type.Caption,
+                color = if (selected) C.Primary else C.OnSurfaceVar,
+                maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (filled) {
             Box(
                 Modifier
