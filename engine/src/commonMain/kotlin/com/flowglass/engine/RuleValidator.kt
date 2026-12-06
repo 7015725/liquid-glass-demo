@@ -19,8 +19,8 @@ object RuleValidator {
         if (rule.type == RuleType.MANUAL && (rule.triggers.isNotEmpty() || rule.conditions.isNotEmpty())) {
             add(ValidationIssue("type", "一键指令不能包含触发器或条件"))
         }
-        validateMatch("triggerMatch", rule.triggerMatch, rule.triggers.size, addIssue = ::add)
-        validateMatch("conditionMatch", rule.conditionMatch, rule.conditions.size, addIssue = ::add)
+        validateMatch("triggerMatch", rule.triggerMatch, rule.triggers.size, condition = false, addIssue = ::add)
+        validateMatch("conditionMatch", rule.conditionMatch, rule.conditions.size, condition = true, addIssue = ::add)
         rule.triggers.forEachIndexed { index, component -> validateComponent("triggers[$index]", component, ComponentKind.TRIGGER, registry, ::add) }
         rule.conditions.forEachIndexed { index, component -> validateComponent("conditions[$index]", component, ComponentKind.CONDITION, registry, ::add) }
         rule.actions.forEachIndexed { index, component ->
@@ -255,11 +255,74 @@ object RuleValidator {
         rule.actions.forEachIndexed { index, component -> walk("actions[$index]", component) }
     }
 
-    private fun validateMatch(path: String, match: MatchSpec, count: Int, addIssue: (ValidationIssue) -> Unit) {
+    /**
+     * Narrow import/save gate: reject configurations the runtime cannot execute. Unlike
+     * [validateDocument], this does not enforce required parameters, so old documents with
+     * intentionally missing values can still be inspected and edited; unknown component types and
+     * unsupported match modes are rejected because they would silently do nothing.
+     */
+    fun validateSupport(
+        document: RuleDocument,
+        registry: ComponentRegistry? = null,
+    ): List<ValidationIssue> = buildList {
+        document.rules.forEachIndexed { index, rule ->
+            validateMatch("rules[$index].triggerMatch", rule.triggerMatch, rule.triggers.size, condition = false, addIssue = ::add)
+            validateMatch("rules[$index].conditionMatch", rule.conditionMatch, rule.conditions.size, condition = true, addIssue = ::add)
+
+            fun walkComponent(path: String, component: RuleComponent, expectedKind: ComponentKind) {
+                if (component.type != "legacy.unknown") {
+                    val meta = registry?.find(component.type)
+                    if (registry != null && meta == null) {
+                        add(ValidationIssue("$path.type", "未注册的组件 typeId：${component.type}"))
+                    } else if (meta != null && meta.kind != expectedKind) {
+                        add(ValidationIssue("$path.type", "组件类型与所在列表不匹配"))
+                    }
+                }
+                component.conditions.forEachIndexed { childIndex, child ->
+                    walkComponent("$path.conditions[$childIndex]", child, ComponentKind.CONDITION)
+                }
+                component.children.forEachIndexed { childIndex, child ->
+                    walkComponent("$path.children[$childIndex]", child, ComponentKind.ACTION)
+                }
+                component.branches.forEachIndexed { branchIndex, branch ->
+                    branch.conditions.forEachIndexed { childIndex, child ->
+                        walkComponent("$path.branches[$branchIndex].conditions[$childIndex]", child, ComponentKind.CONDITION)
+                    }
+                    branch.children.forEachIndexed { childIndex, child ->
+                        walkComponent("$path.branches[$branchIndex].children[$childIndex]", child, ComponentKind.ACTION)
+                    }
+                }
+            }
+
+            rule.triggers.forEachIndexed { i, component ->
+                walkComponent("rules[$index].triggers[$i]", component, ComponentKind.TRIGGER)
+            }
+            rule.conditions.forEachIndexed { i, component ->
+                walkComponent("rules[$index].conditions[$i]", component, ComponentKind.CONDITION)
+            }
+            rule.actions.forEachIndexed { i, component ->
+                walkComponent("rules[$index].actions[$i]", component, ComponentKind.ACTION)
+            }
+        }
+    }
+
+    private fun validateMatch(
+        path: String,
+        match: MatchSpec,
+        count: Int,
+        condition: Boolean,
+        addIssue: (ValidationIssue) -> Unit,
+    ) {
         if (match.windowSeconds < 0) addIssue(ValidationIssue("$path.windowSeconds", "有效窗口不能小于零"))
-        if (match.mode == MatchMode.CUSTOM) {
-            if ((match.atLeast == null) == (match.tree == null)) addIssue(ValidationIssue(path, "custom 必须且只能指定 atLeast 或 tree"))
-            if (match.atLeast != null && (match.atLeast !in 1..count)) addIssue(ValidationIssue("$path.atLeast", "至少命中数量超出组件数"))
+        when {
+            match.mode == MatchMode.CUSTOM -> addIssue(ValidationIssue(path, "自定义匹配尚未实现，请选择任一/全部"))
+            match.atLeast != null -> addIssue(ValidationIssue("$path.atLeast", "自定义命中数尚未实现"))
+            match.tree != null -> addIssue(ValidationIssue("$path.tree", "自定义匹配树尚未实现"))
+            !condition && match.mode == MatchMode.NONE ->
+                addIssue(ValidationIssue(path, "触发器不支持“全部不满足”"))
+        }
+        if (match.atLeast != null && (match.atLeast !in 1..count)) {
+            addIssue(ValidationIssue("$path.atLeast", "至少命中数量超出组件数"))
         }
     }
 

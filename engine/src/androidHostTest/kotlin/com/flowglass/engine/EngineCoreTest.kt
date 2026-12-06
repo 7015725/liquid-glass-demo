@@ -159,6 +159,57 @@ class EngineCoreTest {
     }
 
     @Test
+    fun unknownActionFailsTheRunInsteadOfLookingLikeASuccessfulSkip() = runSuspend {
+        val executor = RuleExecutor(
+            ComponentRegistry(),
+            emptyMap(),
+            CancellationCheckpoint { },
+        )
+        val log = executor.run(
+            RuleFactory.create(RuleType.MANUAL, "未知动作").copy(
+                actions = listOf(RuleComponent("action.not_registered")),
+            ),
+            "manual",
+        )
+
+        assertEquals(StepStatus.FAILURE, log.status)
+        assertEquals(StepStatus.FAILURE, log.steps.single().status)
+        assertTrue(log.steps.single().detail.contains("未注册"))
+    }
+
+    @Test
+    fun unsupportedMatchModesAreRejectedByTheValidator() {
+        val registry = BuiltInComponents.registry()
+        val customTrigger = RuleFactory.create(RuleType.AUTO, "custom").copy(
+            triggerMatch = MatchSpec(mode = MatchMode.CUSTOM, atLeast = 1),
+        )
+        val noneTrigger = RuleFactory.create(RuleType.AUTO, "none").copy(
+            triggerMatch = MatchSpec(mode = MatchMode.NONE),
+        )
+        val customCondition = RuleFactory.create(RuleType.AUTO, "cond").copy(
+            conditionMatch = MatchSpec(mode = MatchMode.CUSTOM, atLeast = 1),
+        )
+
+        assertTrue(RuleValidator.validate(customTrigger, registry).any { it.path == "triggerMatch" })
+        assertTrue(RuleValidator.validate(noneTrigger, registry).any { it.path == "triggerMatch" })
+        assertTrue(RuleValidator.validate(customCondition, registry).any { it.path == "conditionMatch" })
+    }
+
+    @Test
+    fun importSupportCheckRejectsUnknownComponentsButKeepsLegacyPlaceholders() {
+        val registry = BuiltInComponents.registry()
+        val unknown = RuleFactory.create(RuleType.MANUAL, "未知").copy(
+            actions = listOf(RuleComponent("action.not_registered")),
+        )
+        val legacy = RuleFactory.create(RuleType.MANUAL, "旧动作").copy(
+            actions = listOf(RuleComponent("legacy.unknown")),
+        )
+
+        assertTrue(RuleValidator.validateSupport(RuleDocument(rules = listOf(unknown)), registry).isNotEmpty())
+        assertTrue(RuleValidator.validateSupport(RuleDocument(rules = listOf(legacy)), registry).isEmpty())
+    }
+
+    @Test
     fun ruleExecutorInjectsTriggerContextVariablesIntoActionParameters() {
         val registry = ComponentRegistry()
         registry.register(ComponentMeta(

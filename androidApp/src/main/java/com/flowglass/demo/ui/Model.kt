@@ -326,6 +326,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
     fun setEnabled(id: Long, on: Boolean) = commandCrud.setEnabled(id, on)
     fun setTriggerMatch(id: Long, mode: MatchMode) = commandCrud.setTriggerMatch(id, mode)
     fun setTriggerWindow(id: Long, seconds: Int) = commandCrud.setTriggerWindow(id, seconds)
+    fun setConditionMatch(id: Long, mode: MatchMode) = commandCrud.setConditionMatch(id, mode)
     fun setRunMode(id: Long, mode: RunMode) = commandCrud.setRunMode(id, mode)
     fun setExecutionSide(id: Long, side: String) = commandCrud.setExecutionSide(id, side)
     fun togglePin(id: Long) = commandCrud.togglePin(id)

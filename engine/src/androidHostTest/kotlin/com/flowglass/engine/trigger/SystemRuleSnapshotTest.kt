@@ -134,6 +134,25 @@ class SystemRuleSnapshotTest {
     }
 
     @Test
+    fun conditionMatchSurvivesTheSnapshotAndRuntimeMapping() {
+        val entry = keyRule().copy(
+            conditionMatch = com.flowglass.engine.MatchSpec(
+                mode = com.flowglass.engine.MatchMode.NONE,
+                windowSeconds = 17,
+            ),
+        )
+        val decoded = assertNotNull(
+            SystemRuleSnapshotCodec.decode(
+                SystemRuleSnapshotCodec.encode(SystemRuleSnapshot(1, 0, listOf(entry))),
+            ),
+        )
+        val rule = decoded.rules.single().toTriggerRule()
+
+        assertEquals(com.flowglass.engine.MatchMode.NONE, rule.conditionMatch.mode)
+        assertEquals(17, rule.conditionMatch.windowSeconds)
+    }
+
+    @Test
     fun encodedSnapshotCarriesConditionsAndActionsForLaterPhases() {
         val entry = keyRule().copy(
             conditions = listOf(

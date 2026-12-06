@@ -269,7 +269,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     ConfigItemList(state, cmd, section, cmd.items(section))
                 }
                 if (section == CommandSection.CONDITIONS && cmd.items(section).isNotEmpty()) {
-                    T("多个条件需要全部满足才会执行。", Type.Caption, color = C.Muted, lineHeight = 16.sp)
+                    ConditionPolicyControls(state, cmd)
                 }
             }
         }
@@ -1848,6 +1848,27 @@ private fun SystemSideWarningDialog(
             }
         }
     }
+}
+
+@Composable
+private fun ConditionPolicyControls(state: AppState, cmd: Cmd) {
+    val modes = listOf(
+        com.flowglass.engine.MatchMode.ALL,
+        com.flowglass.engine.MatchMode.ANY,
+        com.flowglass.engine.MatchMode.NONE,
+    )
+    val selected = modes.indexOf(cmd.conditionMatch.mode).coerceAtLeast(0)
+    T("条件匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
+    PolicySegmented(listOf("全部满足", "任一满足", "全部不满足"), selected) { index ->
+        state.setConditionMatch(cmd.id, modes[index])
+    }
+    val hint = when (cmd.conditionMatch.mode) {
+        com.flowglass.engine.MatchMode.ANY -> "任一条件满足就会执行。"
+        com.flowglass.engine.MatchMode.NONE -> "所有条件都不满足才会执行。"
+        com.flowglass.engine.MatchMode.ALL -> "多个条件需要全部满足才会执行。"
+        com.flowglass.engine.MatchMode.CUSTOM -> "当前使用未支持的自定义组合，请重新选择。"
+    }
+    T(hint, Type.Caption, color = C.Muted)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -33,6 +33,7 @@ internal fun Cmd.toTriggerRule(): TriggerRule = TriggerRule(
         item.typeId?.let(componentRegistry::find)
     }.flatMap { it.permissions }.distinct(),
     triggerMatch = triggerMatch,
+    conditionMatch = conditionMatch,
     runMode = runMode,
 )
 
@@ -65,6 +66,7 @@ internal fun Cmd.toSystemRuleEntry(): SystemRuleEntry = SystemRuleEntry(
         item.typeId?.let(componentRegistry::find)
     }.flatMap { it.permissions }.distinct(),
     triggerMatch = triggerMatch,
+    conditionMatch = conditionMatch,
     runMode = runMode,
 ).let { entry -> entry.copy(executionSide = SystemActionWhitelist.resolve(entry, executionSide)) }
 

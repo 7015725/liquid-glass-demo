@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import com.flowglass.engine.GlobalVariableMeta
+import com.flowglass.engine.MatchMode
+import com.flowglass.engine.MatchSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -246,6 +248,30 @@ class CommandTransferTest {
         )) {
             runCatching { parseImport(bad, state) }
             assertEquals(before, state.autoCmds.single())
+        }
+    }
+
+    @Test
+    fun conditionMatchSurvivesCommandRuleMapping() {
+        val source = command().copy(conditionMatch = MatchSpec(mode = MatchMode.ANY))
+        val state = AppState().apply { autoCmds.add(source) }
+
+        val document = state.snapshot().toRuleDocument()
+
+        assertEquals(MatchMode.ANY, document.rules.single().conditionMatch.mode)
+        assertEquals(MatchMode.ANY, document.toPersistedAppState().autoCmds.single().conditionMatch.mode)
+    }
+
+    @Test
+    fun importsRejectUnsupportedMatchModes() {
+        for (command in listOf(
+            command().copy(triggerMatch = MatchSpec(mode = MatchMode.CUSTOM, atLeast = 1)),
+            command().copy(conditionMatch = MatchSpec(mode = MatchMode.CUSTOM, atLeast = 1)),
+        )) {
+            val state = AppState().apply { autoCmds.add(command) }
+            val error = runCatching { parseImport(exportCommandJson(state, command), AppState()) }
+                .exceptionOrNull()
+            assertTrue("应拒绝未实现的匹配方式：$error", error is IllegalArgumentException)
         }
     }
 

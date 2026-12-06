@@ -153,6 +153,8 @@ data class TriggerRule(
     val permissions: List<String> = emptyList(),
     /** Rule-level trigger conjunction; defaults to the historical ANY behavior. */
     val triggerMatch: MatchSpec = MatchSpec(),
+    /** Rule-level condition conjunction; defaults to the historical ALL behavior. */
+    val conditionMatch: MatchSpec = MatchSpec(mode = com.flowglass.engine.MatchMode.ALL),
     /** Rule-level repeat policy for a trigger firing while a run is active. */
     val runMode: RunMode = RunMode.DROP,
     /**

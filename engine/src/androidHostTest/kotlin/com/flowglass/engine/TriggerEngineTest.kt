@@ -105,9 +105,11 @@ class TriggerEngineTest {
         conditions: List<TriggerComponent> = emptyList(),
         enabled: Boolean = true,
         mode: com.flowglass.engine.MatchMode = com.flowglass.engine.MatchMode.ANY,
+        conditionMode: com.flowglass.engine.MatchMode = com.flowglass.engine.MatchMode.ALL,
     ) = TriggerRule(id = id, cmdId = id.hashCode().toLong(), name = id, enabled = enabled,
         triggers = triggers, conditions = conditions,
-        triggerMatch = com.flowglass.engine.MatchSpec(mode = mode))
+        triggerMatch = com.flowglass.engine.MatchSpec(mode = mode),
+        conditionMatch = com.flowglass.engine.MatchSpec(mode = conditionMode))
 
     private fun screenEvent(kind: String = TriggerKinds.SCREEN_ON, at: Long = 0) =
         TriggerEvent(kind, TriggerSource.SCREEN, at)
@@ -298,6 +300,87 @@ class TriggerEngineTest {
         env.charging = true
         clock.now = base + 120_000
         assertEquals(1, d.dispatch(screenEvent(at = clock.now), listOf(r)).executions.size)
+    }
+
+    @Test
+    fun conditionAnyRunsWhenASingleConditionMatches() {
+        val clock = FakeClock(12 * 3_600_000L)
+        val env = FakeEnvironment(charging = false, screenOn = true)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, env, executor)
+        val r = rule(
+            "any",
+            listOf(trigger("trigger.screen_on")),
+            conditions = listOf(
+                trigger("condition.charging", "state" to "charging"),
+                trigger("condition.screen_state", "state" to "on"),
+            ),
+            conditionMode = com.flowglass.engine.MatchMode.ANY,
+        )
+
+        assertEquals(1, d.dispatch(screenEvent(at = clock.now), listOf(r)).executions.size)
+    }
+
+    @Test
+    fun conditionNoneRunsOnlyWhenEveryConditionFails() {
+        val clock = FakeClock(12 * 3_600_000L)
+        val env = FakeEnvironment(charging = true, screenOn = true)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, env, executor)
+        val r = rule(
+            "none",
+            listOf(trigger("trigger.screen_on")),
+            conditions = listOf(
+                trigger("condition.charging", "state" to "charging"),
+                trigger("condition.screen_state", "state" to "on"),
+            ),
+            conditionMode = com.flowglass.engine.MatchMode.NONE,
+        )
+
+        assertEquals(0, d.dispatch(screenEvent(at = clock.now), listOf(r)).executions.size)
+        env.charging = false
+        env.screenOn = false
+        assertEquals(1, d.dispatch(screenEvent(at = clock.now + 10_000), listOf(r)).executions.size)
+    }
+
+    @Test
+    fun emptyConditionListDependsOnTheConditionMode() {
+        val clock = FakeClock(12 * 3_600_000L)
+        val executor = RecordingExecutor()
+        val any = rule(
+            "empty-any",
+            listOf(trigger("trigger.screen_on")),
+            conditionMode = com.flowglass.engine.MatchMode.ANY,
+        )
+        val none = rule(
+            "empty-none",
+            listOf(trigger("trigger.screen_on")),
+            conditionMode = com.flowglass.engine.MatchMode.NONE,
+        )
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val first = d.dispatch(screenEvent(at = clock.now), listOf(any, none))
+
+        assertEquals(1, first.executions.size)
+        assertEquals("empty-none", first.executions.single().rule.id)
+        assertEquals("没有可判断的条件", first.skips.single().detail)
+    }
+
+    @Test
+    fun unsupportedConditionModeFailsClosedWithAReason() {
+        val clock = FakeClock(12 * 3_600_000L)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val r = rule(
+            "custom",
+            listOf(trigger("trigger.screen_on")),
+            conditions = listOf(trigger("condition.screen_state", "state" to "on")),
+            conditionMode = com.flowglass.engine.MatchMode.CUSTOM,
+        )
+
+        val outcome = d.dispatch(screenEvent(at = clock.now), listOf(r))
+
+        assertEquals(0, outcome.executions.size)
+        assertEquals("自定义匹配尚未实现", outcome.skips.single().detail)
     }
 
     @Test

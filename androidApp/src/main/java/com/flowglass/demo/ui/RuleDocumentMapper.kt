@@ -5,7 +5,6 @@ import com.flowglass.demo.system.exec.StepStatus as UiStepStatus
 import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.ParameterCodec
 import com.flowglass.engine.RuleType
-import com.flowglass.engine.MatchMode
 import com.flowglass.engine.OnError
 import com.flowglass.engine.OutputCatalog
 import com.flowglass.engine.ComponentKind
@@ -55,7 +54,7 @@ internal fun PersistedAppState.toRuleDocument(includeTriggersAndConditions: Bool
             runMode = command.runMode,
             triggerMatch = command.triggerMatch,
             executionSide = command.executionSide,
-            conditionMatch = oldRule?.conditionMatch ?: com.flowglass.engine.MatchSpec(mode = MatchMode.ALL),
+            conditionMatch = command.conditionMatch,
             locals = oldRule?.locals.orEmpty(),
             triggers = if (includeTriggersAndConditions) {
                 prior(command.triggers, ComponentKind.TRIGGER, oldRule?.triggers.orEmpty(), oldPresentation?.triggers.orEmpty())
@@ -204,6 +203,7 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
             lastRun = sidecar.lastRun,
             descriptionEdited = sidecar.descriptionEdited,
             triggerMatch = rule.triggerMatch,
+            conditionMatch = rule.conditionMatch,
             runMode = rule.runMode,
             executionSide = rule.executionSide,
         )

@@ -2,7 +2,10 @@ package com.flowglass.demo.ui
 
 import com.flowglass.engine.BlockKind
 import com.flowglass.engine.BuiltInComponents
+import com.flowglass.engine.ComponentKind
 import com.flowglass.engine.RunRuleParameter
+import com.flowglass.engine.trigger.TriggerTypes
+import com.flowglass.engine.unsupportedReason
 
 /**
  * C2 编辑期校验：块是否完整、调用目标是否存在、是否成环。
@@ -17,6 +20,42 @@ internal fun AppState.validationItems(cmd: Cmd): List<ValidationIssue> {
     val issues = mutableListOf<ValidationIssue>()
     fun issue(ownerId: Long?, text: String) { issues += ValidationIssue(ownerId, text) }
     val titles = (autoCmds + oneTaps).map { it.title.trim() }
+    val registry = BuiltInComponents.registry()
+
+    cmd.triggerMatch.unsupportedReason(condition = false)?.let { reason ->
+        issue(null, "触发器匹配方式未实现：$reason")
+    }
+    cmd.conditionMatch.unsupportedReason(condition = true)?.let { reason ->
+        issue(null, "条件匹配方式未实现：$reason")
+    }
+
+    fun checkComponent(item: CommandItem, expected: ComponentKind, section: String) {
+        val type = item.typeId
+        if (!type.isNullOrBlank()) {
+            when {
+                type == "legacy.unknown" -> issue(item.id, "「${item.name}」是旧版组件，请重新编辑")
+                else -> {
+                    val meta = registry.find(type)
+                    when {
+                        meta == null -> issue(item.id, "「${item.name}」类型未注册：$type")
+                        meta.kind != expected -> issue(item.id, "「${item.name}」与${section}位置不匹配")
+                        expected == ComponentKind.TRIGGER && TriggerTypes.sourceOf(type) == null ->
+                            issue(item.id, "「${item.name}」触发器暂不支持监听")
+                    }
+                }
+            }
+        }
+        item.conditions.forEach { checkComponent(it, ComponentKind.CONDITION, "条件") }
+        item.children.forEach { checkComponent(it, ComponentKind.ACTION, "动作") }
+        item.branches.forEach { branch ->
+            branch.conditions.forEach { checkComponent(it, ComponentKind.CONDITION, "条件") }
+            branch.children.forEach { checkComponent(it, ComponentKind.ACTION, "动作") }
+        }
+    }
+
+    cmd.triggers.forEach { checkComponent(it, ComponentKind.TRIGGER, "触发器") }
+    cmd.conditions.forEach { checkComponent(it, ComponentKind.CONDITION, "条件") }
+    cmd.actions.forEach { checkComponent(it, ComponentKind.ACTION, "动作") }
 
     fun loopTimes(item: CommandItem): Int? =
         item.parameter.split('|').getOrNull(1)?.trim()?.toIntOrNull()

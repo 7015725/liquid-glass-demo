@@ -28,6 +28,9 @@ internal class CommandCrudController(
     fun setTriggerWindow(id: Long, seconds: Int) =
         doc.update(id) { it.copy(triggerMatch = it.triggerMatch.copy(windowSeconds = seconds.coerceIn(1, 3600))) }
 
+    fun setConditionMatch(id: Long, mode: MatchMode) =
+        doc.update(id) { it.copy(conditionMatch = it.conditionMatch.copy(mode = mode)) }
+
     fun setRunMode(id: Long, mode: RunMode) =
         doc.update(id) { it.copy(runMode = mode) }
 
@@ -88,6 +91,7 @@ internal class CommandCrudController(
                 enabled = copy.enabled,
                 runMode = copy.runMode,
                 triggerMatch = copy.triggerMatch,
+                conditionMatch = copy.conditionMatch,
                 executionSide = copy.executionSide,
             )
         doc.engineRules = doc.engineRules.filterNot { it.id == copyRuleId } +

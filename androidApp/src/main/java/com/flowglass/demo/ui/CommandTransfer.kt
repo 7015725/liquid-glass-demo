@@ -1,6 +1,7 @@
 package com.flowglass.demo.ui
 
 import android.content.Context
+import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.ComponentPresentation
 import com.flowglass.engine.GlobalVariableMeta
 import com.flowglass.engine.LegacyCommandMigration
@@ -11,6 +12,7 @@ import com.flowglass.engine.RuleComponent
 import com.flowglass.engine.RuleDocument
 import com.flowglass.engine.RuleJson
 import com.flowglass.engine.RulePresentation
+import com.flowglass.engine.RuleValidator
 import com.flowglass.engine.RuleUiMetadata
 import com.flowglass.engine.RunRuleParameter
 import com.flowglass.engine.methodhook.AppMethodCall
@@ -303,12 +305,18 @@ private fun buildParsed(
     settings: BackupSettings?,
 ): ParsedImport {
     val document = normalizeDocument(rawDocument)
-    val initial = document.toPersistedAppState()
     // Same policy as CommandStore.load: a document that could never be loaded again must never be
     // written. Checked on the rule document because the legacy conversion drops the retired type.
     require(!document.hasRetiredMethodHookTrigger()) {
         "文件包含已退役的方法钩子触发器，当前版本无法导入；请在新版中重新创建该规则。"
     }
+    // Unknown component types and unsupported match modes would silently do nothing at runtime.
+    // Reject them at the import boundary; low-level storage stays tolerant for backup/export.
+    val supportIssues = RuleValidator.validateSupport(document, BuiltInComponents.registry())
+    require(supportIssues.isEmpty()) {
+        "文件包含当前版本不支持的配置：${supportIssues.first().message}"
+    }
+    val initial = document.toPersistedAppState()
     // A method-listening command is sensitive: importing never silently enables it, even in a
     // full backup. Auto commands are disabled for one-shot command imports below as well.
     fun List<Cmd>.disableMethodCallCommands(): List<Cmd> = map { command ->

@@ -597,8 +597,15 @@ class RuleExecutor(
     ): SequenceOutcome {
         val meta = registry.find(node.type)
         if (meta == null || meta.kind != ComponentKind.ACTION) {
-            steps += StepResult(node.type, StepStatus.SKIPPED, "暂不支持该动作", 0, path)
-            return SequenceOutcome(StepStatus.SKIPPED, "暂不支持该动作")
+            // A missing implementation is a configuration error, not a benign skip. Keeping it
+            // SKIPPED made a run with only unknown actions look successful.
+            val detail = when {
+                node.type == "legacy.unknown" -> "旧版动作尚未迁移，请重新编辑"
+                meta == null -> "动作类型未注册：${node.type}"
+                else -> "组件类型不是动作：${node.type}"
+            }
+            steps += StepResult(node.type, StepStatus.FAILURE, detail, 0, path)
+            return SequenceOutcome(StepStatus.FAILURE, detail)
         }
         context.currentPath = path
         val started = kotlin.time.TimeSource.Monotonic.markNow()
@@ -642,8 +649,12 @@ class RuleExecutor(
     ): SequenceOutcome {
         val action = actions[node.type]
         if (action == null) {
-            steps += StepResult(node.type, StepStatus.SKIPPED, "暂不支持该动作", 0, path)
-            return SequenceOutcome(StepStatus.SKIPPED, "暂不支持该动作")
+            val detail = when (node.type) {
+                "legacy.unknown" -> "旧版动作尚未迁移，请重新编辑"
+                else -> "动作实现未注册：${node.type}"
+            }
+            steps += StepResult(node.type, StepStatus.FAILURE, detail, 0, path)
+            return SequenceOutcome(StepStatus.FAILURE, detail)
         }
         val variables = scopes.flattened()
         val expanded = ParamTemplate.expand(node.params, meta.params, variables)

@@ -33,6 +33,19 @@
   - 不支持监听、参数无效或没有事件的触发器不会让 `ALL` 规则误触发。
   - 系统广播类触发器全部按事件型处理，详见 [`system-broadcast-triggers.md`](system-broadcast-triggers.md)。
 
+## 条件匹配模式
+
+字段：`Rule.conditionMatch`（UI 模型：`Cmd.conditionMatch`）。
+
+- `ALL`（默认）：所有条件通过才执行；空条件列表视为通过，保持历史行为。
+- `ANY`：任一条件通过即执行；空条件列表不通过，并在跳过日志中写明“没有可判断的条件”。
+- `NONE`：所有条件都不通过才执行；空条件列表视为通过。
+- 未知条件不会被静默丢弃，而是按“不通过”处理并记录原因；因此在 `ANY` 中其他条件仍可通过，
+  在 `ALL/NONE` 中会按各自语义得出结果。
+- `CUSTOM`、`atLeast`、`tree` 目前尚未实现：编辑器不提供入口，保存/导入会拒绝；运行时遇到
+  旧文档中的这类配置会 fail-closed，并在跟踪日志中写明“匹配方式未实现”。
+- 触发器列表可以使用 `ALL/ANY`，但不支持 `NONE`；条件列表支持 `ALL/ANY/NONE`。
+
 ## 重复触发策略
 
 字段：`Rule.runMode`（UI 模型为 `Cmd.runMode`）。

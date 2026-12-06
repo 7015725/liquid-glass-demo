@@ -26,6 +26,9 @@ data class Cmd(
     /** TriggerMatch: ANY keeps the old behavior; ALL requires every trigger. */
     val triggerMatch: com.flowglass.engine.MatchSpec =
         com.flowglass.engine.MatchSpec(mode = com.flowglass.engine.MatchMode.ANY),
+    /** ConditionMatch: ALL keeps the historical behavior; ANY/NONE combine the condition list. */
+    val conditionMatch: com.flowglass.engine.MatchSpec =
+        com.flowglass.engine.MatchSpec(mode = com.flowglass.engine.MatchMode.ALL),
     val runMode: com.flowglass.engine.RunMode = com.flowglass.engine.RunMode.DROP,
     /** auto | app | system; see SystemActionWhitelist. */
     val executionSide: String = "auto",

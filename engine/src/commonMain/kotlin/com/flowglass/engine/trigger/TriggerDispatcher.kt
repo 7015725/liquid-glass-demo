@@ -4,10 +4,13 @@ import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.Clock
 import com.flowglass.engine.ExecutionLayer
 import com.flowglass.engine.MatchMode
+import com.flowglass.engine.MatchSpec
 import com.flowglass.engine.OutputCatalog
 import com.flowglass.engine.OutputValues
 import com.flowglass.engine.VariableType
+import com.flowglass.engine.isSupportedForTrigger
 import com.flowglass.engine.methodhook.MethodHookVariables
+import com.flowglass.engine.unsupportedReason
 import com.flowglass.engine.log.NoopTraceSink
 import com.flowglass.engine.log.TraceEvent
 import com.flowglass.engine.log.TraceKind
@@ -119,8 +122,10 @@ data class ConditionOutcome(
     val passed: Boolean,
     val failed: List<String> = emptyList(),
     val evaluations: List<TriggerConditionEvaluation> = emptyList(),
+    /** Overrides the default "条件不满足：..." copy for empty/unsupported modes. */
+    val reason: String = "",
 ) {
-    val detail: String get() = "条件不满足：${failed.joinToString("、")}"
+    val detail: String get() = reason.ifBlank { "条件不满足：${failed.joinToString("、")}" }
 }
 
 object TriggerConditions {
@@ -130,8 +135,18 @@ object TriggerConditions {
         nowEpochMs: Long,
         zoneOffsetMinutes: Int,
         variables: Map<String, Any?> = emptyMap(),
+        match: MatchSpec = MatchSpec(mode = MatchMode.ALL),
     ): ConditionOutcome {
-        if (conditions.isEmpty()) return ConditionOutcome(true)
+        val mode = match.mode
+        val unsupported = match.unsupportedReason(condition = true)
+        if (unsupported != null) return ConditionOutcome(false, reason = unsupported)
+        if (conditions.isEmpty()) {
+            return when (mode) {
+                MatchMode.ANY -> ConditionOutcome(false, reason = "没有可判断的条件")
+                MatchMode.NONE -> ConditionOutcome(true)
+                else -> ConditionOutcome(true)
+            }
+        }
         val conditionEnvironment = object : com.flowglass.engine.ConditionEnvironment {
             override fun zoneOffsetMinutes(atEpochMs: Long): Int = environment.zoneOffsetMinutes(atEpochMs)
             override fun batteryPercent(): Int? = environment.batteryPercent()
@@ -153,8 +168,17 @@ object TriggerConditions {
             )
             TriggerConditionEvaluation(condition, result.passed, result.detail)
         }
-        val failed = evaluations.filterNot { it.passed }.map { it.component.name }
-        return ConditionOutcome(failed.isEmpty(), failed, evaluations)
+        val passed = when (mode) {
+            MatchMode.ALL -> evaluations.all { it.passed }
+            MatchMode.ANY -> evaluations.any { it.passed }
+            MatchMode.NONE -> evaluations.none { it.passed }
+            MatchMode.CUSTOM -> false
+        }
+        val failed = when (mode) {
+            MatchMode.NONE -> evaluations.filter { it.passed }.map { it.component.name }
+            else -> evaluations.filterNot { it.passed }.map { it.component.name }
+        }
+        return ConditionOutcome(passed, failed, evaluations)
     }
 }
 
@@ -307,6 +331,23 @@ class TriggerDispatcher(
         var queued = 0
 
         for (rule in enabled) {
+            if (!rule.triggerMatch.isSupportedForTrigger()) {
+                trace.record(
+                    TraceEvent(
+                        traceId = traceId,
+                        atEpochMs = processedAt,
+                        kind = TraceKind.MATCH,
+                        status = TraceStatus.SKIPPED,
+                        level = TraceLevel.WARN,
+                        ruleId = rule.id,
+                        cmdId = rule.cmdId,
+                        ruleName = rule.name,
+                        message = "触发器匹配方式未实现",
+                        detail = rule.triggerMatch.unsupportedReason(condition = false).orEmpty(),
+                    ),
+                )
+                continue
+            }
             val ruleBindings = allBindings.filter { it.rule.id == rule.id }
             val eventBindings = ruleBindings.filter { it.source == event.source }
             if (eventBindings.isEmpty()) continue // No trigger of this rule listens to this event.
@@ -349,7 +390,7 @@ class TriggerDispatcher(
             val persisted = runCatching { environment.persistedVariables(rule.id) }.getOrDefault(emptyMap())
             val conditionVariables = persisted + triggerVariables.values
             val conditions = TriggerConditions.evaluate(
-                rule.conditions, environment, eventAt, offset, conditionVariables,
+                rule.conditions, environment, eventAt, offset, conditionVariables, rule.conditionMatch,
             )
             for (evaluation in conditions.evaluations) {
                 trace.record(

@@ -47,15 +47,16 @@ class ExecutionEngineTest {
         assertFalse(result.ok)
     }
 
-    @Test fun unknownTaskIsSkippedWithoutCallingTheExecutor() = runTest {
+    @Test fun unknownTaskFailsWithoutCallingTheExecutor() = runTest {
         val result = ExecutionEngine(RuntimeEnvironment.getApplication())
             .run(command(1).copy(actions = listOf(CommandItem(1, "未来任务", "", Ic.Bolt, "future.action"))), "测试")
 
-        assertEquals(StepStatus.SKIPPED, result.steps.single().status)
-        assertTrue(result.steps.single().detail.contains("暂不支持"))
+        assertEquals(StepStatus.FAILURE, result.steps.single().status)
+        assertTrue(result.steps.single().detail.contains("旧版动作"))
+        assertFalse(result.ok)
     }
 
-    @Test fun injectedExecutorSkipsUnknownTypesJustLikeNativeExecution() = runTest {
+    @Test fun injectedExecutorAlsoFailsUnknownTypesLikeNativeExecution() = runTest {
         val invoked = mutableListOf<Long>()
         val command = command(1).copy(actions = listOf(
             CommandItem(1, "复制到剪贴板", "must not execute", Ic.Bolt, "future.action"),
@@ -68,7 +69,7 @@ class ExecutionEngineTest {
 
         assertTrue("unknown types must not reach the injected executor", invoked.isEmpty())
         assertEquals(native.steps, injected.steps)
-        assertEquals(StepStatus.SKIPPED, injected.steps.single().status)
+        assertEquals(StepStatus.FAILURE, injected.steps.single().status)
     }
 
     @Test fun manualRunSkipsInvalidTriggersAndConditions() = runTest {

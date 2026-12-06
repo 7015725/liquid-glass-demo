@@ -37,6 +37,7 @@ enum class RunMode {
 enum class MatchMode {
     @SerialName("all") ALL,
     @SerialName("any") ANY,
+    @SerialName("none") NONE,
     @SerialName("custom") CUSTOM,
 }
 
@@ -61,6 +62,19 @@ data class MatchNode(
     val ref: String? = null,
     val children: List<MatchNode> = emptyList(),
 )
+
+/** Why a match spec cannot run, or null when the mode and payload are supported. */
+fun MatchSpec.unsupportedReason(condition: Boolean): String? = when {
+    mode == MatchMode.CUSTOM -> "自定义匹配尚未实现"
+    atLeast != null -> "自定义命中数尚未实现"
+    tree != null -> "自定义匹配树尚未实现"
+    !condition && mode == MatchMode.NONE -> "触发器不支持“全部不满足”"
+    else -> null
+}
+
+fun MatchSpec.isSupportedForTrigger(): Boolean = unsupportedReason(condition = false) == null
+
+fun MatchSpec.isSupportedForCondition(): Boolean = unsupportedReason(condition = true) == null
 
 @Serializable
 data class Rule(

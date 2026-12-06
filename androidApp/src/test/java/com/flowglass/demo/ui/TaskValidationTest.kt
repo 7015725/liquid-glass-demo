@@ -1,5 +1,7 @@
 package com.flowglass.demo.ui
 
+import com.flowglass.engine.MatchMode
+import com.flowglass.engine.MatchSpec
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,10 +42,24 @@ class TaskValidationTest {
     }
 
     @Test
+    fun unsupportedMatchModesAndUnknownComponentsAreReported() {
+        val state = state(
+            cmd(1, "测试", listOf(item(10, "action.future", "未来动作")))
+                .copy(triggerMatch = MatchSpec(mode = MatchMode.CUSTOM, atLeast = 1))
+                .copy(conditionMatch = MatchSpec(mode = MatchMode.CUSTOM)),
+        )
+        val issues = state.validationIssues(state.oneTaps.single())
+
+        assertTrue(issues.any { it.contains("触发器匹配方式未实现") })
+        assertTrue(issues.any { it.contains("条件匹配方式未实现") })
+        assertTrue(issues.any { it.contains("类型未注册") })
+    }
+
+    @Test
     fun completeIfHasNoIssues() {
         val state = state(
             cmd(1, "测试", listOf(
-                item(10, "block.if", "如果", children = listOf(item(11, "a.toast", "屏幕提示", "ok")),
+                item(10, "block.if", "如果", children = listOf(item(11, "action.toast", "屏幕提示", "ok")),
                     conditions = listOf(item(12, "condition.charging", "充电状态", "charging"))),
             )),
         )
