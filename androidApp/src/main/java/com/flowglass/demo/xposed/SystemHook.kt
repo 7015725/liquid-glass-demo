@@ -683,7 +683,12 @@ internal object SystemHook {
     private fun applyInputFilter() {
         val zones = gestureZones.get()
         val manager = inputManager.get() ?: return
-        val allowed = zones != 0 && !HookWritePolicy.observeOnly
+        val allowed = gestureInterceptAllowed(
+            enabled = enabled.get(),
+            families = subscribedFamilies.get(),
+            zones = zones,
+            observeOnly = HookWritePolicy.observeOnly,
+        )
 
         val current = currentInputFilter(manager)
         if (!filterOwnerReadable) {

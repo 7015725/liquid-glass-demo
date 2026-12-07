@@ -383,6 +383,9 @@ object SystemHookSettings {
             putInt(KEY_SUBSCRIBED_FAMILIES, 0)
             putString(KEY_WATCHED, "")
             putString(KEY_KEYS, "")
+            // A stopped engine must also release the input filter/chain. Without this the hook
+            // keeps the last zone mask and the edge stays blocked while no rule can run.
+            putInt(KEY_GESTURE_ZONES, 0)
         }
         if (!send(
                 context,
@@ -391,6 +394,7 @@ object SystemHookSettings {
                 emptySet(),
                 "",
                 0,
+                gestureZones = 0,
             )
         ) {
             scheduleConfigRetry(context)

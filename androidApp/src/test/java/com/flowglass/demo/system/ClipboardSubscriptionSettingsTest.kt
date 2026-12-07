@@ -37,6 +37,21 @@ class ClipboardSubscriptionSettingsTest {
     }
 
     @Test
+    fun clearingSubscriptionsAlsoClearsGestureZones() {
+        SystemHookSettings.broadcastConfig(
+            context,
+            SystemHookFamily.GESTURE.mask,
+            emptyList(),
+            gestureZones = 1,
+        )
+        assertEquals(1, SystemHookSettings.gestureZones(context))
+
+        SystemHookSettings.clearSubscriptions(context)
+
+        assertEquals(0, SystemHookSettings.gestureZones(context))
+    }
+
+    @Test
     fun disablingAuxiliaryClipboardRemovesOnlyItsBit() {
         SystemHookSettings.setAuxiliaryFamily(context, SystemHookFamily.CLIPBOARD, true)
         SystemHookSettings.broadcastConfig(context, SystemHookFamily.PROCESS.mask, emptyList())
