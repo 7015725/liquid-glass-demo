@@ -22,6 +22,7 @@ internal enum class SystemHookFamily(val mask: Int, val label: String) {
     IME(1 shl 11, "输入法显隐"),
     BACK_NAV(1 shl 12, "返回导航"),
     SHORTCUT(1 shl 13, "动态快捷方式"),
+    GESTURE(1 shl 14, "手势拦截"),
     ;
 
     companion object {

@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.MotionEvent
 import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.engine.trigger.SystemActionWhitelist
 import com.flowglass.engine.trigger.SystemRuleSnapshotCodec
@@ -20,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import java.lang.reflect.Proxy
 
 /**
  * System-server side of the LSPosed integration. It is deliberately read-only: hooks only observe
@@ -65,6 +67,11 @@ internal object SystemHook {
     private val loadedLimiter = BroadcastRateLimiter(LOADED_MIN_INTERVAL_MS)
     private val installedCounts = ConcurrentHashMap<SystemHookFamily, Int>()
     private val sequence = AtomicLong(0L)
+    private val gestureZones = AtomicInteger(0)
+    private val inputManager = AtomicReference<Any?>(null)
+    @Volatile private var gestureInputActive = false
+    @Volatile private var inputFilterProxy: Any? = null
+    @Volatile private var inputClassLoader: ClassLoader? = null
     @Volatile private var bridge: HookBridge? = null
     @Volatile private var systemContext: Context? = null
     @Volatile private var lastKeyAt: Long = 0L
@@ -129,6 +136,7 @@ internal object SystemHook {
     fun install(hookBridge: HookBridge, classLoader: ClassLoader) {
         safe("install") {
             bridge = hookBridge
+            inputClassLoader = classLoader
             runCatching { HookWritePolicy.apply(hookBridge.readPreferences(SystemRuleSnapshotCodec.PREFS_NAME)) }
                 .onFailure { HookWritePolicy.observeOnly = false }
             dispatcher.warmUp()
@@ -352,6 +360,7 @@ internal object SystemHook {
         SystemHookFamily.IME -> imeHook(candidate)
         SystemHookFamily.BACK_NAV -> backNavHook(candidate)
         SystemHookFamily.SHORTCUT -> shortcutHook(candidate)
+        SystemHookFamily.GESTURE -> inputServiceHook(candidate)
         SystemHookFamily.PROCESS, SystemHookFamily.CRASH -> processHook(candidate)
         SystemHookFamily.KEYGUARD -> keyguardHook(candidate)
         SystemHookFamily.MEDIA -> mediaHook(candidate)
@@ -576,6 +585,77 @@ internal object SystemHook {
     private fun readStringField(instance: Any?, name: String): String? =
         runCatching { bridge().getObjectField(instance, name) as? String }.getOrNull()
 
+    private fun inputServiceHook(candidate: HookSpec): ObserveCallback =
+        ObserveCallback { thisObject, _, _ ->
+            safe("input service ${candidate.label}") {
+                inputManager.set(thisObject)
+                updateInputFilter()
+            }
+        }
+
+    /**
+     * Installs an IInputFilter proxy. Returning true from filterInputEvent consumes the event.
+     * The filter is only active for configured edge/corner zones; otherwise every event passes.
+     */
+    private fun updateInputFilter() {
+        val zones = gestureZones.get()
+        val manager = inputManager.get()
+        if (zones == 0 || manager == null) {
+            if (inputFilterProxy != null) {
+                runCatching { bridge().callMethod(manager, "setInputFilter", null) }
+                inputFilterProxy = null
+            }
+            gestureInputActive = false
+            return
+        }
+        if (inputFilterProxy != null) return
+        val loader = inputClassLoader ?: return
+        val filterClass = runCatching {
+            bridge().findClass("android.hardware.input.IInputFilter", loader)
+        }.getOrNull() ?: return
+        val proxy = runCatching {
+            Proxy.newProxyInstance(loader, arrayOf(filterClass)) { _, method, args ->
+                if (method.name != "filterInputEvent") {
+                    null
+                } else {
+                    filterGesture(args?.getOrNull(0) as? MotionEvent)
+                }
+            }
+        }.getOrNull() ?: return
+        runCatching { bridge().callMethod(manager, "setInputFilter", proxy) }
+            .onSuccess { inputFilterProxy = proxy }
+            .onFailure { log("input filter rejected: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    private fun filterGesture(event: MotionEvent?): Boolean {
+        if (event == null) return false
+        val zones = gestureZones.get()
+        if (zones == 0) {
+            gestureInputActive = false
+            return false
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val metrics = systemContext?.resources?.displayMetrics
+                val width = metrics?.widthPixels ?: 0
+                val height = metrics?.heightPixels ?: 0
+                gestureInputActive = width > 0 && height > 0 &&
+                    GestureZones.hit(zones, event.rawX / width, event.rawY / height)
+                return gestureInputActive
+            }
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_POINTER_UP -> {
+                return gestureInputActive
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val active = gestureInputActive
+                gestureInputActive = false
+                return active
+            }
+            else -> return false
+        }
+    }
+
     private fun backNavHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { _, args, _ ->
             safe("back navigation event ${candidate.label}") {
@@ -589,14 +669,17 @@ internal object SystemHook {
             HookEventSource.BACK_NAV_START ->
                 emit(SystemHookFamily.BACK_NAV, SystemHookProtocol.EVENT_BACK_NAV_START, null)
             HookEventSource.BACK_NAV_DONE -> {
-                // AOSP 14: onBackNavigationDone(Bundle result, int backType). ShortX exposes
-                // triggerBack/backType as booleans; the ROM's int encoding is not assumed here.
+                // AOSP 14: onBackNavigationDone(Bundle result, int backType); ColorOS merges it
+                // into lambda$startBackNavigation$1. TriggerBack lives inside the Bundle.
+                val bundle = args.filterIsInstance<android.os.Bundle>().firstOrNull()
+                val triggered = bundle?.getBoolean("TriggerBack")
                 val backType = args.firstOrNull { it is Number }?.let { (it as Number).toInt() }
+                val payload = "${triggered?.toString().orEmpty()}|${backType?.toString().orEmpty()}"
                 emit(
                     SystemHookFamily.BACK_NAV,
                     SystemHookProtocol.EVENT_BACK_NAV_DONE,
                     null,
-                    payload = backType?.toString(),
+                    payload = payload.takeIf { it != "|" },
                 )
             }
             else -> Unit
@@ -1063,13 +1146,14 @@ internal object SystemHook {
                     SystemHookProtocol.EXTRA_KEY_MULTI_PRESS_MS,
                     KeyGestureTracker.MULTI_PRESS_MS.toInt(),
                 ).coerceIn(100, 1_000)
+                val gestureZoneMask = intent.getIntExtra(SystemHookProtocol.EXTRA_GESTURE_ZONES, 0)
                 val appKnowsLoaded = intent.getBooleanExtra(
                     SystemHookProtocol.EXTRA_APP_KNOWS_LOADED,
                     false,
                 )
                 val stateKey = "$enabledValue|$families|$ruleFamilies|${watched.sorted().joinToString(",")}|" +
                     "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|" +
-                    "$longPressMs|$multiPressMs|$appKnowsLoaded"
+                    "$longPressMs|$multiPressMs|$gestureZoneMask|$appKnowsLoaded"
                 val changed = stateGate.allow(stateKey)
                 if (changed) {
                     enabled.set(enabledValue)
@@ -1080,6 +1164,8 @@ internal object SystemHook {
                     subscribedKeys.set(keys)
                     keyLongPressMs.set(longPressMs)
                     keyMultiPressMs.set(multiPressMs)
+                    gestureZones.set(gestureZoneMask)
+                    updateInputFilter()
                     synchronized(keyLock) {
                         keyTracker.reset()
                         keyTimerAt = Long.MAX_VALUE

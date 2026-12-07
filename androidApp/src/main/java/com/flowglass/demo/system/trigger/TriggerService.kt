@@ -498,8 +498,10 @@ private fun Intent.toTriggerEvent(
                 enqueuedAtEpochMs = enqueuedAtEpochMs,
                 data = buildMap {
                     put("event", if (kind == TriggerKinds.BACK_NAV_START) "started" else "done")
-                    getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)?.let {
-                        put("back.type", it)
+                    getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)?.let { payload ->
+                        val parts = payload.split('|', limit = 2)
+                        parts.getOrNull(0)?.takeIf { it.isNotEmpty() }?.let { put("back.triggered", it) }
+                        parts.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let { put("back.type", it) }
                     }
                 },
             )

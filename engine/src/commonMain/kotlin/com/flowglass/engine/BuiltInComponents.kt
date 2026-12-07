@@ -980,10 +980,11 @@ object BuiltInComponents {
                     ParamOption("down", "向下"), ParamOption("left", "向左"),
                     ParamOption("right", "向右"))),
                 param("minDistance", "最小距离", "8%", ParamType.PERCENTAGE),
+                param("intercept", "拦截手势", "off", ParamType.ENUM, options = listOf(
+                    ParamOption("off", "关闭"), ParamOption("on", "开启"))),
             ), supports = listOf(LayerSupport(ExecutionLayer.ROOT)),
             minTier = Tier.ROOT,
-            description = "从屏幕边缘开始的滑动；通过 Root 读取触摸设备事件，不依赖 SystemUI。",
-            outputs = listOf(
+            description = "从屏幕边缘开始的滑动；通过 Root 读取触摸设备事件。开启拦截后，所选边缘的整段触摸会被消费。",            outputs = listOf(
                 out("trigger.gesture.direction", "滑动方向", VariableType.TEXT, "滑动方向", "up、down、left 或 right"),
                 out("trigger.gesture.edge", "起始边缘", VariableType.TEXT, "起始边缘", "left、right、top 或 bottom"),
                 out("trigger.gesture.distance", "滑动距离", VariableType.INT, "滑动距离", "相对屏幕短边的百分比"),
@@ -1016,9 +1017,11 @@ object BuiltInComponents {
                     ParamOption("down", "向下"), ParamOption("left", "向左"),
                     ParamOption("right", "向右"))),
                 param("minDistance", "最小距离", "5%", ParamType.PERCENTAGE),
+                param("intercept", "拦截手势", "off", ParamType.ENUM, options = listOf(
+                    ParamOption("off", "关闭"), ParamOption("on", "开启"))),
             ), supports = listOf(LayerSupport(ExecutionLayer.ROOT)),
             minTier = Tier.ROOT,
-            description = "从屏幕四角之一开始的滑动；通过 Root 读取触摸设备事件。",
+            description = "从屏幕四角之一开始的滑动；开启拦截后，所选角落的整段触摸会被消费。",
             outputs = listOf(
                 out("trigger.gesture.direction", "滑动方向", VariableType.TEXT, "滑动方向", "up、down、left 或 right"),
                 out("trigger.gesture.corner", "起始角落", VariableType.TEXT, "起始角落", "top_left、top_right、bottom_left 或 bottom_right"),

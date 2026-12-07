@@ -26,6 +26,7 @@ class HookRegistryTest {
             SystemHookFamily.IME,
             SystemHookFamily.BACK_NAV,
             SystemHookFamily.SHORTCUT,
+            SystemHookFamily.GESTURE,
         ).forEach { family ->
             assertTrue("family $family has no spec", byFamily[family].orEmpty().isNotEmpty())
         }

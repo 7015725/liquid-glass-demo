@@ -67,6 +67,8 @@ object SystemHookProtocol {
     const val EXTRA_ACTIVITY_CLASS = "activity_class"
     const val EXTRA_SHORTCUT_ID = "shortcut_id"
     const val EXTRA_PAYLOAD = "payload"
+    /** Bitmask of screen edge/corner zones that should be consumed by the input filter. */
+    const val EXTRA_GESTURE_ZONES = "gesture_zones"
     const val EXTRA_CLIP_TEXT = "clip_text"
     const val EXTRA_CLIP_MIME = "clip_mime"
     const val EXTRA_CLIP_LABEL = "clip_label"
@@ -98,6 +100,7 @@ object SystemHookProtocol {
     const val EVENT_BACK_NAV_START = "back_nav_start"
     const val EVENT_BACK_NAV_DONE = "back_nav_done"
     const val EVENT_SHORTCUT_STARTED = "shortcut_started"
+    const val EVENT_GESTURE = "gesture"
 
     const val EXTRA_KEYS = "keys"
     const val EXTRA_KEY_CODE = "key_code"

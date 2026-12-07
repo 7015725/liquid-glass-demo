@@ -114,8 +114,8 @@
         </activity>
 
         <!--
-            ShortX-compatible ACTION_VIEW interception. Any app can send an http(s) URL; the
-            component only emits a trigger event and reopens the URL in the default browser.
+            ACTION_VIEW interception. Any app can send an http(s) URL; the component only emits a
+            trigger event and reopens the URL in the default browser.
         -->
         <activity
             android:name=".system.trigger.BrowserInterceptActivity"

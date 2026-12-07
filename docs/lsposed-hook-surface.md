@@ -30,7 +30,7 @@
 `HookInventory.describe()` 生成，当前输出：
 
 ```
-FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1); TASK(obs=1,int=0); AUDIO(obs=2,int=0); IME(obs=4,int=0); BACK_NAV(obs=2,int=0); SHORTCUT(obs=2,int=0)
+FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1); TASK(obs=1,int=0); AUDIO(obs=2,int=0); IME(obs=4,int=0); BACK_NAV(obs=3,int=0); SHORTCUT(obs=2,int=0); GESTURE(obs=1,int=0)
 ```
 
 `ACTIVITY` 拐点不单独占一行：它与 `FOREGROUND` 共用 `activityRecord.setState` 这一个检测点，
@@ -52,8 +52,10 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 | `legacyImms.hideSoftInput` | IME | OBSERVE | 否 |
 | `backNav.startBackNavigation` | BACK_NAV | OBSERVE | 否 |
 | `backNav.onBackNavigationDone` | BACK_NAV | OBSERVE | 否 |
+| `backNav.doneLambda` | BACK_NAV | OBSERVE | 否 |
 | `shortcutService.startShortcut` | SHORTCUT | OBSERVE | 否 |
 | `launcherApps.startShortcut` | SHORTCUT | OBSERVE | 否 |
+| `inputManager.start` | GESTURE | OBSERVE | 否（安装 IInputFilter） |
 | `ams.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `processList.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `ams.cleanUpApplicationRecordLocked` | PROCESS | OBSERVE | 否 |

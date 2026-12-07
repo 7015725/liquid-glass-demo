@@ -40,6 +40,7 @@ object SystemHookSettings {
     private const val KEY_KEYS = "subscribed_keys"
     private const val KEY_LONG_PRESS_MS = "key_long_press_ms"
     private const val KEY_MULTI_PRESS_MS = "key_multi_press_ms"
+    private const val KEY_GESTURE_ZONES = "gesture_zones"
     private const val HEARTBEAT_TTL_MS = 60_000L
     private const val HEARTBEAT_MIN_WRITE_MS = 2_000L
     private const val MAX_WATCHED = 128
@@ -155,6 +156,9 @@ object SystemHookSettings {
 
     fun subscribedKeys(context: Context): String =
         prefs(context).getString(KEY_KEYS, "").orEmpty()
+
+    /** Edge/corner zone bitmask consumed by the system input filter. */
+    fun gestureZones(context: Context): Int = prefs(context).getInt(KEY_GESTURE_ZONES, 0)
 
     /** Long-press threshold in ms, shipped to the hook so the state machine uses the user value. */
     fun keyLongPressMs(context: Context): Int =
@@ -297,6 +301,7 @@ object SystemHookSettings {
         families: Int,
         watched: Collection<String>,
         keys: String = subscribedKeys(context),
+        gestureZones: Int = gestureZones(context),
     ) {
         val mask = (families and knownFamilyMask())
         val effective = (mask or auxiliaryFamilies(context)) and knownFamilyMask()
@@ -305,8 +310,9 @@ object SystemHookSettings {
             putInt(KEY_SUBSCRIBED_FAMILIES, mask)
             putString(KEY_WATCHED, normalized.joinToString(","))
             putString(KEY_KEYS, keys)
+            putInt(KEY_GESTURE_ZONES, gestureZones)
         }
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, effective, normalized, keys, mask)) {
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, effective, normalized, keys, mask, gestureZones = gestureZones)) {
             scheduleConfigRetry(context)
         }
     }
@@ -451,6 +457,7 @@ object SystemHookSettings {
         triggerFamilies: Int = families,
         longPressMs: Int = keyLongPressMs(context),
         multiPressMs: Int = keyMultiPressMs(context),
+        gestureZones: Int = gestureZones(context),
     ): Boolean {
         val enabled = isEnabled(context)
         val loaded = isLoaded(context)
@@ -459,7 +466,7 @@ object SystemHookSettings {
             .sorted()
             .joinToString(",")
         val key = "$action|$enabled|$loaded|$families|$triggerFamilies|$normalizedWatched|$keys|" +
-            "$longPressMs|$multiPressMs"
+            "$longPressMs|$multiPressMs|$gestureZones"
         if (!sendLimiter.allow(key, clock())) return false
         runCatching {
             context.applicationContext.sendBroadcast(
@@ -473,6 +480,7 @@ object SystemHookSettings {
                     .putExtra(SystemHookProtocol.EXTRA_KEYS, keys)
                     .putExtra(SystemHookProtocol.EXTRA_KEY_LONG_PRESS_MS, longPressMs)
                     .putExtra(SystemHookProtocol.EXTRA_KEY_MULTI_PRESS_MS, multiPressMs)
+                    .putExtra(SystemHookProtocol.EXTRA_GESTURE_ZONES, gestureZones)
             )
         }
         return true

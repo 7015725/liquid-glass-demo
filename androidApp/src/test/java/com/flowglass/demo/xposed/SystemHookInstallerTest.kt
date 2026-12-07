@@ -84,6 +84,7 @@ class SystemHookInstallerTest {
                 SystemHookCandidates.ime +
                 SystemHookCandidates.backNav +
                 SystemHookCandidates.shortcuts +
+                SystemHookCandidates.gesture +
                 SystemHookCandidates.process +
                 SystemHookCandidates.keyguard +
                 SystemHookCandidates.media +
@@ -112,8 +113,9 @@ class SystemHookInstallerTest {
         assertEquals(1, counts[SystemHookFamily.TASK])
         assertEquals(2, counts[SystemHookFamily.AUDIO])
         assertEquals(4, counts[SystemHookFamily.IME])
-        assertEquals(2, counts[SystemHookFamily.BACK_NAV])
+        assertEquals(3, counts[SystemHookFamily.BACK_NAV])
         assertEquals(2, counts[SystemHookFamily.SHORTCUT])
+        assertEquals(1, counts[SystemHookFamily.GESTURE])
         assertEquals(4, counts[SystemHookFamily.PROCESS])
         assertEquals(2, counts[SystemHookFamily.CRASH])
         assertEquals(listOf("register state receiver (initial)"), contexts)

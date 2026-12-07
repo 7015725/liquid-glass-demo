@@ -7,8 +7,8 @@ import android.os.Bundle
 
 /**
  * ACTION_VIEW interception for http/https links. This is intentionally exported so another app
- * can hand a URL to FlowGlass (ShortX-compatible behavior); the component only accepts http(s),
- * emits the trigger event, and forwards the URL to the user's default browser.
+ * can hand a URL to FlowGlass; the component only accepts http(s), emits the trigger event, and
+ * forwards the URL to the user's default browser.
  *
  * Security note: any app can invoke this Activity. Keep the only side effect as "notify + forward";
  * do not add privileged actions that trust the URL without an explicit user confirmation.

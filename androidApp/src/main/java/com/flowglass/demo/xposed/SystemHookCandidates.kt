@@ -61,6 +61,9 @@ internal enum class HookEventSource {
     /** ShortcutService#startShortcut; string arguments carry package and shortcut id. */
     SHORTCUT_START,
 
+    /** InputManagerService.start; captures the service instance for the input filter. */
+    INPUT_SERVICE_START,
+
     /** The first argument is a ProcessRecord (ActivityManagerService#cleanUpApplicationRecordLocked). */
     CLEANUP_PROCESS_RECORD,
 
@@ -252,6 +255,16 @@ internal object SystemHookCandidates {
             family = SystemHookFamily.BACK_NAV,
             kind = SystemHookProtocol.EVENT_BACK_NAV_DONE,
         ),
+        // ColorOS 14 merges onBackNavigationDone into this synthetic method; hooking only the
+        // original name would silently miss every done event on the target device.
+        HookSpec(
+            label = "backNav.doneLambda",
+            className = "com.android.server.wm.BackNavigationController",
+            methodName = "lambda\$startBackNavigation\$1",
+            source = HookEventSource.BACK_NAV_DONE,
+            family = SystemHookFamily.BACK_NAV,
+            kind = SystemHookProtocol.EVENT_BACK_NAV_DONE,
+        ),
     )
 
     /**
@@ -277,6 +290,21 @@ internal object SystemHookCandidates {
             family = SystemHookFamily.SHORTCUT,
             kind = SystemHookProtocol.EVENT_SHORTCUT_STARTED,
             expectedHooks = 2,
+        ),
+    )
+
+    /**
+     * Captures InputManagerService so the module can install an IInputFilter. The filter is the
+     * only public path that sees every touch before apps and can return true to consume it.
+     */
+    val gesture = listOf(
+        HookSpec(
+            label = "inputManager.start",
+            className = "com.android.server.input.InputManagerService",
+            methodName = "start",
+            source = HookEventSource.INPUT_SERVICE_START,
+            family = SystemHookFamily.GESTURE,
+            kind = SystemHookProtocol.EVENT_GESTURE,
         ),
     )
 
@@ -457,8 +485,8 @@ internal object SystemHookCandidates {
 
     /** 全部系统侧钩子声明的唯一真源。 */
     fun allSpecs(): List<HookSpec> =
-        resumed + tasks + audioFocus + ime + backNav + shortcuts + process + clipboard + keyguard +
-            media + foregroundService + keys
+        resumed + tasks + audioFocus + ime + backNav + shortcuts + gesture + process + clipboard +
+            keyguard + media + foregroundService + keys
 }
 
 internal data class HookIdentity(val packageName: String, val userId: Int) {

@@ -24,6 +24,7 @@ internal class SystemHookInstaller(
         hookCandidates(classLoader, SystemHookCandidates.ime, SystemHookFamily.IME)
         hookCandidates(classLoader, SystemHookCandidates.backNav, SystemHookFamily.BACK_NAV)
         hookCandidates(classLoader, SystemHookCandidates.shortcuts, SystemHookFamily.SHORTCUT)
+        hookCandidates(classLoader, SystemHookCandidates.gesture, SystemHookFamily.GESTURE)
         hookCandidates(classLoader, SystemHookCandidates.process, null)
         hookCandidates(classLoader, SystemHookCandidates.keyguard, SystemHookFamily.KEYGUARD)
         hookCandidates(classLoader, SystemHookCandidates.media, SystemHookFamily.MEDIA)

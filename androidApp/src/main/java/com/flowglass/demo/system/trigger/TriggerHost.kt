@@ -519,6 +519,43 @@ internal class TriggerHost(
         return event.copy(data = event.data + ("app.previous" to previous))
     }
 
+    /** Enabled edge/corner rules that asked to consume touches, encoded for the input filter. */
+    private fun gestureInterceptZones(rules: List<TriggerRule>): Int {
+        var zones = 0
+        for (rule in rules.asSequence().filter { it.enabled }) {
+            for (trigger in rule.triggers) {
+                val intercept = (trigger.params["intercept"] as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.content == "on"
+                if (!intercept) continue
+                when (trigger.typeId) {
+                    TriggerTypes.EDGE_GESTURE -> {
+                        zones = zones or when (
+                            (trigger.params["edge"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        ) {
+                            "left" -> com.flowglass.demo.xposed.GestureZones.LEFT
+                            "right" -> com.flowglass.demo.xposed.GestureZones.RIGHT
+                            "top" -> com.flowglass.demo.xposed.GestureZones.TOP
+                            "bottom" -> com.flowglass.demo.xposed.GestureZones.BOTTOM
+                            else -> com.flowglass.demo.xposed.GestureZones.ALL_EDGES
+                        }
+                    }
+                    TriggerTypes.CORNER_SWIPE -> {
+                        zones = zones or when (
+                            (trigger.params["corner"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        ) {
+                            "top_left" -> com.flowglass.demo.xposed.GestureZones.TOP_LEFT
+                            "top_right" -> com.flowglass.demo.xposed.GestureZones.TOP_RIGHT
+                            "bottom_left" -> com.flowglass.demo.xposed.GestureZones.BOTTOM_LEFT
+                            "bottom_right" -> com.flowglass.demo.xposed.GestureZones.BOTTOM_RIGHT
+                            else -> com.flowglass.demo.xposed.GestureZones.ALL_CORNERS
+                        }
+                    }
+                }
+            }
+        }
+        return zones
+    }
+
     /** Cold-start replay; shares the producer mailbox and is bounded like any other ingress. */
     fun prime(events: Collection<TriggerEvent>) {
         val evicted = mutableListOf<TriggerEvent>()
@@ -806,6 +843,7 @@ internal class TriggerHost(
             SystemHookSubscriptions.requiredFamilies(observable),
             SystemHookSubscriptions.watchedPackages(observable),
             SystemHookSubscriptions.requiredKeys(observable, systemOwned),
+            gestureZones = gestureInterceptZones(observable),
         )
         dispatcher.prune(runnable)
         val listening = runnable.filter { rule ->
