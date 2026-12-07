@@ -76,6 +76,8 @@ internal object SystemHook {
     private val sequence = AtomicLong(0L)
     private val gestureZones = AtomicInteger(0)
     private val gestureSegments = AtomicInteger(0)
+    @Volatile private var gestureThickness = 0.06f
+    @Volatile private var gestureLength = 1f
     private val inputManager = AtomicReference<Any?>(null)
     @Volatile private var gestureInputActive = false
     @Volatile private var lastGestureLogAt = 0L
@@ -949,6 +951,8 @@ internal object SystemHook {
                         segments,
                         motion.rawX / width,
                         motion.rawY / height,
+                        edgeFraction = gestureThickness,
+                        lengthFraction = gestureLength,
                     )
                 gestureInputActive = hit
                 logGestureDown(motion, width, height, hit)
@@ -987,7 +991,8 @@ internal object SystemHook {
             "input down raw=${event.rawX},${event.rawY} size=${width}x$height " +
                 "normalized=${if (width > 0) event.rawX / width else -1f}," +
                 "${if (height > 0) event.rawY / height else -1f} " +
-                "zones=${gestureZones.get()} segments=${gestureSegments.get()} hit=$hit",
+                "zones=${gestureZones.get()} segments=${gestureSegments.get()} " +
+                "thickness=$gestureThickness length=$gestureLength hit=$hit",
         )
     }
 
@@ -1483,13 +1488,22 @@ internal object SystemHook {
                 ).coerceIn(100, 1_000)
                 val gestureZoneMask = intent.getIntExtra(SystemHookProtocol.EXTRA_GESTURE_ZONES, 0)
                 val gestureSegmentMask = intent.getIntExtra(SystemHookProtocol.EXTRA_GESTURE_SEGMENTS, 0)
+                val gestureThicknessValue = intent.getFloatExtra(
+                    SystemHookProtocol.EXTRA_GESTURE_THICKNESS,
+                    0.06f,
+                ).coerceIn(0.02f, 0.15f)
+                val gestureLengthValue = intent.getFloatExtra(
+                    SystemHookProtocol.EXTRA_GESTURE_LENGTH,
+                    1f,
+                ).coerceIn(0.25f, 1f)
                 val appKnowsLoaded = intent.getBooleanExtra(
                     SystemHookProtocol.EXTRA_APP_KNOWS_LOADED,
                     false,
                 )
                 val stateKey = "$enabledValue|$families|$ruleFamilies|${watched.sorted().joinToString(",")}|" +
                     "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|" +
-                    "$longPressMs|$multiPressMs|$gestureZoneMask|$gestureSegmentMask|$appKnowsLoaded"
+                    "$longPressMs|$multiPressMs|$gestureZoneMask|$gestureSegmentMask|" +
+                    "$gestureThicknessValue|$gestureLengthValue|$appKnowsLoaded"
                 val changed = stateGate.allow(stateKey)
                 if (changed) {
                     enabled.set(enabledValue)
@@ -1502,6 +1516,8 @@ internal object SystemHook {
                     keyMultiPressMs.set(multiPressMs)
                     gestureZones.set(gestureZoneMask)
                     gestureSegments.set(gestureSegmentMask)
+                    gestureThickness = gestureThicknessValue
+                    gestureLength = gestureLengthValue
                     scheduleInputFilterUpdate()
                     synchronized(keyLock) {
                         keyTracker.reset()

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.flowglass.demo.liquid.LiquidSlider
 import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.Grant
 import com.flowglass.demo.system.KeepAlive
@@ -73,6 +74,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -106,6 +108,7 @@ object SettingsPage {
     const val Licenses = 13
     const val LicenseTabler = 14
     const val LicenseLucide = 15
+    const val Gesture = 16
     fun title(p: Int) = when (p) {
         KeepAlive -> "App 保活"
         Root -> "Root 激活"
@@ -122,6 +125,7 @@ object SettingsPage {
         Licenses -> "开源组件"
         LicenseTabler -> "Tabler 许可证"
         LicenseLucide -> "Lucide 许可证"
+        Gesture -> "边缘手势"
         else -> "设置"
     }
 }
@@ -149,6 +153,7 @@ fun SettingsHost(
         SettingsPage.Licenses -> LicensesPage(state)
         SettingsPage.LicenseTabler -> LicensePage("tabler", "Tabler Icons", "https://tabler.io/icons")
         SettingsPage.LicenseLucide -> LicensePage("lucide", "Lucide", "https://lucide.dev")
+        SettingsPage.Gesture -> GesturePage()
         else -> SettingsMain(state, themeMode)
     }
 }
@@ -382,8 +387,9 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
     val modes = listOf("省电", "均衡", "极速")
 
     var k = 0
-    // Four groups with at most five rows each. Status rows stay in 运行环境 so the page reads as
-    // "what is ready, what needs setup", then data, then appearance.
+    // Grouped sections: runtime readiness, gesture geometry, permissions/data, appearance,
+    // then about. Status rows stay in 运行环境 so the page reads as "what is ready, what needs
+    // setup", then data, then appearance.
     GroupTitle("运行环境", k++)
     GroupCard(k++) {
         val layersHeadline = LayerHeadline.of(layers)
@@ -405,6 +411,13 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
             if (masterA11y) "系统已开启" else "系统未开启",
             sub = "选择要保活的无障碍服务",
             valueColor = if (masterA11y) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.A11yManager }, false)
+    }
+    GroupTitle("手势", k++)
+    GroupCard(k++) {
+        val thickness = remember(t) { (SystemHookSettings.gestureThickness(ctx) * 100).roundToInt() }
+        val length = remember(t) { (SystemHookSettings.gestureActiveLength(ctx) * 100).roundToInt() }
+        ListRow(Row1(Ic.Tap, "边缘手势", "$thickness% · $length%",
+            sub = "触发厚度与活跃长度") { state.settingsPage = SettingsPage.Gesture }, false)
     }
     GroupTitle("权限与数据", k++)
     GroupCard(k++) {
@@ -445,6 +458,72 @@ private fun ThemeMode.icon(): Ic = when (this) {
     ThemeMode.SYSTEM -> Ic.Phone
     ThemeMode.LIGHT -> Ic.Sun
     ThemeMode.DARK -> Ic.Moon
+}
+
+@Composable
+private fun GesturePage() {
+    val ctx = LocalContext.current
+    var thickness by remember { mutableStateOf(SystemHookSettings.gestureThickness(ctx) * 100f) }
+    var length by remember { mutableStateOf(SystemHookSettings.gestureActiveLength(ctx) * 100f) }
+    var k = 0
+    GroupTitle("边缘触发区域", k++)
+    GroupCard(k++) { _ ->
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T("触摸区域厚度", Type.Body, FontWeight.Medium)
+                T("${thickness.roundToInt()}%", Type.Body, color = C.Primary, tabular = true)
+            }
+            Spacer(Modifier.height(6.dp))
+            LiquidSlider(
+                value = thickness,
+                onValueChange = {
+                    thickness = it
+                    SystemHookSettings.setGestureThickness(ctx, it / 100f)
+                },
+                valueRange = 2f..15f,
+                backdrop = LocalGlassBackdrop.current,
+                tag = "settings-gesture-thickness",
+            )
+            T(
+                "从屏幕边缘向内算起的触发宽度；左右按屏幕宽度、上下按屏幕高度。",
+                Type.Label,
+                color = C.Muted,
+            )
+            Spacer(Modifier.height(22.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T("触摸区域长度", Type.Body, FontWeight.Medium)
+                T("${length.roundToInt()}%", Type.Body, color = C.Primary, tabular = true)
+            }
+            Spacer(Modifier.height(6.dp))
+            LiquidSlider(
+                value = length,
+                onValueChange = {
+                    length = it
+                    SystemHookSettings.setGestureActiveLength(ctx, it / 100f)
+                },
+                valueRange = 25f..100f,
+                backdrop = LocalGlassBackdrop.current,
+                tag = "settings-gesture-length",
+            )
+            T(
+                "从边缘中点向两端对称缩短；缩短后角落和状态栏附近不再参与边缘手势。",
+                Type.Label,
+                color = C.Muted,
+            )
+        }
+    }
+    NoteCard(
+        k,
+        "厚度和长度同时作用于 Root 识别与 system_server 过滤器。修改后如果过滤器代码刚更新过，重启一次设备让新 hook 生效。",
+    )
 }
 
 @Composable

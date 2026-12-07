@@ -43,6 +43,14 @@
 - 系统同一时刻只允许一个 `IInputFilter`。无障碍服务只要声明了 `canPerformGestures`（TalkBack/Tasker/Eta/ShortX 常见），AOSP 就会安装 `AccessibilityInputFilter`；FlowGlass **不会替换它**，而是在 `android.view.InputFilter.sendInputEvent()` 上链式跳过命中区域的 MotionEvent。只有系统没有任何 filter 时，FlowGlass 才安装自己的 `IInputFilter` 作为回退。因此无障碍手势注入不会被拦截规则破坏。
 - 输入过滤器/链式钩子只在至少一条启用的拦截规则存在时生效；所有规则关闭拦截后放行全部事件。
 
+### 边缘手势全局设置
+
+- `设置 → 手势 → 边缘手势` 提供两项全局参数：
+  - `触摸区域厚度`：2%–15%，默认 6%。左右边缘按屏幕宽度计算，上/下边缘按屏幕高度计算。
+  - `触摸区域长度`：25%–100%，默认 100%。从边缘中点向两端对称缩短，缩短后角落和状态栏附近不再参与边缘手势。
+- 两项同时作用于 Root 识别和 system_server 输入过滤器；修改后如果 system hook 代码刚更新过，需要重启一次让新协议生效。
+- 滑动识别距离仍由规则级 `minDistance` 控制；关闭全部手势仍使用“自动指令”总开关。
+
 ### 无障碍点击与节点
 
 - `qs_tile`、`menu_action`、`shortcut` 共用一个点击监听：按来源包区分 scope（SystemUI / 桌面 / 普通应用），引擎再按 label、文本、View ID、包名过滤。

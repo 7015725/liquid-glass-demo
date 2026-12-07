@@ -58,6 +58,35 @@ class GestureClassifierTest {
     }
 
     @Test
+    fun customThicknessAndActiveLengthShrinkTheEdgeRegion() {
+        // A wider edge band accepts x=0.08 but not x=0.12.
+        assertEquals(
+            "left",
+            requireNotNull(
+                GestureClassifier.classify(0.08f, 0.5f, 0.28f, 0.5f, 0, 300, edgeThickness = 0.10f),
+            ).edge,
+        )
+        assertEquals(
+            "",
+            requireNotNull(
+                GestureClassifier.classify(0.12f, 0.5f, 0.32f, 0.5f, 0, 300, edgeThickness = 0.10f),
+            ).edge,
+        )
+        // A centered 50% active span covers y=0.5 but not y=0.2.
+        assertEquals(
+            "",
+            requireNotNull(
+                GestureClassifier.classify(0.02f, 0.2f, 0.22f, 0.2f, 0, 300, activeLength = 0.5f),
+            ).edge,
+        )
+        val middle = requireNotNull(
+            GestureClassifier.classify(0.02f, 0.5f, 0.22f, 0.5f, 0, 300, activeLength = 0.5f),
+        )
+        assertEquals("left", middle.edge)
+        assertEquals("middle", middle.segment)
+    }
+
+    @Test
     fun transformsPanelCoordinatesWithDisplayRotation() {
         // In landscape (rotation 1), display X comes from the panel's Y axis.
         val landscape = requireNotNull(GestureClassifier.classify(0.5f, 0.98f, 0.7f, 0.5f, 1, 300))

@@ -102,18 +102,29 @@ internal object GestureZones {
      * [segments]. When [segments] is zero (an older app build), fall back to the whole-edge
      * legacy behaviour so a version mismatch cannot silently disable interception.
      */
-    fun hit(zones: Int, segments: Int, x: Float, y: Float): Boolean {
+    fun hit(
+        zones: Int,
+        segments: Int,
+        x: Float,
+        y: Float,
+        edgeFraction: Float = EDGE_FRACTION,
+        lengthFraction: Float = 1f,
+    ): Boolean {
         if (zones == 0 && segments == 0) return false
         if (cornerHit(zones, x, y)) return true
         if (segments == 0) return hit(zones, x, y)
-        val left = x <= EDGE_FRACTION
-        val right = x >= 1f - EDGE_FRACTION
-        val top = y <= EDGE_FRACTION
-        val bottom = y >= 1f - EDGE_FRACTION
-        if (left && segments and segmentBit("left", y) != 0) return true
-        if (right && segments and segmentBit("right", y) != 0) return true
-        if (top && segments and segmentBit("top", x) != 0) return true
-        if (bottom && segments and segmentBit("bottom", x) != 0) return true
+        val edge = edgeFraction.coerceIn(0.01f, 0.25f)
+        val length = lengthFraction.coerceIn(0.1f, 1f)
+        val start = (1f - length) / 2f
+        val end = (1f + length) / 2f
+        val left = x <= edge
+        val right = x >= 1f - edge
+        val top = y <= edge
+        val bottom = y >= 1f - edge
+        if (left && y in start..end && segments and segmentBit("left", y, start, length) != 0) return true
+        if (right && y in start..end && segments and segmentBit("right", y, start, length) != 0) return true
+        if (top && x in start..end && segments and segmentBit("top", x, start, length) != 0) return true
+        if (bottom && x in start..end && segments and segmentBit("bottom", x, start, length) != 0) return true
         return false
     }
 
@@ -130,8 +141,8 @@ internal object GestureZones {
         return false
     }
 
-    private fun segmentBit(edge: String, axis: Float): Int {
-        val t = axis.coerceIn(0f, 1f)
+    private fun segmentBit(edge: String, axis: Float, start: Float, length: Float): Int {
+        val t = ((axis - start) / length).coerceIn(0f, 1f)
         val part = when {
             t < 1f / 3f -> 0
             t < 2f / 3f -> 1

@@ -70,6 +70,10 @@ object SystemHookProtocol {
     /** Bitmask of screen edge/corner zones that should be consumed by the input filter. */
     const val EXTRA_GESTURE_ZONES = "gesture_zones"
     const val EXTRA_GESTURE_SEGMENTS = "gesture_segments"
+    /** Per-axis edge band thickness, 0..1 of the display dimension. */
+    const val EXTRA_GESTURE_THICKNESS = "gesture_thickness"
+    /** Centered active edge length, 0..1 of the edge axis. */
+    const val EXTRA_GESTURE_LENGTH = "gesture_length"
     const val EXTRA_CLIP_TEXT = "clip_text"
     const val EXTRA_CLIP_MIME = "clip_mime"
     const val EXTRA_CLIP_LABEL = "clip_label"

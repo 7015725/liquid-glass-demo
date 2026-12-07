@@ -45,6 +45,23 @@ class GestureZonesTest {
     }
 
     @Test
+    fun customThicknessAndLengthAreHonoured() {
+        val leftMiddle = GestureZones.segmentMask("left", "middle")
+        assertFalse(
+            GestureZones.hit(0, leftMiddle, 0.02f, 0.2f, edgeFraction = 0.06f, lengthFraction = 0.5f),
+        )
+        assertTrue(
+            GestureZones.hit(0, leftMiddle, 0.02f, 0.5f, edgeFraction = 0.06f, lengthFraction = 0.5f),
+        )
+        assertTrue(
+            GestureZones.hit(0, leftMiddle, 0.08f, 0.5f, edgeFraction = 0.10f, lengthFraction = 1f),
+        )
+        assertFalse(
+            GestureZones.hit(0, leftMiddle, 0.12f, 0.5f, edgeFraction = 0.10f, lengthFraction = 1f),
+        )
+    }
+
+    @Test
     fun cornerMaskStillWinsAlongsideSegmentMask() {
         assertTrue(
             GestureZones.hit(
