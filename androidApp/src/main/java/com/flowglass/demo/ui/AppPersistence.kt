@@ -93,6 +93,11 @@ internal class AppRuntime private constructor(private val context: Context) {
             synchronized(lock) {
                 appState ?: loaded.appState().also { created ->
                     created.bindExecutionContext(context, logStore)
+                    // The engine is a permanent background service now. Documents written by
+                    // builds that still exposed the manual pause switch may carry running=false;
+                    // resume them once on load. Restored backups keep their rules disabled, so
+                    // this does not re-arm execution.
+                    if (!created.running) created.setEngineRunning(true)
                     stateCreatedOnMainThread = true
                     appState = created
                 }
