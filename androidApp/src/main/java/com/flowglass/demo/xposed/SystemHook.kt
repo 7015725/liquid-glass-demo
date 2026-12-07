@@ -5,9 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Binder
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcel
 import android.os.SystemClock
+import android.view.InputEvent
 import android.view.MotionEvent
 import com.flowglass.demo.system.KeyCodeNames
 import com.flowglass.engine.trigger.SystemActionWhitelist
@@ -21,7 +24,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import java.lang.reflect.Proxy
 
 /**
  * System-server side of the LSPosed integration. It is deliberately read-only: hooks only observe
@@ -70,6 +72,7 @@ internal object SystemHook {
     private val gestureZones = AtomicInteger(0)
     private val inputManager = AtomicReference<Any?>(null)
     @Volatile private var gestureInputActive = false
+    @Volatile private var lastGestureLogAt = 0L
     @Volatile private var inputFilterProxy: Any? = null
     @Volatile private var inputClassLoader: ClassLoader? = null
     @Volatile private var bridge: HookBridge? = null
@@ -610,21 +613,53 @@ internal object SystemHook {
         }
         if (inputFilterProxy != null) return
         val loader = inputClassLoader ?: return
-        val filterClass = runCatching {
-            bridge().findClass("android.hardware.input.IInputFilter", loader)
-        }.getOrNull() ?: return
-        val proxy = runCatching {
-            Proxy.newProxyInstance(loader, arrayOf(filterClass)) { _, method, args ->
-                if (method.name != "filterInputEvent") {
-                    null
-                } else {
-                    filterGesture(args?.getOrNull(0) as? MotionEvent)
+        val stubClass = runCatching {
+            bridge().findClass("android.hardware.input.IInputFilter\$Stub", loader)
+        }.getOrNull() ?: run {
+            log("input filter unavailable: IInputFilter.Stub missing")
+            return
+        }
+        val binder = object : Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                // AIDL IInputFilter has exactly one call; FIRST_CALL_TRANSACTION == 1.
+                if (code == 1) {
+                    data.enforceInterface("android.hardware.input.IInputFilter")
+                    @Suppress("DEPRECATION")
+                    val event = data.readParcelable<InputEvent>(InputEvent::class.java.classLoader)
+                    data.readInt() // policyFlags; not needed for the zone decision
+                    val consumed = filterGesture(event as? MotionEvent)
+                    reply?.writeNoException()
+                    reply?.writeInt(if (consumed) 1 else 0)
+                    return true
                 }
+                return super.onTransact(code, data, reply, flags)
             }
-        }.getOrNull() ?: return
+        }
+        val proxy = runCatching {
+            bridge().callStaticMethod(stubClass, "asInterface", binder)
+        }.getOrNull() ?: run {
+            log("input filter unavailable: asInterface failed")
+            return
+        }
         runCatching { bridge().callMethod(manager, "setInputFilter", proxy) }
-            .onSuccess { inputFilterProxy = proxy }
+            .onSuccess {
+                inputFilterProxy = proxy
+                log("input filter installed zones=$zones")
+            }
             .onFailure { log("input filter rejected: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    private fun logGestureDown(event: MotionEvent, width: Int, height: Int, hit: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastGestureLogAt < 1_000) return
+        lastGestureLogAt = now
+        android.util.Log.i(
+            "FlowGlass/SystemHook",
+            "input down raw=${event.rawX},${event.rawY} size=${width}x$height " +
+                "normalized=${if (width > 0) event.rawX / width else -1f}," +
+                "${if (height > 0) event.rawY / height else -1f} " +
+                "zones=${gestureZones.get()} hit=$hit",
+        )
     }
 
     private fun filterGesture(event: MotionEvent?): Boolean {
@@ -639,9 +674,11 @@ internal object SystemHook {
                 val metrics = systemContext?.resources?.displayMetrics
                 val width = metrics?.widthPixels ?: 0
                 val height = metrics?.heightPixels ?: 0
-                gestureInputActive = width > 0 && height > 0 &&
+                val hit = width > 0 && height > 0 &&
                     GestureZones.hit(zones, event.rawX / width, event.rawY / height)
-                return gestureInputActive
+                gestureInputActive = hit
+                logGestureDown(event, width, height, hit)
+                return hit
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN,
             MotionEvent.ACTION_POINTER_UP -> {
