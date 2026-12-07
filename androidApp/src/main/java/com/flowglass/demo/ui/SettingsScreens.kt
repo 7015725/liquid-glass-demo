@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -463,6 +464,9 @@ private fun ThemeMode.icon(): Ic = when (this) {
 @Composable
 private fun GesturePage() {
     val ctx = LocalContext.current
+    val t = tick()
+    val preview = remember { EdgeHintController(ctx) }
+    DisposableEffect(preview) { onDispose { preview.detach() } }
     var thickness by remember { mutableStateOf(SystemHookSettings.gestureThickness(ctx) * 100f) }
     var length by remember { mutableStateOf(SystemHookSettings.gestureActiveLength(ctx) * 100f) }
     var k = 0
@@ -483,6 +487,7 @@ private fun GesturePage() {
                 onValueChange = {
                     thickness = it
                     SystemHookSettings.setGestureThickness(ctx, it / 100f)
+                    preview.show(it / 100f, length / 100f)
                 },
                 valueRange = 2f..15f,
                 backdrop = LocalGlassBackdrop.current,
@@ -508,6 +513,7 @@ private fun GesturePage() {
                 onValueChange = {
                     length = it
                     SystemHookSettings.setGestureActiveLength(ctx, it / 100f)
+                    preview.show(thickness / 100f, it / 100f)
                 },
                 valueRange = 25f..100f,
                 backdrop = LocalGlassBackdrop.current,
@@ -520,9 +526,28 @@ private fun GesturePage() {
             )
         }
     }
+    val canPreview = remember(t) { preview.canPreview() }
+    if (!canPreview) {
+        GroupTitle("预览权限", k++)
+        GroupCard(k++) {
+            ListRow(
+                Row1(
+                    Ic.Grid,
+                    "悬浮窗权限",
+                    "去授权",
+                    sub = "拖动滑杆时的边缘预览需要悬浮窗，或启用 FlowGlass 无障碍服务",
+                ) {
+                    Perms.all.firstOrNull { it.key == "overlay" }?.let { item ->
+                        (item.grant as? Grant.Page)?.let { grant -> Perms.open(ctx, grant.intent(ctx)) }
+                    }
+                },
+                false,
+            )
+        }
+    }
     NoteCard(
         k,
-        "厚度和长度同时作用于 Root 识别与 system_server 过滤器。修改后如果过滤器代码刚更新过，重启一次设备让新 hook 生效。",
+        "拖动滑杆会显示约 2.6 秒的边缘预览。厚度和长度同时作用于 Root 识别与 system_server 过滤器；过滤器代码刚更新过时需重启一次。",
     )
 }
 
