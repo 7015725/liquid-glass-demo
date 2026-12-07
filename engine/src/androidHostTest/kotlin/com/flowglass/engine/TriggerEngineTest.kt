@@ -864,6 +864,21 @@ class TriggerEngineTest {
                 ),
             ),
         )
+        val segment = rule(
+            "edge-segment",
+            listOf(
+                TriggerComponent(
+                    "trigger.edge_gesture",
+                    "edge",
+                    mapOf(
+                        "edge" to JsonPrimitive("left"),
+                        "segment" to JsonPrimitive("start"),
+                        "direction" to JsonPrimitive("right"),
+                        "minDistance" to JsonPrimitive(10),
+                    ),
+                ),
+            ),
+        )
         val corner = rule(
             "corner",
             listOf(
@@ -880,12 +895,14 @@ class TriggerEngineTest {
             edgeValue: String,
             cornerValue: String,
             distance: Int,
+            segmentValue: String = "middle",
         ) = TriggerEvent(
             kind, TriggerSource.ROOT_INPUT, clock.now,
             mapOf(
                 "gesture.direction" to direction,
                 "gesture.edge" to edgeValue,
                 "gesture.corner" to cornerValue,
+                "gesture.segment" to segmentValue,
                 "gesture.distance" to distance.toString(),
                 "gesture.duration" to "300",
             ),
@@ -918,6 +935,27 @@ class TriggerEngineTest {
         assertEquals(
             0,
             d.dispatch(gesture(TriggerKinds.CORNER_SWIPE, "left", "", "top_left", 8), listOf(corner)).executions.size,
+        )
+        assertEquals(
+            1,
+            d.dispatch(
+                gesture(TriggerKinds.EDGE_GESTURE, "right", "left", "", 20, segmentValue = "start"),
+                listOf(segment),
+            ).executions.size,
+        )
+        assertEquals(
+            0,
+            d.dispatch(
+                gesture(TriggerKinds.EDGE_GESTURE, "right", "left", "", 20, segmentValue = "middle"),
+                listOf(segment),
+            ).executions.size,
+        )
+        assertEquals(
+            1,
+            d.dispatch(
+                gesture(TriggerKinds.EDGE_GESTURE, "right", "left", "", 20, segmentValue = "start"),
+                listOf(edge),
+            ).executions.size,
         )
     }
 

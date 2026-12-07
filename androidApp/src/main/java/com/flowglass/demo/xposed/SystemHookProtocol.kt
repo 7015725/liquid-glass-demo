@@ -69,6 +69,7 @@ object SystemHookProtocol {
     const val EXTRA_PAYLOAD = "payload"
     /** Bitmask of screen edge/corner zones that should be consumed by the input filter. */
     const val EXTRA_GESTURE_ZONES = "gesture_zones"
+    const val EXTRA_GESTURE_SEGMENTS = "gesture_segments"
     const val EXTRA_CLIP_TEXT = "clip_text"
     const val EXTRA_CLIP_MIME = "clip_mime"
     const val EXTRA_CLIP_LABEL = "clip_label"

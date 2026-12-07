@@ -43,12 +43,15 @@ class ClipboardSubscriptionSettingsTest {
             SystemHookFamily.GESTURE.mask,
             emptyList(),
             gestureZones = 1,
+            gestureSegments = 2,
         )
         assertEquals(1, SystemHookSettings.gestureZones(context))
+        assertEquals(2, SystemHookSettings.gestureSegments(context))
 
         SystemHookSettings.clearSubscriptions(context)
 
         assertEquals(0, SystemHookSettings.gestureZones(context))
+        assertEquals(0, SystemHookSettings.gestureSegments(context))
     }
 
     @Test

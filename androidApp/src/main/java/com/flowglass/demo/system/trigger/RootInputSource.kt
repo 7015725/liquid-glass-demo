@@ -243,15 +243,17 @@ internal class RootInputSource(
             "gesture.direction" to geometry.direction,
             "gesture.edge" to geometry.edge,
             "gesture.corner" to geometry.corner,
+            "gesture.segment" to geometry.segment,
             "gesture.distance" to geometry.distance.toString(),
             "gesture.duration" to geometry.duration.toString(),
         )
         emit(TriggerKinds.SCREEN_GESTURE, TriggerSource.ROOT_INPUT, data)
-        if (geometry.edge.isNotEmpty()) {
-            emit(TriggerKinds.EDGE_GESTURE, TriggerSource.ROOT_INPUT, data)
-        }
+        // Corner first: TriggerHost lets an executed corner rule claim the sibling edge event.
         if (geometry.corner.isNotEmpty()) {
             emit(TriggerKinds.CORNER_SWIPE, TriggerSource.ROOT_INPUT, data)
+        }
+        if (geometry.edge.isNotEmpty()) {
+            emit(TriggerKinds.EDGE_GESTURE, TriggerSource.ROOT_INPUT, data)
         }
         val back = (geometry.edge == "left" && geometry.direction == "right") ||
             (geometry.edge == "right" && geometry.direction == "left")
@@ -289,6 +291,7 @@ internal data class GestureGeometry(
     val direction: String,
     val edge: String,
     val corner: String,
+    val segment: String,
     val distance: Int,
     val duration: Int,
 )
@@ -334,7 +337,19 @@ internal object GestureClassifier {
             sx >= 1f - CORNER_ZONE && sy >= 1f - CORNER_ZONE -> "bottom_right"
             else -> ""
         }
-        return GestureGeometry(direction, edge, corner, distance, durationMs)
+        val segment = when (edge) {
+            "left", "right" -> segmentOf(sy)
+            "top", "bottom" -> segmentOf(sx)
+            else -> ""
+        }
+        return GestureGeometry(direction, edge, corner, segment, distance, durationMs)
+    }
+
+    /** start/middle/end along the edge axis; left/right use y, top/bottom use x. */
+    private fun segmentOf(value: Float): String = when {
+        value < 1f / 3f -> "start"
+        value < 2f / 3f -> "middle"
+        else -> "end"
     }
 
     private fun rotate(x: Float, y: Float, rotation: Int): Pair<Float, Float> = when (rotation) {

@@ -41,6 +41,7 @@ object SystemHookSettings {
     private const val KEY_LONG_PRESS_MS = "key_long_press_ms"
     private const val KEY_MULTI_PRESS_MS = "key_multi_press_ms"
     private const val KEY_GESTURE_ZONES = "gesture_zones"
+    private const val KEY_GESTURE_SEGMENTS = "gesture_segments"
     private const val HEARTBEAT_TTL_MS = 60_000L
     private const val HEARTBEAT_MIN_WRITE_MS = 2_000L
     private const val MAX_WATCHED = 128
@@ -159,6 +160,9 @@ object SystemHookSettings {
 
     /** Edge/corner zone bitmask consumed by the system input filter. */
     fun gestureZones(context: Context): Int = prefs(context).getInt(KEY_GESTURE_ZONES, 0)
+
+    /** Three-bit-per-edge segment mask; see GestureZones. */
+    fun gestureSegments(context: Context): Int = prefs(context).getInt(KEY_GESTURE_SEGMENTS, 0)
 
     /** Long-press threshold in ms, shipped to the hook so the state machine uses the user value. */
     fun keyLongPressMs(context: Context): Int =
@@ -302,6 +306,7 @@ object SystemHookSettings {
         watched: Collection<String>,
         keys: String = subscribedKeys(context),
         gestureZones: Int = gestureZones(context),
+        gestureSegments: Int = gestureSegments(context),
     ) {
         val mask = (families and knownFamilyMask())
         val effective = (mask or auxiliaryFamilies(context)) and knownFamilyMask()
@@ -311,8 +316,19 @@ object SystemHookSettings {
             putString(KEY_WATCHED, normalized.joinToString(","))
             putString(KEY_KEYS, keys)
             putInt(KEY_GESTURE_ZONES, gestureZones)
+            putInt(KEY_GESTURE_SEGMENTS, gestureSegments)
         }
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, effective, normalized, keys, mask, gestureZones = gestureZones)) {
+        if (!send(
+                context,
+                SystemHookProtocol.ACTION_CONFIG,
+                effective,
+                normalized,
+                keys,
+                mask,
+                gestureZones = gestureZones,
+                gestureSegments = gestureSegments,
+            )
+        ) {
             scheduleConfigRetry(context)
         }
     }
@@ -386,6 +402,7 @@ object SystemHookSettings {
             // A stopped engine must also release the input filter/chain. Without this the hook
             // keeps the last zone mask and the edge stays blocked while no rule can run.
             putInt(KEY_GESTURE_ZONES, 0)
+            putInt(KEY_GESTURE_SEGMENTS, 0)
         }
         if (!send(
                 context,
@@ -395,6 +412,7 @@ object SystemHookSettings {
                 "",
                 0,
                 gestureZones = 0,
+                gestureSegments = 0,
             )
         ) {
             scheduleConfigRetry(context)
@@ -462,6 +480,7 @@ object SystemHookSettings {
         longPressMs: Int = keyLongPressMs(context),
         multiPressMs: Int = keyMultiPressMs(context),
         gestureZones: Int = gestureZones(context),
+        gestureSegments: Int = gestureSegments(context),
     ): Boolean {
         val enabled = isEnabled(context)
         val loaded = isLoaded(context)
@@ -470,7 +489,7 @@ object SystemHookSettings {
             .sorted()
             .joinToString(",")
         val key = "$action|$enabled|$loaded|$families|$triggerFamilies|$normalizedWatched|$keys|" +
-            "$longPressMs|$multiPressMs|$gestureZones"
+            "$longPressMs|$multiPressMs|$gestureZones|$gestureSegments"
         if (!sendLimiter.allow(key, clock())) return false
         runCatching {
             context.applicationContext.sendBroadcast(
@@ -485,6 +504,7 @@ object SystemHookSettings {
                     .putExtra(SystemHookProtocol.EXTRA_KEY_LONG_PRESS_MS, longPressMs)
                     .putExtra(SystemHookProtocol.EXTRA_KEY_MULTI_PRESS_MS, multiPressMs)
                     .putExtra(SystemHookProtocol.EXTRA_GESTURE_ZONES, gestureZones)
+                    .putExtra(SystemHookProtocol.EXTRA_GESTURE_SEGMENTS, gestureSegments)
             )
         }
         return true

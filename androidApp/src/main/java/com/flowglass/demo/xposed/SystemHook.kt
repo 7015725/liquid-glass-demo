@@ -75,6 +75,7 @@ internal object SystemHook {
     private val installedCounts = ConcurrentHashMap<SystemHookFamily, Int>()
     private val sequence = AtomicLong(0L)
     private val gestureZones = AtomicInteger(0)
+    private val gestureSegments = AtomicInteger(0)
     private val inputManager = AtomicReference<Any?>(null)
     @Volatile private var gestureInputActive = false
     @Volatile private var lastGestureLogAt = 0L
@@ -277,7 +278,8 @@ internal object SystemHook {
         override fun before(thisObject: Any?, args: Array<Any?>): BeforeHookDecision {
             if (!filterChaining.get()) return BeforeHookDecision.CONTINUE
             val zones = gestureZones.get()
-            if (zones == 0) return BeforeHookDecision.CONTINUE
+            val segments = gestureSegments.get()
+            if (zones == 0 && segments == 0) return BeforeHookDecision.CONTINUE
             return try {
                 val event = args.getOrNull(0) as? MotionEvent
                 if (event != null && consumeFilterEvent(event)) {
@@ -682,11 +684,13 @@ internal object SystemHook {
      */
     private fun applyInputFilter() {
         val zones = gestureZones.get()
+        val segments = gestureSegments.get()
         val manager = inputManager.get() ?: return
         val allowed = gestureInterceptAllowed(
             enabled = enabled.get(),
             families = subscribedFamilies.get(),
             zones = zones,
+            segments = segments,
             observeOnly = HookWritePolicy.observeOnly,
         )
 
@@ -778,7 +782,7 @@ internal object SystemHook {
         detachFilterHost("config")
         filterChaining.set(false)
         log(
-            "input filter removed zones=$zones " +
+            "input filter removed zones=$zones segments=${gestureSegments.get()} " +
                 "observeOnly=${HookWritePolicy.observeOnly}",
         )
     }
@@ -835,7 +839,7 @@ internal object SystemHook {
                     detachFilterHost("missing host")
                     log("input filter rolled back: host missing")
                 } else {
-                    log("input filter installed zones=$zones")
+                    log("input filter installed zones=$zones segments=${gestureSegments.get()}")
                 }
             }
     }
@@ -931,7 +935,8 @@ internal object SystemHook {
     private fun consumeFilterEvent(event: InputEvent): Boolean {
         val motion = event as? MotionEvent ?: return false
         val zones = gestureZones.get()
-        if (zones == 0) {
+        val segments = gestureSegments.get()
+        if (zones == 0 && segments == 0) {
             gestureInputActive = false
             return false
         }
@@ -939,7 +944,12 @@ internal object SystemHook {
             MotionEvent.ACTION_DOWN -> {
                 val (width, height) = displaySize()
                 val hit = width > 0 && height > 0 &&
-                    GestureZones.hit(zones, motion.rawX / width, motion.rawY / height)
+                    GestureZones.hit(
+                        zones,
+                        segments,
+                        motion.rawX / width,
+                        motion.rawY / height,
+                    )
                 gestureInputActive = hit
                 logGestureDown(motion, width, height, hit)
                 hit
@@ -977,7 +987,7 @@ internal object SystemHook {
             "input down raw=${event.rawX},${event.rawY} size=${width}x$height " +
                 "normalized=${if (width > 0) event.rawX / width else -1f}," +
                 "${if (height > 0) event.rawY / height else -1f} " +
-                "zones=${gestureZones.get()} hit=$hit",
+                "zones=${gestureZones.get()} segments=${gestureSegments.get()} hit=$hit",
         )
     }
 
@@ -1472,13 +1482,14 @@ internal object SystemHook {
                     KeyGestureTracker.MULTI_PRESS_MS.toInt(),
                 ).coerceIn(100, 1_000)
                 val gestureZoneMask = intent.getIntExtra(SystemHookProtocol.EXTRA_GESTURE_ZONES, 0)
+                val gestureSegmentMask = intent.getIntExtra(SystemHookProtocol.EXTRA_GESTURE_SEGMENTS, 0)
                 val appKnowsLoaded = intent.getBooleanExtra(
                     SystemHookProtocol.EXTRA_APP_KNOWS_LOADED,
                     false,
                 )
                 val stateKey = "$enabledValue|$families|$ruleFamilies|${watched.sorted().joinToString(",")}|" +
                     "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|" +
-                    "$longPressMs|$multiPressMs|$gestureZoneMask|$appKnowsLoaded"
+                    "$longPressMs|$multiPressMs|$gestureZoneMask|$gestureSegmentMask|$appKnowsLoaded"
                 val changed = stateGate.allow(stateKey)
                 if (changed) {
                     enabled.set(enabledValue)
@@ -1490,6 +1501,7 @@ internal object SystemHook {
                     keyLongPressMs.set(longPressMs)
                     keyMultiPressMs.set(multiPressMs)
                     gestureZones.set(gestureZoneMask)
+                    gestureSegments.set(gestureSegmentMask)
                     scheduleInputFilterUpdate()
                     synchronized(keyLock) {
                         keyTracker.reset()

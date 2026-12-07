@@ -78,7 +78,7 @@ class SystemHookStateSyncTest {
         app.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit().clear().commit()
         SystemHookSettings.broadcastConfig(
             app,
-            SystemHookFamily.FOREGROUND.mask or SystemHookFamily.PROCESS.mask or 0x4000,
+            SystemHookFamily.FOREGROUND.mask or SystemHookFamily.PROCESS.mask or (1 shl 20),
             listOf("com.example.app@10", "not a package", "com.other"),
         )
 
