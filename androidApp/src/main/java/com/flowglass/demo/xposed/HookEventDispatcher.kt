@@ -25,6 +25,9 @@ internal data class HookEvent(
     val gesture: String? = null,
     val pressTimes: Int = 0,
     val activityClass: String? = null,
+    val shortcutId: String? = null,
+    /** Generic scalar carried by a hook event (back result, etc.). */
+    val payload: String? = null,
     val clipOriginalLength: Int? = null,
     val clipTruncated: Boolean = false,
 )

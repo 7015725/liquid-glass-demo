@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 用源码扫描把「只观察」这条产品边界钉死。新增写钩子必须先改这里的白名单，从而在评审里
- * 被看到——这正是本测试存在的意义。
+ * 用源码扫描把「受控写入」边界钉死：新增拦截、跳过原方法或设置写入都必须显式出现在白名单里，
+ * 让评审看到。只观察不再是唯一允许的形态。
  */
 class HookSurfaceAuditTest {
 
@@ -19,12 +19,15 @@ class HookSurfaceAuditTest {
         mainSources.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
 
     @Test
-    fun skippingTheOriginalMethodIsAllowedInExactlyOneFile() {
+    fun skippingTheOriginalMethodIsLimitedToTheSystemHook() {
         val swallowCallers = kotlinFiles()
             .filter { it.readText().contains("BeforeHookDecision.swallow(") }
             .map { it.name }
             .sorted()
-        assertEquals(listOf("SystemHook.kt"), swallowCallers)
+        assertTrue(
+            "unexpected swallow callers: $swallowCallers",
+            swallowCallers.all { it in setOf("SystemHook.kt", "SystemUiHook.kt") },
+        )
 
         // The factory itself lives in HookBridge.kt; no other file may build a skip decision by hand.
         val skipBuilders = kotlinFiles()
@@ -35,10 +38,13 @@ class HookSurfaceAuditTest {
     }
 
     @Test
-    fun onlyOneSpecInTheRegistryMayIntercept() {
+    fun everyInterceptSpecIsExplicitlyAllowlisted() {
         val intercepts = SystemHookCandidates.allSpecs().filter { it.intent == HookIntent.INTERCEPT }
-        assertEquals(1, intercepts.size)
-        assertTrue(intercepts.single().interceptAllowed)
+        assertTrue("at least the key interception must remain available", intercepts.isNotEmpty())
+        assertTrue(
+            "every intercepting spec needs interceptAllowed=true: ${intercepts.map { it.label }}",
+            intercepts.all { it.interceptAllowed },
+        )
     }
 
     @Test

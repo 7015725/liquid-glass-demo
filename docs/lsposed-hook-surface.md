@@ -1,7 +1,8 @@
-# LSPosed 钩子读写面（观察 / 改写边界）
+# LSPosed 钩子读写面（观察 / 拦截 / Binder）
 
-本文件说明系统侧方法钩子的读写边界：哪些钩子只观察、哪些钩子会改写，以及每一处写入必须
-经过的闸门。只读事件族本身见 `lsposed-readonly-events.md`；用户态方法 Hook 见
+本文件说明系统侧方法钩子的读写边界。项目现在允许在受控前提下**观察、拦截和 Binder 调用**；
+所有拦截必须来自显式 `HookSpec`、`interceptAllowed` 和规则/配置来源，具体规范见
+`hook-write-policy.md`。只读事件族的基线见 `lsposed-readonly-events.md`；用户态方法 Hook 见
 `method-hooks-core.md`。
 
 ## 判定标准
@@ -29,7 +30,7 @@
 `HookInventory.describe()` 生成，当前输出：
 
 ```
-FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1); TASK(obs=1,int=0); AUDIO(obs=2,int=0); IME(obs=4,int=0)
+FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1); TASK(obs=1,int=0); AUDIO(obs=2,int=0); IME(obs=4,int=0); BACK_NAV(obs=2,int=0); SHORTCUT(obs=1,int=0)
 ```
 
 `ACTIVITY` 拐点不单独占一行：它与 `FOREGROUND` 共用 `activityRecord.setState` 这一个检测点，
@@ -49,6 +50,9 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 | `imms.hideSoftInput` | IME | OBSERVE | 否 |
 | `legacyImms.showSoftInput` | IME | OBSERVE | 否 |
 | `legacyImms.hideSoftInput` | IME | OBSERVE | 否 |
+| `backNav.startBackNavigation` | BACK_NAV | OBSERVE | 否 |
+| `backNav.onBackNavigationDone` | BACK_NAV | OBSERVE | 否 |
+| `shortcutService.startShortcut` | SHORTCUT | OBSERVE | 否 |
 | `ams.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `processList.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `ams.cleanUpApplicationRecordLocked` | PROCESS | OBSERVE | 否 |

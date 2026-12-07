@@ -20,6 +20,8 @@ internal enum class SystemHookFamily(val mask: Int, val label: String) {
     TASK(1 shl 9, "任务移除"),
     AUDIO(1 shl 10, "音频焦点"),
     IME(1 shl 11, "输入法显隐"),
+    BACK_NAV(1 shl 12, "返回导航"),
+    SHORTCUT(1 shl 13, "动态快捷方式"),
     ;
 
     companion object {

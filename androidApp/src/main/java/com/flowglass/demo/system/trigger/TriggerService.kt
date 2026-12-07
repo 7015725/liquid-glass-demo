@@ -267,7 +267,12 @@ class TriggerService : Service() {
         const val ACTION_TILE = "com.flowglass.demo.trigger.TILE"
         const val ACTION_SHARE = "com.flowglass.demo.trigger.SHARE"
         const val ACTION_SMS = "com.flowglass.demo.trigger.SMS"
+        const val ACTION_BROWSER = "com.flowglass.demo.trigger.BROWSER"
         const val ACTION_STOP = "com.flowglass.demo.trigger.STOP"
+        const val EXTRA_BROWSER_URL = "browser_url"
+        const val EXTRA_BROWSER_HOST = "browser_host"
+        const val EXTRA_BROWSER_SCHEME = "browser_scheme"
+        const val EXTRA_BROWSER_SOURCE = "browser_source"
         internal const val ACTION_REPLAY_PENDING = "com.flowglass.demo.action.REPLAY_PENDING"
         private const val EXTRA_ALLOW_LOCATION_UPGRADE = "allow_location_upgrade"
         private const val EXTRA_RULE_ID = "rule_id"
@@ -478,6 +483,27 @@ private fun Intent.toTriggerEvent(
                 data = mapOf("event" to event),
             )
         }
+        if (event == SystemHookProtocol.EVENT_BACK_NAV_START ||
+            event == SystemHookProtocol.EVENT_BACK_NAV_DONE
+        ) {
+            val kind = if (event == SystemHookProtocol.EVENT_BACK_NAV_START) {
+                TriggerKinds.BACK_NAV_START
+            } else {
+                TriggerKinds.BACK_NAV_DONE
+            }
+            return TriggerEvent(
+                kind = kind,
+                source = TriggerSource.SYSTEM,
+                atEpochMs = eventTime,
+                enqueuedAtEpochMs = enqueuedAtEpochMs,
+                data = buildMap {
+                    put("event", if (kind == TriggerKinds.BACK_NAV_START) "started" else "done")
+                    getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)?.let {
+                        put("back.triggered", it)
+                    }
+                },
+            )
+        }
         if (event == SystemHookProtocol.EVENT_KEY_DOWN ||
             event == SystemHookProtocol.EVENT_KEY_GESTURE ||
             event == SystemHookProtocol.EVENT_KEY_COMBINE
@@ -534,8 +560,7 @@ private fun Intent.toTriggerEvent(
             SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST -> "lost"
             SystemHookProtocol.EVENT_IME_SHOWN -> "shown"
             SystemHookProtocol.EVENT_IME_HIDDEN -> "hidden"
-            else -> null
-        }
+            else -> null        }
         val kind = when (event) {
             SystemHookProtocol.EVENT_PROCESS_STARTED -> TriggerKinds.APP_PROCESS_STARTED
             SystemHookProtocol.EVENT_PROCESS_ENDED -> TriggerKinds.APP_PROCESS_ENDED
@@ -554,6 +579,7 @@ private fun Intent.toTriggerEvent(
             SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST -> TriggerKinds.AUDIO_FOCUS
             SystemHookProtocol.EVENT_IME_SHOWN,
             SystemHookProtocol.EVENT_IME_HIDDEN -> TriggerKinds.IME_VISIBILITY
+            SystemHookProtocol.EVENT_SHORTCUT_STARTED -> TriggerKinds.DYNAMIC_SHORTCUT
             else -> return null
         }
         val data = buildMap {
@@ -571,6 +597,9 @@ private fun Intent.toTriggerEvent(
             getStringExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS)
                 ?.takeIf { it.isNotBlank() }
                 ?.let { put("activity.class", it) }
+            getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { put("shortcut.id", it) }
         }
         TriggerEvent(
             kind = kind,
@@ -619,6 +648,17 @@ private fun Intent.toTriggerEvent(
             "sms.sender" to getStringExtra(SmsTriggerReceiver.EXTRA_SMS_SENDER).orEmpty(),
             "sms.body" to getStringExtra(SmsTriggerReceiver.EXTRA_SMS_BODY).orEmpty(),
             "sms.timestamp" to getLongExtra(SmsTriggerReceiver.EXTRA_SMS_TIMESTAMP, System.currentTimeMillis()).toString(),
+        ),
+    )
+    TriggerService.ACTION_BROWSER -> TriggerEvent(
+        kind = TriggerKinds.BROWSER_INTERCEPT,
+        source = TriggerSource.BROWSER,
+        atEpochMs = System.currentTimeMillis(),
+        data = mapOf(
+            "browser.url" to getStringExtra(TriggerService.EXTRA_BROWSER_URL).orEmpty(),
+            "browser.host" to getStringExtra(TriggerService.EXTRA_BROWSER_HOST).orEmpty(),
+            "browser.scheme" to getStringExtra(TriggerService.EXTRA_BROWSER_SCHEME).orEmpty(),
+            "browser.source" to getStringExtra(TriggerService.EXTRA_BROWSER_SOURCE).orEmpty(),
         ),
     )
     TriggerService.ACTION_EVENT -> {

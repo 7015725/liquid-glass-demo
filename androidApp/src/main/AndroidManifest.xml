@@ -113,6 +113,25 @@
             </intent-filter>
         </activity>
 
+        <!--
+            ShortX-compatible ACTION_VIEW interception. Any app can send an http(s) URL; the
+            component only emits a trigger event and reopens the URL in the default browser.
+        -->
+        <activity
+            android:name=".system.trigger.BrowserInterceptActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity>
+
         <!-- The system binds this service; the tile is added by the user manually. -->
         <service
             android:name=".system.trigger.QuickSettingTileService"

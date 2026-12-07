@@ -847,6 +847,18 @@ class TriggerDispatcher(
                 putText("trigger.back.mode", data["back.mode"])
                 putText("trigger.back.side", data["back.side"])
             }
+            TriggerTypes.BACK_NAV_DONE ->
+                putText("trigger.back.triggered", data["back.triggered"])
+            TriggerTypes.DYNAMIC_SHORTCUT -> {
+                putApp()
+                putText("trigger.shortcut.id", data["shortcut.id"])
+            }
+            TriggerTypes.BROWSER_INTERCEPT -> {
+                putText("trigger.browser.url", data["browser.url"])
+                putText("trigger.browser.host", data["browser.host"])
+                putText("trigger.browser.scheme", data["browser.scheme"])
+                putText("trigger.browser.source", data["browser.source"])
+            }
             TriggerTypes.QS_TILE, TriggerTypes.MENU_ACTION, TriggerTypes.SHORTCUT -> {
                 putText("trigger.click.text", data["click.text"])
                 putText("trigger.click.viewId", data["click.viewId"])

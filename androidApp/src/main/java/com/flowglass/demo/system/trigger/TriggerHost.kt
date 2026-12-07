@@ -945,7 +945,7 @@ internal class TriggerHost(
             // are emitted by the already-installed LSPosed hook.
             TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
             TriggerSource.INTENT, TriggerSource.TILE, TriggerSource.SHARE, TriggerSource.SMS,
-            TriggerSource.CLIPBOARD -> Unit
+            TriggerSource.CLIPBOARD, TriggerSource.SHORTCUT, TriggerSource.BROWSER -> Unit
         }
             traceSource(source, TraceStatus.STARTED, "触发器源已启动")
         } catch (t: Throwable) {
@@ -986,7 +986,7 @@ internal class TriggerHost(
             TriggerSource.TIME -> unregister(alarmClockReceiver)
             TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
             TriggerSource.INTENT, TriggerSource.TILE, TriggerSource.SHARE, TriggerSource.SMS,
-            TriggerSource.CLIPBOARD -> Unit
+            TriggerSource.CLIPBOARD, TriggerSource.SHORTCUT, TriggerSource.BROWSER -> Unit
         }
             traceSource(source, TraceStatus.INFO, "触发器源已停止")
         } catch (t: Throwable) {

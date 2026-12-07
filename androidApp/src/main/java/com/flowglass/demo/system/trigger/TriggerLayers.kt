@@ -25,6 +25,9 @@ internal object TriggerLayers {
         TriggerTypes.KEY_COMBINE,
         TriggerTypes.AUDIO_FOCUS,
         TriggerTypes.IME_VISIBILITY,
+        TriggerTypes.BACK_NAV_START,
+        TriggerTypes.BACK_NAV_DONE,
+        TriggerTypes.DYNAMIC_SHORTCUT,
     )
 
     /** Sources that have both a normal fallback and a system-hook provider. */

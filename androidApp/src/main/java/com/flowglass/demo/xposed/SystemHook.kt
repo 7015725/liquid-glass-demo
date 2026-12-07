@@ -350,6 +350,8 @@ internal object SystemHook {
         SystemHookFamily.TASK -> taskHook(candidate)
         SystemHookFamily.AUDIO -> audioHook(candidate)
         SystemHookFamily.IME -> imeHook(candidate)
+        SystemHookFamily.BACK_NAV -> backNavHook(candidate)
+        SystemHookFamily.SHORTCUT -> shortcutHook(candidate)
         SystemHookFamily.PROCESS, SystemHookFamily.CRASH -> processHook(candidate)
         SystemHookFamily.KEYGUARD -> keyguardHook(candidate)
         SystemHookFamily.MEDIA -> mediaHook(candidate)
@@ -574,6 +576,65 @@ internal object SystemHook {
     private fun readStringField(instance: Any?, name: String): String? =
         runCatching { bridge().getObjectField(instance, name) as? String }.getOrNull()
 
+    private fun backNavHook(candidate: HookSpec): ObserveCallback =
+        ObserveCallback { _, args, _ ->
+            safe("back navigation event ${candidate.label}") {
+                observeBackNavigation(candidate, args)
+            }
+        }
+
+    private fun observeBackNavigation(candidate: HookSpec, args: Array<Any?>) {
+        if (!canEmit(SystemHookFamily.BACK_NAV)) return
+        when (candidate.source) {
+            HookEventSource.BACK_NAV_START ->
+                emit(SystemHookFamily.BACK_NAV, SystemHookProtocol.EVENT_BACK_NAV_START, null)
+            HookEventSource.BACK_NAV_DONE -> {
+                val triggered = args.firstOrNull { it is Boolean } as? Boolean
+                emit(
+                    SystemHookFamily.BACK_NAV,
+                    SystemHookProtocol.EVENT_BACK_NAV_DONE,
+                    null,
+                    payload = triggered?.toString(),
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    private fun shortcutHook(candidate: HookSpec): ObserveCallback =
+        ObserveCallback { _, args, _ ->
+            safe("shortcut event ${candidate.label}") {
+                observeShortcut(args)
+            }
+        }
+
+    /**
+     * ShortcutService has several startShortcut overloads. The first String that looks like a
+     * package is the target app; when both of the first two strings are packages, the shortcut id
+     * follows them. The remaining fallback keeps the event useful on ROMs with a different order.
+     */
+    private fun observeShortcut(args: Array<Any?>) {
+        if (!canEmit(SystemHookFamily.SHORTCUT)) return
+        val strings = args.mapNotNull { it as? String }
+        val packages = strings.filter { HookIdentityReader.isValidPackage(it) }
+        val packageName = packages.firstOrNull() ?: return
+        val shortcutId = when {
+            strings.size >= 3 && HookIdentityReader.isValidPackage(strings[0]) &&
+                HookIdentityReader.isValidPackage(strings[1]) -> strings[2]
+            strings.size >= 2 -> strings[1]
+            else -> return
+        }.takeIf { it.isNotBlank() } ?: return
+        val userId = args.asSequence().mapNotNull { (it as? Number)?.toInt() }
+            .firstOrNull { it in 0..999_999 } ?: 0
+        val identity = HookIdentityReader.of(packageName, userId) ?: return
+        emit(
+            SystemHookFamily.SHORTCUT,
+            SystemHookProtocol.EVENT_SHORTCUT_STARTED,
+            identity,
+            payload = shortcutId,
+        )
+    }
+
     private fun observeProcess(
         candidate: HookSpec,
         thisObject: Any?,
@@ -723,6 +784,7 @@ internal object SystemHook {
         kind: String,
         identity: HookIdentity?,
         activityClass: String? = null,
+        payload: String? = null,
     ) {
         if (!canEmit(family)) return
         dispatcher.enqueue(
@@ -733,6 +795,7 @@ internal object SystemHook {
                 userId = identity?.userId,
                 atEpochMs = System.currentTimeMillis(),
                 activityClass = activityClass,
+                payload = payload,
             )
         )
     }
@@ -879,6 +942,12 @@ internal object SystemHook {
         event.userId?.let { intent.putExtra(SystemHookProtocol.EXTRA_USER, it) }
         event.activityClass?.let {
             intent.putExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS, it)
+        }
+        event.shortcutId?.let {
+            intent.putExtra(SystemHookProtocol.EXTRA_SHORTCUT_ID, it)
+        }
+        event.payload?.let {
+            intent.putExtra(SystemHookProtocol.EXTRA_PAYLOAD, it)
         }
         event.text?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_TEXT, it) }
         event.mimeType?.let { intent.putExtra(SystemHookProtocol.EXTRA_CLIP_MIME, it) }

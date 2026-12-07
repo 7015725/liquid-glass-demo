@@ -52,6 +52,15 @@ internal enum class HookEventSource {
     /** Input method hidden; the service instance carries the current input method id. */
     IME_HIDE,
 
+    /** Back navigation starts; no stable identity is carried. */
+    BACK_NAV_START,
+
+    /** Back navigation finishes; boolean arguments describe whether back actually ran. */
+    BACK_NAV_DONE,
+
+    /** ShortcutService#startShortcut; string arguments carry package and shortcut id. */
+    SHORTCUT_START,
+
     /** The first argument is a ProcessRecord (ActivityManagerService#cleanUpApplicationRecordLocked). */
     CLEANUP_PROCESS_RECORD,
 
@@ -218,6 +227,46 @@ internal object SystemHookCandidates {
             source = HookEventSource.IME_HIDE,
             family = SystemHookFamily.IME,
             kind = SystemHookProtocol.EVENT_IME_HIDDEN,
+        ),
+    )
+
+    /**
+     * Predictive-back lifecycle. AOSP 13–15 keeps this in BackNavigationController; the start
+     * callback is the earliest global point to observe a back gesture, and the done callback
+     * carries whether the navigation actually ran.
+     */
+    val backNav = listOf(
+        HookSpec(
+            label = "backNav.startBackNavigation",
+            className = "com.android.server.wm.BackNavigationController",
+            methodName = "startBackNavigation",
+            source = HookEventSource.BACK_NAV_START,
+            family = SystemHookFamily.BACK_NAV,
+            kind = SystemHookProtocol.EVENT_BACK_NAV_START,
+        ),
+        HookSpec(
+            label = "backNav.onBackNavigationDone",
+            className = "com.android.server.wm.BackNavigationController",
+            methodName = "onBackNavigationDone",
+            source = HookEventSource.BACK_NAV_DONE,
+            family = SystemHookFamily.BACK_NAV,
+            kind = SystemHookProtocol.EVENT_BACK_NAV_DONE,
+        ),
+    )
+
+    /**
+     * Dynamic shortcut launches. The string arguments differ by Android release, so the observer
+     * scans for the target package and the shortcut id instead of assuming fixed indexes.
+     */
+    val shortcuts = listOf(
+        HookSpec(
+            label = "shortcutService.startShortcut",
+            className = "com.android.server.pm.ShortcutService",
+            methodName = "startShortcut",
+            source = HookEventSource.SHORTCUT_START,
+            family = SystemHookFamily.SHORTCUT,
+            kind = SystemHookProtocol.EVENT_SHORTCUT_STARTED,
+            expectedHooks = 2,
         ),
     )
 
@@ -398,8 +447,8 @@ internal object SystemHookCandidates {
 
     /** 全部系统侧钩子声明的唯一真源。 */
     fun allSpecs(): List<HookSpec> =
-        resumed + tasks + audioFocus + ime + process + clipboard + keyguard + media +
-            foregroundService + keys
+        resumed + tasks + audioFocus + ime + backNav + shortcuts + process + clipboard + keyguard +
+            media + foregroundService + keys
 }
 
 internal data class HookIdentity(val packageName: String, val userId: Int) {

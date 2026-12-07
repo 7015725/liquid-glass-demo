@@ -18,7 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
 enum class TriggerSource {
     TIME, SCREEN, POWER, BATTERY, BOOT, WIFI, BLUETOOTH, NOTIFICATION, APP, HEADSET, LOCATION,
     SYSTEM, METHOD_HOOK, BROADCAST, INTENT, HTTP, TILE, SHARE,
-    PHONE, SMS, CALENDAR, MEDIA, CLIPBOARD, A11Y, LOGCAT, ROOT_INPUT,
+    PHONE, SMS, CALENDAR, MEDIA, CLIPBOARD, A11Y, LOGCAT, ROOT_INPUT, SHORTCUT, BROWSER,
 }
 
 object TriggerTypes {
@@ -105,6 +105,10 @@ object TriggerTypes {
     const val MENU_ACTION = "trigger.menu_action"
     const val BROWSER_URL = "trigger.browser_url"
     const val SHORTCUT = "trigger.shortcut"
+    const val BACK_NAV_START = "trigger.back_nav_start"
+    const val BACK_NAV_DONE = "trigger.back_nav_done"
+    const val DYNAMIC_SHORTCUT = "trigger.dynamic_shortcut"
+    const val BROWSER_INTERCEPT = "trigger.browser_intercept"
 
     /** Old rules keep their type id; only these two are mapped onto the new listeners. */
     fun sourceOf(typeId: String): TriggerSource? = when (typeId) {
@@ -123,6 +127,9 @@ object TriggerTypes {
             TriggerSource.A11Y
         LOGCAT -> TriggerSource.LOGCAT
         EDGE_GESTURE, SCREEN_GESTURE, CORNER_SWIPE, BACK_NAV -> TriggerSource.ROOT_INPUT
+        BACK_NAV_START, BACK_NAV_DONE -> TriggerSource.SYSTEM
+        DYNAMIC_SHORTCUT -> TriggerSource.SHORTCUT
+        BROWSER_INTERCEPT -> TriggerSource.BROWSER
         KEYGUARD -> TriggerSource.SYSTEM
         MEDIA -> TriggerSource.SYSTEM
         FOREGROUND_SERVICE -> TriggerSource.SYSTEM
@@ -361,6 +368,10 @@ object TriggerKinds {
     const val MENU_ACTION = "menu_action"
     const val BROWSER_URL = "browser_url"
     const val SHORTCUT = "shortcut"
+    const val BACK_NAV_START = "back_nav_start"
+    const val BACK_NAV_DONE = "back_nav_done"
+    const val DYNAMIC_SHORTCUT = "dynamic_shortcut"
+    const val BROWSER_INTERCEPT = "browser_intercept"
 }
 
 /** Recomputes the listener set and reports the delta; the host installs/removes only changes. */
@@ -488,6 +499,10 @@ object TriggerMatcher {
             TriggerKinds.CORNER_SWIPE ->
                 matchesGesture(binding, event, TriggerTypes.CORNER_SWIPE)
             TriggerKinds.BACK_NAV -> matchesBackNav(binding, event)
+            TriggerKinds.BACK_NAV_START -> binding.component.typeId == TriggerTypes.BACK_NAV_START
+            TriggerKinds.BACK_NAV_DONE -> matchesBackNavDone(binding, event)
+            TriggerKinds.DYNAMIC_SHORTCUT -> matchesDynamicShortcut(binding, event)
+            TriggerKinds.BROWSER_INTERCEPT -> matchesBrowserIntercept(binding, event)
             TriggerKinds.QS_TILE -> matchesUiClick(binding, event, TriggerTypes.QS_TILE, "systemui")
             TriggerKinds.MENU_ACTION -> matchesUiClick(binding, event, TriggerTypes.MENU_ACTION, "app")
             TriggerKinds.SHORTCUT -> matchesUiClick(binding, event, TriggerTypes.SHORTCUT, "launcher")
@@ -966,6 +981,42 @@ object TriggerMatcher {
         return when (binding.component.params["scheme"]?.stringValue().orEmpty()) {
             "http" -> url.startsWith("http://", ignoreCase = true)
             "https" -> url.startsWith("https://", ignoreCase = true)
+            else -> true
+        }
+    }
+
+    private fun matchesBackNavDone(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.BACK_NAV_DONE) return false
+        return when (binding.component.params["triggerBack"]?.stringValue().orEmpty()) {
+            "yes" -> event.data["back.triggered"] == "true"
+            "no" -> event.data["back.triggered"] == "false"
+            else -> true
+        }
+    }
+
+    private fun matchesDynamicShortcut(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.DYNAMIC_SHORTCUT) return false
+        val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
+        if (target.isNotEmpty() && !sameApp(target, event.data["app"].orEmpty())) return false
+        val wanted = binding.component.params["shortcutId"]?.stringValue()?.trim().orEmpty()
+        if (wanted.isEmpty()) return true
+        return event.data["shortcut.id"].orEmpty().contains(wanted, ignoreCase = true)
+    }
+
+    private fun matchesBrowserIntercept(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.BROWSER_INTERCEPT) return false
+        val url = event.data["browser.url"].orEmpty()
+        if (url.isEmpty()) return false
+        val contains = binding.component.params["contains"]?.stringValue()?.trim().orEmpty()
+        if (contains.isNotEmpty() &&
+            !url.contains(contains, ignoreCase = true) &&
+            !event.data["browser.host"].orEmpty().contains(contains, ignoreCase = true)
+        ) {
+            return false
+        }
+        return when (binding.component.params["scheme"]?.stringValue().orEmpty()) {
+            "http" -> event.data["browser.scheme"].equals("http", ignoreCase = true)
+            "https" -> event.data["browser.scheme"].equals("https", ignoreCase = true)
             else -> true
         }
     }

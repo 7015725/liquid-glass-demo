@@ -19,6 +19,10 @@
 | `trigger.menu_action` | 点击界面元素 | 可选 `text`、`viewId`、`package`；`matchMode` | 普通（无障碍） |
 | `trigger.browser_url` | 浏览器地址 | `package`、可选 `contains`、`scheme` | 普通（无障碍） |
 | `trigger.shortcut` | 桌面快捷方式 | `label`、`matchMode` | 普通（无障碍） |
+| `trigger.back_nav_start` | 返回导航开始 | 无 | LSPosed |
+| `trigger.back_nav_done` | 返回导航完成 | `triggerBack` | LSPosed |
+| `trigger.dynamic_shortcut` | 动态快捷方式 | 可选 `package`、`shortcutId` | LSPosed |
+| `trigger.browser_intercept` | 浏览器拦截 | 可选 `contains`、`scheme` | 普通 |
 
 ### 焦点与输入法
 
@@ -37,8 +41,16 @@
 
 - `qs_tile`、`menu_action`、`shortcut` 共用一个点击监听：按来源包区分 scope（SystemUI / 桌面 / 普通应用），引擎再按 label、文本、View ID、包名过滤。
 - `browser_url` 只在指定浏览器包的活动窗口里查找地址栏节点；同一地址只上报一次，地址变化后才再次触发。
+- `browser_intercept` 通过 exported `ACTION_VIEW/BROWSABLE` Activity 接收 http/https 链接，发出事件后转发给默认浏览器；如果系统已有默认浏览器，链接通常不会进入该 Activity。
 - `screen_node` 最多遍历 300 个节点、12 层，扫描间隔至少 400 ms，同一节点指纹 5 秒内只触发一次。
 - 所有节点与点击能力都只读，不点击、不输入、不修改节点。
+
+### 系统侧返回与快捷方式
+
+- `back_nav_start` / `back_nav_done` 观察 `BackNavigationController.startBackNavigation` 与 `onBackNavigationDone`；done 会携带“是否真的执行返回”。
+- `dynamic_shortcut` 观察 `ShortcutService.startShortcut`，扫描目标包名与 shortcutId；不同 Android 版本的重载参数顺序不同，当前实现做保守扫描。
+- 这两项需要 LSPosed system_server 作用域；未加载时规则显示等待系统钩子。
+- 按新的 `docs/hook-write-policy.md`，系统钩子允许受控拦截与 Binder 调用；当前这批先提供观察与身份数据，吞掉返回/触摸必须等系统侧规则配置接入。
 
 ## 边界
 

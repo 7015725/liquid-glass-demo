@@ -1115,6 +1115,58 @@ object BuiltInComponents {
                 out("trigger.click.package", "桌面包名", VariableType.TEXT, "桌面包名", "桌面应用包名"),
             ),
         ),
+        ComponentMeta("trigger.back_nav_start", "返回导航开始", "手势", ComponentKind.TRIGGER,
+            supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            minTier = Tier.XPOSED,
+            description = "系统开始一次返回导航时触发；需要 LSPosed 系统钩子。",
+            outputs = listOf(
+                out("trigger.back.state", "返回状态", VariableType.TEXT, "返回状态", "固定为 started"),
+            ),
+        ),
+        ComponentMeta("trigger.back_nav_done", "返回导航完成", "手势", ComponentKind.TRIGGER,
+            listOf(
+                param("triggerBack", "是否触发返回", "any", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("any", "任意"), ParamOption("yes", "已触发返回"),
+                    ParamOption("no", "未触发返回"))),
+            ), supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            minTier = Tier.XPOSED,
+            description = "系统完成一次返回导航时触发；可区分是否真的执行了返回。",
+            outputs = listOf(
+                out("trigger.back.triggered", "是否返回", VariableType.BOOLEAN, "是否返回", "true 或 false"),
+            ),
+        ),
+        ComponentMeta("trigger.dynamic_shortcut", "动态快捷方式", "应用", ComponentKind.TRIGGER,
+            listOf(
+                param("package", "目标应用", "", ParamType.APPLICATION, required = false,
+                    hint = "留空匹配任意应用。",
+                    applicationScope = ApplicationScope.ALL_PROFILES),
+                param("shortcutId", "快捷方式 ID 包含", "", ParamType.TEXT, required = false,
+                    hint = "按 ShortcutService 上报的 shortcutId 做包含匹配；留空不过滤。"),
+            ), supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            minTier = Tier.XPOSED,
+            description = "动态快捷方式启动时触发；需要 LSPosed 系统钩子，读取目标应用和 shortcutId。",
+            outputs = listOf(
+                out("trigger.app.package", "目标应用", VariableType.TEXT, "目标应用", "快捷方式所属应用包名"),
+                out("trigger.shortcut.id", "快捷方式 ID", VariableType.TEXT, "快捷方式ID", "系统上报的 shortcutId"),
+            ),
+        ),
+        ComponentMeta("trigger.browser_intercept", "浏览器拦截", "系统", ComponentKind.TRIGGER,
+            listOf(
+                param("contains", "地址包含", "", ParamType.TEXT, required = false,
+                    hint = "匹配 URL 或 host；留空不过滤。"),
+                param("scheme", "协议", "any", ParamType.ENUM, options = listOf(
+                    ParamOption("any", "任意"), ParamOption("http", "http"),
+                    ParamOption("https", "https"))),
+            ), supports = normalLayer,
+            minTier = Tier.NORMAL,
+            description = "其他应用以 ACTION_VIEW 打开 http/https 链接时触发；会先拦截再转发给默认浏览器。",
+            outputs = listOf(
+                out("trigger.browser.url", "地址", VariableType.TEXT, "地址", "完整 URL"),
+                out("trigger.browser.host", "Host", VariableType.TEXT, "Host", "URL host"),
+                out("trigger.browser.scheme", "协议", VariableType.TEXT, "协议", "http 或 https"),
+                out("trigger.browser.source", "来源", VariableType.TEXT, "来源", "调用方包名；可能为空"),
+            ),
+        ),
     )
 
     val conditions = listOf(

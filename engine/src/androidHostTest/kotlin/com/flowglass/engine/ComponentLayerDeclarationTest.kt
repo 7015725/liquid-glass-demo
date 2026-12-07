@@ -54,6 +54,7 @@ class ComponentLayerDeclarationTest {
             "trigger.app_process", "trigger.app_crash", "trigger.keyguard", "trigger.media",
             "trigger.foreground_service", "trigger.app_method_call", "trigger.activity",
             "trigger.task_removed", "trigger.audio_focus", "trigger.ime_visibility",
+            "trigger.back_nav_start", "trigger.back_nav_done", "trigger.dynamic_shortcut",
             "trigger.key_event", "trigger.key_advanced", "trigger.key_combine",
         )
         BuiltInComponents.all

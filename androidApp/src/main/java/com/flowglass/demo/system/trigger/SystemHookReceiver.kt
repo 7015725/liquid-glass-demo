@@ -167,6 +167,20 @@ class SystemHookReceiver : BroadcastReceiver() {
             }
             return
         }
+        if (event == SystemHookProtocol.EVENT_BACK_NAV_START ||
+            event == SystemHookProtocol.EVENT_BACK_NAV_DONE
+        ) {
+            if (!hasRuleConsumer(context, SystemHookFamily.BACK_NAV)) return
+            val occurredAt = intent.occurredAt()
+            startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
+                putExtra(SystemHookProtocol.EXTRA_EVENT, event)
+                putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
+                intent.getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)?.let {
+                    putExtra(SystemHookProtocol.EXTRA_PAYLOAD, it)
+                }
+            }
+            return
+        }
         if (event in KEY_EVENTS) {
             val code = intent.getIntExtra(SystemHookProtocol.EXTRA_KEY_CODE, -1)
             if (code !in 1..1023) return
@@ -214,6 +228,9 @@ class SystemHookReceiver : BroadcastReceiver() {
             putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
             if (!activityClass.isNullOrBlank()) {
                 putExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS, activityClass)
+            }
+            intent.getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)?.let {
+                putExtra(SystemHookProtocol.EXTRA_PAYLOAD, it)
             }
         }
     }
@@ -265,6 +282,9 @@ class SystemHookReceiver : BroadcastReceiver() {
         SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST -> SystemHookFamily.AUDIO
         SystemHookProtocol.EVENT_IME_SHOWN,
         SystemHookProtocol.EVENT_IME_HIDDEN -> SystemHookFamily.IME
+        SystemHookProtocol.EVENT_BACK_NAV_START,
+        SystemHookProtocol.EVENT_BACK_NAV_DONE -> SystemHookFamily.BACK_NAV
+        SystemHookProtocol.EVENT_SHORTCUT_STARTED -> SystemHookFamily.SHORTCUT
         SystemHookProtocol.EVENT_KEY_DOWN,
         SystemHookProtocol.EVENT_KEY_GESTURE,
         SystemHookProtocol.EVENT_KEY_COMBINE -> SystemHookFamily.KEYS
@@ -299,6 +319,7 @@ class SystemHookReceiver : BroadcastReceiver() {
             SystemHookProtocol.EVENT_AUDIO_FOCUS_LOST,
             SystemHookProtocol.EVENT_IME_SHOWN,
             SystemHookProtocol.EVENT_IME_HIDDEN,
+            SystemHookProtocol.EVENT_SHORTCUT_STARTED,
         )
     }
     /**

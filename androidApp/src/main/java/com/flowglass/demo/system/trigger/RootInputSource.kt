@@ -74,6 +74,8 @@ internal class RootInputSource(
         var startedAt = 0L
         var down = false
         var ended = false
+        var hasStart = false
+        var slot = -1
     }
 
     private val process = AtomicReference<Process?>(null)
@@ -162,24 +164,32 @@ internal class RootInputSource(
         val value = match.groupValues[4].trim()
         val touch = touches.getOrPut(device) { Touch() }
         when {
+            type == "EV_ABS" && code == "ABS_MT_SLOT" -> {
+                touch.slot = value.toLongOrNull(16)?.toInt() ?: -1
+            }
             type == "EV_ABS" && (code == "ABS_MT_POSITION_X" || code == "ABS_X") -> {
+                if (code == "ABS_MT_POSITION_X" && touch.slot > 0) return
                 val range = ranges[device] ?: return
                 val raw = value.toLongOrNull(16)?.toFloat() ?: return
                 touch.x = (raw / range.maxX).coerceIn(0f, 1f)
+                markStart(touch)
             }
             type == "EV_ABS" && (code == "ABS_MT_POSITION_Y" || code == "ABS_Y") -> {
+                if (code == "ABS_MT_POSITION_Y" && touch.slot > 0) return
                 val range = ranges[device] ?: return
                 val raw = value.toLongOrNull(16)?.toFloat() ?: return
                 touch.y = (raw / range.maxY).coerceIn(0f, 1f)
+                markStart(touch)
             }
             type == "EV_ABS" && code == "ABS_MT_TRACKING_ID" -> {
+                if (touch.slot > 0) return
                 if (value.equals("ffffffff", ignoreCase = true)) {
                     touch.ended = true
                 } else {
                     begin(touch)
                 }
             }
-            type == "EV_KEY" && code == "BTN_TOUCH" -> {
+            type == "EV_KEY" && code == "BTN_TOUCH" && touch.slot <= 0 -> {
                 if (value == "DOWN" || value == "1") begin(touch) else touch.ended = true
             }
             type == "EV_KEY" && code == "KEY_BACK" && (value == "DOWN" || value == "1") -> {
@@ -204,14 +214,21 @@ internal class RootInputSource(
         if (touch.down) return
         touch.down = true
         touch.ended = false
+        touch.hasStart = false
+        touch.startedAt = android.os.SystemClock.uptimeMillis()
+    }
+
+    private fun markStart(touch: Touch) {
+        if (!touch.down || touch.hasStart) return
         touch.startX = touch.x
         touch.startY = touch.y
-        touch.startedAt = android.os.SystemClock.uptimeMillis()
+        touch.hasStart = true
     }
 
     private fun finish(touch: Touch) {
         touch.down = false
-        if (touch.startedAt <= 0L) return
+        touch.slot = 0
+        if (touch.startedAt <= 0L || !touch.hasStart) return
         val duration = (android.os.SystemClock.uptimeMillis() - touch.startedAt).toInt()
         touch.startedAt = 0L
         val geometry = GestureClassifier.classify(

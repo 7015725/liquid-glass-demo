@@ -611,6 +611,10 @@ class TriggerEngineTest {
         assertEquals(TriggerSource.A11Y, TriggerTypes.sourceOf(TriggerTypes.MENU_ACTION))
         assertEquals(TriggerSource.A11Y, TriggerTypes.sourceOf(TriggerTypes.BROWSER_URL))
         assertEquals(TriggerSource.A11Y, TriggerTypes.sourceOf(TriggerTypes.SHORTCUT))
+        assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.BACK_NAV_START))
+        assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.BACK_NAV_DONE))
+        assertEquals(TriggerSource.SHORTCUT, TriggerTypes.sourceOf(TriggerTypes.DYNAMIC_SHORTCUT))
+        assertEquals(TriggerSource.BROWSER, TriggerTypes.sourceOf(TriggerTypes.BROWSER_INTERCEPT))
     }
 
     @Test
@@ -999,6 +1003,57 @@ class TriggerEngineTest {
         assertEquals(1, d.dispatch(url("https://example.com/path"), listOf(browser)).executions.size)
         assertEquals(0, d.dispatch(url("http://example.com/path"), listOf(browser)).executions.size)
         assertEquals(0, d.dispatch(url("https://other.com/path"), listOf(browser)).executions.size)
+    }
+
+    @Test
+    fun backDoneShortcutAndBrowserInterceptMatchTheirFilters() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val backDone = rule(
+            "back-done",
+            listOf(TriggerComponent("trigger.back_nav_done", "back", mapOf("triggerBack" to JsonPrimitive("yes")))),
+        )
+        val shortcut = rule(
+            "shortcut",
+            listOf(
+                TriggerComponent(
+                    "trigger.dynamic_shortcut",
+                    "shortcut",
+                    mapOf("package" to JsonPrimitive("com.example.app"), "shortcutId" to JsonPrimitive("scan")),
+                ),
+            ),
+        )
+        val browser = rule(
+            "browser",
+            listOf(
+                TriggerComponent(
+                    "trigger.browser_intercept",
+                    "browser",
+                    mapOf("contains" to JsonPrimitive("example.com"), "scheme" to JsonPrimitive("https")),
+                ),
+            ),
+        )
+        fun back(triggered: Boolean) = TriggerEvent(
+            TriggerKinds.BACK_NAV_DONE, TriggerSource.SYSTEM, clock.now,
+            mapOf("back.triggered" to triggered.toString()),
+        )
+        fun shortcutEvent(app: String, id: String) = TriggerEvent(
+            TriggerKinds.DYNAMIC_SHORTCUT, TriggerSource.SHORTCUT, clock.now,
+            mapOf("app" to app, "shortcut.id" to id),
+        )
+        fun browserEvent(url: String, host: String, scheme: String) = TriggerEvent(
+            TriggerKinds.BROWSER_INTERCEPT, TriggerSource.BROWSER, clock.now,
+            mapOf("browser.url" to url, "browser.host" to host, "browser.scheme" to scheme),
+        )
+
+        assertEquals(1, d.dispatch(back(true), listOf(backDone)).executions.size)
+        assertEquals(0, d.dispatch(back(false), listOf(backDone)).executions.size)
+        assertEquals(1, d.dispatch(shortcutEvent("com.example.app", "com.example.app/scan"), listOf(shortcut)).executions.size)
+        assertEquals(0, d.dispatch(shortcutEvent("com.example.other", "scan"), listOf(shortcut)).executions.size)
+        assertEquals(0, d.dispatch(shortcutEvent("com.example.app", "share"), listOf(shortcut)).executions.size)
+        assertEquals(1, d.dispatch(browserEvent("https://example.com/a", "example.com", "https"), listOf(browser)).executions.size)
+        assertEquals(0, d.dispatch(browserEvent("http://example.com/a", "example.com", "http"), listOf(browser)).executions.size)
+        assertEquals(0, d.dispatch(browserEvent("https://other.com/a", "other.com", "https"), listOf(browser)).executions.size)
     }
 
     @Test

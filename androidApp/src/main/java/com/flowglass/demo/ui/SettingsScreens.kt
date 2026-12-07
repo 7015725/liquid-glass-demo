@@ -982,6 +982,24 @@ private fun LSPosedPage() {
         )
         ListRow(
             Row1(
+                Ic.Tap,
+                "返回导航",
+                familyValue(SystemHookFamily.BACK_NAV),
+                sub = "trigger.back_nav_start / back_nav_done · 观察预测返回开始与完成",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Grid,
+                "动态快捷方式",
+                familyValue(SystemHookFamily.SHORTCUT),
+                sub = "trigger.dynamic_shortcut · 读取 shortcutId 与目标应用",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
                 Ic.Copy,
                 "全局剪贴板",
                 familyValue(SystemHookFamily.CLIPBOARD),

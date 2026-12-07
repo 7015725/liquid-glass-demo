@@ -65,6 +65,8 @@ object SystemHookProtocol {
     const val EXTRA_SEQ = "seq"
     /** Full activity class name carried by activity lifecycle and task-removal events. */
     const val EXTRA_ACTIVITY_CLASS = "activity_class"
+    const val EXTRA_SHORTCUT_ID = "shortcut_id"
+    const val EXTRA_PAYLOAD = "payload"
     const val EXTRA_CLIP_TEXT = "clip_text"
     const val EXTRA_CLIP_MIME = "clip_mime"
     const val EXTRA_CLIP_LABEL = "clip_label"
@@ -93,6 +95,9 @@ object SystemHookProtocol {
     const val EVENT_AUDIO_FOCUS_LOST = "audio_focus_lost"
     const val EVENT_IME_SHOWN = "ime_shown"
     const val EVENT_IME_HIDDEN = "ime_hidden"
+    const val EVENT_BACK_NAV_START = "back_nav_start"
+    const val EVENT_BACK_NAV_DONE = "back_nav_done"
+    const val EVENT_SHORTCUT_STARTED = "shortcut_started"
 
     const val EXTRA_KEYS = "keys"
     const val EXTRA_KEY_CODE = "key_code"

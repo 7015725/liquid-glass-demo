@@ -22,6 +22,8 @@ internal class SystemHookInstaller(
         hookCandidates(classLoader, SystemHookCandidates.tasks, SystemHookFamily.TASK)
         hookCandidates(classLoader, SystemHookCandidates.audioFocus, SystemHookFamily.AUDIO)
         hookCandidates(classLoader, SystemHookCandidates.ime, SystemHookFamily.IME)
+        hookCandidates(classLoader, SystemHookCandidates.backNav, SystemHookFamily.BACK_NAV)
+        hookCandidates(classLoader, SystemHookCandidates.shortcuts, SystemHookFamily.SHORTCUT)
         hookCandidates(classLoader, SystemHookCandidates.process, null)
         hookCandidates(classLoader, SystemHookCandidates.keyguard, SystemHookFamily.KEYGUARD)
         hookCandidates(classLoader, SystemHookCandidates.media, SystemHookFamily.MEDIA)

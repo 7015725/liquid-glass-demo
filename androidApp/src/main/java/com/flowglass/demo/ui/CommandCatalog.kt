@@ -59,7 +59,8 @@ data class CommandItem(
             "trigger.screen_node", "trigger.logcat", "trigger.edge_gesture",
             "trigger.screen_gesture", "trigger.corner_swipe", "trigger.back_nav",
             "trigger.qs_tile", "trigger.menu_action", "trigger.browser_url",
-            "trigger.shortcut",
+            "trigger.shortcut", "trigger.back_nav_start", "trigger.back_nav_done",
+            "trigger.dynamic_shortcut", "trigger.browser_intercept",
             "trigger.media", "trigger.foreground_service", "trigger.headset", "trigger.app_method_call" ->
                 parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
             "trigger.intent_received" -> parameter.split('|').drop(1).filter { it.isNotEmpty() }
@@ -273,9 +274,10 @@ object CommandCatalog {
         "trigger.ime_visibility", "trigger.screen_node" -> Ic.Search
         "trigger.logcat" -> Ic.Terminal
         "trigger.edge_gesture", "trigger.screen_gesture", "trigger.corner_swipe",
-        "trigger.back_nav", "trigger.qs_tile", "trigger.menu_action" -> Ic.Tap
-        "trigger.browser_url" -> Ic.Globe
-        "trigger.shortcut" -> Ic.Grid
+        "trigger.back_nav", "trigger.qs_tile", "trigger.menu_action",
+        "trigger.back_nav_start", "trigger.back_nav_done" -> Ic.Tap
+        "trigger.browser_url", "trigger.browser_intercept" -> Ic.Globe
+        "trigger.shortcut", "trigger.dynamic_shortcut" -> Ic.Grid
         "condition.dnd_state", "action.dnd_switch", "action.ringer_mode" -> Ic.Moon
         "action.set_brightness", "action.set_volume" -> Ic.Gauge
         "action.copy_clipboard" -> Ic.Copy
