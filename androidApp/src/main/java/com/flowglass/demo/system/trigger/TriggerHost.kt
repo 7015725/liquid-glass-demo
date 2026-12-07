@@ -345,7 +345,10 @@ internal class TriggerHost(
     private val mediaTrackSource = MediaTrackSource(context, ::emit)
     private val windowFocusWatcher = WindowFocusWatcher(context, ::emitEvent)
     private val screenNodeWatcher = ScreenNodeWatcher(context, ::emitEvent)
+    private val uiClickWatcher = UiClickWatcher(context, ::emitEvent)
+    private val browserUrlWatcher = BrowserUrlWatcher(context, ::emitEvent)
     private val logcatSource = LogcatSource(scope, ::emitEvent)
+    private val rootInputSource = RootInputSource(context, scope, ::emitEvent)
     private val notificationListener: (NotificationInfo) -> Unit = { info ->
         // A clone and the main app share a package; the persisted app identity includes the
         // profile so a notification rule cannot fire for the wrong clone.
@@ -823,6 +826,8 @@ internal class TriggerHost(
         }
         if (TriggerSource.A11Y in sourceRegistry.registered) {
             screenNodeWatcher.sync(runnable)
+            browserUrlWatcher.sync(runnable)
+            uiClickWatcher.sync(runnable)
         }
         if (TriggerSource.HTTP in sourceRegistry.registered) {
             httpTriggerServer.sync()
@@ -926,8 +931,11 @@ internal class TriggerHost(
             TriggerSource.A11Y -> {
                 windowFocusWatcher.start()
                 screenNodeWatcher.start()
+                uiClickWatcher.start()
+                browserUrlWatcher.start()
             }
             TriggerSource.LOGCAT -> logcatSource.start()
+            TriggerSource.ROOT_INPUT -> rootInputSource.start()
             // Time rules must rearm on a clock change even without a system-broadcast rule.
             TriggerSource.TIME -> register(TriggerSource.TIME, alarmClockReceiver, IntentFilter().apply {
                 addAction(Intent.ACTION_TIME_CHANGED)
@@ -970,8 +978,11 @@ internal class TriggerHost(
             TriggerSource.A11Y -> {
                 windowFocusWatcher.stop()
                 screenNodeWatcher.stop()
+                uiClickWatcher.stop()
+                browserUrlWatcher.stop()
             }
             TriggerSource.LOGCAT -> logcatSource.stop()
+            TriggerSource.ROOT_INPUT -> rootInputSource.stop()
             TriggerSource.TIME -> unregister(alarmClockReceiver)
             TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
             TriggerSource.INTENT, TriggerSource.TILE, TriggerSource.SHARE, TriggerSource.SMS,

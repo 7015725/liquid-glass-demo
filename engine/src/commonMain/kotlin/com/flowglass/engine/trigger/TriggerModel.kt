@@ -18,7 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
 enum class TriggerSource {
     TIME, SCREEN, POWER, BATTERY, BOOT, WIFI, BLUETOOTH, NOTIFICATION, APP, HEADSET, LOCATION,
     SYSTEM, METHOD_HOOK, BROADCAST, INTENT, HTTP, TILE, SHARE,
-    PHONE, SMS, CALENDAR, MEDIA, CLIPBOARD, A11Y, LOGCAT,
+    PHONE, SMS, CALENDAR, MEDIA, CLIPBOARD, A11Y, LOGCAT, ROOT_INPUT,
 }
 
 object TriggerTypes {
@@ -97,6 +97,14 @@ object TriggerTypes {
     const val IME_VISIBILITY = "trigger.ime_visibility"
     const val SCREEN_NODE = "trigger.screen_node"
     const val LOGCAT = "trigger.logcat"
+    const val EDGE_GESTURE = "trigger.edge_gesture"
+    const val SCREEN_GESTURE = "trigger.screen_gesture"
+    const val CORNER_SWIPE = "trigger.corner_swipe"
+    const val BACK_NAV = "trigger.back_nav"
+    const val QS_TILE = "trigger.qs_tile"
+    const val MENU_ACTION = "trigger.menu_action"
+    const val BROWSER_URL = "trigger.browser_url"
+    const val SHORTCUT = "trigger.shortcut"
 
     /** Old rules keep their type id; only these two are mapped onto the new listeners. */
     fun sourceOf(typeId: String): TriggerSource? = when (typeId) {
@@ -111,8 +119,10 @@ object TriggerTypes {
         APP_FOREGROUND, APP_FOREGROUND_ANY -> TriggerSource.APP
         APP_PROCESS, APP_CRASH, ACTIVITY, TASK_REMOVED, AUDIO_FOCUS, IME_VISIBILITY ->
             TriggerSource.SYSTEM
-        WINDOW_FOCUS, SCREEN_NODE -> TriggerSource.A11Y
+        WINDOW_FOCUS, SCREEN_NODE, QS_TILE, MENU_ACTION, BROWSER_URL, SHORTCUT ->
+            TriggerSource.A11Y
         LOGCAT -> TriggerSource.LOGCAT
+        EDGE_GESTURE, SCREEN_GESTURE, CORNER_SWIPE, BACK_NAV -> TriggerSource.ROOT_INPUT
         KEYGUARD -> TriggerSource.SYSTEM
         MEDIA -> TriggerSource.SYSTEM
         FOREGROUND_SERVICE -> TriggerSource.SYSTEM
@@ -343,6 +353,14 @@ object TriggerKinds {
     const val IME_VISIBILITY = "ime_visibility"
     const val SCREEN_NODE = "screen_node"
     const val LOGCAT = "logcat"
+    const val EDGE_GESTURE = "edge_gesture"
+    const val SCREEN_GESTURE = "screen_gesture"
+    const val CORNER_SWIPE = "corner_swipe"
+    const val BACK_NAV = "back_nav"
+    const val QS_TILE = "qs_tile"
+    const val MENU_ACTION = "menu_action"
+    const val BROWSER_URL = "browser_url"
+    const val SHORTCUT = "shortcut"
 }
 
 /** Recomputes the listener set and reports the delta; the host installs/removes only changes. */
@@ -463,6 +481,17 @@ object TriggerMatcher {
             )
             TriggerKinds.SCREEN_NODE -> matchesScreenNode(binding, event)
             TriggerKinds.LOGCAT -> matchesLogcat(binding, event)
+            TriggerKinds.EDGE_GESTURE ->
+                matchesGesture(binding, event, TriggerTypes.EDGE_GESTURE)
+            TriggerKinds.SCREEN_GESTURE ->
+                matchesGesture(binding, event, TriggerTypes.SCREEN_GESTURE)
+            TriggerKinds.CORNER_SWIPE ->
+                matchesGesture(binding, event, TriggerTypes.CORNER_SWIPE)
+            TriggerKinds.BACK_NAV -> matchesBackNav(binding, event)
+            TriggerKinds.QS_TILE -> matchesUiClick(binding, event, TriggerTypes.QS_TILE, "systemui")
+            TriggerKinds.MENU_ACTION -> matchesUiClick(binding, event, TriggerTypes.MENU_ACTION, "app")
+            TriggerKinds.SHORTCUT -> matchesUiClick(binding, event, TriggerTypes.SHORTCUT, "launcher")
+            TriggerKinds.BROWSER_URL -> matchesBrowserUrl(binding, event)
             TriggerKinds.APP_PROCESS_STARTED -> matchesProcessEvent(binding, event, "started")
             TriggerKinds.APP_PROCESS_ENDED -> matchesProcessEvent(binding, event, "ended")
             TriggerKinds.APP_CRASH -> matchesCrashEvent(binding, event, "crash")
@@ -854,6 +883,91 @@ object TriggerMatcher {
         val level = binding.component.params["level"]?.stringValue().orEmpty()
         return level.isEmpty() || level == "any" ||
             level.equals(event.data["log.level"].orEmpty(), ignoreCase = true)
+    }
+
+    /** Shared matcher for the three root-input swipe triggers. */
+    private fun matchesGesture(
+        binding: TriggerBinding,
+        event: TriggerEvent,
+        typeId: String,
+    ): Boolean {
+        if (binding.component.typeId != typeId) return false
+        val distance = event.data["gesture.distance"]?.toIntOrNull() ?: return false
+        val minDistance = binding.component.params["minDistance"]?.intValueOrNull() ?: 8
+        if (distance < minDistance) return false
+        val direction = binding.component.params["direction"]?.stringValue().orEmpty()
+        if (direction.isNotEmpty() && direction != "any" &&
+            direction != event.data["gesture.direction"]
+        ) {
+            return false
+        }
+        return when (typeId) {
+            TriggerTypes.EDGE_GESTURE -> {
+                val edge = binding.component.params["edge"]?.stringValue().orEmpty()
+                edge.isEmpty() || edge == "any" || edge == event.data["gesture.edge"]
+            }
+            TriggerTypes.CORNER_SWIPE -> {
+                val corner = binding.component.params["corner"]?.stringValue().orEmpty()
+                corner.isEmpty() || corner == "any" || corner == event.data["gesture.corner"]
+            }
+            else -> true
+        }
+    }
+
+    private fun matchesBackNav(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.BACK_NAV) return false
+        val mode = binding.component.params["mode"]?.stringValue().orEmpty()
+        val actualMode = event.data["back.mode"] ?: return false
+        if (mode.isNotEmpty() && mode != "any" && mode != actualMode) return false
+        val side = binding.component.params["side"]?.stringValue().orEmpty()
+        if (side.isNotEmpty() && side != "any" && side != event.data["back.side"]) return false
+        return true
+    }
+
+    private fun matchesUiClick(
+        binding: TriggerBinding,
+        event: TriggerEvent,
+        typeId: String,
+        scope: String,
+    ): Boolean {
+        if (binding.component.typeId != typeId) return false
+        if (event.data["click.scope"] != scope) return false
+        val data = event.data
+        val mode = binding.component.params["matchMode"]?.stringValue().orEmpty().ifEmpty { "contains" }
+        if (typeId == TriggerTypes.MENU_ACTION) {
+            val text = binding.component.params["text"]?.stringValue()?.trim().orEmpty()
+            val viewId = binding.component.params["viewId"]?.stringValue()?.trim().orEmpty()
+            if (text.isEmpty() && viewId.isEmpty()) return false
+            val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
+            if (target.isNotEmpty() && !sameApp(target, data["click.package"].orEmpty())) return false
+            if (text.isNotEmpty() && !textMatches(text, data["click.text"].orEmpty(), mode)) return false
+            if (viewId.isNotEmpty() &&
+                !textMatches(viewId, data["click.viewId"].orEmpty(), mode)
+            ) {
+                return false
+            }
+            return true
+        }
+        // QS tiles and launcher shortcuts need an explicit label; otherwise every status-bar or
+        // launcher click would satisfy the rule.
+        val label = binding.component.params["label"]?.stringValue()?.trim().orEmpty()
+        if (label.isEmpty()) return false
+        return textMatches(label, data["click.text"].orEmpty(), mode)
+    }
+
+    private fun matchesBrowserUrl(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.BROWSER_URL) return false
+        val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
+        if (target.isEmpty() || !sameApp(target, event.data["url.package"].orEmpty())) return false
+        val url = event.data["url.url"].orEmpty()
+        if (url.isEmpty()) return false
+        val contains = binding.component.params["contains"]?.stringValue()?.trim().orEmpty()
+        if (contains.isNotEmpty() && !url.contains(contains, ignoreCase = true)) return false
+        return when (binding.component.params["scheme"]?.stringValue().orEmpty()) {
+            "http" -> url.startsWith("http://", ignoreCase = true)
+            "https" -> url.startsWith("https://", ignoreCase = true)
+            else -> true
+        }
     }
 
     private fun matchesProcessEvent(

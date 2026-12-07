@@ -969,6 +969,152 @@ object BuiltInComponents {
                 out("trigger.log.pid", "进程 ID", VariableType.INT, "进程ID", "日志来源进程 ID"),
             ),
         ),
+        ComponentMeta("trigger.edge_gesture", "边缘手势", "手势", ComponentKind.TRIGGER,
+            listOf(
+                param("edge", "起始边缘", "any", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("any", "任意边缘"), ParamOption("left", "左侧"),
+                    ParamOption("right", "右侧"), ParamOption("top", "顶部"),
+                    ParamOption("bottom", "底部"))),
+                param("direction", "滑动方向", "any", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("any", "任意方向"), ParamOption("up", "向上"),
+                    ParamOption("down", "向下"), ParamOption("left", "向左"),
+                    ParamOption("right", "向右"))),
+                param("minDistance", "最小距离", "8%", ParamType.PERCENTAGE),
+            ), supports = listOf(LayerSupport(ExecutionLayer.ROOT)),
+            minTier = Tier.ROOT,
+            description = "从屏幕边缘开始的滑动；通过 Root 读取触摸设备事件，不依赖 SystemUI。",
+            outputs = listOf(
+                out("trigger.gesture.direction", "滑动方向", VariableType.TEXT, "滑动方向", "up、down、left 或 right"),
+                out("trigger.gesture.edge", "起始边缘", VariableType.TEXT, "起始边缘", "left、right、top 或 bottom"),
+                out("trigger.gesture.distance", "滑动距离", VariableType.INT, "滑动距离", "相对屏幕短边的百分比"),
+            ),
+        ),
+        ComponentMeta("trigger.screen_gesture", "屏幕手势", "手势", ComponentKind.TRIGGER,
+            listOf(
+                param("direction", "滑动方向", "any", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("any", "任意方向"), ParamOption("up", "向上"),
+                    ParamOption("down", "向下"), ParamOption("left", "向左"),
+                    ParamOption("right", "向右"))),
+                param("minDistance", "最小距离", "8%", ParamType.PERCENTAGE),
+            ), supports = listOf(LayerSupport(ExecutionLayer.ROOT)),
+            minTier = Tier.ROOT,
+            description = "屏幕任意位置的滑动方向；通过 Root 读取触摸设备事件。",
+            outputs = listOf(
+                out("trigger.gesture.direction", "滑动方向", VariableType.TEXT, "滑动方向", "up、down、left 或 right"),
+                out("trigger.gesture.distance", "滑动距离", VariableType.INT, "滑动距离", "相对屏幕短边的百分比"),
+                out("trigger.gesture.duration", "滑动时长", VariableType.INT, "滑动时长", "毫秒"),
+            ),
+        ),
+        ComponentMeta("trigger.corner_swipe", "角落滑动", "手势", ComponentKind.TRIGGER,
+            listOf(
+                param("corner", "起始角落", "any", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("any", "任意角落"), ParamOption("top_left", "左上"),
+                    ParamOption("top_right", "右上"), ParamOption("bottom_left", "左下"),
+                    ParamOption("bottom_right", "右下"))),
+                param("direction", "滑动方向", "any", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("any", "任意方向"), ParamOption("up", "向上"),
+                    ParamOption("down", "向下"), ParamOption("left", "向左"),
+                    ParamOption("right", "向右"))),
+                param("minDistance", "最小距离", "5%", ParamType.PERCENTAGE),
+            ), supports = listOf(LayerSupport(ExecutionLayer.ROOT)),
+            minTier = Tier.ROOT,
+            description = "从屏幕四角之一开始的滑动；通过 Root 读取触摸设备事件。",
+            outputs = listOf(
+                out("trigger.gesture.direction", "滑动方向", VariableType.TEXT, "滑动方向", "up、down、left 或 right"),
+                out("trigger.gesture.corner", "起始角落", VariableType.TEXT, "起始角落", "top_left、top_right、bottom_left 或 bottom_right"),
+                out("trigger.gesture.distance", "滑动距离", VariableType.INT, "滑动距离", "相对屏幕短边的百分比"),
+            ),
+        ),
+        ComponentMeta("trigger.back_nav", "返回导航", "手势", ComponentKind.TRIGGER,
+            listOf(
+                param("mode", "方式", "any", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("any", "手势或按键"), ParamOption("gesture", "手势返回"),
+                    ParamOption("button", "返回键"))),
+                param("side", "手势侧", "any", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("any", "任意侧"), ParamOption("left", "左侧"),
+                    ParamOption("right", "右侧"))),
+            ), supports = listOf(LayerSupport(ExecutionLayer.ROOT)),
+            minTier = Tier.ROOT,
+            description = "返回手势或返回键；手势通过 Root 触摸事件识别，按键通过输入设备事件识别。",
+            outputs = listOf(
+                out("trigger.back.mode", "返回方式", VariableType.TEXT, "返回方式", "gesture 或 button"),
+                out("trigger.back.side", "手势侧", VariableType.TEXT, "手势侧", "left、right 或空"),
+            ),
+        ),
+        ComponentMeta("trigger.qs_tile", "快速设置磁贴", "系统", ComponentKind.TRIGGER,
+            listOf(
+                param("label", "磁贴文字", "", ParamType.TEXT, required = true,
+                    hint = "按无障碍点击事件的文字或内容描述匹配，例如 WLAN、蓝牙、飞行模式。"),
+                param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = listOf(
+                    ParamOption("contains", "包含"), ParamOption("exact", "精确"),
+                    ParamOption("regex", "正则表达式"))),
+            ), permissions = listOf("a11y"), supports = normalSupport("a11y"),
+            minTier = Tier.NORMAL,
+            description = "点击系统 UI 快速设置磁贴时触发；基于无障碍点击事件，可能包含其他系统 UI 控件。",
+            outputs = listOf(
+                out("trigger.click.text", "磁贴文字", VariableType.TEXT, "磁贴文字", "点击控件的文字或内容描述"),
+                out("trigger.click.viewId", "View ID", VariableType.TEXT, "ViewID", "点击控件的完整资源 ID"),
+                out("trigger.click.class", "控件类型", VariableType.TEXT, "控件类型", "点击控件的类名"),
+                out("trigger.click.package", "来源应用", VariableType.TEXT, "来源应用", "通常为 com.android.systemui"),
+            ),
+        ),
+        ComponentMeta("trigger.menu_action", "点击界面元素", "系统", ComponentKind.TRIGGER,
+            listOf(
+                param("text", "文字", "", ParamType.TEXT, required = false,
+                    hint = "匹配被点击控件的文字或内容描述；与 View ID 至少填写一项。"),
+                param("viewId", "View ID", "", ParamType.TEXT, required = false,
+                    hint = "例如 menu_settings；与文字至少填写一项。"),
+                param("package", "应用", "", ParamType.APPLICATION, required = false,
+                    hint = "留空匹配任意应用。",
+                    applicationScope = ApplicationScope.ALL_PROFILES),
+                param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = listOf(
+                    ParamOption("contains", "包含"), ParamOption("exact", "精确"),
+                    ParamOption("regex", "正则表达式"))),
+            ), permissions = listOf("a11y"), supports = normalSupport("a11y"),
+            minTier = Tier.NORMAL,
+            description = "点击任意应用界面元素时触发；可用于菜单项，但也会匹配其他可点击控件。",
+            outputs = listOf(
+                out("trigger.click.text", "控件文字", VariableType.TEXT, "控件文字", "点击控件的文字或内容描述"),
+                out("trigger.click.viewId", "View ID", VariableType.TEXT, "ViewID", "点击控件的完整资源 ID"),
+                out("trigger.click.class", "控件类型", VariableType.TEXT, "控件类型", "点击控件的类名"),
+                out("trigger.click.package", "应用包名", VariableType.TEXT, "应用包名", "点击控件所属应用包名"),
+            ),
+        ),
+        ComponentMeta("trigger.browser_url", "浏览器地址", "系统", ComponentKind.TRIGGER,
+            listOf(
+                param("package", "浏览器", "应用包名", ParamType.APPLICATION, required = true,
+                    hint = "填写浏览器包名，例如 com.android.chrome；避免扫描其他应用。",
+                    applicationScope = ApplicationScope.ALL_PROFILES),
+                param("contains", "地址包含", "", ParamType.TEXT, required = false,
+                    hint = "按地址文本包含匹配；留空不过滤。"),
+                param("scheme", "协议", "any", ParamType.ENUM, options = listOf(
+                    ParamOption("any", "任意"), ParamOption("http", "http"),
+                    ParamOption("https", "https"))),
+            ), permissions = listOf("a11y"), supports = normalSupport("a11y"),
+            minTier = Tier.NORMAL,
+            description = "浏览器地址栏出现 URL 时触发；基于无障碍节点文本，只读取可见地址栏。",
+            outputs = listOf(
+                out("trigger.url.url", "地址", VariableType.TEXT, "地址", "地址栏中的 URL 或域名"),
+                out("trigger.url.package", "浏览器包名", VariableType.TEXT, "浏览器包名", "地址栏所属应用包名"),
+                out("trigger.url.viewId", "View ID", VariableType.TEXT, "ViewID", "地址栏节点的资源 ID"),
+            ),
+        ),
+        ComponentMeta("trigger.shortcut", "桌面快捷方式", "应用", ComponentKind.TRIGGER,
+            listOf(
+                param("label", "快捷方式文字", "", ParamType.TEXT, required = true,
+                    hint = "按桌面图标的文字或内容描述匹配；无法区分动态快捷方式和普通应用图标。"),
+                param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = listOf(
+                    ParamOption("contains", "包含"), ParamOption("exact", "精确"),
+                    ParamOption("regex", "正则表达式"))),
+            ), permissions = listOf("a11y"), supports = normalSupport("a11y"),
+            minTier = Tier.NORMAL,
+            description = "点击桌面图标或快捷方式时触发；基于无障碍点击事件，无法区分快捷方式类型。",
+            outputs = listOf(
+                out("trigger.click.text", "图标文字", VariableType.TEXT, "图标文字", "点击控件或图标标签"),
+                out("trigger.click.class", "控件类型", VariableType.TEXT, "控件类型", "点击控件的类名"),
+                out("trigger.click.package", "桌面包名", VariableType.TEXT, "桌面包名", "桌面应用包名"),
+            ),
+        ),
     )
 
     val conditions = listOf(

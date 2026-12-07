@@ -40,7 +40,12 @@ internal object TriggerLayers {
         ExecutionLayer.XPOSED ->
             typeId == TriggerTypes.APP_FOREGROUND || typeId == TriggerTypes.APP_METHOD_CALL ||
                 typeId in xposedOnly || typeId in dualLayer
-        ExecutionLayer.ROOT -> typeId == TriggerTypes.APP_FOREGROUND || typeId == TriggerTypes.LOGCAT
+        ExecutionLayer.ROOT -> typeId == TriggerTypes.APP_FOREGROUND ||
+            typeId == TriggerTypes.LOGCAT ||
+            typeId == TriggerTypes.EDGE_GESTURE ||
+            typeId == TriggerTypes.SCREEN_GESTURE ||
+            typeId == TriggerTypes.CORNER_SWIPE ||
+            typeId == TriggerTypes.BACK_NAV
     }
 
     /** True while the LSPosed hook can serve its event families: loaded, enabled, fresh heartbeat. */

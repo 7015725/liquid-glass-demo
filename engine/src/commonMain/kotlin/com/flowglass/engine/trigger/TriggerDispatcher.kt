@@ -834,6 +834,30 @@ class TriggerDispatcher(
                 putText("trigger.log.level", data["log.level"])
                 data["log.pid"]?.toIntOrNull()?.let { values["trigger.log.pid"] = it }
             }
+            TriggerTypes.EDGE_GESTURE, TriggerTypes.SCREEN_GESTURE, TriggerTypes.CORNER_SWIPE -> {
+                putText("trigger.gesture.direction", data["gesture.direction"])
+                putText("trigger.gesture.edge", data["gesture.edge"])
+                putText("trigger.gesture.corner", data["gesture.corner"])
+                data["gesture.distance"]?.toIntOrNull()
+                    ?.let { values["trigger.gesture.distance"] = it }
+                data["gesture.duration"]?.toIntOrNull()
+                    ?.let { values["trigger.gesture.duration"] = it }
+            }
+            TriggerTypes.BACK_NAV -> {
+                putText("trigger.back.mode", data["back.mode"])
+                putText("trigger.back.side", data["back.side"])
+            }
+            TriggerTypes.QS_TILE, TriggerTypes.MENU_ACTION, TriggerTypes.SHORTCUT -> {
+                putText("trigger.click.text", data["click.text"])
+                putText("trigger.click.viewId", data["click.viewId"])
+                putText("trigger.click.class", data["click.class"])
+                putText("trigger.click.package", data["click.package"])
+            }
+            TriggerTypes.BROWSER_URL -> {
+                putText("trigger.url.url", data["url.url"])
+                putText("trigger.url.package", data["url.package"])
+                putText("trigger.url.viewId", data["url.viewId"])
+            }
             TriggerTypes.APP_PROCESS, TriggerTypes.FOREGROUND_SERVICE -> putApp()
             TriggerTypes.APP_CRASH, TriggerTypes.MEDIA -> {
                 putApp()

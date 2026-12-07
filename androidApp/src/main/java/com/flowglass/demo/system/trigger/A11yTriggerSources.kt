@@ -1,6 +1,8 @@
 package com.flowglass.demo.system.trigger
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.flowglass.demo.system.AccessibilityFocus
@@ -199,5 +201,207 @@ internal class ScreenNodeWatcher(
         const val MAX_RECENT = 64
         const val MIN_SCAN_INTERVAL_MS = 400L
         const val DEDUPE_MS = 5_000L
+    }
+}
+
+/**
+ * Turns accessibility click events into QS-tile, launcher-shortcut and generic UI-click events.
+ * Scope is derived from the source package so the engine can apply different filters without the
+ * watcher knowing the rule set.
+ */
+internal class UiClickWatcher(
+    private val context: Context,
+    private val emit: TriggerEmit,
+) {
+    private val homePackage: String by lazy {
+        runCatching {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName
+        }.getOrNull().orEmpty()
+    }
+    private var scopes: Set<String> = emptySet()
+
+    /** Only observes scopes used by an enabled rule; avoids dispatching every app click. */
+    fun sync(rules: List<TriggerRule>) {
+        scopes = rules.asSequence()
+            .filter { it.enabled }
+            .flatMap { it.triggers.asSequence() }
+            .mapNotNull { trigger ->
+                when (trigger.typeId) {
+                    TriggerTypes.QS_TILE -> "systemui"
+                    TriggerTypes.MENU_ACTION -> "app"
+                    TriggerTypes.SHORTCUT -> "launcher"
+                    else -> null
+                }
+            }
+            .toSet()
+    }
+
+    private val listener: (AccessibilityEvent, AccessibilityNodeInfo?) -> Unit =
+        clickL@{ event, source ->
+        val packageName = event.packageName?.toString()
+            ?: source?.packageName?.toString().orEmpty()
+        if (packageName.isEmpty() || packageName == context.packageName) return@clickL
+        val scope = when {
+            packageName == "com.android.systemui" -> "systemui"
+            packageName == homePackage -> "launcher"
+            else -> "app"
+        }
+        if (scope !in scopes) return@clickL
+        val eventText = event.text
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+            ?.joinToString(" ")
+            .orEmpty()
+        val text = eventText
+            .ifEmpty { source?.text?.toString()?.trim().orEmpty() }
+            .ifEmpty { source?.contentDescription?.toString()?.trim().orEmpty() }
+        val viewId = source?.viewIdResourceName.orEmpty()
+        if (text.isEmpty() && viewId.isEmpty()) return@clickL
+        val className = event.className?.toString().orEmpty()
+            .ifEmpty { source?.className?.toString().orEmpty() }
+        val kind = when (scope) {
+            "systemui" -> TriggerKinds.QS_TILE
+            "launcher" -> TriggerKinds.SHORTCUT
+            else -> TriggerKinds.MENU_ACTION
+        }
+        emit(
+            kind,
+            TriggerSource.A11Y,
+            mapOf(
+                "click.scope" to scope,
+                "click.package" to packageName,
+                "click.text" to text.take(MAX_TEXT_CHARS),
+                "click.viewId" to viewId,
+                "click.class" to className,
+            ),
+        )
+    }
+
+    fun start() {
+        FlowAccessibilityService.addClickListener(listener)
+    }
+
+    fun stop() {
+        FlowAccessibilityService.removeClickListener(listener)
+        scopes = emptySet()
+    }
+
+    fun isListening(): Boolean =
+        Perms.isA11yEnabled(context) && FlowAccessibilityService.hasClickListener(listener)
+
+    private companion object {
+        const val MAX_TEXT_CHARS = 256
+    }
+}
+
+/**
+ * Scans the active window for URL-like text in the configured browser packages. Only visible node
+ * text is read; the watcher does not request page content or network state.
+ */
+internal class BrowserUrlWatcher(
+    private val context: Context,
+    private val emit: TriggerEmit,
+) {
+    private data class Spec(val packageName: String)
+
+    private var specs: List<Spec> = emptyList()
+    private var lastScanAt = 0L
+    private val lastUrlByPackage = mutableMapOf<String, String>()
+
+    private val listener: (AccessibilityNodeInfo, AccessibilityEvent) -> Unit = { root, _ ->
+        scan(root)
+    }
+
+    fun start() {
+        FlowAccessibilityService.addNodeListener(listener)
+    }
+
+    fun stop() {
+        FlowAccessibilityService.removeNodeListener(listener)
+        specs = emptyList()
+        lastUrlByPackage.clear()
+        lastScanAt = 0L
+    }
+
+    fun isListening(): Boolean =
+        Perms.isA11yEnabled(context) && FlowAccessibilityService.hasNodeListener(listener)
+
+    fun sync(rules: List<TriggerRule>) {
+        specs = rules.asSequence()
+            .filter { it.enabled }
+            .flatMap { it.triggers.asSequence() }
+            .filter { it.typeId == TriggerTypes.BROWSER_URL }
+            .mapNotNull { component ->
+                val packageName = (component.params["package"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                packageName.takeIf { it.isNotEmpty() }?.let { Spec(it) }
+            }
+            .distinct()
+            .take(MAX_SPECS)
+            .toList()
+    }
+
+    private fun scan(root: AccessibilityNodeInfo) {
+        if (specs.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastScanAt < MIN_SCAN_INTERVAL_MS) return
+        lastScanAt = now
+        val packages = specs.map { it.packageName }.toSet()
+
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        queue.addLast(root to 0)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_NODES) {
+            val (node, depth) = queue.removeFirst()
+            visited++
+            inspect(node, packages)
+            if (depth < MAX_DEPTH) {
+                for (index in 0 until node.childCount) {
+                    runCatching { node.getChild(index) }.getOrNull()?.let { child ->
+                        queue.addLast(child to depth + 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun inspect(node: AccessibilityNodeInfo, packages: Set<String>) {
+        val packageName = node.packageName?.toString().orEmpty()
+        if (packageName !in packages) return
+        val text = node.text?.toString()?.trim().orEmpty()
+            .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
+        if (text.isEmpty() || text.length > MAX_URL_CHARS) return
+        val viewId = node.viewIdResourceName.orEmpty()
+        val className = node.className?.toString().orEmpty()
+        val looksLikeBar = viewId.contains("url", true) ||
+            viewId.contains("omnibox", true) ||
+            viewId.contains("address", true) ||
+            className.contains("EditText", true)
+        if (!looksLikeBar && !text.startsWith("http://", true) && !text.startsWith("https://", true)) {
+            return
+        }
+        if (!URL_PATTERN.matches(text)) return
+        if (lastUrlByPackage[packageName] == text) return
+        lastUrlByPackage[packageName] = text
+        emit(
+            TriggerKinds.BROWSER_URL,
+            TriggerSource.A11Y,
+            mapOf(
+                "url.url" to text,
+                "url.package" to packageName,
+                "url.viewId" to viewId,
+            ),
+        )
+    }
+
+    private companion object {
+        const val MAX_NODES = 300
+        const val MAX_DEPTH = 12
+        const val MAX_SPECS = 8
+        const val MAX_URL_CHARS = 2_048
+        const val MIN_SCAN_INTERVAL_MS = 500L
+        val URL_PATTERN = Regex(
+            """^(https?://)?(www\.)?[a-zA-Z0-9][a-zA-Z0-9\-.]*\.[a-zA-Z]{2,}(:\d+)?(/[^\s]*)?$""",
+        )
     }
 }

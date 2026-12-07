@@ -56,7 +56,10 @@ data class CommandItem(
             "trigger.app_foreground", "trigger.app_foreground_any", "trigger.app_process",
             "trigger.app_crash", "trigger.activity", "trigger.task_removed", "trigger.keyguard",
             "trigger.window_focus", "trigger.audio_focus", "trigger.ime_visibility",
-            "trigger.screen_node", "trigger.logcat",
+            "trigger.screen_node", "trigger.logcat", "trigger.edge_gesture",
+            "trigger.screen_gesture", "trigger.corner_swipe", "trigger.back_nav",
+            "trigger.qs_tile", "trigger.menu_action", "trigger.browser_url",
+            "trigger.shortcut",
             "trigger.media", "trigger.foreground_service", "trigger.headset", "trigger.app_method_call" ->
                 parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
             "trigger.intent_received" -> parameter.split('|').drop(1).filter { it.isNotEmpty() }
@@ -269,6 +272,10 @@ object CommandCatalog {
         "trigger.audio_focus" -> Ic.Play
         "trigger.ime_visibility", "trigger.screen_node" -> Ic.Search
         "trigger.logcat" -> Ic.Terminal
+        "trigger.edge_gesture", "trigger.screen_gesture", "trigger.corner_swipe",
+        "trigger.back_nav", "trigger.qs_tile", "trigger.menu_action" -> Ic.Tap
+        "trigger.browser_url" -> Ic.Globe
+        "trigger.shortcut" -> Ic.Grid
         "condition.dnd_state", "action.dnd_switch", "action.ringer_mode" -> Ic.Moon
         "action.set_brightness", "action.set_volume" -> Ic.Gauge
         "action.copy_clipboard" -> Ic.Copy

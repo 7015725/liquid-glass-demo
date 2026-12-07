@@ -603,6 +603,14 @@ class TriggerEngineTest {
         assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.AUDIO_FOCUS))
         assertEquals(TriggerSource.SYSTEM, TriggerTypes.sourceOf(TriggerTypes.IME_VISIBILITY))
         assertEquals(TriggerSource.LOGCAT, TriggerTypes.sourceOf(TriggerTypes.LOGCAT))
+        assertEquals(TriggerSource.ROOT_INPUT, TriggerTypes.sourceOf(TriggerTypes.EDGE_GESTURE))
+        assertEquals(TriggerSource.ROOT_INPUT, TriggerTypes.sourceOf(TriggerTypes.SCREEN_GESTURE))
+        assertEquals(TriggerSource.ROOT_INPUT, TriggerTypes.sourceOf(TriggerTypes.CORNER_SWIPE))
+        assertEquals(TriggerSource.ROOT_INPUT, TriggerTypes.sourceOf(TriggerTypes.BACK_NAV))
+        assertEquals(TriggerSource.A11Y, TriggerTypes.sourceOf(TriggerTypes.QS_TILE))
+        assertEquals(TriggerSource.A11Y, TriggerTypes.sourceOf(TriggerTypes.MENU_ACTION))
+        assertEquals(TriggerSource.A11Y, TriggerTypes.sourceOf(TriggerTypes.BROWSER_URL))
+        assertEquals(TriggerSource.A11Y, TriggerTypes.sourceOf(TriggerTypes.SHORTCUT))
     }
 
     @Test
@@ -822,6 +830,175 @@ class TriggerEngineTest {
         assertEquals(0, d.dispatch(event("E", "Auth", "Login token success"), listOf(r)).executions.size)
         assertEquals(0, d.dispatch(event("I", "Other", "Login token success"), listOf(r)).executions.size)
         assertEquals(0, d.dispatch(event("I", "Auth", "Network timeout"), listOf(r)).executions.size)
+    }
+
+    @Test
+    fun gestureTriggersMatchEdgeDirectionAndDistance() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val edge = rule(
+            "edge",
+            listOf(
+                TriggerComponent(
+                    "trigger.edge_gesture",
+                    "edge",
+                    mapOf(
+                        "edge" to JsonPrimitive("left"),
+                        "direction" to JsonPrimitive("right"),
+                        "minDistance" to JsonPrimitive(10),
+                    ),
+                ),
+            ),
+        )
+        val screen = rule(
+            "screen",
+            listOf(
+                TriggerComponent(
+                    "trigger.screen_gesture",
+                    "screen",
+                    mapOf("direction" to JsonPrimitive("up"), "minDistance" to JsonPrimitive(10)),
+                ),
+            ),
+        )
+        val corner = rule(
+            "corner",
+            listOf(
+                TriggerComponent(
+                    "trigger.corner_swipe",
+                    "corner",
+                    mapOf("corner" to JsonPrimitive("bottom_right"), "minDistance" to JsonPrimitive(5)),
+                ),
+            ),
+        )
+        fun gesture(
+            kind: String,
+            direction: String,
+            edgeValue: String,
+            cornerValue: String,
+            distance: Int,
+        ) = TriggerEvent(
+            kind, TriggerSource.ROOT_INPUT, clock.now,
+            mapOf(
+                "gesture.direction" to direction,
+                "gesture.edge" to edgeValue,
+                "gesture.corner" to cornerValue,
+                "gesture.distance" to distance.toString(),
+                "gesture.duration" to "300",
+            ),
+        )
+
+        assertEquals(
+            1,
+            d.dispatch(gesture(TriggerKinds.EDGE_GESTURE, "right", "left", "", 20), listOf(edge)).executions.size,
+        )
+        assertEquals(
+            0,
+            d.dispatch(gesture(TriggerKinds.EDGE_GESTURE, "right", "right", "", 20), listOf(edge)).executions.size,
+        )
+        assertEquals(
+            0,
+            d.dispatch(gesture(TriggerKinds.EDGE_GESTURE, "right", "left", "", 5), listOf(edge)).executions.size,
+        )
+        assertEquals(
+            1,
+            d.dispatch(gesture(TriggerKinds.SCREEN_GESTURE, "up", "", "", 15), listOf(screen)).executions.size,
+        )
+        assertEquals(
+            0,
+            d.dispatch(gesture(TriggerKinds.SCREEN_GESTURE, "down", "", "", 15), listOf(screen)).executions.size,
+        )
+        assertEquals(
+            1,
+            d.dispatch(gesture(TriggerKinds.CORNER_SWIPE, "left", "", "bottom_right", 8), listOf(corner)).executions.size,
+        )
+        assertEquals(
+            0,
+            d.dispatch(gesture(TriggerKinds.CORNER_SWIPE, "left", "", "top_left", 8), listOf(corner)).executions.size,
+        )
+    }
+
+    @Test
+    fun backNavigationMatchesModeAndSide() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val gesture = rule(
+            "back-gesture",
+            listOf(
+                TriggerComponent(
+                    "trigger.back_nav",
+                    "back",
+                    mapOf("mode" to JsonPrimitive("gesture"), "side" to JsonPrimitive("right")),
+                ),
+            ),
+        )
+        val button = rule(
+            "back-button",
+            listOf(TriggerComponent("trigger.back_nav", "back", mapOf("mode" to JsonPrimitive("button")))),
+        )
+        fun event(mode: String, side: String) = TriggerEvent(
+            TriggerKinds.BACK_NAV, TriggerSource.ROOT_INPUT, clock.now,
+            mapOf("back.mode" to mode, "back.side" to side),
+        )
+
+        assertEquals(1, d.dispatch(event("gesture", "right"), listOf(gesture)).executions.size)
+        assertEquals(0, d.dispatch(event("gesture", "left"), listOf(gesture)).executions.size)
+        assertEquals(1, d.dispatch(event("button", ""), listOf(button)).executions.size)
+        assertEquals(0, d.dispatch(event("gesture", "left"), listOf(button)).executions.size)
+    }
+
+    @Test
+    fun uiClickAndBrowserTriggersMatchTheirScopeAndLabels() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val qs = rule(
+            "qs",
+            listOf(TriggerComponent("trigger.qs_tile", "qs", mapOf("label" to JsonPrimitive("WLAN")))),
+        )
+        val menu = rule(
+            "menu",
+            listOf(
+                TriggerComponent(
+                    "trigger.menu_action",
+                    "menu",
+                    mapOf("text" to JsonPrimitive("设置"), "package" to JsonPrimitive("com.example.app")),
+                ),
+            ),
+        )
+        val shortcut = rule(
+            "shortcut",
+            listOf(TriggerComponent("trigger.shortcut", "shortcut", mapOf("label" to JsonPrimitive("扫码")))),
+        )
+        val browser = rule(
+            "browser",
+            listOf(
+                TriggerComponent(
+                    "trigger.browser_url",
+                    "browser",
+                    mapOf(
+                        "package" to JsonPrimitive("com.android.chrome"),
+                        "contains" to JsonPrimitive("example.com"),
+                        "scheme" to JsonPrimitive("https"),
+                    ),
+                ),
+            ),
+        )
+        fun click(kind: String, scope: String, text: String, app: String) = TriggerEvent(
+            kind, TriggerSource.A11Y, clock.now,
+            mapOf("click.scope" to scope, "click.text" to text, "click.package" to app),
+        )
+        fun url(value: String) = TriggerEvent(
+            TriggerKinds.BROWSER_URL, TriggerSource.A11Y, clock.now,
+            mapOf("url.url" to value, "url.package" to "com.android.chrome"),
+        )
+
+        assertEquals(1, d.dispatch(click(TriggerKinds.QS_TILE, "systemui", "WLAN", "com.android.systemui"), listOf(qs)).executions.size)
+        assertEquals(0, d.dispatch(click(TriggerKinds.MENU_ACTION, "app", "WLAN", "com.example.app"), listOf(qs)).executions.size)
+        assertEquals(1, d.dispatch(click(TriggerKinds.MENU_ACTION, "app", "设置", "com.example.app"), listOf(menu)).executions.size)
+        assertEquals(0, d.dispatch(click(TriggerKinds.MENU_ACTION, "app", "设置", "com.example.other"), listOf(menu)).executions.size)
+        assertEquals(1, d.dispatch(click(TriggerKinds.SHORTCUT, "launcher", "扫码", "com.android.launcher"), listOf(shortcut)).executions.size)
+        assertEquals(1, d.dispatch(url("https://example.com/path"), listOf(browser)).executions.size)
+        assertEquals(0, d.dispatch(url("http://example.com/path"), listOf(browser)).executions.size)
+        assertEquals(0, d.dispatch(url("https://other.com/path"), listOf(browser)).executions.size)
     }
 
     @Test

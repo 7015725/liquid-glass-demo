@@ -82,6 +82,9 @@ class CanonicalLegacyMatrixTest {
                     "trigger.app_foreground_any", "trigger.activity", "trigger.task_removed", // C1 新增
                     "trigger.window_focus", "trigger.audio_focus", "trigger.ime_visibility",
                     "trigger.screen_node", "trigger.logcat", // C2/C3 新增
+                    "trigger.edge_gesture", "trigger.screen_gesture", "trigger.corner_swipe",
+                    "trigger.back_nav", "trigger.qs_tile", "trigger.menu_action",
+                    "trigger.browser_url", "trigger.shortcut", // C3 手势与点击
                 )
         }
         assertEquals(expected.keys, legacyComponents.map { it.typeId }.toSet())
@@ -154,6 +157,9 @@ class CanonicalLegacyMatrixTest {
             "trigger.app_foreground_any", "trigger.activity", "trigger.task_removed",
             "trigger.window_focus", "trigger.audio_focus", "trigger.ime_visibility",
             "trigger.screen_node", "trigger.logcat",
+            "trigger.edge_gesture", "trigger.screen_gesture", "trigger.corner_swipe",
+            "trigger.back_nav", "trigger.qs_tile", "trigger.menu_action",
+            "trigger.browser_url", "trigger.shortcut",
         )
         for (meta in BuiltInComponents.all.filter {
             it.typeId != "trigger.keyguard" && it.typeId !in a1Triggers // no v0.5 legacy form

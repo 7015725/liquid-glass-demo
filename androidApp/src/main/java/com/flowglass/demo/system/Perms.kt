@@ -220,6 +220,8 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
                 notifyWindowFocus(change)
             android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ->
                 notifyNodes(change)
+            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED ->
+                notifyClick(change)
         }
     }
 
@@ -253,6 +255,14 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         }
     }
 
+    private fun notifyClick(event: android.view.accessibility.AccessibilityEvent) {
+        if (clickListeners.isEmpty()) return
+        val source = runCatching { event.source }.getOrNull()
+        clickListeners.forEach { listener ->
+            runCatching { listener(event, source) }
+        }
+    }
+
     override fun onInterrupt() {}
 
     fun perform(action: Int): Boolean = performGlobalAction(action)
@@ -267,6 +277,9 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
             java.util.concurrent.CopyOnWriteArrayList<(AccessibilityFocus) -> Unit>()
         private val nodeListeners = java.util.concurrent.CopyOnWriteArrayList<
             (android.view.accessibility.AccessibilityNodeInfo, android.view.accessibility.AccessibilityEvent) -> Unit
+            >()
+        private val clickListeners = java.util.concurrent.CopyOnWriteArrayList<
+            (android.view.accessibility.AccessibilityEvent, android.view.accessibility.AccessibilityNodeInfo?) -> Unit
             >()
 
         fun addForegroundListener(listener: (String) -> Unit) {
@@ -315,5 +328,30 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
                 android.view.accessibility.AccessibilityEvent,
             ) -> Unit,
         ): Boolean = nodeListeners.contains(listener)
+
+        fun addClickListener(
+            listener: (
+                android.view.accessibility.AccessibilityEvent,
+                android.view.accessibility.AccessibilityNodeInfo?,
+            ) -> Unit,
+        ) {
+            clickListeners.addIfAbsent(listener)
+        }
+
+        fun removeClickListener(
+            listener: (
+                android.view.accessibility.AccessibilityEvent,
+                android.view.accessibility.AccessibilityNodeInfo?,
+            ) -> Unit,
+        ) {
+            clickListeners.remove(listener)
+        }
+
+        fun hasClickListener(
+            listener: (
+                android.view.accessibility.AccessibilityEvent,
+                android.view.accessibility.AccessibilityNodeInfo?,
+            ) -> Unit,
+        ): Boolean = clickListeners.contains(listener)
     }
 }
