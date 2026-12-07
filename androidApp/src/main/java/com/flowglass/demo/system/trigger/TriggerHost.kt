@@ -546,16 +546,15 @@ internal class TriggerHost(
                         val segment = (trigger.params["segment"] as? kotlinx.serialization.json.JsonPrimitive)
                             ?.content ?: "any"
                         segments = segments or com.flowglass.demo.xposed.GestureZones.segmentMask(edge, segment)
-                        // Keep the legacy whole-edge bit for older hooks. Partial segments can
-                        // only be honoured by the segment-aware hook.
-                        if (segment == "any") {
-                            zones = zones or when (edge) {
-                                "left" -> com.flowglass.demo.xposed.GestureZones.LEFT
-                                "right" -> com.flowglass.demo.xposed.GestureZones.RIGHT
-                                "top" -> com.flowglass.demo.xposed.GestureZones.TOP
-                                "bottom" -> com.flowglass.demo.xposed.GestureZones.BOTTOM
-                                else -> com.flowglass.demo.xposed.GestureZones.ALL_EDGES
-                            }
+                        // Always keep the legacy whole-edge bit. A hook that predates the
+                        // segment extra (or an app/hook version skew before the next reboot)
+                        // then still intercepts the edge, just without third-level precision.
+                        zones = zones or when (edge) {
+                            "left" -> com.flowglass.demo.xposed.GestureZones.LEFT
+                            "right" -> com.flowglass.demo.xposed.GestureZones.RIGHT
+                            "top" -> com.flowglass.demo.xposed.GestureZones.TOP
+                            "bottom" -> com.flowglass.demo.xposed.GestureZones.BOTTOM
+                            else -> com.flowglass.demo.xposed.GestureZones.ALL_EDGES
                         }
                     }
                     TriggerTypes.CORNER_SWIPE -> {
