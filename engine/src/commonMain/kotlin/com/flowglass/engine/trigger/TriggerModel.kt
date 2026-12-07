@@ -987,11 +987,12 @@ object TriggerMatcher {
 
     private fun matchesBackNavDone(binding: TriggerBinding, event: TriggerEvent): Boolean {
         if (binding.component.typeId != TriggerTypes.BACK_NAV_DONE) return false
-        return when (binding.component.params["triggerBack"]?.stringValue().orEmpty()) {
-            "yes" -> event.data["back.triggered"] == "true"
-            "no" -> event.data["back.triggered"] == "false"
-            else -> true
-        }
+        val triggerBack = binding.component.params["triggerBack"]?.stringValue().orEmpty()
+        if (triggerBack == "yes" && event.data["back.triggered"] != "true") return false
+        if (triggerBack == "no" && event.data["back.triggered"] != "false") return false
+        val backType = binding.component.params["backType"]?.stringValue()?.trim().orEmpty()
+        if (backType.isEmpty()) return true
+        return backType == event.data["back.type"].orEmpty()
     }
 
     private fun matchesDynamicShortcut(binding: TriggerBinding, event: TriggerEvent): Boolean {

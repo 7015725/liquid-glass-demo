@@ -255,10 +255,20 @@ internal object SystemHookCandidates {
     )
 
     /**
-     * Dynamic shortcut launches. The string arguments differ by Android release, so the observer
-     * scans for the target package and the shortcut id instead of assuming fixed indexes.
+     * Dynamic shortcut launches. AOSP 14 exposes startShortcut on
+     * LauncherAppsService$LauncherAppsImpl, not ShortcutService; ColorOS/older ROMs may still have
+     * the ShortcutService method, so both are declared and the observer dispatches by label.
      */
     val shortcuts = listOf(
+        HookSpec(
+            label = "launcherApps.startShortcut",
+            className = "com.android.server.pm.LauncherAppsService\$LauncherAppsImpl",
+            methodName = "startShortcut",
+            source = HookEventSource.SHORTCUT_START,
+            family = SystemHookFamily.SHORTCUT,
+            kind = SystemHookProtocol.EVENT_SHORTCUT_STARTED,
+            expectedHooks = 3,
+        ),
         HookSpec(
             label = "shortcutService.startShortcut",
             className = "com.android.server.pm.ShortcutService",

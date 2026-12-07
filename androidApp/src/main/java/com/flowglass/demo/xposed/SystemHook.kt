@@ -589,12 +589,14 @@ internal object SystemHook {
             HookEventSource.BACK_NAV_START ->
                 emit(SystemHookFamily.BACK_NAV, SystemHookProtocol.EVENT_BACK_NAV_START, null)
             HookEventSource.BACK_NAV_DONE -> {
-                val triggered = args.firstOrNull { it is Boolean } as? Boolean
+                // AOSP 14: onBackNavigationDone(Bundle result, int backType). ShortX exposes
+                // triggerBack/backType as booleans; the ROM's int encoding is not assumed here.
+                val backType = args.firstOrNull { it is Number }?.let { (it as Number).toInt() }
                 emit(
                     SystemHookFamily.BACK_NAV,
                     SystemHookProtocol.EVENT_BACK_NAV_DONE,
                     null,
-                    payload = triggered?.toString(),
+                    payload = backType?.toString(),
                 )
             }
             else -> Unit
@@ -604,26 +606,33 @@ internal object SystemHook {
     private fun shortcutHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { _, args, _ ->
             safe("shortcut event ${candidate.label}") {
-                observeShortcut(args)
+                observeShortcut(candidate, args)
             }
         }
 
     /**
-     * ShortcutService has several startShortcut overloads. The first String that looks like a
-     * package is the target app; when both of the first two strings are packages, the shortcut id
-     * follows them. The remaining fallback keeps the event useful on ROMs with a different order.
+     * LauncherAppsService$LauncherAppsImpl uses
+     * (callingPackage, packageName, featureId, shortcutId, ...) on AOSP 14. ShortcutService on
+     * older/ROM builds uses (packageName, shortcutId, ...). The fallback keeps the event useful
+     * when a ROM reorders the overload.
      */
-    private fun observeShortcut(args: Array<Any?>) {
+    private fun observeShortcut(candidate: HookSpec, args: Array<Any?>) {
         if (!canEmit(SystemHookFamily.SHORTCUT)) return
         val strings = args.mapNotNull { it as? String }
         val packages = strings.filter { HookIdentityReader.isValidPackage(it) }
-        val packageName = packages.firstOrNull() ?: return
-        val shortcutId = when {
-            strings.size >= 3 && HookIdentityReader.isValidPackage(strings[0]) &&
-                HookIdentityReader.isValidPackage(strings[1]) -> strings[2]
-            strings.size >= 2 -> strings[1]
-            else -> return
-        }.takeIf { it.isNotBlank() } ?: return
+        val launcherStyle = candidate.label.startsWith("launcherApps")
+        val packageName: String
+        val shortcutId: String
+        if (launcherStyle) {
+            packageName = strings.getOrNull(1)?.takeIf { HookIdentityReader.isValidPackage(it) }
+                ?: packages.getOrNull(1) ?: packages.firstOrNull() ?: return
+            shortcutId = strings.getOrNull(3) ?: strings.getOrNull(1) ?: return
+        } else {
+            packageName = strings.firstOrNull()?.takeIf { HookIdentityReader.isValidPackage(it) }
+                ?: packages.firstOrNull() ?: return
+            shortcutId = strings.getOrNull(1) ?: return
+        }
+        if (shortcutId.isBlank()) return
         val userId = args.asSequence().mapNotNull { (it as? Number)?.toInt() }
             .firstOrNull { it in 0..999_999 } ?: 0
         val identity = HookIdentityReader.of(packageName, userId) ?: return

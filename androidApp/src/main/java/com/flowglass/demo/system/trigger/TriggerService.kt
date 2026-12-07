@@ -499,7 +499,7 @@ private fun Intent.toTriggerEvent(
                 data = buildMap {
                     put("event", if (kind == TriggerKinds.BACK_NAV_START) "started" else "done")
                     getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)?.let {
-                        put("back.triggered", it)
+                        put("back.type", it)
                     }
                 },
             )

@@ -113,7 +113,7 @@ class SystemHookInstallerTest {
         assertEquals(2, counts[SystemHookFamily.AUDIO])
         assertEquals(4, counts[SystemHookFamily.IME])
         assertEquals(2, counts[SystemHookFamily.BACK_NAV])
-        assertEquals(1, counts[SystemHookFamily.SHORTCUT])
+        assertEquals(2, counts[SystemHookFamily.SHORTCUT])
         assertEquals(4, counts[SystemHookFamily.PROCESS])
         assertEquals(2, counts[SystemHookFamily.CRASH])
         assertEquals(listOf("register state receiver (initial)"), contexts)

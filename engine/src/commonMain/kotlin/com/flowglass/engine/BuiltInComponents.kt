@@ -1128,11 +1128,14 @@ object BuiltInComponents {
                 param("triggerBack", "是否触发返回", "any", ParamType.ENUM, required = true, options = listOf(
                     ParamOption("any", "任意"), ParamOption("yes", "已触发返回"),
                     ParamOption("no", "未触发返回"))),
+                param("backType", "返回类型", "", ParamType.TEXT, required = false,
+                    hint = "按 ROM 上报的 backType 精确匹配；留空不过滤。AOSP 14 为 int。"),
             ), supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
             minTier = Tier.XPOSED,
-            description = "系统完成一次返回导航时触发；可区分是否真的执行了返回。",
+            description = "系统完成一次返回导航时触发；可区分是否真的执行了返回，并读取 ROM 的 backType。",
             outputs = listOf(
                 out("trigger.back.triggered", "是否返回", VariableType.BOOLEAN, "是否返回", "true 或 false"),
+                out("trigger.back.type", "返回类型", VariableType.INT, "返回类型", "ROM 上报的 backType"),
             ),
         ),
         ComponentMeta("trigger.dynamic_shortcut", "动态快捷方式", "应用", ComponentKind.TRIGGER,

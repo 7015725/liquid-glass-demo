@@ -847,8 +847,10 @@ class TriggerDispatcher(
                 putText("trigger.back.mode", data["back.mode"])
                 putText("trigger.back.side", data["back.side"])
             }
-            TriggerTypes.BACK_NAV_DONE ->
+            TriggerTypes.BACK_NAV_DONE -> {
                 putText("trigger.back.triggered", data["back.triggered"])
+                data["back.type"]?.toIntOrNull()?.let { values["trigger.back.type"] = it }
+            }
             TriggerTypes.DYNAMIC_SHORTCUT -> {
                 putApp()
                 putText("trigger.shortcut.id", data["shortcut.id"])
