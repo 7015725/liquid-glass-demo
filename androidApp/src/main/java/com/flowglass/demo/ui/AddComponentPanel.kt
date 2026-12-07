@@ -4,29 +4,42 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -92,53 +105,172 @@ internal fun ComponentPicker(
                 option.categoryName.contains(needle, true) || option.detail.contains(needle, true))
     }
 
-    Column(modifier.testTag("component-picker"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        PickerSearch(query) { query = it }
-        FilterChips(
-            listOf("全部") + categories,
-            categories.indexOf(category) + 1,
-            { index -> category = categories.getOrNull(index - 1) },
-            Modifier.testTag("component-categories"),
+    val listScroll = rememberScrollState()
+    // Header is outside the scroller, so changing a filter returns the list to the top without
+    // taking the search field or the category bar away from the user.
+    LaunchedEffect(category, needle) { listScroll.scrollTo(0) }
+
+    Column(modifier.fillMaxWidth().fillMaxHeight().testTag("component-picker")) {
+        Column(
+            Modifier.fillMaxWidth().background(C.Card).padding(bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PickerSearch(query) { query = it }
+            PickerCategoryBar(
+                categories = categories,
+                selected = category,
+                section = section,
+                onSelect = { next -> category = if (next == category) null else next },
+            )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
+        }
+        Spacer(Modifier.height(10.dp))
+        Column(
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(listScroll).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (visible.isEmpty()) {
+                EmptyState(
+                    Ic.Search, "没有匹配的组件",
+                    if (needle.isEmpty()) "这个分类下暂时没有可添加的组件" else "换个说法，或清空搜索词",
+                    actionLabel = "清空筛选",
+                    actionTag = "component-clear-filter",
+                ) { query = ""; category = null }
+            } else {
+                var row = 0
+                if (category == null && needle.isEmpty()) {
+                    visible.groupBy { it.categoryName }.forEach { (name, options) ->
+                        CategoryHeader(name, options.size, section)
+                        options.forEach { option ->
+                            ComponentRow(
+                                option = option,
+                                availability = availabilityFor(option, checking, snapshot),
+                                index = row++,
+                                onPick = onPick,
+                                onLocked = onLocked,
+                            )
+                        }
+                    }
+                } else {
+                    visible.forEach { option ->
+                        ComponentRow(
+                            option = option,
+                            availability = availabilityFor(option, checking, snapshot),
+                            index = row++,
+                            onPick = onPick,
+                            onLocked = onLocked,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Single-row category strip. Deliberately separate from the shared [FilterChips] used by other
+ * pages: this picker has more categories than fit on one phone width and must never wrap into a
+ * second row. The strip is horizontally scrollable, keeps the selected capsule visible, and
+ * exposes the usual tab semantics for accessibility.
+ */
+@Composable
+private fun PickerCategoryBar(
+    categories: List<String>,
+    selected: String?,
+    section: CommandSection,
+    onSelect: (String?) -> Unit,
+) {
+    val allRequester = remember { BringIntoViewRequester() }
+    val requesters = remember(categories) {
+        categories.associateWith { BringIntoViewRequester() }
+    }
+    val rowState = rememberLazyListState()
+    LaunchedEffect(selected) {
+        // Wait for one layout frame so the target has a measured bounds before asking it to
+        // scroll into view; otherwise a restored/selected off-screen item can be a no-op.
+        withFrameNanos { }
+        (if (selected == null) allRequester else requesters[selected])?.bringIntoView()
+    }
+
+    Box(Modifier.fillMaxWidth().height(36.dp).testTag("component-categories")) {
+        LazyRow(
+            state = rowState,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(end = 36.dp),
+        ) {
+            item(key = "__all__") {
+                PickerCategoryTab(
+                    label = "全部",
+                    icon = Ic.Grid,
+                    selected = selected == null,
+                    modifier = Modifier.bringIntoViewRequester(allRequester),
+                ) { onSelect(null) }
+            }
+            categories.forEach { name ->
+                item(key = name) {
+                    PickerCategoryTab(
+                        label = name,
+                        icon = CommandCatalog.categoryIcon(name, section.kindOf()),
+                        selected = selected == name,
+                        modifier = Modifier.bringIntoViewRequester(requesters.getValue(name)),
+                    ) { onSelect(name) }
+                }
+            }
+        }
+        if (rowState.canScrollForward) {
+            Box(
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(56.dp)
+                    .background(Brush.horizontalGradient(listOf(Color.Transparent, C.Card))),
+            )
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(28.dp)
+                    .clip(Capsule()).background(C.Card),
+                contentAlignment = Alignment.Center,
+            ) { T("›", 18.sp, FontWeight.Medium, C.Muted, maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+private fun PickerCategoryTab(
+    label: String,
+    icon: Ic,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (selected) C.Primary else C.Card, effect(), label = "pickerTabBg",
+    )
+    val fg by androidx.compose.animation.animateColorAsState(
+        if (selected) C.OnPrimary else C.OnSurfaceVar, effect(), label = "pickerTabFg",
+    )
+    Row(
+        modifier.height(36.dp).clip(Capsule()).background(bg)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        LineIcon(icon, fg, 15.dp)
+        T(
+            label, 13.sp, FontWeight.SemiBold, fg, maxLines = 1,
+            modifier = Modifier.widthIn(max = 200.dp),
         )
-        if (visible.isEmpty()) {
-            EmptyState(
-                Ic.Search, "没有匹配的组件",
-                if (needle.isEmpty()) "这个分类下暂时没有可添加的组件" else "换个说法，或清空搜索词",
-                actionLabel = "清空筛选",
-                actionTag = "component-clear-filter",
-            ) { query = ""; category = null }
-            return@Column
-        }
-        var row = 0
-        if (category == null && needle.isEmpty()) {
-            visible.groupBy { it.categoryName }.forEach { (name, options) ->
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LineIcon(CommandCatalog.categoryIcon(name, section.kindOf()), C.Muted, 15.dp)
-                    Spacer(Modifier.width(6.dp))
-                    T(name, 12.sp, FontWeight.Bold, C.Muted, modifier = Modifier.weight(1f))
-                    T("${options.size}", 12.sp, color = C.Muted)
-                }
-                options.forEach { option ->
-                    ComponentRow(
-                        option = option,
-                        availability = availabilityFor(option, checking, snapshot),
-                        index = row++,
-                        onPick = onPick,
-                        onLocked = onLocked,
-                    )
-                }
-            }
-        } else {
-            visible.forEach { option ->
-                ComponentRow(
-                    option = option,
-                    availability = availabilityFor(option, checking, snapshot),
-                    index = row++,
-                    onPick = onPick,
-                    onLocked = onLocked,
-                )
-            }
-        }
+    }
+}
+
+@Composable
+private fun CategoryHeader(name: String, count: Int, section: CommandSection) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LineIcon(CommandCatalog.categoryIcon(name, section.kindOf()), C.Muted, 15.dp)
+        Spacer(Modifier.width(6.dp))
+        T(name, 12.sp, FontWeight.Bold, C.Muted, modifier = Modifier.weight(1f))
+        T("$count", 12.sp, color = C.Muted)
     }
 }
 
