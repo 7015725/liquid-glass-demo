@@ -33,11 +33,18 @@ class HookRegistryTest {
     }
 
     @Test
-    fun onlyThePowerWindowKeySpecMayIntercept() {
+    fun onlyTheReviewedWritePointsMayIntercept() {
         val intercepts = SystemHookCandidates.allSpecs().filter { it.intent == HookIntent.INTERCEPT }
-        assertEquals(1, intercepts.size)
-        assertEquals("interceptKeyBeforeQueueing", intercepts.single().methodName)
-        assertEquals(HookEventSource.FIRST_ARGUMENT_KEY_EVENT, intercepts.single().source)
+        assertEquals(
+            listOf("inputFilter.sendInputEvent", "pwm.interceptKeyBeforeQueueing"),
+            intercepts.map { it.label }.sorted(),
+        )
+        val key = intercepts.single { it.label == "pwm.interceptKeyBeforeQueueing" }
+        assertEquals("interceptKeyBeforeQueueing", key.methodName)
+        assertEquals(HookEventSource.FIRST_ARGUMENT_KEY_EVENT, key.source)
+        val filter = intercepts.single { it.label == "inputFilter.sendInputEvent" }
+        assertEquals("android.view.InputFilter", filter.className)
+        assertEquals("sendInputEvent", filter.methodName)
     }
 
     @Test

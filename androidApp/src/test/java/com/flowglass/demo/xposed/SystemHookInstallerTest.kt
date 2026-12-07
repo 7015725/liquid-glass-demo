@@ -61,7 +61,7 @@ class SystemHookInstallerTest {
         installed = { family, count -> counts.merge(family, count, Int::plus) },
         contextReady = { contexts += it },
         observeHook = { ObserveCallback { _, _, _ -> } },
-        keyHook = {
+        interceptHook = {
             object : InterceptCallback {
                 override fun before(thisObject: Any?, args: Array<Any?>) = BeforeHookDecision.CONTINUE
                 override fun after(thisObject: Any?, args: Array<Any?>, result: Any?) = Unit
@@ -115,7 +115,7 @@ class SystemHookInstallerTest {
         assertEquals(4, counts[SystemHookFamily.IME])
         assertEquals(3, counts[SystemHookFamily.BACK_NAV])
         assertEquals(2, counts[SystemHookFamily.SHORTCUT])
-        assertEquals(1, counts[SystemHookFamily.GESTURE])
+        assertEquals(2, counts[SystemHookFamily.GESTURE])
         assertEquals(4, counts[SystemHookFamily.PROCESS])
         assertEquals(2, counts[SystemHookFamily.CRASH])
         assertEquals(listOf("register state receiver (initial)"), contexts)

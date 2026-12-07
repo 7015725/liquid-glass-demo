@@ -13,7 +13,7 @@ internal class SystemHookInstaller(
     private val installed: (SystemHookFamily, Int) -> Unit,
     private val contextReady: (String) -> Unit,
     private val observeHook: (HookSpec) -> ObserveCallback,
-    private val keyHook: (HookSpec) -> InterceptCallback,
+    private val interceptHook: (HookSpec) -> InterceptCallback,
 ) {
     private val counts = mutableMapOf<SystemHookFamily, Int>()
 
@@ -46,11 +46,12 @@ internal class SystemHookInstaller(
         for (candidate in SystemHookCandidates.keys) {
             val hookCount = try {
                 val clazz = bridge().findClass(candidate.className, classLoader)
-                // PWM 是唯一允许拦截的入口；回退的 IMS 只观察，否则桥会为它记一条拒绝日志。
+                // PWM 是按键族的拦截入口；回退的 IMS 只观察，否则桥会为它记一条拒绝日志。
+                // 手势族另有 InputFilter.sendInputEvent 链式写点，由同一个 interceptHook 分发。
                 if (candidate.intent == HookIntent.INTERCEPT) {
-                    bridge().hookAllMethodsIntercept(clazz, candidate.methodName, candidate, keyHook(candidate))
+                    bridge().hookAllMethodsIntercept(clazz, candidate.methodName, candidate, interceptHook(candidate))
                 } else {
-                    bridge().hookAllMethods(clazz, candidate.methodName, candidate, keyHook(candidate))
+                    bridge().hookAllMethods(clazz, candidate.methodName, candidate, interceptHook(candidate))
                 }
             } catch (failure: Throwable) {
                 log(
@@ -88,12 +89,21 @@ internal class SystemHookInstaller(
             try {
                 val clazz = bridge().findClass(candidate.className, classLoader)
                 classFound = true
-                val count = bridge().hookAllMethods(
-                    clazz,
-                    candidate.methodName,
-                    candidate,
-                    observeHook(candidate),
-                )
+                val count = if (candidate.intent == HookIntent.INTERCEPT) {
+                    bridge().hookAllMethodsIntercept(
+                        clazz,
+                        candidate.methodName,
+                        candidate,
+                        interceptHook(candidate),
+                    )
+                } else {
+                    bridge().hookAllMethods(
+                        clazz,
+                        candidate.methodName,
+                        candidate,
+                        observeHook(candidate),
+                    )
+                }
                 if (count > 0) {
                     val targetFamily = family ?: candidate.family
                     counts.merge(targetFamily, count, Int::plus)

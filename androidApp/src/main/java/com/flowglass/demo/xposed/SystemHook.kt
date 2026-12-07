@@ -81,6 +81,10 @@ internal object SystemHook {
     @Volatile private var inputFilterProxy: Any? = null
     @Volatile private var filterHost: Any? = null
     @Volatile private var filterSend: java.lang.reflect.Method? = null
+    private val filterChaining = AtomicBoolean(false)
+    @Volatile private var filterOwnerReadable = true
+    @Volatile private var filterSelfUninstall = false
+    @Volatile private var lastFilterOwner: String? = null
     @Volatile private var lastFilterErrorAt = 0L
     /** Worker-thread only; used to prove the ROM actually delivers events to the filter. */
     private var filterEventCount = 0L
@@ -168,7 +172,7 @@ internal object SystemHook {
                 installed = { family, count -> installedCounts.merge(family, count, Int::plus) },
                 contextReady = { where -> postToMain(where, classLoader) },
                 observeHook = ::eventHook,
-                keyHook = ::keyHook,
+                interceptHook = ::interceptHook,
             ).installAll(classLoader)
             // P0: prove the rule engine can run here before any snapshot work lands.
             SystemRuntimeSelfCheck.run(::log)
@@ -253,6 +257,43 @@ internal object SystemHook {
                 )
             }
         }
+
+    /** Dispatches the two reviewed write points; everything else observes. */
+    private fun interceptHook(candidate: HookSpec): InterceptCallback =
+        when (candidate.family) {
+            SystemHookFamily.GESTURE -> filterHook(candidate)
+            else -> keyHook(candidate)
+        }
+
+    /**
+     * Chaining interception: the system's AccessibilityInputFilter forwards pass-through events
+     * through android.view.InputFilter.sendInputEvent(). Skipping that call for a configured zone
+     * consumes the whole gesture without replacing the single system IInputFilter, so accessibility
+     * gesture injection (TalkBack/Tasker/Eta/ShortX) keeps working.
+     */
+    private fun filterHook(candidate: HookSpec): InterceptCallback = object : InterceptCallback {
+        override fun after(thisObject: Any?, args: Array<Any?>, result: Any?) = Unit
+
+        override fun before(thisObject: Any?, args: Array<Any?>): BeforeHookDecision {
+            if (!filterChaining.get()) return BeforeHookDecision.CONTINUE
+            val zones = gestureZones.get()
+            if (zones == 0) return BeforeHookDecision.CONTINUE
+            return try {
+                val event = args.getOrNull(0) as? MotionEvent
+                if (event != null && consumeFilterEvent(event)) {
+                    BeforeHookDecision.swallow(null)
+                } else {
+                    BeforeHookDecision.CONTINUE
+                }
+            } catch (failure: Throwable) {
+                log(
+                    "input filter chain failed: " +
+                        "${failure.javaClass.simpleName}: ${failure.message}",
+                )
+                BeforeHookDecision.CONTINUE
+            }
+        }
+    }
 
     private fun keyHook(candidate: HookSpec): InterceptCallback = object : InterceptCallback {
         override fun after(thisObject: Any?, args: Array<Any?>, result: Any?) {
@@ -628,28 +669,116 @@ internal object SystemHook {
     }
 
     /**
-     * Installs android.view.IInputFilter through the real AIDL contract. The interface is oneway:
-     *   code 1 install(IInputFilterHost), code 2 uninstall(), code 3 filterInputEvent(event, flags).
-     * While installed the dispatcher does not dispatch device events itself; every event must be
-     * sent back with IInputFilterHost.sendInputEvent() or it is dropped. "Consuming" a gesture
-     * therefore means not forwarding it, not returning a value from filterInputEvent().
+     * The system owns at most one IInputFilter. AccessibilityManagerService installs an
+     * AccessibilityInputFilter as soon as a bound accessibility service can perform gestures
+     * (TalkBack/Tasker/Eta/ShortX). Replacing it breaks accessibility gesture injection until the
+     * next accessibility toggle or reboot, and AOSP does not reinstall it on its own because
+     * `mHasInputFilter` stays true.
+     *
+     * Therefore:
+     *  - no filter installed -> install ours directly (the old path);
+     *  - foreign filter installed -> never replace it; enable the sendInputEvent chaining hook;
+     *  - our filter installed -> keep it, or remove it when zones/observe-only turn it off.
      */
     private fun applyInputFilter() {
         val zones = gestureZones.get()
         val manager = inputManager.get() ?: return
         val allowed = zones != 0 && !HookWritePolicy.observeOnly
-        if (!allowed) {
-            if (inputFilterProxy != null) {
-                runCatching { bridge().callMethod(manager, "setInputFilter", null) }
-                inputFilterProxy = null
-                detachFilterHost("config")
-                log(
-                    "input filter removed zones=$zones " +
-                        "observeOnly=${HookWritePolicy.observeOnly}",
-                )
-            }
+
+        val current = currentInputFilter(manager)
+        if (!filterOwnerReadable) {
+            filterChaining.set(false)
+            logFilterOwnerOnce("input filter owner unreadable; chaining stays off")
             return
         }
+
+        if (current != null && current === inputFilterProxy) {
+            if (filterChaining.getAndSet(false)) gestureInputActive = false
+            if (!allowed) removeOwnFilter(manager, zones)
+            return
+        }
+
+        if (current != null) {
+            // Foreign owner: chain on its forwarding call instead of replacing it.
+            if (inputFilterProxy != null) {
+                inputFilterProxy = null
+                detachFilterHost("replaced by foreign filter")
+            }
+            val chainable = allowed && canChain(current)
+            if (filterChaining.getAndSet(chainable) != chainable) gestureInputActive = false
+            logFilterOwner(current, allowed, chainable)
+            return
+        }
+
+        // No filter installed.
+        if (filterChaining.getAndSet(false)) gestureInputActive = false
+        lastFilterOwner = null
+        if (inputFilterProxy != null) {
+            inputFilterProxy = null
+            detachFilterHost("missing from manager")
+        }
+        if (!allowed) return
+        installOwnFilter(manager, zones)
+    }
+
+    /**
+     * Reads IInputManagerService.mInputFilter without holding mInputFilterLock. A failed read is
+     * treated as "unknown owner": chaining stays off and no filter is installed, so a renamed ROM
+     * field can never cause an accessibility filter to be replaced by accident.
+     */
+    private fun currentInputFilter(manager: Any): Any? = try {
+        filterOwnerReadable = true
+        bridge().getObjectField(manager, "mInputFilter")
+    } catch (failure: Throwable) {
+        filterOwnerReadable = false
+        null
+    }
+
+    /**
+     * True when the installed filter ultimately extends android.view.InputFilter, which is the
+     * class that forwards pass-through events through sendInputEvent. Filters implementing
+     * IInputFilter directly are not chainable; they are left untouched and logged.
+     */
+    private fun canChain(filter: Any): Boolean {
+        if (bridge().apiLevel < 101) return false
+        var type: Class<*>? = filter.javaClass
+        while (type != null) {
+            if (type.name == "android.view.InputFilter") return true
+            type = type.superclass
+        }
+        return false
+    }
+
+    private fun logFilterOwner(owner: Any, allowed: Boolean, chainable: Boolean) {
+        val key = "${owner.javaClass.name}|$allowed|$chainable"
+        if (key == lastFilterOwner) return
+        lastFilterOwner = key
+        log(
+            "input filter owner=${owner.javaClass.name} " +
+                "chaining=${if (chainable) "on" else "off"} allowed=$allowed",
+        )
+    }
+
+    private fun logFilterOwnerOnce(message: String) {
+        if (lastFilterOwner == message) return
+        lastFilterOwner = message
+        log(message)
+    }
+
+    private fun removeOwnFilter(manager: Any, zones: Int) {
+        filterSelfUninstall = true
+        runCatching { bridge().callMethod(manager, "setInputFilter", null) }
+        filterSelfUninstall = false
+        inputFilterProxy = null
+        detachFilterHost("config")
+        filterChaining.set(false)
+        log(
+            "input filter removed zones=$zones " +
+                "observeOnly=${HookWritePolicy.observeOnly}",
+        )
+    }
+
+    private fun installOwnFilter(manager: Any, zones: Int) {
         if (inputFilterProxy != null) return
         val loader = inputClassLoader ?: return
         val stubClass = runCatching {
@@ -694,7 +823,9 @@ internal object SystemHook {
                 // install() is synchronous for a local binder. If the host is unusable, never
                 // leave the system with a filter that would swallow every event.
                 if (filterSend == null) {
+                    filterSelfUninstall = true
                     runCatching { bridge().callMethod(manager, "setInputFilter", null) }
+                    filterSelfUninstall = false
                     inputFilterProxy = null
                     detachFilterHost("missing host")
                     log("input filter rolled back: host missing")
@@ -733,6 +864,12 @@ internal object SystemHook {
         gestureInputActive = false
         filterEventCount = 0L
         if (hadHost) log("input filter host detached ($reason)")
+        // A foreign filter replacing ours calls uninstall() from setInputFilter(). Re-check the
+        // owner so the chaining hook turns on without waiting for the next config broadcast. Our
+        // own setInputFilter(null) calls set the guard and must not trigger a retry loop.
+        if (reason == "uninstall" && !filterSelfUninstall) {
+            inputFilterWorker.post { applyInputFilter() }
+        }
     }
 
     private fun enqueueFilterEvent(event: InputEvent, policyFlags: Int) {

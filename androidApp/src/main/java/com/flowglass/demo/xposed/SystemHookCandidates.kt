@@ -296,6 +296,11 @@ internal object SystemHookCandidates {
     /**
      * Captures InputManagerService so the module can install an IInputFilter. While installed the
      * dispatcher routes every device event to the filter, which decides whether to re-inject it.
+     *
+     * `InputFilter.sendInputEvent` is the chaining write point: AOSP's AccessibilityInputFilter
+     * forwards pass-through events through it, so skipping the call consumes a configured zone
+     * without replacing the system's single IInputFilter (which would break accessibility gesture
+     * injection until the next accessibility toggle or reboot).
      */
     val gesture = listOf(
         HookSpec(
@@ -305,6 +310,16 @@ internal object SystemHookCandidates {
             source = HookEventSource.INPUT_SERVICE_START,
             family = SystemHookFamily.GESTURE,
             kind = SystemHookProtocol.EVENT_GESTURE,
+        ),
+        HookSpec(
+            label = "inputFilter.sendInputEvent",
+            className = "android.view.InputFilter",
+            methodName = "sendInputEvent",
+            source = HookEventSource.NONE,
+            family = SystemHookFamily.GESTURE,
+            kind = SystemHookProtocol.EVENT_GESTURE,
+            intent = HookIntent.INTERCEPT,
+            interceptAllowed = true,
         ),
     )
 
