@@ -25,6 +25,8 @@ internal object TriggerLayers {
         TriggerTypes.KEY_COMBINE,
         TriggerTypes.AUDIO_FOCUS,
         TriggerTypes.IME_VISIBILITY,
+        TriggerTypes.ACTIVITY,
+        TriggerTypes.TASK_REMOVED,
         TriggerTypes.BACK_NAV_START,
         TriggerTypes.BACK_NAV_DONE,
         TriggerTypes.DYNAMIC_SHORTCUT,
@@ -41,9 +43,11 @@ internal object TriggerLayers {
                 (typeId !in xposedOnly || typeId in dualLayer) &&
                 typeId != TriggerTypes.APP_METHOD_CALL
         ExecutionLayer.XPOSED ->
-            typeId == TriggerTypes.APP_FOREGROUND || typeId == TriggerTypes.APP_METHOD_CALL ||
+            typeId == TriggerTypes.APP_FOREGROUND || typeId == TriggerTypes.APP_FOREGROUND_ANY ||
+                typeId == TriggerTypes.APP_METHOD_CALL ||
                 typeId in xposedOnly || typeId in dualLayer
         ExecutionLayer.ROOT -> typeId == TriggerTypes.APP_FOREGROUND ||
+            typeId == TriggerTypes.APP_FOREGROUND_ANY ||
             typeId == TriggerTypes.LOGCAT ||
             typeId == TriggerTypes.EDGE_GESTURE ||
             typeId == TriggerTypes.SCREEN_GESTURE ||
