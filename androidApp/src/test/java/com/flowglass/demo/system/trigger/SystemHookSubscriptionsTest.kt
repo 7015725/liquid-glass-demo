@@ -79,6 +79,30 @@ class SystemHookSubscriptionsTest {
     }
 
     @Test
+    fun gestureRulesSubscribeTheGestureFamily() {
+        val rules = listOf(
+            rule(
+                "edge",
+                "trigger.edge_gesture" to mapOf(
+                    "edge" to "left",
+                    "segment" to "middle",
+                    "direction" to "right",
+                    "intercept" to "on",
+                ),
+            ),
+            rule(
+                "corner",
+                "trigger.corner_swipe" to mapOf(
+                    "corner" to "top_left",
+                    "direction" to "right",
+                    "intercept" to "on",
+                ),
+            ),
+        )
+        assertEquals(SystemHookFamily.GESTURE.mask, SystemHookSubscriptions.requiredFamilies(rules))
+    }
+
+    @Test
     fun keyRulesProduceACompactSubscriptionSpec() {
         val rules = listOf(
             rule("plain", "trigger.key_event" to mapOf("keyCode" to "24")),

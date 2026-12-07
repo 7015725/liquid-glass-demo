@@ -45,6 +45,12 @@ class HookSurfaceAuditTest {
             "every intercepting spec needs interceptAllowed=true: ${intercepts.map { it.label }}",
             intercepts.all { it.interceptAllowed },
         )
+        // Two reviewed write points only: PWM key swallow and the input-filter chaining hook.
+        // Adding a third is a deliberate policy change, not a drive-by.
+        assertEquals(
+            listOf("inputFilter.sendInputEvent", "pwm.interceptKeyBeforeQueueing"),
+            intercepts.map { it.label }.sorted(),
+        )
     }
 
     @Test

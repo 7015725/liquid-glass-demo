@@ -33,6 +33,7 @@ class GestureClassifierTest {
         assertEquals("right", leftEdge.direction)
         assertEquals("left", leftEdge.edge)
         assertEquals("", leftEdge.corner)
+        assertEquals("middle", leftEdge.segment)
         assertEquals(20, leftEdge.distance)
 
         val topEdge = requireNotNull(GestureClassifier.classify(0.5f, 0.02f, 0.5f, 0.22f, 0, 300))
@@ -41,6 +42,48 @@ class GestureClassifierTest {
 
         val corner = requireNotNull(GestureClassifier.classify(0.95f, 0.95f, 0.7f, 0.7f, 0, 400))
         assertEquals("bottom_right", corner.corner)
+    }
+
+    @Test
+    fun splitsEachEdgeIntoThreeSegments() {
+        // Left/right use y; top/bottom use x. Left/right: start = top, end = bottom.
+        assertEquals("start", requireNotNull(GestureClassifier.classify(0.02f, 0.1f, 0.22f, 0.1f, 0, 300)).segment)
+        assertEquals("middle", requireNotNull(GestureClassifier.classify(0.02f, 0.5f, 0.22f, 0.5f, 0, 300)).segment)
+        assertEquals("end", requireNotNull(GestureClassifier.classify(0.02f, 0.9f, 0.22f, 0.9f, 0, 300)).segment)
+
+        // Top/bottom: start = left, end = right.
+        assertEquals("start", requireNotNull(GestureClassifier.classify(0.1f, 0.02f, 0.1f, 0.22f, 0, 300)).segment)
+        assertEquals("middle", requireNotNull(GestureClassifier.classify(0.5f, 0.02f, 0.5f, 0.22f, 0, 300)).segment)
+        assertEquals("end", requireNotNull(GestureClassifier.classify(0.9f, 0.02f, 0.9f, 0.22f, 0, 300)).segment)
+    }
+
+    @Test
+    fun customThicknessAndActiveLengthShrinkTheEdgeRegion() {
+        // A wider edge band accepts x=0.08 but not x=0.12.
+        assertEquals(
+            "left",
+            requireNotNull(
+                GestureClassifier.classify(0.08f, 0.5f, 0.28f, 0.5f, 0, 300, edgeThickness = 0.10f),
+            ).edge,
+        )
+        assertEquals(
+            "",
+            requireNotNull(
+                GestureClassifier.classify(0.12f, 0.5f, 0.32f, 0.5f, 0, 300, edgeThickness = 0.10f),
+            ).edge,
+        )
+        // A centered 50% active span covers y=0.5 but not y=0.2.
+        assertEquals(
+            "",
+            requireNotNull(
+                GestureClassifier.classify(0.02f, 0.2f, 0.22f, 0.2f, 0, 300, activeLength = 0.5f),
+            ).edge,
+        )
+        val middle = requireNotNull(
+            GestureClassifier.classify(0.02f, 0.5f, 0.22f, 0.5f, 0, 300, activeLength = 0.5f),
+        )
+        assertEquals("left", middle.edge)
+        assertEquals("middle", middle.segment)
     }
 
     @Test

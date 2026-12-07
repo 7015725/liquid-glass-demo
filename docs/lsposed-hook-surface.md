@@ -30,7 +30,7 @@
 `HookInventory.describe()` 生成，当前输出：
 
 ```
-FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1); TASK(obs=1,int=0); AUDIO(obs=2,int=0); IME(obs=4,int=0); BACK_NAV(obs=3,int=0); SHORTCUT(obs=2,int=0); GESTURE(obs=1,int=0)
+FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=1,int=0); MEDIA(obs=2,int=0); FOREGROUND_SERVICE(obs=1,int=0); CLIPBOARD(obs=1,int=0); KEYS(obs=1,int=1); TASK(obs=1,int=0); AUDIO(obs=2,int=0); IME(obs=4,int=0); BACK_NAV(obs=3,int=0); SHORTCUT(obs=2,int=0); GESTURE(obs=1,int=1)
 ```
 
 `ACTIVITY` 拐点不单独占一行：它与 `FOREGROUND` 共用 `activityRecord.setState` 这一个检测点，
@@ -55,7 +55,8 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 | `backNav.doneLambda` | BACK_NAV | OBSERVE | 否 |
 | `shortcutService.startShortcut` | SHORTCUT | OBSERVE | 否 |
 | `launcherApps.startShortcut` | SHORTCUT | OBSERVE | 否 |
-| `inputManager.start` | GESTURE | OBSERVE | 否（安装 IInputFilter） |
+| `inputManager.start` | GESTURE | OBSERVE | 否（捕获 InputManagerService） |
+| `inputFilter.sendInputEvent` | GESTURE | INTERCEPT | 是（区域手势链式消费） |
 | `ams.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `processList.startProcessLocked` | PROCESS | OBSERVE | 否 |
 | `ams.cleanUpApplicationRecordLocked` | PROCESS | OBSERVE | 否 |
@@ -67,7 +68,7 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 | `media.onSessionDied` | MEDIA | OBSERVE | 否 |
 | `services.setServiceForegroundInnerLocked` | FOREGROUND_SERVICE | OBSERVE | 否 |
 | `clipboard.setPrimaryClip` | CLIPBOARD | OBSERVE | 否 |
-| `pwm.interceptKeyBeforeQueueing` | KEYS | INTERCEPT | 是（唯一方法级写面） |
+| `pwm.interceptKeyBeforeQueueing` | KEYS | INTERCEPT | 是（按键写面） |
 | `ims.interceptKeyBeforeDispatching` | KEYS | OBSERVE | 否 |
 
 注册表之外还有只读观察点（系统上下文 bootstrap、用户态方法 Hook），以及无障碍保活的连接
@@ -76,14 +77,19 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 
 ## 写面
 
-### 1. 方法级写面（唯一）
+### 1. 方法级写面（两个受控点）
 
-只有 `pwm.interceptKeyBeforeQueueing` 会跳过原方法。三层闸门串联，缺一不可：
+1. `pwm.interceptKeyBeforeQueueing`：跳过原方法吞按键。
+2. `inputFilter.sendInputEvent`：跳过系统 filter 的放行调用，消费配置区域内的整段手势。
+   它只在**已有外来 filter**（通常是 `AccessibilityInputFilter`）时启用；没有 filter 时才退回
+   自己安装 `IInputFilter`。这样不会顶掉无障碍手势注入。
+
+三层闸门串联，缺一不可：
 
 1. `HookWritePolicy.allowsIntercept(spec)`：spec 必须声明 INTERCEPT、注册表必须
    `interceptAllowed = true`，且全局 `observeOnly` 必须为 false。
-2. `KeyInterceptPolicy.shouldSwallow(code, action, mask)`：按键必须被订阅规则覆盖。
-3. 电源键硬排除：`KeyInterceptPolicy` 对电源键永远返回 false，无论规则如何配置。
+2. 规则来源：按键必须被订阅规则覆盖；手势必须由 `gestureZones != 0` 的拦截规则驱动。
+3. 硬排除：按键对电源键永远返回 false；手势对未命中区域的 MotionEvent 永远放行。
 
 `observeOnly` 是给未来设置页预留的总开关，默认 false；当前没有 UI 入口。打开后所有拦截在
 安装期降级为观察，日志里会出现一行 `hook <label>: intercept refused`。
@@ -136,7 +142,7 @@ cd ~/projects/lgd-battery-var
 - `Settings.Secure.putString` 只出现在应用内写入器与无障碍回写钩子两个文件。
 
 配套的行为测试：`HookSpecTest`（声明校验）、`HookCallbackSplitTest`（能力分级）、
-`HookWritePolicyTest`（中央闸门）、`HookRegistryTest`（只有一条 INTERCEPT）、
+`HookWritePolicyTest`（中央闸门）、`HookRegistryTest`（两条 INTERCEPT 白名单）、
 `HookInventoryTest`（清单计数）、`SystemHookInstallerTest`（安装顺序与计数）、
 `KeyEventExtractorTest`（按键字段读取与可拦截判定）。
 

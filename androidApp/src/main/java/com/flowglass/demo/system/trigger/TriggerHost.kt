@@ -385,6 +385,7 @@ internal class TriggerHost(
     @Volatile private var pendingCancelAlarms = false
     private var alarmSignature: String? = null
     @Volatile private var lastRules: List<TriggerRule> = emptyList()
+    private val cornerPriority = CornerPriorityGate()
     /** Previous foreground app; used to give “任意应用离开前台” the app that actually left. */
     private var lastForegroundApp: String? = null
     private var lastBlockedSources: Set<TriggerSource> = emptySet()
@@ -482,9 +483,17 @@ internal class TriggerHost(
     }
 
     private fun handle(event: TriggerEvent) {
+        // A corner start is emitted as a corner event followed by an edge event. If a corner
+        // rule actually handled the gesture, the edge rule for the same physical swipe must not
+        // also run; if no corner rule matched, the edge rule keeps working.
+        if (cornerPriority.claims(event)) return
         val resolved = withForegroundHistory(event)
         alarmRecovery.forget(resolved.alarmTargetKey())
         val outcome = dispatcher.dispatch(resolved, lastRules)
+        cornerPriority.record(
+            resolved,
+            outcome.executions.isNotEmpty() || outcome.queued > 0,
+        )
         if (outcome.dropped > 0) TriggerStatus.droppedEvents += outcome.dropped
         if (resolved.kind == TriggerKinds.TIME) {
             // A one-shot alarm must arm its next occurrence after this run. Only re-arm the
@@ -519,9 +528,12 @@ internal class TriggerHost(
         return event.copy(data = event.data + ("app.previous" to previous))
     }
 
+    private data class GestureInterceptMasks(val zones: Int, val segments: Int)
+
     /** Enabled edge/corner rules that asked to consume touches, encoded for the input filter. */
-    private fun gestureInterceptZones(rules: List<TriggerRule>): Int {
+    private fun gestureInterceptZones(rules: List<TriggerRule>): GestureInterceptMasks {
         var zones = 0
+        var segments = 0
         for (rule in rules.asSequence().filter { it.enabled }) {
             for (trigger in rule.triggers) {
                 val intercept = (trigger.params["intercept"] as? kotlinx.serialization.json.JsonPrimitive)
@@ -529,9 +541,15 @@ internal class TriggerHost(
                 if (!intercept) continue
                 when (trigger.typeId) {
                     TriggerTypes.EDGE_GESTURE -> {
-                        zones = zones or when (
-                            (trigger.params["edge"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-                        ) {
+                        val edge = (trigger.params["edge"] as? kotlinx.serialization.json.JsonPrimitive)
+                            ?.content ?: "any"
+                        val segment = (trigger.params["segment"] as? kotlinx.serialization.json.JsonPrimitive)
+                            ?.content ?: "any"
+                        segments = segments or com.flowglass.demo.xposed.GestureZones.segmentMask(edge, segment)
+                        // Always keep the legacy whole-edge bit. A hook that predates the
+                        // segment extra (or an app/hook version skew before the next reboot)
+                        // then still intercepts the edge, just without third-level precision.
+                        zones = zones or when (edge) {
                             "left" -> com.flowglass.demo.xposed.GestureZones.LEFT
                             "right" -> com.flowglass.demo.xposed.GestureZones.RIGHT
                             "top" -> com.flowglass.demo.xposed.GestureZones.TOP
@@ -553,7 +571,7 @@ internal class TriggerHost(
                 }
             }
         }
-        return zones
+        return GestureInterceptMasks(zones, segments)
     }
 
     /** Cold-start replay; shares the producer mailbox and is bounded like any other ingress. */
@@ -755,11 +773,14 @@ internal class TriggerHost(
                 if (lastReconciledHookReady == hookReadyForForeground()) return@postControl
             }
             val observable = observableRules(state.triggerInput().rules)
+            val masks = gestureInterceptZones(observable)
             SystemHookSettings.broadcastConfig(
                 context,
                 SystemHookSubscriptions.requiredFamilies(observable),
                 SystemHookSubscriptions.watchedPackages(observable),
                 SystemHookSubscriptions.requiredKeys(observable, systemOwnedRuleIds()),
+                gestureZones = masks.zones,
+                gestureSegments = masks.segments,
             )
             reconcileAppForegroundSource()
             // Readiness changes the permission gate, not just the source implementation: rules
@@ -838,12 +859,14 @@ internal class TriggerHost(
             }
             return
         }
+        val masks = gestureInterceptZones(observable)
         SystemHookSettings.broadcastConfig(
             context,
             SystemHookSubscriptions.requiredFamilies(observable),
             SystemHookSubscriptions.watchedPackages(observable),
             SystemHookSubscriptions.requiredKeys(observable, systemOwned),
-            gestureZones = gestureInterceptZones(observable),
+            gestureZones = masks.zones,
+            gestureSegments = masks.segments,
         )
         dispatcher.prune(runnable)
         val listening = runnable.filter { rule ->

@@ -8,6 +8,12 @@
    - `HookSpec.interceptAllowed = true`；
    - `HookWritePolicy` 未被全局 `observeOnly` 关闭；
    - 该拦截有明确的规则/配置来源，不能无条件拦截。
+
+   当前只有两个方法级写点：`pwm.interceptKeyBeforeQueueing` 用于按规则吞按键，
+   `inputFilter.sendInputEvent` 用于链式消费命中区域的手势。后者只在系统已有
+   `AccessibilityInputFilter` 等外来 filter 时启用，**不得替换无障碍 filter**；只有系统
+   完全没有 filter 时才退回自己安装 `IInputFilter`。新增第三个写点必须先改
+   `HookSurfaceAuditTest` 的白名单。
 3. **Binder 调用**：允许在系统侧钩子中通过 Binder/AIDL 调用系统服务或应用服务，但必须：
    - 在专用 HandlerThread / 协程中执行，不在被 Hook 方法的锁内同步调用；
    - 对失败、超时、SecurityException 做兜底；

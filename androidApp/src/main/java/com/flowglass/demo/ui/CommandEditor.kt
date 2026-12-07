@@ -310,7 +310,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             EditorPanel.Variables -> "变量"
         },
             bottom = active is EditorPanel.Add || active is EditorPanel.Move,
-            contentScrollable = active != EditorPanel.Icons,
+            contentScrollable = active != EditorPanel.Icons && active !is EditorPanel.Add,
             onClose = { panel = null }) {
             when (active) {
                 EditorPanel.Icons -> CommandIconPicker(state, cmd, onPicked = { panel = null })

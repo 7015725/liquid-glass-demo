@@ -155,6 +155,7 @@ internal object SystemHookSubscriptions {
         TriggerTypes.MEDIA -> SystemHookFamily.MEDIA
         TriggerTypes.FOREGROUND_SERVICE -> SystemHookFamily.FOREGROUND_SERVICE
         TriggerTypes.CLIPBOARD_CHANGED -> SystemHookFamily.CLIPBOARD
+        TriggerTypes.EDGE_GESTURE, TriggerTypes.CORNER_SWIPE -> SystemHookFamily.GESTURE
         TriggerTypes.KEY_EVENT, TriggerTypes.KEY_ADVANCED, TriggerTypes.KEY_COMBINE ->
             SystemHookFamily.KEYS
         else -> null

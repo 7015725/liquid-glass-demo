@@ -13,7 +13,15 @@ class HookInventoryTest {
     }
 
     @Test
-    fun theOnlyInterceptingSpecIsTheKeyOne() {
-        assertEquals(1, HookInventory.intercepting().size)
+    fun theTwoReviewedWritePointsAreTheOnlyInterceptors() {
+        val intercepts = SystemHookCandidates.allSpecs()
+            .filter { it.intent == HookIntent.INTERCEPT }
+            .map { it.label }
+            .sorted()
+        assertEquals(
+            listOf("inputFilter.sendInputEvent", "pwm.interceptKeyBeforeQueueing"),
+            intercepts,
+        )
+        assertEquals(2, HookInventory.intercepting().size)
     }
 }

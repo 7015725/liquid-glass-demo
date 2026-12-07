@@ -1,36 +1,48 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -43,9 +55,12 @@ import com.flowglass.engine.ParamSpec
 import com.flowglass.engine.ParamType
 import com.flowglass.engine.ParameterCodec
 import com.flowglass.engine.VariableScope
+import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private val durationUnits = listOf("毫秒", "秒", "分钟")
 private val durationPresets = listOf("1 秒", "5 秒", "30 秒", "1 分钟")
@@ -215,23 +230,33 @@ private fun TimePickerDialog(initial: String, onDismiss: () -> Unit, onConfirm: 
     var hour by remember(initial) { mutableIntStateOf(match?.groupValues?.get(1)?.toIntOrNull() ?: 8) }
     var minute by remember(initial) { mutableIntStateOf(match?.groupValues?.get(2)?.toIntOrNull() ?: 0) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.widthIn(max = 360.dp).fillMaxWidth()
+                    .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                T("选择时间", 17.sp, FontWeight.SemiBold)
-                T("24 小时制", 12.sp, color = C.Muted)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    T("选择时间", 18.sp, FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    BadgePill("24 小时制", C.OnSurfaceVar, C.Tonal)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     NumberWheel(0..23, hour, "小时", Modifier.weight(1f)) { hour = it }
                     NumberWheel(0..59, minute, "分钟", Modifier.weight(1f)) { minute = it }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     EditorPill("取消", "取消时间选择", action = onDismiss, modifier = Modifier.weight(1f))
-                    EditorPill("确定", "确定时间", action = {
-                        // The parameter codec expects ASCII digits; only the wheel labels are localized.
-                        onConfirm(String.format(Locale.ROOT, "%02d:%02d", hour, minute))
-                    }, modifier = Modifier.weight(1f))
+                    TimeConfirmPill(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            // The parameter codec expects ASCII digits; only the wheel labels are localized.
+                            onConfirm(String.format(Locale.ROOT, "%02d:%02d", hour, minute))
+                        },
+                    )
                 }
             }
         }
@@ -239,24 +264,110 @@ private fun TimePickerDialog(initial: String, onDismiss: () -> Unit, onConfirm: 
 }
 
 @Composable
-private fun NumberWheel(values: IntRange, selected: Int, label: String, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
-    val state = rememberLazyListState()
-    LaunchedEffect(selected) {
-        val index = values.indexOf(selected)
-        if (index >= 0) state.scrollToItem(index)
+private fun TimeConfirmPill(modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.heightIn(min = 48.dp).clip(Capsule()).background(C.Primary)
+            .editorAction("确定时间", onClick).padding(horizontal = 18.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        T("确定", 14.sp, FontWeight.SemiBold, C.OnPrimary, maxLines = 1)
     }
-    Column(modifier) {
-        T(label, 12.sp, color = C.Muted)
-        LazyColumn(Modifier.fillMaxWidth().height(180.dp).testTag("time-wheel-$label"), state = state) {
-            items(values.toList()) { value ->
-                val on = value == selected
-                Box(
-                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md))
-                        .background(if (on) C.Primary else C.Tonal)
-                        .pressable { onSelect(value) }.padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) { T("%02d".format(value), 18.sp, FontWeight.SemiBold, if (on) C.OnPrimary else C.OnSurface) }
+}
+
+@Composable
+private fun NumberWheel(
+    values: IntRange,
+    selected: Int,
+    label: String,
+    modifier: Modifier = Modifier,
+    onSelect: (Int) -> Unit,
+) {
+    val rowHeight = 44.dp
+    val visibleRows = 5
+    val listState = rememberLazyListState()
+    val snap = rememberSnapFlingBehavior(lazyListState = listState)
+    val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
+    val currentSelected by rememberUpdatedState(selected)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    var ready by remember { mutableStateOf(false) }
+
+    // Keep the selection indicator fixed at the vertical centre. This value updates while the
+    // wheel is still moving, so the number passing under the blue capsule is highlighted live;
+    // the parent value is committed when the scroll settles.
+    val centerValue by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+            info.visibleItemsInfo
+                .asSequence()
+                .filter { it.key is Int }
+                .minByOrNull { abs(it.offset + it.size / 2f - center) }
+                ?.key as? Int
+        }
+    }
+
+    LaunchedEffect(selected) {
+        withFrameNanos { }
+        // Top spacer occupies two rows, so putting the selected item two rows below the top
+        // leaves it exactly on the centre line. The negative offset is what moves it down.
+        listState.scrollToItem(selected + 1, scrollOffset = -(2 * rowPx).roundToInt())
+        ready = true
+    }
+    LaunchedEffect(listState, ready) {
+        if (!ready) return@LaunchedEffect
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                if (!scrolling) {
+                    centerValue?.let { value ->
+                        if (value != currentSelected) currentOnSelect(value)
+                    }
+                }
             }
+    }
+
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        T(label, 12.sp, color = C.Muted)
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth().height(rowHeight * visibleRows)) {
+            // Fixed selection cursor, painted behind the scrolling numbers. The item directly
+            // under it uses OnPrimary text; the capsule itself never moves with the list.
+            Box(
+                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 6.dp)
+                    .height(36.dp).clip(Capsule()).background(C.Primary),
+            )
+            LazyColumn(
+                state = listState,
+                flingBehavior = snap,
+                modifier = Modifier.fillMaxWidth().height(rowHeight * visibleRows)
+                    .testTag("time-wheel-$label"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                item(key = "top") { Spacer(Modifier.height(rowHeight * 2)) }
+                items(values.toList(), key = { it }) { value ->
+                    val on = value == (centerValue ?: selected)
+                    Box(
+                        Modifier.fillMaxWidth().height(rowHeight)
+                            .selectable(selected = on, role = Role.RadioButton) { onSelect(value) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        T(
+                            "%02d".format(value), 20.sp, FontWeight.SemiBold,
+                            if (on) C.OnPrimary else C.OnSurfaceVar,
+                        )
+                    }
+                }
+                item(key = "bottom") { Spacer(Modifier.height(rowHeight * 2)) }
+            }
+            // Soft edges make the wheel read as scrollable without showing a scrollbar.
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(rowHeight)
+                    .background(Brush.verticalGradient(listOf(C.Card, Color.Transparent))),
+            )
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(rowHeight)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, C.Card))),
+            )
         }
     }
 }

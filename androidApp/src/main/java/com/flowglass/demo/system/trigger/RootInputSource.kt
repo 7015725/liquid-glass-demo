@@ -3,6 +3,7 @@ package com.flowglass.demo.system.trigger
 import android.content.Context
 import android.util.Log
 import com.flowglass.demo.system.Root
+import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.engine.trigger.TriggerKinds
 import com.flowglass.engine.trigger.TriggerSource
 import java.util.concurrent.TimeUnit
@@ -238,20 +239,24 @@ internal class RootInputSource(
             endY = touch.y,
             rotation = rotation(),
             durationMs = duration,
+            edgeThickness = SystemHookSettings.gestureThickness(context),
+            activeLength = SystemHookSettings.gestureActiveLength(context),
         ) ?: return
         val data = mapOf(
             "gesture.direction" to geometry.direction,
             "gesture.edge" to geometry.edge,
             "gesture.corner" to geometry.corner,
+            "gesture.segment" to geometry.segment,
             "gesture.distance" to geometry.distance.toString(),
             "gesture.duration" to geometry.duration.toString(),
         )
         emit(TriggerKinds.SCREEN_GESTURE, TriggerSource.ROOT_INPUT, data)
-        if (geometry.edge.isNotEmpty()) {
-            emit(TriggerKinds.EDGE_GESTURE, TriggerSource.ROOT_INPUT, data)
-        }
+        // Corner first: TriggerHost lets an executed corner rule claim the sibling edge event.
         if (geometry.corner.isNotEmpty()) {
             emit(TriggerKinds.CORNER_SWIPE, TriggerSource.ROOT_INPUT, data)
+        }
+        if (geometry.edge.isNotEmpty()) {
+            emit(TriggerKinds.EDGE_GESTURE, TriggerSource.ROOT_INPUT, data)
         }
         val back = (geometry.edge == "left" && geometry.direction == "right") ||
             (geometry.edge == "right" && geometry.direction == "left")
@@ -289,6 +294,7 @@ internal data class GestureGeometry(
     val direction: String,
     val edge: String,
     val corner: String,
+    val segment: String,
     val distance: Int,
     val duration: Int,
 )
@@ -307,6 +313,8 @@ internal object GestureClassifier {
         endY: Float,
         rotation: Int,
         durationMs: Int,
+        edgeThickness: Float = EDGE_ZONE,
+        activeLength: Float = 1f,
     ): GestureGeometry? {
         if (durationMs > MAX_DURATION_MS) return null
         val (sx, sy) = rotate(startX, startY, rotation)
@@ -320,11 +328,16 @@ internal object GestureClassifier {
         } else {
             if (dy >= 0) "down" else "up"
         }
-        val edge = when {
-            sx <= EDGE_ZONE -> "left"
-            sx >= 1f - EDGE_ZONE -> "right"
-            sy <= EDGE_ZONE -> "top"
-            sy >= 1f - EDGE_ZONE -> "bottom"
+        val edge = edgeThickness.coerceIn(0.01f, 0.25f)
+        val length = activeLength.coerceIn(0.1f, 1f)
+        val spanStart = (1f - length) / 2f
+        val spanEnd = (1f + length) / 2f
+        fun inSpan(value: Float) = value in spanStart..spanEnd
+        val edgeName = when {
+            sx <= edge && inSpan(sy) -> "left"
+            sx >= 1f - edge && inSpan(sy) -> "right"
+            sy <= edge && inSpan(sx) -> "top"
+            sy >= 1f - edge && inSpan(sx) -> "bottom"
             else -> ""
         }
         val corner = when {
@@ -334,7 +347,22 @@ internal object GestureClassifier {
             sx >= 1f - CORNER_ZONE && sy >= 1f - CORNER_ZONE -> "bottom_right"
             else -> ""
         }
-        return GestureGeometry(direction, edge, corner, distance, durationMs)
+        val segment = when (edgeName) {
+            "left", "right" -> segmentOf(sy, spanStart, length)
+            "top", "bottom" -> segmentOf(sx, spanStart, length)
+            else -> ""
+        }
+        return GestureGeometry(direction, edgeName, corner, segment, distance, durationMs)
+    }
+
+    /** start/middle/end within the centered active span; left/right use y, top/bottom use x. */
+    private fun segmentOf(value: Float, start: Float, length: Float): String {
+        val t = ((value - start) / length).coerceIn(0f, 1f)
+        return when {
+            t < 1f / 3f -> "start"
+            t < 2f / 3f -> "middle"
+            else -> "end"
+        }
     }
 
     private fun rotate(x: Float, y: Float, rotation: Int): Pair<Float, Float> = when (rotation) {

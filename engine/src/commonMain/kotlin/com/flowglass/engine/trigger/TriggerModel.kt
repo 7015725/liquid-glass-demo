@@ -919,7 +919,11 @@ object TriggerMatcher {
         return when (typeId) {
             TriggerTypes.EDGE_GESTURE -> {
                 val edge = binding.component.params["edge"]?.stringValue().orEmpty()
-                edge.isEmpty() || edge == "any" || edge == event.data["gesture.edge"]
+                if (edge.isNotEmpty() && edge != "any" && edge != event.data["gesture.edge"]) {
+                    return false
+                }
+                val segment = binding.component.params["segment"]?.stringValue().orEmpty()
+                segment.isEmpty() || segment == "any" || segment == event.data["gesture.segment"]
             }
             TriggerTypes.CORNER_SWIPE -> {
                 val corner = binding.component.params["corner"]?.stringValue().orEmpty()

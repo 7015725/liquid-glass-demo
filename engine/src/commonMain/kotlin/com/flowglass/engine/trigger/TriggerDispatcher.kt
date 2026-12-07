@@ -838,6 +838,7 @@ class TriggerDispatcher(
                 putText("trigger.gesture.direction", data["gesture.direction"])
                 putText("trigger.gesture.edge", data["gesture.edge"])
                 putText("trigger.gesture.corner", data["gesture.corner"])
+                putText("trigger.gesture.segment", data["gesture.segment"])
                 data["gesture.distance"]?.toIntOrNull()
                     ?.let { values["trigger.gesture.distance"] = it }
                 data["gesture.duration"]?.toIntOrNull()

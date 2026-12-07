@@ -8,8 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,7 +39,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.flowglass.demo.liquid.LiquidToggle
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
@@ -59,7 +56,6 @@ fun HomeScreen(state: AppState, onOpenTab: (Int) -> Unit) {
     if (UiFeatures.SHOW_RUN_MODE) ModeCard(state, Modifier.staggerIn(i++))
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroCard(state: AppState, modifier: Modifier) {
     // Tick once a minute; elapsed time itself comes from the persisted start stamp, so closing
@@ -87,10 +83,21 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
         }
     }
     val enabled = state.autoCmds.count { it.enabled }
-    val listening = if (state.running && com.flowglass.demo.system.trigger.TriggerStatus.serviceActive)
+    val serviceReady = com.flowglass.demo.system.trigger.TriggerStatus.serviceActive
+    val listening = if (state.running && serviceReady)
         com.flowglass.demo.system.trigger.TriggerStatus.listeningRules else 0
-    val sources = com.flowglass.demo.system.trigger.TriggerStatus.registeredSources
+    val sources = if (state.running) com.flowglass.demo.system.trigger.TriggerStatus.registeredSources else 0
     val dropped = com.flowglass.demo.system.trigger.TriggerStatus.droppedEvents
+    val heroNum = if (state.running && serviceReady) listening else enabled
+    val heroUnit = if (state.running && serviceReady) "监听中" else "已启用"
+    val heroCaption = when {
+        !state.running ->
+            if (enabled > 0) "已启用 $enabled 条 · 等待恢复" else "自动引擎已暂停"
+        state.autoCmds.isEmpty() -> "还没有自动指令，添加后会自动监听"
+        !serviceReady -> "已启用 $enabled 条 · 正在连接监听服务"
+        sources > 0 -> "正在监听 $listening 条 · $sources 个监听源"
+        else -> "正在监听 $listening 条自动指令"
+    }
     val warningText = when {
         !state.running -> null
         dropped > 0 -> "已丢弃 $dropped 个触发事件（队列过载）"
@@ -132,68 +139,71 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(40.dp).clip(PolygonShape(M3EShapes.Clover4)).background(C.PrimarySoft),
-                            contentAlignment = Alignment.Center
-                        ) { LineIcon(Ic.Grid, C.Primary, 20.dp) }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            T("自动指令", Type.BodySm, FontWeight.SemiBold)
-                            T(
-                                when {
-                                    !state.running -> if (enabled > 0) "已启用 $enabled 条 · 引擎已暂停" else "引擎已暂停"
-                                    sources > 0 -> "正在监听 $listening 条 · $sources 个监听源"
-                                    else -> "正在监听 $listening 条自动指令"
-                                },
-                                Type.Caption, color = C.Muted, lineHeight = 17.sp,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
-                        val heroNum = if (state.running) listening else enabled
-                        RollingText("$heroNum", Type.Hero, FontWeight.Bold, if (state.running) C.OnSurface else C.Muted)
+                        RollingText(
+                            "$heroNum", Type.Hero, FontWeight.Bold,
+                            if (state.running) C.OnSurface else C.Muted,
+                        )
                         Spacer(Modifier.width(4.dp))
-                        T("/ ${state.autoCmds.size}", Type.Title, color = C.Muted, modifier = Modifier.padding(bottom = 8.dp))
+                        T(
+                            "/ ${state.autoCmds.size}", Type.Title, color = C.Muted,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
                         Spacer(Modifier.width(6.dp))
                         T(
-                            if (state.running) "监听中" else "已启用",
-                            Type.Caption, color = C.Muted, modifier = Modifier.padding(bottom = 9.dp),
+                            heroUnit, Type.Caption, color = C.Muted,
+                            modifier = Modifier.padding(bottom = 9.dp),
                         )
                     }
-                    if (UiFeatures.SHOW_RUN_MODE) {
-                        Spacer(Modifier.height(8.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TonalChip(listOf("省电", "均衡", "极速")[state.mode])
-                        }
-                    }
+                    Spacer(Modifier.height(6.dp))
+                    T(heroCaption, Type.Caption, color = C.Muted, maxLines = 2, lineHeight = 17.sp)
                 }
-                val homeContext = androidx.compose.ui.platform.LocalContext.current
-                ScallopButton(state.running, {
-                    state.setEngineRunning(!state.running)
-                    com.flowglass.demo.system.EngineDiagnostics.recordEngineSwitch(
-                        homeContext, state.running,
-                    )
-                    // The switch must survive a reboot even if the process dies right after the
-                    // tap; the ordinary save is debounced by 500ms.
-                    AppRuntime.of(homeContext).requestSave { state.snapshot() }
-                })
+                Spacer(Modifier.width(12.dp))
+                AlwaysOnBadge(active = state.running)
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
             Spacer(Modifier.height(14.dp))
-            Row {
-                Column(Modifier.weight(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1.4f)) {
                     T("运行时长", Type.Caption, color = C.Muted)
                     Spacer(Modifier.height(2.dp))
-                    T(uptime, Type.CardTitle, FontWeight.Bold, maxLines = 2, lineHeight = 22.sp)
+                    T(uptime, Type.CardTitle, FontWeight.Bold, maxLines = 2, lineHeight = 20.sp)
                 }
-                Meta("一键指令", "${state.oneTaps.size} 条", Modifier.weight(1f))
+                Meta("监听源", if (state.running) "$sources 个" else "—", Modifier.weight(0.8f))
+                Meta("一键指令", "${state.oneTaps.size} 条", Modifier.weight(0.8f))
             }
         }
+    }
+}
+
+/**
+ * Replaces the old start/pause scallop. The engine is a permanent background service, so this is
+ * a status explainer rather than a control; keeping it non-interactive avoids implying that the
+ * user can switch automation off from the overview.
+ */
+@Composable
+private fun AlwaysOnBadge(active: Boolean) {
+    val bg = if (active) C.PrimarySoft else C.Tonal
+    val fg = if (active) C.Primary else C.Muted
+    Column(
+        Modifier.width(126.dp).clip(RoundedRectangle(Corners.Md)).background(bg)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        Box(
+            Modifier.size(30.dp).clip(Capsule())
+                .background(if (active) C.Card.copy(alpha = 0.72f) else C.Card),
+            contentAlignment = Alignment.Center,
+        ) { LineIcon(if (active) Ic.Shield else Ic.Info, fg, 17.dp) }
+        Spacer(Modifier.height(8.dp))
+        T(if (active) "长期开启" else "等待恢复", Type.BodySm, FontWeight.Bold, fg)
+        Spacer(Modifier.height(2.dp))
+        T(
+            if (active) "无需手动切换" else "在自动指令页恢复",
+            Type.Caption, color = C.OnSurfaceVar, lineHeight = 15.sp,
+        )
     }
 }
 

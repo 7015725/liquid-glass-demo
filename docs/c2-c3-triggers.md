@@ -11,7 +11,7 @@
 | `trigger.ime_visibility` | 输入法显示/隐藏 | `state`: shown/hidden/any；可选输入法 `package` | LSPosed |
 | `trigger.screen_node` | 屏幕节点匹配 | 可选 `text`、`viewId`、`package`；`matchMode` | 普通（无障碍） |
 | `trigger.logcat` | Logcat 匹配 | `pattern` 正则；可选 `tag`、`level` | Root |
-| `trigger.edge_gesture` | 边缘手势 | `edge`、`direction`、`minDistance` | Root |
+| `trigger.edge_gesture` | 边缘手势 | `edge`、`segment`、`direction`、`minDistance` | Root |
 | `trigger.screen_gesture` | 屏幕手势 | `direction`、`minDistance` | Root |
 | `trigger.corner_swipe` | 角落滑动 | `corner`、`direction`、`minDistance` | Root |
 | `trigger.back_nav` | 返回导航 | `mode`: gesture/button/any；`side` | Root |
@@ -34,10 +34,23 @@
 
 - 通过 `su -c "getevent -lp"` 读取触摸设备坐标范围，再通过 `su -c "getevent -lt"` 读取内核输入事件。
 - 手势在手势结束时一次性上报，触摸移动过程不进入事件队列。
+- `edge_gesture` 的 `segment` 按边缘方向把整条边三等分：左/右边缘从上到下为 `start` / `middle` / `end`，上/下边缘从左到右为 `start` / `middle` / `end`；默认 `any`（整条边），旧规则行为不变。事件同时输出 `gesture.segment`。
+- 角落起点会同时产生 `corner_swipe` 和 `edge_gesture` 事件；`TriggerHost` 先调度 `corner_swipe`，如果角落规则实际执行，则同一次物理手势的 `edge_gesture` 事件被丢弃（角落规则优先）。没有角落规则命中时，边缘规则仍可工作在角落。报告顺序为 `corner_swipe` 在 `edge_gesture` 之前。
 - 支持自然方向与旋转后的方向/边缘/角落判断；返回手势按左/右边缘向内滑动识别，返回键按输入设备 `KEY_BACK` 识别。
 - 只有启用了手势规则的宿主才会启动 `getevent`，停止规则后立即销毁子进程。
-- `边缘手势` / `角落滑动` 可开启 `拦截手势`。开启后，从所选边缘/角落开始的整段触摸会在 system_server 输入过滤器（`IInputFilter`）中被消费，底层应用和 SystemUI 都收不到；这是**区域级**语义，不是只消费匹配方向的那一段。
-- 输入过滤器只在至少一条启用的拦截规则存在时安装；所有规则关闭拦截后会解除。
+- `边缘手势` / `角落滑动` 可开启 `拦截手势`。开启后，从所选边缘/角落开始的整段触摸会在 system_server 输入过滤器（`android.view.IInputFilter`）中被消费，底层应用和 SystemUI 都收不到。边缘规则按 `segment` 只消费所选三分之一；角落规则仍按角落掩码消费。这是**区域级**语义，不是只消费匹配方向的那一段：同一段内方向不匹配的手势也会被吞（v1 限制，方向感知回放留待后续）。
+- `IInputFilter` 是 oneway 协议：`install(IInputFilterHost)`、`uninstall()`、`filterInputEvent(InputEvent, int)`。过滤器安装后系统不再自行分发设备事件，**每一条事件都必须通过 `IInputFilterHost.sendInputEvent()` 回注**；不转发即等于消费。FlowGlass 在专用线程上逐条决定，异常时 fail-open 回注，避免触摸失效。
+- 系统同一时刻只允许一个 `IInputFilter`。无障碍服务只要声明了 `canPerformGestures`（TalkBack/Tasker/Eta/ShortX 常见），AOSP 就会安装 `AccessibilityInputFilter`；FlowGlass **不会替换它**，而是在 `android.view.InputFilter.sendInputEvent()` 上链式跳过命中区域的 MotionEvent。只有系统没有任何 filter 时，FlowGlass 才安装自己的 `IInputFilter` 作为回退。因此无障碍手势注入不会被拦截规则破坏。
+- 输入过滤器/链式钩子只在至少一条启用的拦截规则存在时生效；所有规则关闭拦截后放行全部事件。
+
+### 边缘手势全局设置
+
+- `设置 → 手势 → 边缘手势` 提供两项全局参数：
+  - `触摸区域厚度`：2%–15%，默认 6%。左右边缘按屏幕宽度计算，上/下边缘按屏幕高度计算。
+  - `触摸区域长度`：25%–100%，默认 100%。从边缘中点向两端对称缩短，缩短后角落和状态栏附近不再参与边缘手势。
+- 拖动滑杆会显示约 2.6 秒的 12 段彩色预览。预览优先使用 FlowGlass 无障碍服务的 `TYPE_ACCESSIBILITY_OVERLAY`，没有时回退到 `TYPE_APPLICATION_OVERLAY`（需要悬浮窗权限），不会使用普通应用无法添加的 `TYPE_SYSTEM_OVERLAY`。
+- 两项同时作用于 Root 识别和 system_server 输入过滤器；修改后如果 system hook 代码刚更新过，需要重启一次让新协议生效。
+- 滑动识别距离仍由规则级 `minDistance` 控制；关闭全部手势仍使用“自动指令”总开关。
 
 ### 无障碍点击与节点
 

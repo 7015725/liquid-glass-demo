@@ -4,12 +4,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Point
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Binder
 import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
 import android.os.SystemClock
+import android.view.Display
 import android.view.InputEvent
 import android.view.MotionEvent
 import com.flowglass.demo.system.KeyCodeNames
@@ -70,10 +75,22 @@ internal object SystemHook {
     private val installedCounts = ConcurrentHashMap<SystemHookFamily, Int>()
     private val sequence = AtomicLong(0L)
     private val gestureZones = AtomicInteger(0)
+    private val gestureSegments = AtomicInteger(0)
+    @Volatile private var gestureThickness = 0.06f
+    @Volatile private var gestureLength = 1f
     private val inputManager = AtomicReference<Any?>(null)
     @Volatile private var gestureInputActive = false
     @Volatile private var lastGestureLogAt = 0L
     @Volatile private var inputFilterProxy: Any? = null
+    @Volatile private var filterHost: Any? = null
+    @Volatile private var filterSend: java.lang.reflect.Method? = null
+    private val filterChaining = AtomicBoolean(false)
+    @Volatile private var filterOwnerReadable = true
+    @Volatile private var filterSelfUninstall = false
+    @Volatile private var lastFilterOwner: String? = null
+    @Volatile private var lastFilterErrorAt = 0L
+    /** Worker-thread only; used to prove the ROM actually delivers events to the filter. */
+    private var filterEventCount = 0L
     @Volatile private var inputClassLoader: ClassLoader? = null
     @Volatile private var bridge: HookBridge? = null
     @Volatile private var systemContext: Context? = null
@@ -93,6 +110,13 @@ internal object SystemHook {
     private const val MEDIA_STATE_STOPPED = 1
     private const val MEDIA_STATE_PAUSED = 2
     private const val MEDIA_STATE_PLAYING = 3
+
+    /** android.view.IInputFilter AIDL contract. */
+    private const val INPUT_FILTER_DESCRIPTOR = "android.view.IInputFilter"
+    private const val TRANSACTION_INSTALL = 1
+    private const val TRANSACTION_UNINSTALL = 2
+    private const val TRANSACTION_FILTER_EVENT = 3
+    private const val FILTER_ERROR_LOG_INTERVAL_MS = 5_000L
     /** Rule snapshot published by the app; drives the system-side runtime. */
     private val ruleSnapshots = RuleSnapshotStore()
     private val systemRuntime: SystemTriggerRuntime by lazy {
@@ -151,7 +175,7 @@ internal object SystemHook {
                 installed = { family, count -> installedCounts.merge(family, count, Int::plus) },
                 contextReady = { where -> postToMain(where, classLoader) },
                 observeHook = ::eventHook,
-                keyHook = ::keyHook,
+                interceptHook = ::interceptHook,
             ).installAll(classLoader)
             // P0: prove the rule engine can run here before any snapshot work lands.
             SystemRuntimeSelfCheck.run(::log)
@@ -236,6 +260,44 @@ internal object SystemHook {
                 )
             }
         }
+
+    /** Dispatches the two reviewed write points; everything else observes. */
+    private fun interceptHook(candidate: HookSpec): InterceptCallback =
+        when (candidate.family) {
+            SystemHookFamily.GESTURE -> filterHook(candidate)
+            else -> keyHook(candidate)
+        }
+
+    /**
+     * Chaining interception: the system's AccessibilityInputFilter forwards pass-through events
+     * through android.view.InputFilter.sendInputEvent(). Skipping that call for a configured zone
+     * consumes the whole gesture without replacing the single system IInputFilter, so accessibility
+     * gesture injection (TalkBack/Tasker/Eta/ShortX) keeps working.
+     */
+    private fun filterHook(candidate: HookSpec): InterceptCallback = object : InterceptCallback {
+        override fun after(thisObject: Any?, args: Array<Any?>, result: Any?) = Unit
+
+        override fun before(thisObject: Any?, args: Array<Any?>): BeforeHookDecision {
+            if (!filterChaining.get()) return BeforeHookDecision.CONTINUE
+            val zones = gestureZones.get()
+            val segments = gestureSegments.get()
+            if (zones == 0 && segments == 0) return BeforeHookDecision.CONTINUE
+            return try {
+                val event = args.getOrNull(0) as? MotionEvent
+                if (event != null && consumeFilterEvent(event)) {
+                    BeforeHookDecision.swallow(null)
+                } else {
+                    BeforeHookDecision.CONTINUE
+                }
+            } catch (failure: Throwable) {
+                log(
+                    "input filter chain failed: " +
+                        "${failure.javaClass.simpleName}: ${failure.message}",
+                )
+                BeforeHookDecision.CONTINUE
+            }
+        }
+    }
 
     private fun keyHook(candidate: HookSpec): InterceptCallback = object : InterceptCallback {
         override fun after(thisObject: Any?, args: Array<Any?>, result: Any?) {
@@ -592,47 +654,171 @@ internal object SystemHook {
         ObserveCallback { thisObject, _, _ ->
             safe("input service ${candidate.label}") {
                 inputManager.set(thisObject)
-                updateInputFilter()
+                scheduleInputFilterUpdate()
             }
         }
 
     /**
-     * Installs an IInputFilter proxy. Returning true from filterInputEvent consumes the event.
-     * The filter is only active for configured edge/corner zones; otherwise every event passes.
+     * All input-filter work runs on one dedicated thread. setInputFilter() is a Binder call into
+     * InputManagerService and must not run inside the hooked start() or the config receiver.
      */
-    private fun updateInputFilter() {
+    private fun scheduleInputFilterUpdate() {
+        inputFilterWorker.post { applyInputFilter() }
+    }
+
+    private val inputFilterWorker: Handler by lazy {
+        val thread = HandlerThread("FlowGlassInputFilter")
+        thread.start()
+        Handler(thread.looper)
+    }
+
+    /**
+     * The system owns at most one IInputFilter. AccessibilityManagerService installs an
+     * AccessibilityInputFilter as soon as a bound accessibility service can perform gestures
+     * (TalkBack/Tasker/Eta/ShortX). Replacing it breaks accessibility gesture injection until the
+     * next accessibility toggle or reboot, and AOSP does not reinstall it on its own because
+     * `mHasInputFilter` stays true.
+     *
+     * Therefore:
+     *  - no filter installed -> install ours directly (the old path);
+     *  - foreign filter installed -> never replace it; enable the sendInputEvent chaining hook;
+     *  - our filter installed -> keep it, or remove it when zones/observe-only turn it off.
+     */
+    private fun applyInputFilter() {
         val zones = gestureZones.get()
-        val manager = inputManager.get()
-        if (zones == 0 || manager == null) {
-            if (inputFilterProxy != null) {
-                runCatching { bridge().callMethod(manager, "setInputFilter", null) }
-                inputFilterProxy = null
-            }
-            gestureInputActive = false
+        val segments = gestureSegments.get()
+        val manager = inputManager.get() ?: return
+        val allowed = gestureInterceptAllowed(
+            enabled = enabled.get(),
+            families = subscribedFamilies.get(),
+            zones = zones,
+            segments = segments,
+            observeOnly = HookWritePolicy.observeOnly,
+        )
+
+        val current = currentInputFilter(manager)
+        if (!filterOwnerReadable) {
+            filterChaining.set(false)
+            logFilterOwnerOnce("input filter owner unreadable; chaining stays off")
             return
         }
+
+        if (current != null && current === inputFilterProxy) {
+            if (filterChaining.getAndSet(false)) gestureInputActive = false
+            if (!allowed) removeOwnFilter(manager, zones)
+            return
+        }
+
+        if (current != null) {
+            // Foreign owner: chain on its forwarding call instead of replacing it.
+            if (inputFilterProxy != null) {
+                inputFilterProxy = null
+                detachFilterHost("replaced by foreign filter")
+            }
+            val chainable = allowed && canChain(current)
+            if (filterChaining.getAndSet(chainable) != chainable) gestureInputActive = false
+            logFilterOwner(current, allowed, chainable)
+            return
+        }
+
+        // No filter installed.
+        if (filterChaining.getAndSet(false)) gestureInputActive = false
+        lastFilterOwner = null
+        if (inputFilterProxy != null) {
+            inputFilterProxy = null
+            detachFilterHost("missing from manager")
+        }
+        if (!allowed) return
+        installOwnFilter(manager, zones)
+    }
+
+    /**
+     * Reads IInputManagerService.mInputFilter without holding mInputFilterLock. A failed read is
+     * treated as "unknown owner": chaining stays off and no filter is installed, so a renamed ROM
+     * field can never cause an accessibility filter to be replaced by accident.
+     */
+    private fun currentInputFilter(manager: Any): Any? = try {
+        filterOwnerReadable = true
+        bridge().getObjectField(manager, "mInputFilter")
+    } catch (failure: Throwable) {
+        filterOwnerReadable = false
+        null
+    }
+
+    /**
+     * True when the installed filter ultimately extends android.view.InputFilter, which is the
+     * class that forwards pass-through events through sendInputEvent. Filters implementing
+     * IInputFilter directly are not chainable; they are left untouched and logged.
+     */
+    private fun canChain(filter: Any): Boolean {
+        if (bridge().apiLevel < 101) return false
+        var type: Class<*>? = filter.javaClass
+        while (type != null) {
+            if (type.name == "android.view.InputFilter") return true
+            type = type.superclass
+        }
+        return false
+    }
+
+    private fun logFilterOwner(owner: Any, allowed: Boolean, chainable: Boolean) {
+        val key = "${owner.javaClass.name}|$allowed|$chainable"
+        if (key == lastFilterOwner) return
+        lastFilterOwner = key
+        log(
+            "input filter owner=${owner.javaClass.name} " +
+                "chaining=${if (chainable) "on" else "off"} allowed=$allowed",
+        )
+    }
+
+    private fun logFilterOwnerOnce(message: String) {
+        if (lastFilterOwner == message) return
+        lastFilterOwner = message
+        log(message)
+    }
+
+    private fun removeOwnFilter(manager: Any, zones: Int) {
+        filterSelfUninstall = true
+        runCatching { bridge().callMethod(manager, "setInputFilter", null) }
+        filterSelfUninstall = false
+        inputFilterProxy = null
+        detachFilterHost("config")
+        filterChaining.set(false)
+        log(
+            "input filter removed zones=$zones segments=${gestureSegments.get()} " +
+                "observeOnly=${HookWritePolicy.observeOnly}",
+        )
+    }
+
+    private fun installOwnFilter(manager: Any, zones: Int) {
         if (inputFilterProxy != null) return
         val loader = inputClassLoader ?: return
         val stubClass = runCatching {
-            bridge().findClass("android.hardware.input.IInputFilter\$Stub", loader)
+            bridge().findClass("android.view.IInputFilter\$Stub", loader)
         }.getOrNull() ?: run {
             log("input filter unavailable: IInputFilter.Stub missing")
             return
         }
         val binder = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-                // AIDL IInputFilter has exactly one call; FIRST_CALL_TRANSACTION == 1.
-                if (code == 1) {
-                    data.enforceInterface("android.hardware.input.IInputFilter")
-                    @Suppress("DEPRECATION")
-                    val event = data.readParcelable<InputEvent>(InputEvent::class.java.classLoader)
-                    data.readInt() // policyFlags; not needed for the zone decision
-                    val consumed = filterGesture(event as? MotionEvent)
-                    reply?.writeNoException()
-                    reply?.writeInt(if (consumed) 1 else 0)
-                    return true
+                return when (code) {
+                    TRANSACTION_INSTALL -> {
+                        data.enforceInterface(INPUT_FILTER_DESCRIPTOR)
+                        attachFilterHost(data.readStrongBinder())
+                        true
+                    }
+                    TRANSACTION_UNINSTALL -> {
+                        detachFilterHost("uninstall")
+                        true
+                    }
+                    TRANSACTION_FILTER_EVENT -> {
+                        data.enforceInterface(INPUT_FILTER_DESCRIPTOR)
+                        val event = data.readTypedObject(InputEvent.CREATOR)
+                        val policyFlags = data.readInt()
+                        if (event != null) enqueueFilterEvent(event, policyFlags)
+                        true
+                    }
+                    else -> super.onTransact(code, data, reply, flags)
                 }
-                return super.onTransact(code, data, reply, flags)
             }
         }
         val proxy = runCatching {
@@ -642,11 +828,158 @@ internal object SystemHook {
             return
         }
         runCatching { bridge().callMethod(manager, "setInputFilter", proxy) }
+            .onFailure { log("input filter rejected: ${it.javaClass.simpleName}: ${it.message}") }
             .onSuccess {
                 inputFilterProxy = proxy
-                log("input filter installed zones=$zones")
+                // install() is synchronous for a local binder. If the host is unusable, never
+                // leave the system with a filter that would swallow every event.
+                if (filterSend == null) {
+                    filterSelfUninstall = true
+                    runCatching { bridge().callMethod(manager, "setInputFilter", null) }
+                    filterSelfUninstall = false
+                    inputFilterProxy = null
+                    detachFilterHost("missing host")
+                    log("input filter rolled back: host missing")
+                } else {
+                    log("input filter installed zones=$zones segments=${gestureSegments.get()}")
+                }
             }
-            .onFailure { log("input filter rejected: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    private fun attachFilterHost(hostBinder: IBinder?) {
+        val loader = inputClassLoader ?: return
+        if (hostBinder == null) {
+            log("input filter install without host binder")
+            return
+        }
+        val host = runCatching {
+            val stub = bridge().findClass("android.view.IInputFilterHost\$Stub", loader)
+            bridge().callStaticMethod(stub, "asInterface", hostBinder)
+        }.getOrNull()
+        val send = runCatching {
+            bridge().findClass("android.view.IInputFilterHost", loader)
+                .getMethod("sendInputEvent", InputEvent::class.java, Integer.TYPE)
+                .also { it.isAccessible = true }
+        }.getOrNull()
+        filterHost = host
+        filterSend = send
+        gestureInputActive = false
+        log("input filter host attached=${host != null} send=${send != null}")
+    }
+
+    private fun detachFilterHost(reason: String) {
+        val hadHost = filterHost != null
+        filterHost = null
+        filterSend = null
+        inputFilterProxy = null
+        gestureInputActive = false
+        filterEventCount = 0L
+        if (hadHost) log("input filter host detached ($reason)")
+        // A foreign filter replacing ours calls uninstall() from setInputFilter(). Re-check the
+        // owner so the chaining hook turns on without waiting for the next config broadcast. Our
+        // own setInputFilter(null) calls set the guard and must not trigger a retry loop.
+        if (reason == "uninstall" && !filterSelfUninstall) {
+            inputFilterWorker.post { applyInputFilter() }
+        }
+    }
+
+    private fun enqueueFilterEvent(event: InputEvent, policyFlags: Int) {
+        if (!inputFilterWorker.post { handleFilterEvent(event, policyFlags) }) {
+            recycleFilterEvent(event)
+        }
+    }
+
+    /**
+     * InputEvent.recycle() is @hide; MotionEvent.recycle() is public and the only one that owns
+     * native memory. KeyEvent falls back to reflection and is harmless if unavailable.
+     */
+    private fun recycleFilterEvent(event: InputEvent) {
+        if (event is MotionEvent) {
+            runCatching { event.recycle() }
+            return
+        }
+        runCatching { event.javaClass.getMethod("recycle").invoke(event) }
+    }
+
+    private fun handleFilterEvent(event: InputEvent, policyFlags: Int) {
+        var forwarded = false
+        try {
+            filterEventCount++
+            if (filterEventCount == 1L) {
+                val action = (event as? MotionEvent)?.actionMasked ?: -1
+                log("input filter first event type=${event.javaClass.simpleName} action=$action")
+            }
+            val host = filterHost
+            val send = filterSend
+            if (host == null || send == null) return
+            if (!consumeFilterEvent(event)) {
+                send.invoke(host, event, policyFlags)
+                forwarded = true
+            }
+        } catch (t: Throwable) {
+            // Fail open: a broken decision must not turn into a dead touchscreen.
+            if (!forwarded) {
+                runCatching { filterSend?.invoke(filterHost, event, policyFlags) }
+            }
+            logFilterFailure(t)
+        } finally {
+            recycleFilterEvent(event)
+        }
+    }
+
+    private fun logFilterFailure(t: Throwable) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFilterErrorAt < FILTER_ERROR_LOG_INTERVAL_MS) return
+        lastFilterErrorAt = now
+        log("input filter event failed: ${t.javaClass.simpleName}: ${t.message}")
+    }
+
+    private fun consumeFilterEvent(event: InputEvent): Boolean {
+        val motion = event as? MotionEvent ?: return false
+        val zones = gestureZones.get()
+        val segments = gestureSegments.get()
+        if (zones == 0 && segments == 0) {
+            gestureInputActive = false
+            return false
+        }
+        return when (motion.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val (width, height) = displaySize()
+                val hit = width > 0 && height > 0 &&
+                    GestureZones.hit(
+                        zones,
+                        segments,
+                        motion.rawX / width,
+                        motion.rawY / height,
+                        edgeFraction = gestureThickness,
+                        lengthFraction = gestureLength,
+                    )
+                gestureInputActive = hit
+                logGestureDown(motion, width, height, hit)
+                hit
+            }
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_POINTER_UP -> gestureInputActive
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val active = gestureInputActive
+                gestureInputActive = false
+                active
+            }
+            else -> false
+        }
+    }
+
+    private fun displaySize(): Pair<Int, Int> {
+        val context = systemContext
+        val display = context?.getSystemService(DisplayManager::class.java)
+            ?.getDisplay(Display.DEFAULT_DISPLAY)
+        if (display != null) {
+            val point = Point()
+            display.getRealSize(point)
+            if (point.x > 0 && point.y > 0) return point.x to point.y
+        }
+        val metrics = context?.resources?.displayMetrics
+        return (metrics?.widthPixels ?: 0) to (metrics?.heightPixels ?: 0)
     }
 
     private fun logGestureDown(event: MotionEvent, width: Int, height: Int, hit: Boolean) {
@@ -658,39 +991,9 @@ internal object SystemHook {
             "input down raw=${event.rawX},${event.rawY} size=${width}x$height " +
                 "normalized=${if (width > 0) event.rawX / width else -1f}," +
                 "${if (height > 0) event.rawY / height else -1f} " +
-                "zones=${gestureZones.get()} hit=$hit",
+                "zones=${gestureZones.get()} segments=${gestureSegments.get()} " +
+                "thickness=$gestureThickness length=$gestureLength hit=$hit",
         )
-    }
-
-    private fun filterGesture(event: MotionEvent?): Boolean {
-        if (event == null) return false
-        val zones = gestureZones.get()
-        if (zones == 0) {
-            gestureInputActive = false
-            return false
-        }
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                val metrics = systemContext?.resources?.displayMetrics
-                val width = metrics?.widthPixels ?: 0
-                val height = metrics?.heightPixels ?: 0
-                val hit = width > 0 && height > 0 &&
-                    GestureZones.hit(zones, event.rawX / width, event.rawY / height)
-                gestureInputActive = hit
-                logGestureDown(event, width, height, hit)
-                return hit
-            }
-            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN,
-            MotionEvent.ACTION_POINTER_UP -> {
-                return gestureInputActive
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val active = gestureInputActive
-                gestureInputActive = false
-                return active
-            }
-            else -> return false
-        }
     }
 
     private fun backNavHook(candidate: HookSpec): ObserveCallback =
@@ -1184,13 +1487,23 @@ internal object SystemHook {
                     KeyGestureTracker.MULTI_PRESS_MS.toInt(),
                 ).coerceIn(100, 1_000)
                 val gestureZoneMask = intent.getIntExtra(SystemHookProtocol.EXTRA_GESTURE_ZONES, 0)
+                val gestureSegmentMask = intent.getIntExtra(SystemHookProtocol.EXTRA_GESTURE_SEGMENTS, 0)
+                val gestureThicknessValue = intent.getFloatExtra(
+                    SystemHookProtocol.EXTRA_GESTURE_THICKNESS,
+                    0.06f,
+                ).coerceIn(0.02f, 0.15f)
+                val gestureLengthValue = intent.getFloatExtra(
+                    SystemHookProtocol.EXTRA_GESTURE_LENGTH,
+                    1f,
+                ).coerceIn(0.25f, 1f)
                 val appKnowsLoaded = intent.getBooleanExtra(
                     SystemHookProtocol.EXTRA_APP_KNOWS_LOADED,
                     false,
                 )
                 val stateKey = "$enabledValue|$families|$ruleFamilies|${watched.sorted().joinToString(",")}|" +
                     "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|" +
-                    "$longPressMs|$multiPressMs|$gestureZoneMask|$appKnowsLoaded"
+                    "$longPressMs|$multiPressMs|$gestureZoneMask|$gestureSegmentMask|" +
+                    "$gestureThicknessValue|$gestureLengthValue|$appKnowsLoaded"
                 val changed = stateGate.allow(stateKey)
                 if (changed) {
                     enabled.set(enabledValue)
@@ -1202,7 +1515,10 @@ internal object SystemHook {
                     keyLongPressMs.set(longPressMs)
                     keyMultiPressMs.set(multiPressMs)
                     gestureZones.set(gestureZoneMask)
-                    updateInputFilter()
+                    gestureSegments.set(gestureSegmentMask)
+                    gestureThickness = gestureThicknessValue
+                    gestureLength = gestureLengthValue
+                    scheduleInputFilterUpdate()
                     synchronized(keyLock) {
                         keyTracker.reset()
                         keyTimerAt = Long.MAX_VALUE

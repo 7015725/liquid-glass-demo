@@ -6,9 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 
-/** 引擎开关必须活过重启：重启后是「监听中」还是「已暂停」完全取决于这里。 */
+/**
+ * 引擎运行状态仍随文档保存，供系统侧和恢复流程使用；概览页已不再提供手动暂停开关。
+ * 旧存档里的 running=false 会在运行时载入时恢复为常开。
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class EngineRunningPersistenceTest {
@@ -48,5 +53,22 @@ class EngineRunningPersistenceTest {
         val decoded = AppStateJson.decode(json)
         assertTrue(decoded.running)
         assertTrue(decoded.engineUi.running)
+    }
+
+    @Test
+    fun loadingARuntimeDocumentResumesALegacyPause() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val file = File(ctx.filesDir, "commands.json")
+        CommandStore(file).also {
+            it.load()
+            it.save(sample(false))
+        }
+        val runtime = AppRuntime.of(ctx)
+        runtime.resetForTest()
+
+        val state = runtime.load()
+
+        assertTrue("旧存档里的手动暂停必须被常开引擎恢复", state.running)
+        assertTrue("恢复后必须有运行起点", state.engineStartedAt > 0L)
     }
 }
