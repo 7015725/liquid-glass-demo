@@ -36,8 +36,9 @@
 - 手势在手势结束时一次性上报，触摸移动过程不进入事件队列。
 - 支持自然方向与旋转后的方向/边缘/角落判断；返回手势按左/右边缘向内滑动识别，返回键按输入设备 `KEY_BACK` 识别。
 - 只有启用了手势规则的宿主才会启动 `getevent`，停止规则后立即销毁子进程。
-- `边缘手势` / `角落滑动` 可开启 `拦截手势`。开启后，从所选边缘/角落开始的整段触摸会在 system_server 输入过滤器（`IInputFilter`）中被消费，底层应用和 SystemUI 都收不到；这是**区域级**语义，不是只消费匹配方向的那一段。
-- 输入过滤器只在至少一条启用的拦截规则存在时安装；所有规则关闭拦截后会解除。
+- `边缘手势` / `角落滑动` 可开启 `拦截手势`。开启后，从所选边缘/角落开始的整段触摸会在 system_server 输入过滤器（`android.view.IInputFilter`）中被消费，底层应用和 SystemUI 都收不到；这是**区域级**语义，不是只消费匹配方向的那一段。
+- `IInputFilter` 是 oneway 协议：`install(IInputFilterHost)`、`uninstall()`、`filterInputEvent(InputEvent, int)`。过滤器安装后系统不再自行分发设备事件，**每一条事件都必须通过 `IInputFilterHost.sendInputEvent()` 回注**；不转发即等于消费。FlowGlass 在专用线程上逐条决定，异常时 fail-open 回注，避免触摸失效。
+- 输入过滤器只在至少一条启用的拦截规则存在时安装；所有规则关闭拦截后会解除。系统同一时刻只允许一个 `IInputFilter`，后安装者会替换先安装者（例如 ShortX 与 FlowGlass 同时开启拦截时以最后安装者为准）。
 
 ### 无障碍点击与节点
 

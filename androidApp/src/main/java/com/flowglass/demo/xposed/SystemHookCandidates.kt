@@ -294,8 +294,8 @@ internal object SystemHookCandidates {
     )
 
     /**
-     * Captures InputManagerService so the module can install an IInputFilter. The filter is the
-     * only public path that sees every touch before apps and can return true to consume it.
+     * Captures InputManagerService so the module can install an IInputFilter. While installed the
+     * dispatcher routes every device event to the filter, which decides whether to re-inject it.
      */
     val gesture = listOf(
         HookSpec(
