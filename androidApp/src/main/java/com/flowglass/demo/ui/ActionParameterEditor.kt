@@ -422,6 +422,11 @@ private fun TriggerMatchPreview(meta: ComponentMeta, fields: Map<String, String>
 
 @Composable
 internal fun ParameterTextField(value: String, tag: String, onValue: (String) -> Unit) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        // Native Miuix field: field surface, 16dp radius and the shared focus border.
+        MiuixTextField(value, onValue, Modifier.fillMaxWidth().testTag(tag).imeAutoScroll())
+        return
+    }
     BasicTextField(value, onValue,
         Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(tag).imeAutoScroll()
             .clip(RoundedRectangle(Corners.Md)).background(C.Card).insetWell().padding(16.dp),

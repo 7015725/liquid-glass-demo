@@ -1,0 +1,59 @@
+package com.flowglass.demo.ui
+
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+
+/**
+ * Miuix text field for the flat style.
+ *
+ * The editors keep plain `String` state everywhere, but Miuix's canonical field is state-based
+ * (`TextFieldState`); the deprecated value overloads are disabled in 0.9.5-rc05. This adapter
+ * mirrors the caller's String into the field and pushes edits back, including cursor placement
+ * for programmatic writes such as variable insertion or draft restore.
+ */
+@Composable
+internal fun MiuixTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    val state = rememberTextFieldState(value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { text ->
+            if (text != value) currentOnValueChange(text)
+        }
+    }
+    TextField(
+        state = state,
+        modifier = modifier,
+        insideMargin = DpSize(16.dp, 16.dp),
+        colors = TextFieldDefaults.textFieldColors(
+            backgroundColor = C.Field,
+            labelColor = C.Muted,
+            borderColor = C.Primary,
+        ),
+        cornerRadius = Corners.Md,
+        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
+        keyboardOptions = keyboardOptions,
+        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
+    )
+}
