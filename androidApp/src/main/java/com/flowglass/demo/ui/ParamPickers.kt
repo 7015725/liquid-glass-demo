@@ -413,17 +413,29 @@ internal fun DurationField(value: String, tag: String, onValue: (String) -> Unit
     }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicTextField(
-            draft.number,
-            { next -> edit(draft.copy(number = next)) },
-            Modifier.weight(1f).heightIn(min = 56.dp).testTag(tag).imeAutoScroll()
-                .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(12.dp),
-            textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp),
-            cursorBrush = SolidColor(C.Primary),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
-            ),
-        )
+        if (AppStyle.current == UiStyle.MIUIX) {
+            MiuixTextField(
+                draft.number,
+                { next -> edit(draft.copy(number = next)) },
+                Modifier.weight(1f).testTag(tag).imeAutoScroll(),
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                ),
+            )
+        } else {
+            BasicTextField(
+                draft.number,
+                { next -> edit(draft.copy(number = next)) },
+                Modifier.weight(1f).heightIn(min = 56.dp).testTag(tag).imeAutoScroll()
+                    .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(12.dp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp),
+                cursorBrush = SolidColor(C.Primary),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                ),
+            )
+        }
         FilterChips(durationUnits, durationUnits.indexOf(draft.unit).coerceAtLeast(0), onSelect = { index ->
             // Changing units is explicit; use the available integer without erasing a pending dot.
             edit(draft.copy(unit = durationUnits[index]), commitNumber = draft.number.removeSuffix("."))
