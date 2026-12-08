@@ -28,6 +28,20 @@ class MiuixStyleTest {
     }
 
     @Test
+    fun unsetPreferenceDefaultsToMiuix() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+        val before = prefs.getString("ui_style", null)
+        try {
+            prefs.edit().remove("ui_style").commit()
+            assertEquals(UiStyle.MIUIX, AppearanceSettings.readUiStyle(context))
+        } finally {
+            if (before == null) prefs.edit().remove("ui_style").commit()
+            else prefs.edit().putString("ui_style", before).commit()
+        }
+    }
+
+    @Test
     fun miuixStyleRendersTheShell() {
         val before = AppStyle.current
         try {
