@@ -22,6 +22,7 @@ import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.system.SystemUiSettings
 import com.flowglass.demo.system.Perms
 import com.flowglass.demo.system.exec.ConditionFileAccess
 import com.flowglass.demo.system.exec.ExecutionRuntime
@@ -33,6 +34,7 @@ import com.flowglass.demo.ui.AppState
 import com.flowglass.demo.ui.Cmd
 import com.flowglass.demo.ui.snapshot
 import com.flowglass.demo.xposed.ModuleStatus
+import com.flowglass.demo.xposed.SystemHookFamily
 import com.flowglass.demo.xposed.method.MethodHookEventSink
 import com.flowglass.engine.log.TraceKind
 import com.flowglass.engine.log.TraceLevel
@@ -222,6 +224,8 @@ internal class TriggerHost(
     private val mailboxLock = Any()
     private val inbox = ArrayDeque<TriggerEvent>()
     private val controlCommands = ArrayDeque<() -> Unit>()
+    private val uiDedupeLock = Any()
+    private val lastUiEvents = HashMap<String, Pair<Long, TriggerSource>>()
     private var drainScheduled = false // Guarded by mailboxLock, including across worker yields.
     private val engine = ExecutionRuntime.engine(context)
     private val executor = object : TriggerExecutor {
@@ -591,11 +595,44 @@ internal class TriggerHost(
 
     /** Synchronous producer entry: never spawns a worker task per event. */
     fun emit(event: TriggerEvent) {
+        if (isCrossSourceDuplicate(event)) return
         val evicted = synchronized(mailboxLock) {
             offerLocked(event, if (collectorReady) MAX_QUEUED_EVENTS else MAX_COLD_EVENTS)
         }
         evicted?.let { recordDrops(listOf(it)) }
     }
+
+    /**
+     * The same user action can arrive from two independent observers: a QS tap from the
+     * accessibility click watcher and from the SystemUI hook, or a keyguard transition from
+     * system_server and SystemUI. Drop only the second copy from a different source; two rapid
+     * taps from the same source stay distinct.
+     */
+    private fun isCrossSourceDuplicate(event: TriggerEvent): Boolean {
+        val key = when (event.kind) {
+            TriggerKinds.QS_TILE -> "qs:${normalizeQSText(event.data["click.text"].orEmpty())}"
+            TriggerKinds.KEYGUARD -> "kg:${event.data["event"].orEmpty()}"
+            TriggerKinds.SHADE -> "shade:${event.data["shade.state"].orEmpty()}"
+            else -> return false
+        }
+        val window = when (event.kind) {
+            TriggerKinds.QS_TILE -> 900L
+            TriggerKinds.KEYGUARD -> 1_200L
+            else -> 250L
+        }
+        val now = System.currentTimeMillis()
+        synchronized(uiDedupeLock) {
+            val previous = lastUiEvents[key]
+            lastUiEvents[key] = now to event.source
+            if (previous == null) return false
+            if (now - previous.first > window) return false
+            return previous.second != event.source
+        }
+    }
+
+    /** Accessibility appends the tile state after a comma; the hook reports only the label. */
+    private fun normalizeQSText(text: String): String =
+        text.substringBefore(',').substringBefore('，').trim().lowercase()
 
     /** Observable backlog for tests and diagnostics; never used to drive dispatch. */
     internal fun queuedEventCount(): Int = synchronized(mailboxLock) { inbox.size }
@@ -774,14 +811,16 @@ internal class TriggerHost(
             }
             val observable = observableRules(state.triggerInput().rules)
             val masks = gestureInterceptZones(observable)
+            val families = SystemHookSubscriptions.requiredFamilies(observable)
             SystemHookSettings.broadcastConfig(
                 context,
-                SystemHookSubscriptions.requiredFamilies(observable),
+                families and SystemHookFamily.systemServerMask,
                 SystemHookSubscriptions.watchedPackages(observable),
                 SystemHookSubscriptions.requiredKeys(observable, systemOwnedRuleIds()),
                 gestureZones = masks.zones,
                 gestureSegments = masks.segments,
             )
+            SystemUiSettings.publish(context, families)
             reconcileAppForegroundSource()
             // Readiness changes the permission gate, not just the source implementation: rules
             // rejected while the hook was unavailable must be re-admitted (and vice versa).
@@ -840,6 +879,7 @@ internal class TriggerHost(
         lastBlockedSources = blockedSources
         if (!input.running || observable.isEmpty()) {
             SystemHookSettings.clearSubscriptions(context)
+            SystemUiSettings.publish(context, 0)
             dispatcher.prune(emptyList())
             if (!input.running || input.rules.none { it.enabled }) {
                 stop(cancelAlarms = true)
@@ -860,14 +900,16 @@ internal class TriggerHost(
             return
         }
         val masks = gestureInterceptZones(observable)
+        val families = SystemHookSubscriptions.requiredFamilies(observable)
         SystemHookSettings.broadcastConfig(
             context,
-            SystemHookSubscriptions.requiredFamilies(observable),
+            families and SystemHookFamily.systemServerMask,
             SystemHookSubscriptions.watchedPackages(observable),
             SystemHookSubscriptions.requiredKeys(observable, systemOwned),
             gestureZones = masks.zones,
             gestureSegments = masks.segments,
         )
+        SystemUiSettings.publish(context, families)
         dispatcher.prune(runnable)
         val listening = runnable.filter { rule ->
             rule.triggers.any { TriggerTypes.sourceOf(it.typeId) != null }
@@ -1006,7 +1048,8 @@ internal class TriggerHost(
             // are emitted by the already-installed LSPosed hook.
             TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
             TriggerSource.INTENT, TriggerSource.TILE, TriggerSource.SHARE, TriggerSource.SMS,
-            TriggerSource.CLIPBOARD, TriggerSource.SHORTCUT, TriggerSource.BROWSER -> Unit
+            TriggerSource.CLIPBOARD, TriggerSource.SHORTCUT, TriggerSource.BROWSER,
+            TriggerSource.SYSTEM_UI -> Unit
         }
             traceSource(source, TraceStatus.STARTED, "触发器源已启动")
         } catch (t: Throwable) {
@@ -1047,7 +1090,8 @@ internal class TriggerHost(
             TriggerSource.TIME -> unregister(alarmClockReceiver)
             TriggerSource.BOOT, TriggerSource.SYSTEM, TriggerSource.METHOD_HOOK,
             TriggerSource.INTENT, TriggerSource.TILE, TriggerSource.SHARE, TriggerSource.SMS,
-            TriggerSource.CLIPBOARD, TriggerSource.SHORTCUT, TriggerSource.BROWSER -> Unit
+            TriggerSource.CLIPBOARD, TriggerSource.SHORTCUT, TriggerSource.BROWSER,
+            TriggerSource.SYSTEM_UI -> Unit
         }
             traceSource(source, TraceStatus.INFO, "触发器源已停止")
         } catch (t: Throwable) {

@@ -887,6 +887,7 @@ class TriggerDispatcher(
                 putText("trigger.app.event", eventName)
             }
             TriggerTypes.KEYGUARD -> putText("trigger.keyguard.state", data["event"])
+            TriggerTypes.SHADE -> putText("trigger.shade.state", data["shade.state"])
             TriggerTypes.HEADSET -> {
                 putText("trigger.headset.name", data["name"])
                 putText("trigger.headset.kind", data["kind"])

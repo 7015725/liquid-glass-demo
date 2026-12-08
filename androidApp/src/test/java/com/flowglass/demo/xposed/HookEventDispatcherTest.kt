@@ -136,6 +136,8 @@ class HookEventDispatcherTest {
         assertEquals(4096, SystemHookFamily.BACK_NAV.mask)
         assertEquals(8192, SystemHookFamily.SHORTCUT.mask)
         assertEquals(16384, SystemHookFamily.GESTURE.mask)
+        assertEquals(32768, SystemHookFamily.QS_TILE.mask)
+        assertEquals(65536, SystemHookFamily.SHADE.mask)
         val mask = SystemHookFamily.maskOf(
             listOf(SystemHookFamily.FOREGROUND, SystemHookFamily.PROCESS, SystemHookFamily.CRASH),
         )
@@ -149,7 +151,9 @@ class HookEventDispatcherTest {
         assertEquals(setOf(SystemHookFamily.BACK_NAV), SystemHookFamily.fromMask(0x1000))
         assertEquals(setOf(SystemHookFamily.SHORTCUT), SystemHookFamily.fromMask(0x2000))
         assertEquals(setOf(SystemHookFamily.GESTURE), SystemHookFamily.fromMask(0x4000))
-        assertEquals(emptySet<SystemHookFamily>(), SystemHookFamily.fromMask(0x8000))
+        assertEquals(setOf(SystemHookFamily.QS_TILE), SystemHookFamily.fromMask(0x8000))
+        assertEquals(setOf(SystemHookFamily.SHADE), SystemHookFamily.fromMask(0x10000))
+        assertEquals(emptySet<SystemHookFamily>(), SystemHookFamily.fromMask(0x20000))
         assertEquals(SystemHookFamily.FOREGROUND.mask, SystemHookFamily.defaultMask)
     }
 

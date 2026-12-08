@@ -87,6 +87,7 @@ class CanonicalLegacyMatrixTest {
                     "trigger.browser_url", "trigger.shortcut", // C3 手势与点击
                     "trigger.back_nav_start", "trigger.back_nav_done",
                     "trigger.dynamic_shortcut", "trigger.browser_intercept", // C3 对齐
+                    "trigger.shade", // alpha204, no v0.5 form
                 )
         }
         assertEquals(expected.keys, legacyComponents.map { it.typeId }.toSet())
@@ -164,6 +165,7 @@ class CanonicalLegacyMatrixTest {
             "trigger.browser_url", "trigger.shortcut",
             "trigger.back_nav_start", "trigger.back_nav_done",
             "trigger.dynamic_shortcut", "trigger.browser_intercept",
+            "trigger.shade",
         )
         for (meta in BuiltInComponents.all.filter {
             it.typeId != "trigger.keyguard" && it.typeId !in a1Triggers // no v0.5 legacy form

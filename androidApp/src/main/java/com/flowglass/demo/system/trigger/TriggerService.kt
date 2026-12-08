@@ -472,12 +472,44 @@ private fun Intent.toTriggerEvent(
         val event = getStringExtra(SystemHookProtocol.EXTRA_EVENT) ?: return null
         val eventTime = occurredAtEpochMs.takeIf { it > 0L }
             ?: getLongExtra(SystemHookProtocol.EXTRA_TIME, System.currentTimeMillis())
+        val systemUiSource = getStringExtra(SystemHookProtocol.EXTRA_EVENT_SOURCE) ==
+            SystemHookProtocol.EVENT_SOURCE_SYSTEM_UI
+        if (event == SystemHookProtocol.EVENT_UI_QS_TILE) {
+            val label = getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: return null
+            return TriggerEvent(
+                kind = TriggerKinds.QS_TILE,
+                source = TriggerSource.SYSTEM_UI,
+                atEpochMs = eventTime,
+                enqueuedAtEpochMs = enqueuedAtEpochMs,
+                data = mapOf(
+                    "click.scope" to "systemui",
+                    "click.package" to "com.android.systemui",
+                    "click.text" to label,
+                    "click.viewId" to "",
+                    "click.class" to "",
+                ),
+            )
+        }
+        if (event == SystemHookProtocol.EVENT_UI_SHADE) {
+            val state = getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD) ?: return null
+            if (state != "expanded" && state != "collapsed") return null
+            return TriggerEvent(
+                kind = TriggerKinds.SHADE,
+                source = TriggerSource.SYSTEM_UI,
+                atEpochMs = eventTime,
+                enqueuedAtEpochMs = enqueuedAtEpochMs,
+                data = mapOf("shade.state" to state),
+            )
+        }
         if (event == SystemHookProtocol.EVENT_KEYGUARD_LOCKED ||
             event == SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED
         ) {
             return TriggerEvent(
                 kind = TriggerKinds.KEYGUARD,
-                source = TriggerSource.SYSTEM,
+                source = if (systemUiSource) TriggerSource.SYSTEM_UI else TriggerSource.SYSTEM,
                 atEpochMs = eventTime,
                 enqueuedAtEpochMs = enqueuedAtEpochMs,
                 data = mapOf("event" to event),

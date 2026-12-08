@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.system.SystemUiSettings
 import com.flowglass.demo.ui.AppRuntime
 import com.flowglass.engine.log.TraceEvent
 import com.flowglass.engine.log.TraceKind
@@ -156,14 +157,46 @@ class SystemHookReceiver : BroadcastReceiver() {
             }
             return
         }
-        if (event == SystemHookProtocol.EVENT_KEYGUARD_LOCKED ||
-            event == SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED
+        if (event == SystemHookProtocol.EVENT_UI_QS_TILE ||
+            event == SystemHookProtocol.EVENT_UI_SHADE
         ) {
-            if (!hasRuleConsumer(context, SystemHookFamily.KEYGUARD)) return
+            val family = if (event == SystemHookProtocol.EVENT_UI_QS_TILE) {
+                SystemHookFamily.QS_TILE
+            } else {
+                SystemHookFamily.SHADE
+            }
+            if (SystemUiSettings.families(context) and family.mask == 0) return
             val occurredAt = intent.occurredAt()
             startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
                 putExtra(SystemHookProtocol.EXTRA_EVENT, event)
                 putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
+                intent.getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)?.let {
+                    putExtra(SystemHookProtocol.EXTRA_PAYLOAD, it)
+                }
+                putExtra(SystemHookProtocol.EXTRA_EVENT_SOURCE, SystemHookProtocol.EVENT_SOURCE_SYSTEM_UI)
+            }
+            return
+        }
+        if (event == SystemHookProtocol.EVENT_KEYGUARD_LOCKED ||
+            event == SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED
+        ) {
+            val fromSystemUi = intent.getStringExtra(SystemHookProtocol.EXTRA_EVENT_SOURCE) ==
+                SystemHookProtocol.EVENT_SOURCE_SYSTEM_UI
+            if (fromSystemUi) {
+                if (SystemUiSettings.families(context) and SystemHookFamily.KEYGUARD.mask == 0) return
+            } else if (!hasRuleConsumer(context, SystemHookFamily.KEYGUARD)) {
+                return
+            }
+            val occurredAt = intent.occurredAt()
+            startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
+                putExtra(SystemHookProtocol.EXTRA_EVENT, event)
+                putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
+                if (fromSystemUi) {
+                    putExtra(
+                        SystemHookProtocol.EXTRA_EVENT_SOURCE,
+                        SystemHookProtocol.EVENT_SOURCE_SYSTEM_UI,
+                    )
+                }
             }
             return
         }
@@ -273,6 +306,8 @@ class SystemHookReceiver : BroadcastReceiver() {
         SystemHookProtocol.EVENT_CLIPBOARD_CHANGED -> SystemHookFamily.CLIPBOARD
         SystemHookProtocol.EVENT_KEYGUARD_LOCKED,
         SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED -> SystemHookFamily.KEYGUARD
+        SystemHookProtocol.EVENT_UI_QS_TILE -> SystemHookFamily.QS_TILE
+        SystemHookProtocol.EVENT_UI_SHADE -> SystemHookFamily.SHADE
         SystemHookProtocol.EVENT_FOREGROUND -> SystemHookFamily.FOREGROUND
         SystemHookProtocol.EVENT_ACTIVITY_STARTED,
         SystemHookProtocol.EVENT_ACTIVITY_STOPPED,

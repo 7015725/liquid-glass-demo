@@ -1,0 +1,130 @@
+package com.flowglass.demo.xposed.systemui
+
+import android.content.Context
+import com.flowglass.demo.system.SystemUiSettings
+import com.flowglass.demo.xposed.HookIntent
+import com.flowglass.demo.xposed.SystemHookFamily
+import com.flowglass.demo.xposed.method.MethodHookHmac
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SystemUiHookProtocolTest {
+    private val now = 1_000_000L
+
+    private fun envelope(packet: SystemUiPacket, token: String = TOKEN): String {
+        val body = SystemUiPacketCodec.encodeBody(packet)
+        return SystemUiPacketCodec.encodeEnvelope(body, MethodHookHmac.sign(token, body))
+    }
+
+    private fun verifier(
+        onHello: (Int, Int) -> Unit = { _, _ -> },
+        onEvent: (SystemUiPacket) -> Unit = {},
+    ) = SystemUiEventVerifier(
+        tokenProvider = { TOKEN },
+        onHello = onHello,
+        onHeartbeat = { _, _ -> },
+        onEvent = onEvent,
+        clock = { now },
+    )
+
+    @Test
+    fun helloThenMonotonicEventsAreAccepted() {
+        val events = mutableListOf<SystemUiPacket>()
+        val verifier = verifier(onEvent = { events += it })
+        assertTrue(verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0))) is SystemUiVerification.Accepted)
+        assertTrue(verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_EVENT, seq = 1))) is SystemUiVerification.Accepted)
+        assertTrue(verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_EVENT, seq = 2))) is SystemUiVerification.Accepted)
+        assertEquals(2, events.size)
+    }
+
+    @Test
+    fun replayedOrOutOfOrderEventIsRejected() {
+        val verifier = verifier()
+        verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0)))
+        verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_EVENT, seq = 2)))
+        val replay = verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_EVENT, seq = 1)))
+        assertTrue(replay is SystemUiVerification.Rejected)
+        assertFalse((replay as SystemUiVerification.Rejected).retryable)
+    }
+
+    @Test
+    fun tamperedBodyAndWrongTokenAreRejected() {
+        val packet = envelope(packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0))
+        val body = SystemUiPacketCodec.decodeEnvelope(packet).first
+        val tamperedBody = body.replace("\"harness\"", "\"other\"")
+        val tampered = SystemUiPacketCodec.encodeEnvelope(tamperedBody, MethodHookHmac.sign(TOKEN, body))
+        assertTrue(verifier().verify(tampered) is SystemUiVerification.Rejected)
+        assertTrue(
+            verifier().verify(
+                envelope(packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0), token = "wrong"),
+            ) is SystemUiVerification.Rejected,
+        )
+    }
+
+    @Test
+    fun staleTimestampIsRejected() {
+        val verifier = verifier()
+        val stale = SystemUiPacket(
+            type = SystemUiProtocol.TYPE_HELLO,
+            session = "s",
+            seq = 0,
+            atEpochMs = now - SystemUiProtocol.MAX_CLOCK_SKEW_MS - 1,
+        )
+        assertTrue(verifier.verify(envelope(stale)) is SystemUiVerification.Rejected)
+    }
+
+    @Test
+    fun candidatesAreReadOnlyAndUnique() {
+        assertTrue(SystemUiHookCandidates.all.all { it.intent == HookIntent.OBSERVE })
+        assertTrue(SystemUiHookCandidates.all.all { !it.interceptAllowed })
+        assertEquals(
+            SystemUiHookCandidates.all.size,
+            SystemUiHookCandidates.all.map { it.label }.toSet().size,
+        )
+        assertTrue(SystemUiHookCandidates.all.any { it.family == SystemHookFamily.QS_TILE })
+        assertTrue(SystemUiHookCandidates.all.any { it.family == SystemHookFamily.SHADE })
+        assertTrue(SystemUiHookCandidates.all.any { it.family == SystemHookFamily.KEYGUARD })
+    }
+
+    @Test
+    fun settingsTokenIsStableAndAuthoredToRemotePrefsGroup() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        context.getSharedPreferences(SystemUiProtocol.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        val first = SystemUiSettings.ensureToken(context)
+        val second = SystemUiSettings.ensureToken(context)
+        assertNotNull(first)
+        assertTrue(first.isNotBlank())
+        assertEquals(first, second)
+        assertEquals(first, SystemUiSettings.token(context))
+    }
+
+    @Test
+    fun supportedMaskCoversKeyguardWithoutAdvertisingOtherFrameworkFamilies() {
+        assertTrue(SystemUiSettings.supportedMask and SystemHookFamily.QS_TILE.mask != 0)
+        assertTrue(SystemUiSettings.supportedMask and SystemHookFamily.SHADE.mask != 0)
+        assertTrue(SystemUiSettings.supportedMask and SystemHookFamily.KEYGUARD.mask != 0)
+        assertFalse(SystemUiSettings.supportedMask and SystemHookFamily.PROCESS.mask != 0)
+    }
+
+    private fun packet(type: String, seq: Long) = SystemUiPacket(
+        type = type,
+        session = "session-1",
+        seq = seq,
+        atEpochMs = now,
+        kind = SystemUiProtocol.KIND_QS_TILE,
+        label = "harness",
+        state = "expanded",
+    )
+
+    private companion object {
+        const val TOKEN = "test-token-with-enough-entropy"
+    }
+}

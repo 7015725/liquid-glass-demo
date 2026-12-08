@@ -19,6 +19,7 @@ enum class TriggerSource {
     TIME, SCREEN, POWER, BATTERY, BOOT, WIFI, BLUETOOTH, NOTIFICATION, APP, HEADSET, LOCATION,
     SYSTEM, METHOD_HOOK, BROADCAST, INTENT, HTTP, TILE, SHARE,
     PHONE, SMS, CALENDAR, MEDIA, CLIPBOARD, A11Y, LOGCAT, ROOT_INPUT, SHORTCUT, BROWSER,
+    SYSTEM_UI,
 }
 
 object TriggerTypes {
@@ -41,6 +42,7 @@ object TriggerTypes {
     const val APP_PROCESS = "trigger.app_process"
     const val APP_CRASH = "trigger.app_crash"
     const val KEYGUARD = "trigger.keyguard"
+    const val SHADE = "trigger.shade"
     const val MEDIA = "trigger.media"
     const val FOREGROUND_SERVICE = "trigger.foreground_service"
     const val HEADSET = "trigger.headset"
@@ -131,6 +133,7 @@ object TriggerTypes {
         DYNAMIC_SHORTCUT -> TriggerSource.SHORTCUT
         BROWSER_INTERCEPT -> TriggerSource.BROWSER
         KEYGUARD -> TriggerSource.SYSTEM
+        SHADE -> TriggerSource.SYSTEM_UI
         MEDIA -> TriggerSource.SYSTEM
         FOREGROUND_SERVICE -> TriggerSource.SYSTEM
         HEADSET -> TriggerSource.HEADSET
@@ -365,6 +368,8 @@ object TriggerKinds {
     const val CORNER_SWIPE = "corner_swipe"
     const val BACK_NAV = "back_nav"
     const val QS_TILE = "qs_tile"
+    /** SystemUI status-bar shade expanded/collapsed. */
+    const val SHADE = "shade"
     const val MENU_ACTION = "menu_action"
     const val BROWSER_URL = "browser_url"
     const val SHORTCUT = "shortcut"
@@ -512,6 +517,7 @@ object TriggerMatcher {
             TriggerKinds.APP_CRASH -> matchesCrashEvent(binding, event, "crash")
             TriggerKinds.APP_ANR -> matchesCrashEvent(binding, event, "anr")
             TriggerKinds.KEYGUARD -> matchesKeyguard(binding, event)
+            TriggerKinds.SHADE -> matchesShade(binding, event)
             TriggerKinds.MEDIA_PLAYING -> matchesMedia(binding, event, "playing")
             TriggerKinds.MEDIA_PAUSED -> matchesMedia(binding, event, "paused")
             TriggerKinds.MEDIA_STOPPED -> matchesMedia(binding, event, "stopped")
@@ -1052,6 +1058,12 @@ object TriggerMatcher {
         if (binding.component.typeId != TriggerTypes.KEYGUARD) return false
         val expected = binding.component.params["state"]?.stringValue() ?: return false
         return event.data["event"] == expected
+    }
+
+    private fun matchesShade(binding: TriggerBinding, event: TriggerEvent): Boolean {
+        if (binding.component.typeId != TriggerTypes.SHADE) return false
+        val expected = binding.component.params["state"]?.stringValue() ?: return false
+        return event.data["shade.state"] == expected
     }
 
     private fun matchesMedia(binding: TriggerBinding, event: TriggerEvent, eventName: String): Boolean {
