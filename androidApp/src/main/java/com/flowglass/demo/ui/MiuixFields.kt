@@ -1,6 +1,7 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -29,8 +30,11 @@ internal fun MiuixTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     singleLine: Boolean = false,
+    placeholder: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onDone: (() -> Unit)? = null,
 ) {
     val state = rememberTextFieldState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
@@ -52,8 +56,19 @@ internal fun MiuixTextField(
             borderColor = C.Primary,
         ),
         cornerRadius = Corners.Md,
+        label = placeholder.orEmpty(),
+        useLabelAsPlaceholder = placeholder != null,
+        enabled = enabled,
         textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
         keyboardOptions = keyboardOptions,
+        onKeyboardAction = onDone?.let { done ->
+            object : KeyboardActionHandler {
+                override fun onKeyboardAction(performDefaultAction: () -> Unit) {
+                    done()
+                    performDefaultAction()
+                }
+            }
+        },
         lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
     )
 }

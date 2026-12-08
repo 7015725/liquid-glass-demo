@@ -114,6 +114,14 @@ private fun NotificationField(
     minHeight: androidx.compose.ui.unit.Dp,
     onValue: (String) -> Unit,
 ) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixTextField(
+            value, onValue,
+            Modifier.fillMaxWidth().heightIn(min = minHeight).testTag(tag).imeAutoScroll()
+                .semantics { contentDescription = label },
+        )
+        return
+    }
     BasicTextField(value, onValue,
         Modifier.fillMaxWidth().heightIn(min = minHeight).testTag(tag).imeAutoScroll()
             .semantics { contentDescription = label }

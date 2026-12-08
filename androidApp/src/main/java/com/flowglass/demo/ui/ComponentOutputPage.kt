@@ -179,17 +179,26 @@ private fun OutputRow(
                 T(if (isAlias) "${typeLabel(spec.type)} · 别名" else typeLabel(spec.type), 12.sp, color = C.Muted)
             }
         }
-        BasicTextField(
-            binding.name,
-            { onChange(binding.copy(name = it)) },
-            Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
-                .padding(horizontal = 12.dp, vertical = 11.dp)
-                .testTag("output-name-${spec.key}-$index"),
-            textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
-            cursorBrush = SolidColor(C.Primary),
-            singleLine = true,
-        )
+        if (AppStyle.current == UiStyle.MIUIX) {
+            MiuixTextField(
+                binding.name,
+                { onChange(binding.copy(name = it)) },
+                Modifier.fillMaxWidth().testTag("output-name-${spec.key}-$index"),
+                singleLine = true,
+            )
+        } else {
+            BasicTextField(
+                binding.name,
+                { onChange(binding.copy(name = it)) },
+                Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    .clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
+                    .padding(horizontal = 12.dp, vertical = 11.dp)
+                    .testTag("output-name-${spec.key}-$index"),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
+                cursorBrush = SolidColor(C.Primary),
+                singleLine = true,
+            )
+        }
         if (spec.description.isNotBlank()) T(spec.description, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isAlias) {
