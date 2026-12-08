@@ -755,6 +755,37 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
     LaunchedEffect(open) {
         if (open) { delay(100); runCatching { focus.requestFocus() } }
     }
+    if (AppStyle.current == UiStyle.MIUIX) {
+        // The flat style uses the native field itself as the capsule; the trailing action exits
+        // search (clears the query) rather than only clearing text.
+        MiuixTextField(
+            state.query.orEmpty(),
+            { state.query = it },
+            modifier
+                .graphicsLayer {
+                    alpha = p.coerceIn(0f, 1f)
+                    scaleX = 0.85f + 0.15f * p
+                    transformOrigin = TransformOrigin(1f, 0.5f)
+                }
+                .fillMaxWidth()
+                .testTag("command-search")
+                .imeAutoScroll()
+                .focusRequester(focus),
+            singleLine = true,
+            placeholder = "搜索标题、描述、触发器或任务",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            leadingIcon = { LineIcon(Ic.Search, C.OnSurfaceVar, 20.dp) },
+            trailingIcon = {
+                Box(
+                    Modifier.size(32.dp).clip(Capsule()).background(C.Tonal)
+                        .semantics { contentDescription = "关闭搜索" }
+                        .pressable { state.query = null },
+                    contentAlignment = Alignment.Center,
+                ) { LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp) }
+            },
+        )
+        return
+    }
     Row(
         modifier
             .graphicsLayer {
@@ -764,23 +795,16 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
             }
             .height(52.dp)
             .fillMaxWidth()
-            .then(
-                if (AppStyle.current == UiStyle.MIUIX) {
-                    Modifier.clip(Capsule()).background(C.Card)
-                } else {
-                    Modifier
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { Capsule() },
-                            effects = { glassEffects(GlassTokens.BarBlur, 14.dp, 24.dp) },
-                            highlight = { GlassHighlight.Chrome },
-                            innerShadow = { glassInnerControl() },
-                            shadow = { chromeShadow(18.dp) },
-                            onDrawSurface = { drawRect(glassFill(C.Glass)) }
-                        )
-                        .glassFallbackRim(Capsule())
-                }
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { Capsule() },
+                effects = { glassEffects(GlassTokens.BarBlur, 14.dp, 24.dp) },
+                highlight = { GlassHighlight.Chrome },
+                innerShadow = { glassInnerControl() },
+                shadow = { chromeShadow(18.dp) },
+                onDrawSurface = { drawRect(glassFill(C.Glass)) }
             )
+            .glassFallbackRim(Capsule())
             .padding(start = 18.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
