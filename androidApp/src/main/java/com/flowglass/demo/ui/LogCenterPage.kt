@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -319,6 +320,27 @@ internal fun LogCenterPage(
 
 @Composable
 private fun LogSearchField(value: String, onValueChange: (String) -> Unit) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixTextField(
+            value, onValueChange,
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).testTag("log-search"),
+            singleLine = true,
+            placeholder = "搜索消息、参数、规则或 trace",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            leadingIcon = { LineIcon(Ic.Search, C.Muted, 18.dp) },
+            trailingIcon = if (value.isNotEmpty()) {
+                {
+                    Box(
+                        Modifier.size(24.dp).clip(Capsule()).background(C.Tonal).pressable(0.92f) { onValueChange("") },
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(Ic.Close, C.OnSurfaceVar, 14.dp) }
+                }
+            } else {
+                null
+            },
+        )
+        return
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)
             .heightIn(min = 46.dp).clip(Capsule()).background(C.Field).padding(horizontal = 14.dp),

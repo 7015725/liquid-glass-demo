@@ -274,6 +274,16 @@ internal fun ApplicationListPage(
 
 @Composable
 private fun ApplicationSearchField(value: String, onQueryChange: (String) -> Unit) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixTextField(
+            value, onQueryChange,
+            Modifier.fillMaxWidth().testTag("application-search").imeAutoScroll(),
+            singleLine = true,
+            placeholder = "搜索应用名称、包名或用户",
+            leadingIcon = { LineIcon(Ic.Search, C.Muted, 18.dp) },
+        )
+        return
+    }
     BasicTextField(
         value = value,
         onValueChange = onQueryChange,
