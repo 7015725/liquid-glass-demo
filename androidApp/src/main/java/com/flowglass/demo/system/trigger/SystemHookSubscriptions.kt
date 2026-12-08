@@ -152,6 +152,8 @@ internal object SystemHookSubscriptions {
         TriggerTypes.BACK_NAV_START, TriggerTypes.BACK_NAV_DONE -> SystemHookFamily.BACK_NAV
         TriggerTypes.DYNAMIC_SHORTCUT -> SystemHookFamily.SHORTCUT
         TriggerTypes.KEYGUARD -> SystemHookFamily.KEYGUARD
+        TriggerTypes.SHADE -> SystemHookFamily.SHADE
+        TriggerTypes.QS_TILE -> SystemHookFamily.QS_TILE
         TriggerTypes.MEDIA -> SystemHookFamily.MEDIA
         TriggerTypes.FOREGROUND_SERVICE -> SystemHookFamily.FOREGROUND_SERVICE
         TriggerTypes.CLIPBOARD_CHANGED -> SystemHookFamily.CLIPBOARD

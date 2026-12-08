@@ -60,6 +60,7 @@ import com.flowglass.demo.system.Perms
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.RootGrantResult
 import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.system.SystemUiSettings
 import com.flowglass.demo.system.exec.JavaCodeGate
 import com.flowglass.demo.xposed.SystemHookFamily
 import com.flowglass.demo.system.RootGrants
@@ -882,9 +883,19 @@ private fun LSPosedPage() {
     val version = remember(t) { ModuleStatus.frameworkVersion() }
     var hookEnabled by remember { mutableStateOf(SystemHookSettings.isEnabled(ctx)) }
     val hookStatus = remember(t) { SystemHookSettings.status(ctx) }
+    var systemUiEnabled by remember { mutableStateOf(SystemUiSettings.isEnabled(ctx)) }
+    val systemUiStatus = remember(t) { SystemUiSettings.status(ctx) }
+    val systemUiStatusText = when (systemUiStatus) {
+        SystemUiSettings.Status.NOT_LOADED -> "未连接；请在 LSPosed 勾选「系统界面」并重启"
+        SystemUiSettings.Status.LOADED_DISABLED -> "已连接但开关关闭"
+        SystemUiSettings.Status.LOADED_WAITING -> "已连接；等待 SystemUI 心跳"
+        SystemUiSettings.Status.NO_HOOKS -> "已连接，但部分检测点不可用"
+        SystemUiSettings.Status.READY -> "已连接且开启；心跳正常"
+    }
     // Entering the page is also a state-sync opportunity: if the app process was already alive
     // when the system hook loaded, this reply tells the hook the current switch value.
     LaunchedEffect(Unit) { SystemHookSettings.broadcastState(ctx) }
+    LaunchedEffect(Unit) { SystemUiSettings.broadcastConfig(ctx) }
     val engineCheckText = remember(t) {
         val diag = com.flowglass.demo.system.EngineDiagnostics.snapshot(ctx)
         fun time(ms: Long) = if (ms > 0) {
@@ -950,6 +961,7 @@ private fun LSPosedPage() {
             Triple("刷入 LSPosed 框架", "通过 Magisk / KernelSU 安装 LSPosed 模块并重启", managerInstalled || active),
             Triple("在模块列表中启用", "打开 LSPosed 管理器 → 模块 → 流光自动化", active),
             Triple("勾选作用域", if (ModuleStatus.isModern()) "作用域勾选「流光自动化」和「系统框架（system）」" else "作用域勾选「流光自动化」和「系统框架（android）」", active),
+            Triple("勾选 SystemUI 作用域", "如需快速设置磁贴或状态栏展开事件，再勾选「系统界面（com.android.systemui）」", active),
             Triple("重启本应用", "在多任务里划掉后重新打开，这里会显示已激活", active),
         )
         steps.forEachIndexed { i, (title, sub, done) ->
@@ -989,6 +1001,63 @@ private fun LSPosedPage() {
             false,
         )
     }
+    GroupTitle("SystemUI 钩子", k++)
+    GroupCard(k++) { bd ->
+        ListRow(
+            Row1(
+                Ic.Puzzle,
+                "快速设置 / 状态栏事件",
+                systemUiStatusText,
+                sub = "需要单独勾选 SystemUI 作用域；只读，不修改系统 UI",
+            ),
+            true,
+        ) {
+            LiquidToggle({ systemUiEnabled }, {
+                systemUiEnabled = it
+                SystemUiSettings.setEnabled(ctx, it)
+            }, bd, label = "SystemUI 钩子")
+        }
+        val uiFamilyValue: (SystemHookFamily) -> String = { family ->
+            when {
+                !systemUiEnabled -> "开关关闭"
+                systemUiStatus == SystemUiSettings.Status.NOT_LOADED -> "未连接"
+                SystemUiSettings.availableFamilies(ctx) and family.mask == 0 -> "未找到检测点"
+                SystemUiSettings.families(ctx) and family.mask != 0 -> "已按规则订阅"
+                else -> "暂无规则使用"
+            }
+        }
+        ListRow(
+            Row1(
+                Ic.Grid,
+                "快速设置磁贴",
+                uiFamilyValue(SystemHookFamily.QS_TILE),
+                sub = "trigger.qs_tile · 读取磁贴文字，不读取开关状态",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Bolt,
+                "状态栏展开 / 收起",
+                uiFamilyValue(SystemHookFamily.SHADE),
+                sub = "trigger.shade · 只观察展开边沿",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Lock,
+                "锁屏 / 解锁（SystemUI）",
+                uiFamilyValue(SystemHookFamily.KEYGUARD),
+                sub = "SystemUI 来源；与系统框架事件自动去重",
+            ),
+            true,
+        )
+    }
+    NoteCard(
+        k++,
+        "SystemUI 钩子默认关闭。开启后需要在 LSPosed 作用域中同时勾选「系统界面」；只观察快速设置磁贴、状态栏展开和锁屏状态，不修改系统 UI，也不读取通知内容。",
+    )
     GroupTitle("按需订阅事件", k++)
     GroupCard(k++) {
         val familyValue: (SystemHookFamily) -> String = { family ->

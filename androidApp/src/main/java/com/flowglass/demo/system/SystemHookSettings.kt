@@ -581,6 +581,5 @@ object SystemHookSettings {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun knownFamilyMask(): Int =
-        SystemHookFamily.entries.fold(0) { result, family -> result or family.mask }
+    private fun knownFamilyMask(): Int = SystemHookFamily.systemServerMask
 }

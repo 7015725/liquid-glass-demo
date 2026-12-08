@@ -1470,6 +1470,28 @@ class TriggerEngineTest {
     }
 
     @Test
+    fun shadeTriggerMatchesOnlyTheConfiguredEdge() {
+        val clock = FakeClock(0)
+        val executor = RecordingExecutor()
+        val d = dispatcher(clock, FakeEnvironment(), executor)
+        val expanded = rule("expanded", listOf(TriggerComponent(
+            "trigger.shade", "shade", mapOf("state" to JsonPrimitive("expanded")),
+        )))
+        val collapsed = rule("collapsed", listOf(TriggerComponent(
+            "trigger.shade", "shade", mapOf("state" to JsonPrimitive("collapsed")),
+        )))
+        val rules = listOf(expanded, collapsed)
+        fun event(state: String) = TriggerEvent(
+            TriggerKinds.SHADE, TriggerSource.SYSTEM_UI, clock.now, mapOf("shade.state" to state),
+        )
+
+        assertEquals(listOf("expanded"), d.dispatch(event("expanded"), rules).executions.map { it.rule.id })
+        clock.now = 3_000
+        assertEquals(listOf("collapsed"), d.dispatch(event("collapsed"), rules).executions.map { it.rule.id })
+        assertEquals(0, d.dispatch(event("unknown"), rules).executions.size)
+    }
+
+    @Test
     fun mediaTriggerMatchesPackageAndPlaybackState() {
         val clock = FakeClock(0)
         val executor = RecordingExecutor()

@@ -432,6 +432,8 @@ internal object SystemHook {
         SystemHookFamily.FOREGROUND_SERVICE -> foregroundServiceHook(candidate)
         SystemHookFamily.CLIPBOARD -> clipboardHook(candidate)
         SystemHookFamily.KEYS -> error("keys are installed by the key installer")
+        SystemHookFamily.QS_TILE, SystemHookFamily.SHADE ->
+            error("SystemUI families are installed by SystemUiHook")
     }
 
     private fun foregroundHook(candidate: HookSpec): ObserveCallback =

@@ -56,6 +56,7 @@ class ComponentLayerDeclarationTest {
             "trigger.task_removed", "trigger.audio_focus", "trigger.ime_visibility",
             "trigger.back_nav_start", "trigger.back_nav_done", "trigger.dynamic_shortcut",
             "trigger.key_event", "trigger.key_advanced", "trigger.key_combine",
+            "trigger.shade",
         )
         BuiltInComponents.all
             .filter { it.kind == ComponentKind.ACTION && it.block == null || it.kind == ComponentKind.TRIGGER }

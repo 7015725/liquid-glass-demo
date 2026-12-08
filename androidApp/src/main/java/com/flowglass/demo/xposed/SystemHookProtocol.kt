@@ -106,6 +106,12 @@ object SystemHookProtocol {
     const val EVENT_BACK_NAV_DONE = "back_nav_done"
     const val EVENT_SHORTCUT_STARTED = "shortcut_started"
     const val EVENT_GESTURE = "gesture"
+    /** SystemUI-process events; they use the same ACTION_EVENT path as framework events. */
+    const val EVENT_UI_QS_TILE = "ui_qs_tile"
+    const val EVENT_UI_SHADE = "ui_shade"
+    /** Extra marking a keyguard event as produced by the SystemUI hook instead of system_server. */
+    const val EXTRA_EVENT_SOURCE = "event_source"
+    const val EVENT_SOURCE_SYSTEM_UI = "system_ui"
 
     const val EXTRA_KEYS = "keys"
     const val EXTRA_KEY_CODE = "key_code"

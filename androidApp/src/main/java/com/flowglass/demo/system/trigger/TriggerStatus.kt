@@ -73,11 +73,23 @@ fun Cmd.listenState(running: Boolean, context: Context): RuleListenState = when 
     triggers.isEmpty() -> RuleListenState.UNCONFIGURED
     triggers.none { TriggerTypes.sourceOf(it.typeId.orEmpty()) != null } -> RuleListenState.UNSUPPORTED
     missingPermissionItems(context).isNotEmpty() -> RuleListenState.MISSING_PERMISSION
-    triggers.any { TriggerLayers.requiresSystemHook(it.typeId.orEmpty()) } &&
-        !SystemHookSettings.isAlive(context) -> RuleListenState.WAITING_SYSTEM_HOOK
+    triggers.any { needsUnreadyHook(it.typeId.orEmpty(), context) } ->
+        RuleListenState.WAITING_SYSTEM_HOOK
     !TriggerStatus.serviceActive -> RuleListenState.SERVICE_UNAVAILABLE
     id !in TriggerStatus.listeningRuleIds && id !in TriggerStatus.systemListeningRuleIds -> RuleListenState.NOT_LISTENING
     else -> RuleListenState.LISTENING
+}
+
+/**
+ * A trigger is blocked only while none of its possible providers is ready. Shade is served by
+ * SystemUI alone; keyguard can come from either process.
+ */
+private fun needsUnreadyHook(typeId: String, context: Context): Boolean = when {
+    typeId == TriggerTypes.SHADE -> !TriggerLayers.uiHookReady(context)
+    typeId == TriggerTypes.KEYGUARD ->
+        !SystemHookSettings.isAlive(context) && !TriggerLayers.uiHookReady(context)
+    TriggerLayers.requiresSystemHook(typeId) -> !SystemHookSettings.isAlive(context)
+    else -> false
 }
 
 /**

@@ -172,6 +172,13 @@
             android:exported="true"
             tools:ignore="ExportedService" />
 
+        <!-- Exported on purpose: SystemUI (uid 10002) cannot hold our signature permission.
+             Every packet is checked by caller package + HMAC + session/sequence. -->
+        <service
+            android:name=".xposed.systemui.SystemUiEventService"
+            android:exported="true"
+            tools:ignore="ExportedService" />
+
         <receiver
             android:name=".system.trigger.TriggerAlarmReceiver"
             android:exported="false" />

@@ -7,6 +7,7 @@ import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import com.flowglass.demo.xposed.method.MethodHookTargetBootstrap
+import com.flowglass.demo.xposed.systemui.SystemUiHook
 
 /**
  * libxposed API 101 entry. The module app itself is not injected by modern frameworks, so this
@@ -56,7 +57,18 @@ class Api101Entry : XposedModule() {
 
     override fun onPackageLoaded(param: io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam) {
         val packageName = param.packageName
-        if (packageName == "android" || packageName == "com.flowglass.demo" || packageName == "com.android.systemui") {
+        if (packageName == "com.android.systemui") {
+            runCatching {
+                SystemUiHook.install(
+                    Api101HookBridge(this, param.defaultClassLoader),
+                    param.defaultClassLoader,
+                )
+            }.onFailure { failure ->
+                runCatching { log(Log.WARN, TAG, "systemui hook failed: ${failure.javaClass.simpleName}") }
+            }
+            return
+        }
+        if (packageName == "android" || packageName == "com.flowglass.demo") {
             return
         }
         runCatching {

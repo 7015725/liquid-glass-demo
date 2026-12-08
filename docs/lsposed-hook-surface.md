@@ -24,6 +24,14 @@
 - `InterceptCallback` 继承观察能力，额外有 `before`；只有声明 `HookIntent.INTERCEPT` 且
   注册表标了 `interceptAllowed = true` 的 spec 才能拿到这个入口。
 
+## SystemUI 独立面
+
+`SystemUiHook` 不在 `SystemHookCandidates.allSpecs()` 里：它运行在 `com.android.systemui`
+进程，必须单独勾选作用域，且只实现 `ObserveCallback`。候选类名是 AOSP 公开类名，按方法名
+hook 全部重载；OEM 对重载的差异不会写进仓库。它不使用系统框架的受保护广播，而是通过
+`SystemUiEventService`（导出 Binder，调用方校验 + HMAC + session/seq）回传，详见
+`systemui-hooks.md`。
+
 ## 注册表清单
 
 唯一真源是 `SystemHookCandidates.allSpecs()`。安装期日志里的清单由
