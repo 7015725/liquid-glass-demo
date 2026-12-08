@@ -621,21 +621,40 @@ private fun LoopBlockSections(
         if (timesLoop) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 T("次数", Type.BodySm, color = C.OnSurfaceVar)
-                BasicTextField(
-                    timesText,
-                    { raw ->
-                        timesText = raw.filter(Char::isDigit).take(4)
-                        val times = timesText.toIntOrNull()
-                        if (times != null && times in 1..1000) {
-                            state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "按次数|$times")
-                        }
-                    },
-                    Modifier.width(84.dp).testTag("loop-times-field").imeAutoScroll()
-                        .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
-                    textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
-                    singleLine = true,
-                    cursorBrush = SolidColor(C.Primary),
-                )
+                if (AppStyle.current == UiStyle.MIUIX) {
+                    MiuixTextField(
+                        timesText,
+                        { raw ->
+                            timesText = raw.filter(Char::isDigit).take(4)
+                            val times = timesText.toIntOrNull()
+                            if (times != null && times in 1..1000) {
+                                state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "按次数|$times")
+                            }
+                        },
+                        Modifier.width(84.dp).testTag("loop-times-field").imeAutoScroll(),
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                        ),
+                        inputTransformation = digitsOnly(4),
+                    )
+                } else {
+                    BasicTextField(
+                        timesText,
+                        { raw ->
+                            timesText = raw.filter(Char::isDigit).take(4)
+                            val times = timesText.toIntOrNull()
+                            if (times != null && times in 1..1000) {
+                                state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "按次数|$times")
+                            }
+                        },
+                        Modifier.width(84.dp).testTag("loop-times-field").imeAutoScroll()
+                            .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
+                        singleLine = true,
+                        cursorBrush = SolidColor(C.Primary),
+                    )
+                }
                 T("1–1000 次", Type.Caption, color = C.Muted)
             }
         } else {
@@ -677,22 +696,42 @@ private fun WaitBlockSections(
     PageSection("超时", "block-page-section-timeout") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             T("最长等待", Type.BodySm, color = C.OnSurfaceVar)
-            BasicTextField(
-                timeoutText,
-                { raw ->
-                    timeoutText = raw.filter(Char::isDigit).take(4)
-                    val seconds = timeoutText.toIntOrNull()
-                    if (seconds != null && seconds in 1..3600) {
-                        val poll = block.parameter.substringAfter('|', "1 秒").ifBlank { "1 秒" }
-                        state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "$seconds 秒|$poll")
-                    }
-                },
-                Modifier.width(84.dp).testTag("wait-timeout-field").imeAutoScroll()
-                    .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
-                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
-                singleLine = true,
-                cursorBrush = SolidColor(C.Primary),
-            )
+            if (AppStyle.current == UiStyle.MIUIX) {
+                MiuixTextField(
+                    timeoutText,
+                    { raw ->
+                        timeoutText = raw.filter(Char::isDigit).take(4)
+                        val seconds = timeoutText.toIntOrNull()
+                        if (seconds != null && seconds in 1..3600) {
+                            val poll = block.parameter.substringAfter('|', "1 秒").ifBlank { "1 秒" }
+                            state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "$seconds 秒|$poll")
+                        }
+                    },
+                    Modifier.width(84.dp).testTag("wait-timeout-field").imeAutoScroll(),
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                    ),
+                    inputTransformation = digitsOnly(4),
+                )
+            } else {
+                BasicTextField(
+                    timeoutText,
+                    { raw ->
+                        timeoutText = raw.filter(Char::isDigit).take(4)
+                        val seconds = timeoutText.toIntOrNull()
+                        if (seconds != null && seconds in 1..3600) {
+                            val poll = block.parameter.substringAfter('|', "1 秒").ifBlank { "1 秒" }
+                            state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "$seconds 秒|$poll")
+                        }
+                    },
+                    Modifier.width(84.dp).testTag("wait-timeout-field").imeAutoScroll()
+                        .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
+                    textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
+                    singleLine = true,
+                    cursorBrush = SolidColor(C.Primary),
+                )
+            }
             T("秒（1–3600）", Type.Caption, color = C.Muted)
         }
     }
@@ -857,14 +896,22 @@ private fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationI
 private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
     var text by remember(cmd.id) { mutableStateOf(if (cmd.descriptionEdited) cmd.desc else "") }
     T("只显示你手写的描述；留空则列表不显示说明。", Type.Caption, color = C.Muted, lineHeight = 17.sp)
-    BasicTextField(
-        text, { text = it.take(500) },
-        Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll()
-            .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
-        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
-        maxLines = 2,
-        cursorBrush = SolidColor(C.Primary),
-    )
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixTextField(
+            text, { text = it.take(500) },
+            Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll(),
+            inputTransformation = truncated(500),
+        )
+    } else {
+        BasicTextField(
+            text, { text = it.take(500) },
+            Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll()
+                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
+            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
+            maxLines = 2,
+            cursorBrush = SolidColor(C.Primary),
+        )
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         EditorPill("清空", "清空描述") {
             state.setDescription(cmd.id, "")

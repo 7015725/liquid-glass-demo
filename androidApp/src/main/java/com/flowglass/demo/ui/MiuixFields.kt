@@ -1,7 +1,9 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -35,6 +37,7 @@ internal fun MiuixTextField(
     placeholder: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onDone: (() -> Unit)? = null,
+    inputTransformation: InputTransformation? = null,
 ) {
     val state = rememberTextFieldState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
@@ -61,6 +64,7 @@ internal fun MiuixTextField(
         enabled = enabled,
         textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
         keyboardOptions = keyboardOptions,
+        inputTransformation = inputTransformation,
         onKeyboardAction = onDone?.let { done ->
             object : KeyboardActionHandler {
                 override fun onKeyboardAction(performDefaultAction: () -> Unit) {
@@ -71,4 +75,20 @@ internal fun MiuixTextField(
         },
         lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
     )
+}
+
+/** Accepts digits only, capped at [max]. Mirrors the glass numeric fields' input filter. */
+internal fun digitsOnly(max: Int): InputTransformation = object : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        val raw = asCharSequence().toString()
+        val filtered = raw.filter(Char::isDigit).take(max)
+        if (filtered != raw) replace(0, length, filtered)
+    }
+}
+
+/** Hard length cap, mirroring the glass fields that call `take(n)` in onValueChange. */
+internal fun truncated(max: Int): InputTransformation = object : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        if (length > max) replace(max, length, "")
+    }
 }
