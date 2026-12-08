@@ -216,8 +216,12 @@ object ParameterCodec {
         }
         // v0.5 location rules stored a free-form label such as "公司"; keep them editable rather
         // than turning the whole component into an unknown item. They cannot trigger until the
-        // user replaces the label with coordinates.
-        if (meta.typeId.startsWith("trigger.location_") && text.isNotBlank() && '|' !in text) {
+        // user replaces the label with coordinates. Only the two coordinate triggers have a
+        // `location` field — `trigger.location_status` is a plain enum switch and must parse
+        // through the regular single-parameter path.
+        if ((meta.typeId == "trigger.location_enter" || meta.typeId == "trigger.location_exit") &&
+            text.isNotBlank() && '|' !in text
+        ) {
             return mapOf("location" to JsonPrimitive(text), "radius" to JsonPrimitive(500))
         }
         if (meta.params.isEmpty()) { require(text.isEmpty()) { "无参数组件包含未识别文字" }; return emptyMap() }
