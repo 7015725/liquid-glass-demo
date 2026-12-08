@@ -151,20 +151,39 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                             modifier = Modifier.fillMaxWidth(), maxLines = 1,
                         )
                     }
-                    BasicTextField(
-                        titleText, { state.setTitle(cmd.id, it) },
-                        Modifier.fillMaxWidth().testTag("editor-name").imeAutoScroll()
-                            .onFocusChanged {
-                                val wasFocused = titleFocused
-                                titleFocused = it.isFocused
-                                if (wasFocused && !it.isFocused) state.clearTitleDraft()
-                            }
-                            .alpha(if (titleFocused) 1f else 0f),
-                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Title, fontWeight = FontWeight.Bold),
-                        singleLine = true,
-                        cursorBrush = SolidColor(C.Primary),
-                        decorationBox = { inner -> Box { if (titleText.isEmpty() && titleFocused) T("指令名称", Type.Title, color = C.Muted, maxLines = 1); inner() } },
-                    )
+                    val field = Modifier.fillMaxWidth().testTag("editor-name").imeAutoScroll()
+                        .onFocusChanged {
+                            val wasFocused = titleFocused
+                            titleFocused = it.isFocused
+                            if (wasFocused && !it.isFocused) state.clearTitleDraft()
+                        }
+                        .alpha(if (titleFocused) 1f else 0f)
+                    if (AppStyle.current == UiStyle.MIUIX) {
+                        // Transparent and margin-free so the title stays bare text inside the header.
+                        MiuixTextField(
+                            titleText,
+                            { state.setTitle(cmd.id, it) },
+                            field,
+                            singleLine = true,
+                            placeholder = "指令名称",
+                            textStyle = TextStyle(
+                                color = C.OnSurface,
+                                fontSize = Type.Title,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 0.dp),
+                        )
+                    } else {
+                        BasicTextField(
+                            titleText, { state.setTitle(cmd.id, it) },
+                            field,
+                            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Title, fontWeight = FontWeight.Bold),
+                            singleLine = true,
+                            cursorBrush = SolidColor(C.Primary),
+                            decorationBox = { inner -> Box { if (titleText.isEmpty() && titleFocused) T("指令名称", Type.Title, color = C.Muted, maxLines = 1); inner() } },
+                        )
+                    }
                 }
             },
             trailing = {
@@ -1173,10 +1192,22 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
 private fun VariableRow(name: String, value: String, onName: (String) -> Unit, onValue: (String) -> Unit, onDelete: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         T(name, Type.Label, color = C.OnSurfaceVar, modifier = Modifier.weight(0.4f))
-        BasicTextField(value, onValue, Modifier.weight(0.6f).imeAutoScroll().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(8.dp),
-            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label), singleLine = true,
-            cursorBrush = SolidColor(C.Primary),
-            decorationBox = { inner -> Box { if (value.isEmpty()) T("值", Type.Label, color = C.Muted); inner() } })
+        if (AppStyle.current == UiStyle.MIUIX) {
+            MiuixTextField(
+                value, onValue,
+                Modifier.weight(0.6f).imeAutoScroll(),
+                singleLine = true,
+                placeholder = "值",
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label),
+                containerColor = C.Card,
+                insideMargin = androidx.compose.ui.unit.DpSize(10.dp, 8.dp),
+            )
+        } else {
+            BasicTextField(value, onValue, Modifier.weight(0.6f).imeAutoScroll().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(8.dp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label), singleLine = true,
+                cursorBrush = SolidColor(C.Primary),
+                decorationBox = { inner -> Box { if (value.isEmpty()) T("值", Type.Label, color = C.Muted); inner() } })
+        }
         EditorIconButton(Ic.Close, "删除变量$name") { onDelete() }
     }
 }

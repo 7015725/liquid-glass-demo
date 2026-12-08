@@ -14,6 +14,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.DpSize
@@ -37,6 +38,9 @@ internal fun MiuixTextField(
     enabled: Boolean = true,
     singleLine: Boolean = false,
     placeholder: String? = null,
+    textStyle: TextStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
+    containerColor: Color = C.Field,
+    insideMargin: DpSize = DpSize(16.dp, 16.dp),
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onDone: (() -> Unit)? = null,
     inputTransformation: InputTransformation? = null,
@@ -60,9 +64,9 @@ internal fun MiuixTextField(
     TextField(
         state = state,
         modifier = modifier,
-        insideMargin = DpSize(16.dp, 16.dp),
+        insideMargin = insideMargin,
         colors = TextFieldDefaults.textFieldColors(
-            backgroundColor = C.Field,
+            backgroundColor = containerColor,
             labelColor = C.Muted,
             borderColor = C.Primary,
         ),
@@ -72,7 +76,7 @@ internal fun MiuixTextField(
         enabled = enabled,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
-        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
+        textStyle = textStyle,
         keyboardOptions = keyboardOptions,
         inputTransformation = inputTransformation,
         onKeyboardAction = onDone?.let { done ->
