@@ -596,18 +596,29 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
                 }
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { RoundedRectangle(Corners.Sheet) },
-                    effects = {
-                        glassEffects(GlassTokens.PanelBlur, GlassTokens.PanelLensHeight, GlassTokens.PanelLensAmount)
-                    },
-                    highlight = { GlassHighlight.Panel },
-                    innerShadow = { glassInnerPanel() },
-                    shadow = { sheetShadow(30.dp) },
-                    onDrawSurface = { drawRect(glassFill(C.GlassStrong)) }
+                .then(
+                    if (AppStyle.current == UiStyle.MIUIX) {
+                        Modifier.clip(RoundedRectangle(Corners.Sheet)).background(C.Card)
+                    } else {
+                        Modifier
+                            .drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { RoundedRectangle(Corners.Sheet) },
+                                effects = {
+                                    glassEffects(
+                                        GlassTokens.PanelBlur,
+                                        GlassTokens.PanelLensHeight,
+                                        GlassTokens.PanelLensAmount,
+                                    )
+                                },
+                                highlight = { GlassHighlight.Panel },
+                                innerShadow = { glassInnerPanel() },
+                                shadow = { sheetShadow(30.dp) },
+                                onDrawSurface = { drawRect(glassFill(C.GlassStrong)) }
+                            )
+                            .glassFallbackRim(RoundedRectangle(Corners.Sheet))
+                    }
                 )
-                .glassFallbackRim(RoundedRectangle(Corners.Sheet))
                 .padding(22.dp)
         ) {
             T("重命名", Type.Title, FontWeight.Bold)
@@ -692,13 +703,19 @@ fun UndoBar(state: AppState, backdrop: Backdrop, modifier: Modifier) {
         }
         Row(
             Modifier
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { Capsule() },
-                    effects = { glassEffects(GlassTokens.BarBlur, 14.dp, 24.dp) },
-                    highlight = { GlassHighlight.Chrome },
-                    innerShadow = { glassInnerControl() },
-                    onDrawSurface = { drawRect(C.InverseSurface) }
+                .then(
+                    if (AppStyle.current == UiStyle.MIUIX) {
+                        Modifier.clip(Capsule()).background(C.InverseSurface)
+                    } else {
+                        Modifier.drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { Capsule() },
+                            effects = { glassEffects(GlassTokens.BarBlur, 14.dp, 24.dp) },
+                            highlight = { GlassHighlight.Chrome },
+                            innerShadow = { glassInnerControl() },
+                            onDrawSurface = { drawRect(C.InverseSurface) }
+                        )
+                    }
                 )
                 .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -733,16 +750,23 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
             }
             .height(52.dp)
             .fillMaxWidth()
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { Capsule() },
-                effects = { glassEffects(GlassTokens.BarBlur, 14.dp, 24.dp) },
-                highlight = { GlassHighlight.Chrome },
-                innerShadow = { glassInnerControl() },
-                shadow = { chromeShadow(18.dp) },
-                onDrawSurface = { drawRect(glassFill(C.Glass)) }
+            .then(
+                if (AppStyle.current == UiStyle.MIUIX) {
+                    Modifier.clip(Capsule()).background(C.Card)
+                } else {
+                    Modifier
+                        .drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { Capsule() },
+                            effects = { glassEffects(GlassTokens.BarBlur, 14.dp, 24.dp) },
+                            highlight = { GlassHighlight.Chrome },
+                            innerShadow = { glassInnerControl() },
+                            shadow = { chromeShadow(18.dp) },
+                            onDrawSurface = { drawRect(glassFill(C.Glass)) }
+                        )
+                        .glassFallbackRim(Capsule())
+                }
             )
-            .glassFallbackRim(Capsule())
             .padding(start = 18.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -232,10 +231,11 @@ internal fun MenuSurface(
     backdrop: Backdrop? = null,
 ) {
     val heightCap = if (maxHeight == Dp.Unspecified) Modifier else Modifier.heightIn(max = maxHeight)
-    val surface = if (backdrop == null) {
+    // Miuix menus are flat: reuse the opaque branch instead of sampling the backdrop.
+    val surface = if (backdrop == null || AppStyle.current == UiStyle.MIUIX) {
         Modifier
-            .shadow(14.dp, RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
+            .shadow(14.dp, RoundedRectangle(Corners.Md))
+            .clip(RoundedRectangle(Corners.Md))
             .background(C.Card)
     } else {
         Modifier
