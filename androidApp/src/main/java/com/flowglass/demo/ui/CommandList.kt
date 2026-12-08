@@ -625,20 +625,34 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
             Spacer(Modifier.height(4.dp))
             T(if (cmd.auto) "自动指令" else "一键指令", Type.Label, color = C.Muted)
             Spacer(Modifier.height(16.dp))
-            Box(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Field)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
+            if (AppStyle.current == UiStyle.MIUIX) {
+                MiuixTextField(
+                    text.text,
+                    { next -> text = TextFieldValue(next, TextRange(next.length)) },
+                    Modifier.fillMaxWidth().imeAutoScroll().focusRequester(focus),
                     singleLine = true,
-                    textStyle = TextStyle(color = C.OnSurface, fontSize = 17.sp, fontWeight = FontWeight.Medium),
-                    cursorBrush = SolidColor(C.Primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { confirm() }),
-                    modifier = Modifier.fillMaxWidth().imeAutoScroll().focusRequester(focus)
+                    onDone = { confirm() },
+                    // Reopening for another command selects the whole title again.
+                    initialSelection = TextRange(0, cmd.title.length),
+                    stateKey = cmd.id,
                 )
+            } else {
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Field)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    BasicTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                        cursorBrush = SolidColor(C.Primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { confirm() }),
+                        modifier = Modifier.fillMaxWidth().imeAutoScroll().focusRequester(focus)
+                    )
+                }
             }
             state.editorNotice?.let { notice ->
                 Spacer(Modifier.height(10.dp))
