@@ -335,6 +335,16 @@ private fun WeekdayField(current: String, onValue: (String) -> Unit) {
 
 @Composable
 private fun NumberTextField(value: String, tag: String, onValue: (String) -> Unit) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixTextField(
+            value,
+            onValue,
+            Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        return
+    }
     BasicTextField(value, onValue,
         Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(tag).imeAutoScroll()
             .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp),
