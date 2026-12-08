@@ -280,7 +280,7 @@ private fun ApplicationSearchField(value: String, onQueryChange: (String) -> Uni
             Modifier.fillMaxWidth().testTag("application-search").imeAutoScroll(),
             singleLine = true,
             placeholder = "搜索应用名称、包名或用户",
-            leadingIcon = { LineIcon(Ic.Search, C.Muted, 18.dp) },
+            leadingIcon = { LineIcon(Ic.Search, C.Muted, 20.dp) },
         )
         return
     }

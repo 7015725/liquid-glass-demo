@@ -121,7 +121,7 @@ internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = M
                 singleLine = true,
                 placeholder = "搜索图标名称、标签或分类",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                leadingIcon = { LineIcon(Ic.Search, C.Muted, 18.dp) },
+                leadingIcon = { LineIcon(Ic.Search, C.Muted, 20.dp) },
             )
         } else {
             Row(
