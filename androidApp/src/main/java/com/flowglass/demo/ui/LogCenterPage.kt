@@ -327,13 +327,13 @@ private fun LogSearchField(value: String, onValueChange: (String) -> Unit) {
             singleLine = true,
             placeholder = "搜索消息、参数、规则或 trace",
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            leadingIcon = { LineIcon(Ic.Search, C.Muted, 18.dp) },
+            leadingIcon = { LineIcon(Ic.Search, C.Muted, 20.dp) },
             trailingIcon = if (value.isNotEmpty()) {
                 {
                     Box(
                         Modifier.size(24.dp).clip(Capsule()).background(C.Tonal).pressable(0.92f) { onValueChange("") },
                         contentAlignment = Alignment.Center,
-                    ) { LineIcon(Ic.Close, C.OnSurfaceVar, 14.dp) }
+                    ) { LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp) }
                 }
             } else {
                 null

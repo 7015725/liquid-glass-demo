@@ -116,7 +116,7 @@ internal fun TopBarTextButton(
     if (AppStyle.current == UiStyle.MIUIX) {
         Button(
             onClick = onClick,
-            modifier = modifier,
+            modifier = modifier.semantics { contentDescription = label },
             colors = ButtonDefaults.buttonColors(color = C.PrimarySoft, contentColor = C.Primary),
             insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         ) {

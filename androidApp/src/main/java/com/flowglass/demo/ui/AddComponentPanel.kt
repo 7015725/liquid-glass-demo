@@ -289,14 +289,14 @@ private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
             singleLine = true,
             placeholder = "搜索组件名称或分类",
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            leadingIcon = { LineIcon(Ic.Search, C.Muted, 18.dp) },
+            leadingIcon = { LineIcon(Ic.Search, C.Muted, 20.dp) },
             trailingIcon = if (query.isNotEmpty()) {
                 {
                     Box(
                         Modifier.size(24.dp).clip(Capsule()).background(C.Tonal)
                             .editorAction("清空搜索") { onQuery("") },
                         contentAlignment = Alignment.Center,
-                    ) { LineIcon(Ic.Close, C.OnSurfaceVar, 14.dp) }
+                    ) { LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp) }
                 }
             } else {
                 null
