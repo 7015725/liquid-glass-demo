@@ -3,6 +3,7 @@ package com.flowglass.demo.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -18,11 +19,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.IconButton
 
 /** Shared header tokens: 44dp of visible surface inside a 48dp touch target. */
 internal val TopBarControlVisual: Dp = 44.dp
@@ -35,6 +41,14 @@ internal fun TopBarIconButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        // Flat header: a bare icon button instead of the glass circle on a card.
+        IconButton(
+            onClick = onClick,
+            modifier = modifier.semantics { contentDescription = label },
+        ) { LineIcon(ic, C.OnSurface, 24.dp) }
+        return
+    }
     Box(
         modifier
             .size(TopBarControlTouch)
@@ -99,6 +113,17 @@ internal fun TopBarTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        Button(
+            onClick = onClick,
+            modifier = modifier,
+            colors = ButtonDefaults.buttonColors(color = C.PrimarySoft, contentColor = C.Primary),
+            insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+        ) {
+            T(label, Type.Label, FontWeight.SemiBold, C.Primary, maxLines = 1)
+        }
+        return
+    }
     Box(
         modifier
             .height(TopBarControlTouch)
@@ -126,7 +151,7 @@ internal fun LargePageHeader(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     collapse: () -> Float = { 0f },
-    fontSize: TextUnit = Type.PageTitle,
+    fontSize: TextUnit = if (AppStyle.current == UiStyle.MIUIX) Type.MiuixPageTitle else Type.PageTitle,
 ) {
     Row(
         modifier

@@ -357,6 +357,8 @@ object Corners {
 object Type {
     val Hero = 44.sp
     val PageTitle = 28.sp
+    /** Miuix large title (its title1); used by the flat style's page header. */
+    val MiuixPageTitle = 32.sp
     val Title = 20.sp
     val Section = 18.sp
     val CardTitle = 16.sp
