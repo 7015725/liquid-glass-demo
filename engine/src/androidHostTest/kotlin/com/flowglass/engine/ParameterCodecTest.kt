@@ -215,5 +215,21 @@ class ParameterCodecTest {
         assertEquals(JsonPrimitive(30), parsed["timeout"])
     }
 
+    @Test fun locationStatusParsesAsItsOwnEnumInsteadOfALegacyCoordinateLabel() {
+        val registry = BuiltInComponents.registry()
+        val status = registry.find("trigger.location_status") ?: error("missing location status")
+        val params = mapOf("state" to JsonPrimitive("any"))
+        val text = ParameterCodec.formatComponent(status, params)
+        assertEquals("任意", text)
+        assertEquals(params, ParameterCodec.parseComponent(status, text))
+
+        // The legacy label fallback still belongs to the coordinate triggers only.
+        val enter = registry.find("trigger.location_enter") ?: error("missing location enter")
+        assertEquals(
+            mapOf("location" to JsonPrimitive("公司"), "radius" to JsonPrimitive(500)),
+            ParameterCodec.parseComponent(enter, "公司"),
+        )
+    }
+
     private fun obj(text: String) = RuleJson.format.parseToJsonElement(text)
 }
