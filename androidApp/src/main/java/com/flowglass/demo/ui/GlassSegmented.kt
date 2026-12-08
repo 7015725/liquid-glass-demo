@@ -16,7 +16,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
@@ -45,22 +48,36 @@ internal fun GlassSegmented(
     if (options.isEmpty()) return
     if (AppStyle.current == UiStyle.MIUIX) {
         // Native Miuix tabs: no backdrop is sampled in the flat style.
-        TabRow(
-            tabs = options,
-            selectedTabIndex = selected.coerceIn(0, options.lastIndex),
-            onTabSelected = onSelect,
-            modifier = modifier.fillMaxWidth(),
-            // The row sits on a white card, so the default white track and white pill would
-            // vanish; use a tonal track with a card-coloured selection.
-            colors = TabRowDefaults.tabRowColors(
-                backgroundColor = C.Tonal,
-                contentColor = C.OnSurfaceVar,
-                selectedBackgroundColor = C.Card,
-                selectedContentColor = C.OnSurface,
-            ),
-            cornerRadius = Corners.Md,
-            itemSpacing = 4.dp,
-        )
+        //
+        // The tab row sits on a white card, and Miuix paints the selected tab with the surface
+        // colour. Without an inset the selected pill merges into the card at the track's rounded
+        // edge, so the control looks cut in half (the first/last tab loses its outline). Keep a
+        // 3dp tonal rim around the transparent tab row so the pill always reads as a segment.
+        Box(
+            modifier
+                .fillMaxWidth()
+                .testTag("segmented-track")
+                .clip(RoundedRectangle(Corners.Md))
+                .background(C.Tonal)
+                .padding(3.dp),
+        ) {
+            TabRow(
+                tabs = options,
+                selectedTabIndex = selected.coerceIn(0, options.lastIndex),
+                onTabSelected = onSelect,
+                modifier = Modifier.fillMaxWidth().testTag("segmented-tabs"),
+                // The row sits on a white card, so the default white track and white pill would
+                // vanish; use a tonal track with a card-coloured selection.
+                colors = TabRowDefaults.tabRowColors(
+                    backgroundColor = Color.Transparent,
+                    contentColor = C.OnSurfaceVar,
+                    selectedBackgroundColor = C.Card,
+                    selectedContentColor = C.OnSurface,
+                ),
+                cornerRadius = Corners.Md - 3.dp,
+                itemSpacing = 4.dp,
+            )
+        }
         return
     }
     val index = selected.coerceIn(0, options.lastIndex)
