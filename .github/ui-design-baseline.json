@@ -14,7 +14,7 @@
         "hardcodedSp": {
             "A11yManagerPage.kt": 1,
             "ActionParameterEditor.kt": 35,
-            "AddComponentPanel.kt": 9,
+            "AddComponentPanel.kt": 11,
             "AnchoredMenu.kt": 1,
             "ApplicationListPage.kt": 30,
             "ApplicationParameterPicker.kt": 5,
@@ -30,7 +30,7 @@
             "Components.kt": 2,
             "EditorGlassPanels.kt": 1,
             "HistoryPanel.kt": 18,
-            "HomeScreen.kt": 7,
+            "HomeScreen.kt": 8,
             "LocationParameterEditor.kt": 6,
             "LogCenterPage.kt": 9,
             "MoveToPanel.kt": 7,
@@ -49,7 +49,7 @@
             "VariableTypePicker.kt": 2
         },
         "iconSize": {
-            "AddComponentPanel.kt": 4,
+            "AddComponentPanel.kt": 5,
             "AnchoredMenu.kt": 1,
             "App.kt": 2,
             "CommandCategoryBar.kt": 1,

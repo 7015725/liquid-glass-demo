@@ -1,15 +1,15 @@
 [versions]
 agp = "9.3.2"
-kotlin = "2.4.10"
+kotlin = "2.5.0"
 libxposedApi = "101.0.1"
 libxposedService = "101.0.0"
 
 activity = "1.13.0"
 core = "1.19.0"
-compose = "1.12.0"
+compose = "1.13.0"
 kyantShapes = "1.2.1"
 graphicsShapes = "1.0.1"
-miuix = "0.9.4"
+miuix = "0.9.5-rc05"
 serialization = "1.13.0"
 junit = "4.13.2"
 coroutinesTest = "1.11.0"
@@ -24,6 +24,7 @@ compose-ui = { group = "org.jetbrains.compose.ui", name = "ui", version.ref = "c
 compose-ui-graphics = { group = "org.jetbrains.compose.ui", name = "ui-graphics", version.ref = "compose" }
 kyant-shapes = { group = "io.github.kyant0", name = "shapes", version.ref = "kyantShapes" }
 miuix-ui = { group = "top.yukonga.miuix.kmp", name = "miuix-ui", version.ref = "miuix" }
+miuix-preference = { group = "top.yukonga.miuix.kmp", name = "miuix-preference", version.ref = "miuix" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 libxposed-api = { group = "io.github.libxposed", name = "api", version.ref = "libxposedApi" }
 libxposed-service = { group = "io.github.libxposed", name = "service", version.ref = "libxposedService" }

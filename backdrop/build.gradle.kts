@@ -11,7 +11,12 @@ plugins {
 kotlin {
     android {
         minSdk = 21
-        compileSdk = 37
+        // Compose 1.13.0 AndroidX artifacts require compileSdk 37.1+.
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
         buildToolsVersion = "37.0.0"
         namespace = "com.kyant.backdrop"
         compilerOptions {
