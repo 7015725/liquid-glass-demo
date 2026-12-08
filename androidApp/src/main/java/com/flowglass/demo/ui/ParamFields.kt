@@ -119,13 +119,24 @@ private fun TokenField(current: String, tag: String, onValue: (String) -> Unit) 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (revealed || current.isBlank()) {
-                BasicTextField(
-                    current,
-                    { next -> onValue(next); message = null },
-                    Modifier.weight(1f).testTag(tag).imeAutoScroll().padding(vertical = 12.dp),
-                    textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
-                    cursorBrush = SolidColor(C.Primary),
-                )
+                if (AppStyle.current == UiStyle.MIUIX) {
+                    // The row already paints the card, so the field stays transparent.
+                    MiuixTextField(
+                        current,
+                        { next -> onValue(next); message = null },
+                        Modifier.weight(1f).testTag(tag).imeAutoScroll(),
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 12.dp),
+                    )
+                } else {
+                    BasicTextField(
+                        current,
+                        { next -> onValue(next); message = null },
+                        Modifier.weight(1f).testTag(tag).imeAutoScroll().padding(vertical = 12.dp),
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
+                        cursorBrush = SolidColor(C.Primary),
+                    )
+                }
             } else {
                 T(
                     "•".repeat(current.length.coerceIn(8, 32)),
