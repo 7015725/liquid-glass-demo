@@ -121,23 +121,32 @@ private fun VariableSelectorField(
     placeholder: String,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedRectangle(Corners.Md))
-                .background(C.Card).padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValue,
-                modifier = Modifier.fillMaxWidth().testTag("condition-left"),
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp, lineHeight = 22.sp),
-                cursorBrush = SolidColor(C.Primary),
-                decorationBox = { inner ->
-                    Box {
-                        if (value.isEmpty()) T(placeholder, 14.sp, color = C.Muted)
-                        inner()
-                    }
-                },
+        if (AppStyle.current == UiStyle.MIUIX) {
+            MiuixTextField(
+                value, onValue,
+                Modifier.weight(1f).testTag("condition-left"),
+                singleLine = true,
+                placeholder = placeholder,
             )
+        } else {
+            Box(
+                Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedRectangle(Corners.Md))
+                    .background(C.Card).padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValue,
+                    modifier = Modifier.fillMaxWidth().testTag("condition-left"),
+                    textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp, lineHeight = 22.sp),
+                    cursorBrush = SolidColor(C.Primary),
+                    decorationBox = { inner ->
+                        Box {
+                            if (value.isEmpty()) T(placeholder, 14.sp, color = C.Muted)
+                            inner()
+                        }
+                    },
+                )
+            }
         }
         EditorPill("选择", "选择变量", modifier = Modifier.padding(start = 8.dp), action = onPick)
     }

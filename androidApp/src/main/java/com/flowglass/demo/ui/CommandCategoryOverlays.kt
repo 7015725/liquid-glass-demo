@@ -57,15 +57,26 @@ internal fun CategoryCreateOverlay(state: AppState) {
     BackHandler { close() }
     CategoryModal("新建分类", ::close) {
         T(if (auto) "自动指令分类" else "一键指令分类", 13.sp, color = C.Muted)
-        BasicTextField(text, { text = it; error = null },
-            Modifier.fillMaxWidth().testTag("category-name").clip(RoundedCornerShape(16.dp))
-                .background(C.Field).padding(16.dp),
-            enabled = !busy, singleLine = true,
-            textStyle = TextStyle(color = C.OnSurface, fontSize = 17.sp),
-            cursorBrush = SolidColor(C.Primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { confirm() }),
-        )
+        if (AppStyle.current == UiStyle.MIUIX) {
+            MiuixTextField(
+                text, { text = it; error = null },
+                Modifier.fillMaxWidth().testTag("category-name"),
+                enabled = !busy,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                onDone = { confirm() },
+            )
+        } else {
+            BasicTextField(text, { text = it; error = null },
+                Modifier.fillMaxWidth().testTag("category-name").clip(RoundedCornerShape(16.dp))
+                    .background(C.Field).padding(16.dp),
+                enabled = !busy, singleLine = true,
+                textStyle = TextStyle(color = C.OnSurface, fontSize = 17.sp),
+                cursorBrush = SolidColor(C.Primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { confirm() }),
+            )
+        }
         T("最多64个字符；新建后保持当前筛选", 12.sp, color = C.Muted)
         error?.let { T(it, 13.sp, color = C.Bad, modifier = Modifier.testTag("category-error")) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
