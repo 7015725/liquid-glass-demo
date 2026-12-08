@@ -114,6 +114,11 @@
 | 按钮 | `EditorPill` / `PrimaryButton` | `TextButton` / `Button` |
 | 设置行 | `ListRow` 自绘 | `BasicComponent` |
 | 底部导航 | `LiquidBottomTabs` | `NavigationBar` |
+| 顶部工具条 | 折叠玻璃顶栏 + `LiquidButton` 胶囊 | 不透明页面条 + 卡片胶囊 |
+| 输入框 | 自绘 Card/Tonal 容器 + `BasicTextField` | `MiuixTextField`（`TextFieldState`） |
+| 分段控件 | `GlassSegmented` | `TabRow` |
+| 面板 | `drawBackdrop` 玻璃面板 | 不透明 `Card` 面板 |
+| 菜单 / 浮条 | 玻璃表面 | 不透明卡片 / 胶囊 |
 
 新增共享组件时必须同时提供两种渲染分支；玻璃规范只约束玻璃分支。
 Miuix 模式下的颜色、圆角由 `MiuixLightPalette` / `MiuixDarkPalette` 与 `Corners` 动态提供。
