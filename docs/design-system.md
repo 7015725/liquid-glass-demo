@@ -116,6 +116,20 @@
 新增共享组件时必须同时提供两种渲染分支；玻璃规范只约束玻璃分支。
 Miuix 模式下的颜色、圆角由 `MiuixLightPalette` / `MiuixDarkPalette` 与 `Corners` 动态提供。
 
+### Miuix 模式的例外
+
+Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此：
+
+- **豁免第 1 节的明度阶梯阈值**（卡片/页面 ≥1.25 等）：Miuix 卡片与页面的实际对比度约 1.1:1。
+  正文、次要文字、危险色等文本对比度仍然适用。
+- **主色改用 `#0965CC`**（深色模式 `#5B9DFF`），使主色按钮上的白字达到 4.5:1；Miuix 默认的
+  `#3482FF` 只有约 3.6:1。
+- **`footnote2` 提升到 12sp**：Miuix 默认 11sp 低于第 5 节的中文可读性下限。
+- **间距允许 12dp**：Miuix 的 `SmallTitle` + `Card` 组合使用 12/16dp，其余仍走 8dp 网格。
+- **不建立 backdrop 录制层**：Miuix 模式不执行 `drawBackdrop` / `layerBackdrop`，顶栏、菜单、
+  弹层使用原生组件，`glassEffects` 的提前返回只作为玻璃分支的兜底。
+- `MiuixTheme` 的配色由同一份调色板派生（`miuixColorScheme`），组件与 `C.*` 不再各用一套颜色。
+
 ## 8. 强制执行与基线
 
 `UiDesignSpecTest` 扫描 `androidApp/src/main/java/com/flowglass/demo/ui/*.kt`（`Tokens.kt` 除外）：

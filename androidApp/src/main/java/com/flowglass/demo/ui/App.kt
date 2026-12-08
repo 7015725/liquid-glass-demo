@@ -79,8 +79,6 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 private data class Dest(val title: String, val label: String, val ic: Ic)
 
@@ -493,8 +491,9 @@ fun FlowGlassApp() {
     }
     }
     // Miuix components need their theme locals; glass mode keeps the plain composition.
+    // The scheme is derived from the same palette as C.*, so both agree in Miuix mode.
     if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTheme(colors = if (dark) darkColorScheme() else lightColorScheme()) {
+        MiuixTheme(colors = miuixColorScheme(C.palette, dark), textStyles = MiuixTextStyles) {
             appContent()
         }
     } else {
