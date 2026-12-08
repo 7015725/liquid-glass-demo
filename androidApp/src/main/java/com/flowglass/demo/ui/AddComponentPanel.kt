@@ -282,6 +282,28 @@ private fun CommandSection.kindOf() = when (this) {
 
 @Composable
 private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixTextField(
+            query, onQuery,
+            Modifier.fillMaxWidth().testTag("component-search").imeAutoScroll(),
+            singleLine = true,
+            placeholder = "搜索组件名称或分类",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            leadingIcon = { LineIcon(Ic.Search, C.Muted, 18.dp) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    Box(
+                        Modifier.size(24.dp).clip(Capsule()).background(C.Tonal)
+                            .editorAction("清空搜索") { onQuery("") },
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(Ic.Close, C.OnSurfaceVar, 14.dp) }
+                }
+            } else {
+                null
+            },
+        )
+        return
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 46.dp).clip(Capsule())
             .background(C.Field).padding(horizontal = 14.dp),

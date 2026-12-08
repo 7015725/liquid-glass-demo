@@ -113,28 +113,40 @@ internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = M
     }
 
     Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clip(Capsule())
-                .background(C.Field)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LineIcon(Ic.Search, C.Muted, 20.dp)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) T("搜索图标名称、标签或分类", Type.Caption, color = C.Muted)
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it; setFilter = if (setFilter == SetBuiltin) SetAll else setFilter },
-                    singleLine = true,
-                    textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm),
-                    cursorBrush = SolidColor(C.Primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        if (AppStyle.current == UiStyle.MIUIX) {
+            MiuixTextField(
+                query,
+                { query = it; setFilter = if (setFilter == SetBuiltin) SetAll else setFilter },
+                Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = "搜索图标名称、标签或分类",
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                leadingIcon = { LineIcon(Ic.Search, C.Muted, 18.dp) },
+            )
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(Capsule())
+                    .background(C.Field)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LineIcon(Ic.Search, C.Muted, 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) T("搜索图标名称、标签或分类", Type.Caption, color = C.Muted)
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it; setFilter = if (setFilter == SetBuiltin) SetAll else setFilter },
+                        singleLine = true,
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm),
+                        cursorBrush = SolidColor(C.Primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(10.dp))

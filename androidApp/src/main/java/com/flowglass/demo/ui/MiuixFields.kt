@@ -38,6 +38,8 @@ internal fun MiuixTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onDone: (() -> Unit)? = null,
     inputTransformation: InputTransformation? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     val state = rememberTextFieldState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
@@ -62,6 +64,8 @@ internal fun MiuixTextField(
         label = placeholder.orEmpty(),
         useLabelAsPlaceholder = placeholder != null,
         enabled = enabled,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
         textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
         keyboardOptions = keyboardOptions,
         inputTransformation = inputTransformation,
