@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
@@ -61,6 +62,43 @@ internal fun MiuixTextField(
             if (text != value) currentOnValueChange(text)
         }
     }
+    MiuixTextField(
+        state = state,
+        modifier = modifier,
+        enabled = enabled,
+        singleLine = singleLine,
+        placeholder = placeholder,
+        textStyle = textStyle,
+        containerColor = containerColor,
+        insideMargin = insideMargin,
+        keyboardOptions = keyboardOptions,
+        onDone = onDone,
+        inputTransformation = inputTransformation,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+    )
+}
+
+/**
+ * Renders a caller-owned [TextFieldState]. Use this when the caller needs the caret position,
+ * for example to insert a variable token at the cursor.
+ */
+@Composable
+internal fun MiuixTextField(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    singleLine: Boolean = false,
+    placeholder: String? = null,
+    textStyle: TextStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
+    containerColor: Color = C.Field,
+    insideMargin: DpSize = DpSize(16.dp, 16.dp),
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onDone: (() -> Unit)? = null,
+    inputTransformation: InputTransformation? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+) {
     TextField(
         state = state,
         modifier = modifier,

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -91,6 +92,16 @@ internal fun VariableTextField(
     LaunchedEffect(value) {
         if (field.text != value) field = field.copy(text = value, selection = TextRange(value.length))
     }
+    // The Miuix branch needs the caret to insert a variable at the cursor position.
+    val miuixState = androidx.compose.foundation.text.input.rememberTextFieldState(value)
+    LaunchedEffect(value) {
+        if (miuixState.text.toString() != value) miuixState.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(miuixState) {
+        snapshotFlow { miuixState.text.toString() }.collect { next ->
+            if (next != value) onValue(next)
+        }
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (multiline) 120.dp else 64.dp)
             .clip(RoundedRectangle(Corners.Md)).background(C.Card)
@@ -98,15 +109,25 @@ internal fun VariableTextField(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BasicTextField(
-            field,
-            { next -> field = next; onValue(next.text) },
-            Modifier.weight(1f).testTag(tag).imeAutoScroll().focusRequester(focus)
-                .padding(vertical = if (multiline) 0.dp else 12.dp)
-                .heightIn(min = if (multiline) 104.dp else 24.dp),
-            textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
-            cursorBrush = SolidColor(C.Primary),
-        )
+        if (AppStyle.current == UiStyle.MIUIX) {
+            MiuixTextField(
+                miuixState,
+                Modifier.weight(1f).testTag(tag).imeAutoScroll().focusRequester(focus),
+                singleLine = !multiline,
+                containerColor = Color.Transparent,
+                insideMargin = androidx.compose.ui.unit.DpSize(4.dp, if (multiline) 8.dp else 12.dp),
+            )
+        } else {
+            BasicTextField(
+                field,
+                { next -> field = next; onValue(next.text) },
+                Modifier.weight(1f).testTag(tag).imeAutoScroll().focusRequester(focus)
+                    .padding(vertical = if (multiline) 0.dp else 12.dp)
+                    .heightIn(min = if (multiline) 104.dp else 24.dp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
+                cursorBrush = SolidColor(C.Primary),
+            )
+        }
         if (variables.isNotEmpty()) {
             Box(
                 Modifier.size(44.dp).clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
@@ -135,11 +156,21 @@ internal fun VariableTextField(
     if (menu) {
         VariableListDialog(variables, onDismiss = { menu = false }) { option ->
             val snippet = option.templateReference()
-            val start = field.selection.min.coerceIn(0, field.text.length)
-            val end = field.selection.max.coerceIn(start, field.text.length)
-            val next = field.text.substring(0, start) + snippet + field.text.substring(end)
-            field = TextFieldValue(next, TextRange(start + snippet.length))
-            onValue(next)
+            if (AppStyle.current == UiStyle.MIUIX) {
+                val text = miuixState.text
+                val start = miuixState.selection.min.coerceIn(0, text.length)
+                val end = miuixState.selection.max.coerceIn(start, text.length)
+                miuixState.edit {
+                    replace(start, end, snippet)
+                    selection = TextRange(start + snippet.length)
+                }
+            } else {
+                val start = field.selection.min.coerceIn(0, field.text.length)
+                val end = field.selection.max.coerceIn(start, field.text.length)
+                val next = field.text.substring(0, start) + snippet + field.text.substring(end)
+                field = TextFieldValue(next, TextRange(start + snippet.length))
+                onValue(next)
+            }
             menu = false
         }
     }
