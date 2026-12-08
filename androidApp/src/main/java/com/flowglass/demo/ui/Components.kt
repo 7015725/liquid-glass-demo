@@ -172,7 +172,13 @@ fun PressCard(
             onLongPress = onLongPress?.let { press ->
                 { press(coords?.positionInRoot() ?: Offset.Zero) }
             },
-        ) { content() }
+        ) {
+            Box {
+                Column { content() }
+                // Glass uses the foreground for the busy shimmer; keep that hint in Miuix too.
+                if (foreground != null) Box(Modifier.matchParentSize().then(foreground))
+            }
+        }
         return
     }
     var pressed by remember { mutableStateOf(false) }
