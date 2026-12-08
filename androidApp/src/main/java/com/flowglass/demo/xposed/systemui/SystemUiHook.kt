@@ -48,7 +48,7 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
     private var context: Context? = null
     private var classLoader: ClassLoader? = null
     private var receiverRegistered = false
-    private var hooksInstalled = false
+    private var installedFamilies = 0
     private var hooks = 0
     private var availableFamilies = 0
     private var lastKeyguardShowing: Boolean? = null
@@ -151,12 +151,20 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
     }
 
     private fun installEventHooks() {
-        if (hooksInstalled) return
-        hooksInstalled = true
-        hooks += installFirst(SystemUiHookCandidates.qsTile, SystemHookFamily.QS_TILE)
-        hooks += installFirst(SystemUiHookCandidates.shade, SystemHookFamily.SHADE)
-        hooks += installFirst(SystemUiHookCandidates.keyguard, SystemHookFamily.KEYGUARD)
-        log("event hooks=$hooks available=${availableFamilies.toString(16)}")
+        installFamily(SystemUiHookCandidates.qsTile, SystemHookFamily.QS_TILE)
+        installFamily(SystemUiHookCandidates.shade, SystemHookFamily.SHADE)
+        installFamily(SystemUiHookCandidates.keyguard, SystemHookFamily.KEYGUARD)
+        log("event hooks=$hooks available=${availableFamilies.toString(16)} families=${installedFamilies.toString(16)}")
+    }
+
+    /** Installed families are skipped; a family that was missing is retried on the next config. */
+    private fun installFamily(candidates: List<HookSpec>, family: SystemHookFamily) {
+        if (installedFamilies and family.mask != 0) return
+        val count = installFirst(candidates, family)
+        if (count > 0) {
+            installedFamilies = installedFamilies or family.mask
+            hooks += count
+        }
     }
 
     private fun installFirst(candidates: List<HookSpec>, family: SystemHookFamily): Int {
@@ -183,7 +191,7 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
             HookFailureGuard.run("qs tile callback", log) { onQSTile(thisObject) }
         }
         SystemHookFamily.SHADE -> ObserveCallback { thisObject, args, _ ->
-            HookFailureGuard.run("shade callback", log) { onShade(thisObject, args) }
+            HookFailureGuard.run("shade callback", log) { onShade(thisObject, args, spec) }
         }
         else -> ObserveCallback { _, args, _ ->
             HookFailureGuard.run("keyguard callback", log) { onKeyguard(args) }
@@ -217,11 +225,14 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         )
     }
 
-    private fun onShade(thisObject: Any?, args: Array<Any?>) {
-        val direct = args.firstOrNull { it is Boolean } as? Boolean
-        val expanded = direct ?: runCatching {
-            bridge.callMethod(thisObject, "isExpanded") as? Boolean
-        }.getOrNull() ?: return
+    private fun onShade(thisObject: Any?, args: Array<Any?>, spec: HookSpec) {
+        // The primary candidate's boolean IS the fully-expanded flag. `setState(int, boolean)`'s
+        // boolean is `force`, so read the controller's own flag after the call instead.
+        val expanded = if (spec.methodName == "onShadeExpansionFullyChanged") {
+            args.firstOrNull { it is Boolean } as? Boolean
+        } else {
+            runCatching { bridge.callMethod(thisObject, "isExpanded") as? Boolean }.getOrNull()
+        } ?: return
         if (lastShadeExpanded == expanded) return
         lastShadeExpanded = expanded
         emit(
@@ -234,7 +245,7 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
     private fun emit(family: SystemHookFamily, kind: String, label: String? = null, payload: String? = null) {
         val current = config
         if (!current.enabled || current.families and family.mask == 0) return
-        if (!hooksInstalled) return
+        if (installedFamilies == 0) return
         dispatcher.enqueue(
             HookEvent(
                 family = family,

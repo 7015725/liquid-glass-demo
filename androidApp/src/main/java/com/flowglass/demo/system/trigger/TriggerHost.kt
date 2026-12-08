@@ -623,10 +623,13 @@ internal class TriggerHost(
         val now = System.currentTimeMillis()
         synchronized(uiDedupeLock) {
             val previous = lastUiEvents[key]
+            // Drop only the second copy. Keep the accepted event's source/timestamp, otherwise a
+            // follow-up tap from the accepted source would look like another cross-source pair.
+            if (previous != null && now - previous.first <= window && previous.second != event.source) {
+                return true
+            }
             lastUiEvents[key] = now to event.source
-            if (previous == null) return false
-            if (now - previous.first > window) return false
-            return previous.second != event.source
+            return false
         }
     }
 
