@@ -399,16 +399,26 @@ private fun ManualApplicationDialog(
                     color = C.OnSurfaceVar,
                     lineHeight = 18.sp,
                 )
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("application-manual-field").imeAutoScroll()
-                        .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(14.dp),
-                    singleLine = true,
-                    textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
-                    cursorBrush = SolidColor(C.Primary),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                )
+                if (AppStyle.current == UiStyle.MIUIX) {
+                    MiuixTextField(
+                        value, onValueChange,
+                        Modifier.fillMaxWidth().testTag("application-manual-field").imeAutoScroll(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    )
+                } else {
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
+                            .testTag("application-manual-field").imeAutoScroll()
+                            .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(14.dp),
+                        singleLine = true,
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
+                        cursorBrush = SolidColor(C.Primary),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    )
+                }
                 error?.let { T(it, 12.sp, color = C.Bad) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     EditorPill("取消", "取消手动输入", modifier = Modifier.weight(1f), action = onDismiss)
