@@ -44,7 +44,12 @@ if (flowglassSigning == null) {
 
 android {
     namespace = "com.flowglass.demo"
-    compileSdk = 37
+    // Miuix 0.9.5-rc05 AAR metadata declares minCompileSdk=37 / minCompileMinorSdk=2.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
@@ -141,6 +146,7 @@ dependencies {
     implementation(libs.compose.ui.graphics)
     implementation(libs.kyant.shapes)
     implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
     implementation(project(":backdrop"))
     implementation("org.mozilla:rhino:1.9.2")
     // Java 代码解释器：BeanShell 2.0b6（纯解释，不生成 dex）
