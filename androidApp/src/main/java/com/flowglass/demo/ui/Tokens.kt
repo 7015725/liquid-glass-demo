@@ -16,6 +16,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.theme.Colors
+import top.yukonga.miuix.kmp.theme.TextStyles
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.defaultTextStyles
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 object C {
     /** Kept observable so every component reading a token is invalidated by a theme switch. */
@@ -228,7 +233,8 @@ val MiuixLightPalette = LightPalette.copy(
     card = Color(0xFFFFFFFF),
     tonal = Color(0xFFF0F1F4),
     tonalStrong = Color(0xFFE6E7EB),
-    primary = Color(0xFF3482FF),
+    // Deeper than the stock Miuix blue so white label text clears 4.5:1.
+    primary = Color(0xFF0965CC),
     primarySoft = Color(0xFFE4EEFF),
     onSurface = Color(0xFF191919),
     onSurfaceVar = Color(0xFF4A4A4A),
@@ -239,7 +245,7 @@ val MiuixLightPalette = LightPalette.copy(
     glassStrong = Color(0xFFFFFFFF),
     glassBase = Color(0xFFF7F7F9),
     navSurface = Color(0xFFFFFFFF),
-    navAccent = Color(0xFF3482FF),
+    navAccent = Color(0xFF0965CC),
     navSelection = Color(0x1F3482FF),
     navShadow = Color(0x14000000),
     toggleTrack = Color(0x33787880),
@@ -268,6 +274,71 @@ val MiuixDarkPalette = DarkPalette.copy(
     navShadow = Color(0x66000000),
     iconCutout = Color(0xFF1E1E1E),
 )
+
+/**
+ * Miuix components and the `C.*` tokens must resolve to the same palette, otherwise a Miuix
+ * control and its surrounding card disagree by a shade. The scheme is derived from [Palette]
+ * so there is exactly one source of truth in Miuix mode.
+ */
+fun miuixColorScheme(p: Palette, dark: Boolean): Colors =
+    (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = p.primary,
+        onPrimary = p.onPrimary,
+        primaryVariant = p.primary,
+        onPrimaryVariant = p.primarySoft,
+        error = p.bad,
+        onError = p.onBad,
+        errorContainer = p.badSoft,
+        onErrorContainer = p.bad,
+        disabledPrimary = p.primary.copy(alpha = 0.38f),
+        disabledOnPrimary = p.onPrimary.copy(alpha = 0.6f),
+        disabledPrimaryButton = p.primary.copy(alpha = 0.38f),
+        disabledOnPrimaryButton = p.onPrimary,
+        disabledPrimarySlider = p.primary.copy(alpha = 0.5f),
+        primaryContainer = p.primarySoft,
+        onPrimaryContainer = p.primary,
+        secondary = p.tonal,
+        onSecondary = p.onSurface,
+        secondaryVariant = p.tonal,
+        onSecondaryVariant = p.onSurface,
+        disabledSecondary = p.tonal,
+        disabledOnSecondary = p.muted,
+        disabledSecondaryVariant = p.tonal,
+        disabledOnSecondaryVariant = p.muted,
+        secondaryContainer = p.field,
+        onSecondaryContainer = p.onSurfaceVar,
+        secondaryContainerVariant = p.field,
+        onSecondaryContainerVariant = p.muted,
+        tertiaryContainer = p.primarySoft,
+        onTertiaryContainer = p.primary,
+        tertiaryContainerVariant = p.primarySoft,
+        background = p.bg,
+        onBackground = p.onSurface,
+        onBackgroundVariant = p.onSurfaceVar,
+        surface = p.card,
+        onSurface = p.onSurface,
+        surfaceVariant = p.tonal,
+        onSurfaceSecondary = p.onSurfaceVar,
+        onSurfaceVariantSummary = p.muted,
+        onSurfaceVariantActions = p.muted,
+        disabledOnSurface = p.muted,
+        surfaceContainer = p.card,
+        onSurfaceContainer = p.onSurface,
+        onSurfaceContainerVariant = p.onSurfaceVar,
+        surfaceContainerHigh = p.tonal,
+        onSurfaceContainerHigh = p.onSurfaceVar,
+        surfaceContainerHighest = p.tonalStrong,
+        onSurfaceContainerHighest = p.onSurface,
+        outline = p.divider,
+        dividerLine = p.divider,
+        windowDimming = p.scrim,
+        sliderKeyPoint = p.primary.copy(alpha = 0.3f),
+        sliderKeyPointForeground = p.primary,
+        sliderBackground = p.tonalStrong,
+    )
+
+/** Miuix ships an 11sp footnote; the project keeps a 12sp floor for Chinese legibility. */
+val MiuixTextStyles: TextStyles = defaultTextStyles(footnote2 = TextStyle(fontSize = Type.Caption))
 
 /**
  * Two content radii plus the modal sheet. Anything smaller is a control and uses [Capsule];
