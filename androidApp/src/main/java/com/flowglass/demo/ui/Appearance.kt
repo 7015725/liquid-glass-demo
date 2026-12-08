@@ -41,7 +41,8 @@ object AppearanceSettings {
     fun readUiStyle(context: Context): UiStyle {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_UI_STYLE, null)
-        return UiStyle.entries.firstOrNull { it.name == raw } ?: UiStyle.GLASS
+        // Miuix is the shipping default; an explicit choice (including glass) is persisted and wins.
+        return UiStyle.entries.firstOrNull { it.name == raw } ?: UiStyle.MIUIX
     }
 
     fun writeUiStyle(context: Context, style: UiStyle) {
