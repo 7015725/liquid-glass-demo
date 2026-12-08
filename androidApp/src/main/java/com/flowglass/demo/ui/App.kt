@@ -305,39 +305,52 @@ fun FlowGlassApp() {
                 .fillMaxWidth()
                 .height(statusTop + 64.dp)
                 .graphicsLayer { alpha = collapse }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { RectangleShape },
-                    // The bar is a full-width rectangle, which the lens shader cannot sample.
-                    effects = { glassEffects(GlassTokens.ChromeBlur, lensEnabled = false) },
-                    highlight = { GlassHighlight.Panel },
-                    innerShadow = { glassInnerPanel() },
-                    shadow = null,
-                    onDrawSurface = {
-                        drawRect(glassFill(C.Bg.copy(alpha = 0.38f)))
-                        drawLine(
-                            color = C.Divider,
-                            start = Offset(0f, size.height),
-                            end = Offset(size.width, size.height),
-                            strokeWidth = 1.dp.toPx(),
-                        )
-                    },
-                    // Specular sweep: a faint diagonal sheen across the top edge.
-                    onDrawFront = {
-                        if (!C.dark) {
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    0f to Color.White.copy(alpha = 0.10f),
-                                    0.6f to Color.Transparent,
-                                    start = Offset(0f, 0f),
-                                    end = Offset(size.width * 0.7f, size.height),
-                                )
+                .then(
+                    if (AppStyle.current == UiStyle.MIUIX) {
+                        // Flat Miuix bar: opaque page surface plus a divider, no shader pass.
+                        Modifier.background(C.Bg)
+                    } else {
+                        Modifier
+                            .drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { RectangleShape },
+                                // The bar is a full-width rectangle, which the lens shader cannot sample.
+                                effects = { glassEffects(GlassTokens.ChromeBlur, lensEnabled = false) },
+                                highlight = { GlassHighlight.Panel },
+                                innerShadow = { glassInnerPanel() },
+                                shadow = null,
+                                onDrawSurface = {
+                                    drawRect(glassFill(C.Bg.copy(alpha = 0.38f)))
+                                    drawLine(
+                                        color = C.Divider,
+                                        start = Offset(0f, size.height),
+                                        end = Offset(size.width, size.height),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                },
+                                // Specular sweep: a faint diagonal sheen across the top edge.
+                                onDrawFront = {
+                                    if (!C.dark) {
+                                        drawRect(
+                                            brush = Brush.linearGradient(
+                                                0f to Color.White.copy(alpha = 0.10f),
+                                                0.6f to Color.Transparent,
+                                                start = Offset(0f, 0f),
+                                                end = Offset(size.width * 0.7f, size.height),
+                                            )
+                                        )
+                                    }
+                                },
                             )
-                        }
-                    },
+                            .glassFallbackRim(RectangleShape)
+                    }
                 )
-                .glassFallbackRim(RectangleShape)
         ) {
+            if (AppStyle.current == UiStyle.MIUIX) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(1.dp).background(C.Divider)
+                )
+            }
             T(
                 titleOf(pageKey), Type.Section, FontWeight.Bold,
                 modifier = Modifier
@@ -349,20 +362,15 @@ fun FlowGlassApp() {
             )
         }
 
-        // ---------------- top-right glass capsule with two actions
+        // ---------------- top-right capsule with two actions
         if (state.query == null && (tab == 1 || tab == 2)) {
-            LiquidButton(
-                onClick = null,
-                backdrop = backdrop,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = statusTop + 8.dp, end = 16.dp),
-                surfaceColor = C.Glass
-            ) {
+            val create: () -> Unit = {
+                if (tab == 1 || tab == 2) createMenuTab = if (createMenuTab == tab) null else tab
+                else { setTab(1); state.openEditor(state.create(auto = true).id) }
+            }
+            val actions: @Composable () -> Unit = {
                 TopBarSearchAction(state, tab, ::setTab)
                 Box(Modifier.width(1.dp).height(18.dp).background(C.Divider))
-                val create = {
-                    if (tab == 1 || tab == 2) createMenuTab = if (createMenuTab == tab) null else tab
-                    else { setTab(1); state.openEditor(state.create(auto = true).id) }
-                }
                 Box(
                     Modifier.size(48.dp).clip(Capsule()).testTag("command-create")
                         .onGloballyPositioned { createAnchor.value = it.boundsInWindow() }
@@ -373,6 +381,21 @@ fun FlowGlassApp() {
                         .pressable(0.92f) { create() },
                     contentAlignment = Alignment.Center
                 ) { LineIcon(Ic.Plus, C.OnSurface, 22.dp) }
+            }
+            if (AppStyle.current == UiStyle.MIUIX) {
+                // Flat Miuix capsule: opaque card surface instead of the glass button.
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(top = statusTop + 8.dp, end = 16.dp)
+                        .clip(Capsule()).background(C.Card).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { actions() }
+            } else {
+                LiquidButton(
+                    onClick = null,
+                    backdrop = backdrop,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = statusTop + 8.dp, end = 16.dp),
+                    surfaceColor = C.Glass
+                ) { actions() }
             }
         }
         SearchBarOverlay(
