@@ -10,9 +10,11 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -40,8 +42,12 @@ internal fun MiuixTextField(
     inputTransformation: InputTransformation? = null,
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
+    initialSelection: TextRange = TextRange.Zero,
+    stateKey: Any? = Unit,
 ) {
-    val state = rememberTextFieldState(value)
+    // A new key starts a fresh field session, for example when the rename dialog opens for
+    // another command and must select that command's title again.
+    val state = key(stateKey) { rememberTextFieldState(value, initialSelection) }
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     LaunchedEffect(value) {
         if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
