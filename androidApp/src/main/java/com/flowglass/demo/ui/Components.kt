@@ -160,12 +160,18 @@ fun PressCard(
     foreground: Modifier? = null,
     content: @Composable () -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX && onLongPress == null) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        // Miuix owns the press feedback. The menu still needs a root position to grow from, so
+        // track the card's bounds instead of falling back to the self-drawn glass card.
+        var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
         Card(
-            modifier = modifier,
+            modifier = modifier.onGloballyPositioned { coords = it },
             cornerRadius = radius,
             insideMargin = PaddingValues(contentPadding),
             onClick = onClick,
+            onLongPress = onLongPress?.let { press ->
+                { press(coords?.positionInRoot() ?: Offset.Zero) }
+            },
         ) { content() }
         return
     }
