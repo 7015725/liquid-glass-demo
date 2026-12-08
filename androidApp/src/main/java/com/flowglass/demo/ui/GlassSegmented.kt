@@ -27,6 +27,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.basic.TabRow
 
 /**
  * Capsule segmented control on glass. Selection is the only accent; unselected labels stay
@@ -41,6 +42,18 @@ internal fun GlassSegmented(
     onSelect: (Int) -> Unit,
 ) {
     if (options.isEmpty()) return
+    if (AppStyle.current == UiStyle.MIUIX) {
+        // Native Miuix tabs: no backdrop is sampled in the flat style.
+        TabRow(
+            tabs = options,
+            selectedTabIndex = selected.coerceIn(0, options.lastIndex),
+            onTabSelected = onSelect,
+            modifier = modifier.fillMaxWidth(),
+            cornerRadius = Corners.Md,
+            itemSpacing = 4.dp,
+        )
+        return
+    }
     val index = selected.coerceIn(0, options.lastIndex)
     val anim by animateFloatAsState(index.toFloat(), spatial(), label = "segment")
     BoxWithConstraints(
