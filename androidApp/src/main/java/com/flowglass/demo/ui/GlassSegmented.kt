@@ -28,6 +28,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowDefaults
 
 /**
  * Capsule segmented control on glass. Selection is the only accent; unselected labels stay
@@ -49,6 +50,14 @@ internal fun GlassSegmented(
             selectedTabIndex = selected.coerceIn(0, options.lastIndex),
             onTabSelected = onSelect,
             modifier = modifier.fillMaxWidth(),
+            // The row sits on a white card, so the default white track and white pill would
+            // vanish; use a tonal track with a card-coloured selection.
+            colors = TabRowDefaults.tabRowColors(
+                backgroundColor = C.Tonal,
+                contentColor = C.OnSurfaceVar,
+                selectedBackgroundColor = C.Card,
+                selectedContentColor = C.OnSurface,
+            ),
             cornerRadius = Corners.Md,
             itemSpacing = 4.dp,
         )

@@ -297,12 +297,14 @@ fun miuixColorScheme(p: Palette, dark: Boolean): Colors =
         disabledPrimarySlider = p.primary.copy(alpha = 0.5f),
         primaryContainer = p.primarySoft,
         onPrimaryContainer = p.primary,
-        secondary = p.tonal,
-        onSecondary = p.onSurface,
+        // Unchecked switch track/thumb. The thumb must stay light in both themes, otherwise it
+        // reads as a checked dark knob.
+        secondary = p.tonalStrong,
+        onSecondary = Color.White,
         secondaryVariant = p.tonal,
         onSecondaryVariant = p.onSurface,
-        disabledSecondary = p.tonal,
-        disabledOnSecondary = p.muted,
+        disabledSecondary = p.tonalStrong,
+        disabledOnSecondary = Color.White.copy(alpha = 0.55f),
         disabledSecondaryVariant = p.tonal,
         disabledOnSecondaryVariant = p.muted,
         secondaryContainer = p.field,
