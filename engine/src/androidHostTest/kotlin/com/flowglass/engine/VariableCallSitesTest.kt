@@ -12,9 +12,22 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 /**
+ * Picks a POSIX shell. CI runs on Linux where `/bin/sh` exists; Windows hosts have no `/bin/sh`
+ * but usually ship `sh` or `bash` on PATH. A missing shell is a hard error, not a skip, because
+ * the gate treats skipped tests as failures.
+ */
+private val POSIX_SHELL: String by lazy {
+    listOf("/bin/sh", "sh", "bash").firstOrNull { candidate ->
+        runCatching {
+            ProcessBuilder(candidate, "-c", "true").start().waitFor() == 0
+        }.getOrDefault(false)
+    } ?: error("no POSIX shell on this host (tried /bin/sh, sh, bash)")
+}
+
+/**
  * 系统变量（上一步结果）、局部变量和全局变量在动作参数与 Shell 命令里的实际取值。
  *
- * 动作分支断言执行器传给 [Action] 的展开结果；Shell 分支把展开后的命令交给真实 `/bin/sh`
+ * 动作分支断言执行器传给 [Action] 的展开结果；Shell 分支把展开后的命令交给真实 POSIX shell
  * 执行，避免只比较字符串而漏掉引号、转义或注入问题。
  */
 class VariableCallSitesTest {
@@ -37,8 +50,18 @@ class VariableCallSitesTest {
         override suspend fun run(context: RunContext, component: RuleComponent): ActionOutcome {
             val command = (component.params["command"] as? JsonPrimitive)?.content.orEmpty()
             commands += command
-            val process = ProcessBuilder("/bin/sh", "-c", command).redirectErrorStream(true).start()
-            val text = process.inputStream.bufferedReader().use { it.readText() }
+            // Git-bash's sh.exe mangles non-ASCII bytes in argv when the JVM spawns it, so on
+            // Windows hand the command over as a UTF-8 script file instead of `-c`. POSIX hosts
+            // keep the production `-c` shape.
+            val process = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+                val script = Files.createTempFile("flowglass-shell", ".sh")
+                script.toFile().deleteOnExit()
+                Files.write(script, command.toByteArray(Charsets.UTF_8))
+                ProcessBuilder(POSIX_SHELL, script.toString()).redirectErrorStream(true).start()
+            } else {
+                ProcessBuilder(POSIX_SHELL, "-c", command).redirectErrorStream(true).start()
+            }
+            val text = process.inputStream.readBytes().toString(Charsets.UTF_8)
             if (!process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
                 process.destroyForcibly()
                 return ActionOutcome(StepStatus.FAILURE, "超时")
