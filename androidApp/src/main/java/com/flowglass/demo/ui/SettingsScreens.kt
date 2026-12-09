@@ -1031,7 +1031,7 @@ private fun LSPosedPage() {
                 Ic.Grid,
                 "快速设置磁贴",
                 uiFamilyValue(SystemHookFamily.QS_TILE),
-                sub = "trigger.qs_tile · 读取磁贴文字，不读取开关状态",
+                sub = "按第一个逗号前的名称匹配，逗号后的内容不参与；读取磁贴文字，不读取开关状态",
             ),
             true,
         )

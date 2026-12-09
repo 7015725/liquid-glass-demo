@@ -55,6 +55,8 @@ class SystemUiDiagnosticsUiTest {
                     ui.hasTextContaining("已连接且开启；心跳正常"))
                 assertTrue(ui.hasTextContaining("SystemUI 钩子（状态）"))
                 assertTrue(ui.hasTextContaining("状态栏拉出 / 收起"))
+                assertTrue("磁贴行必须写清第一个逗号后的内容不参与匹配",
+                    ui.hasTextContaining("按第一个逗号前的名称匹配，逗号后的内容不参与"))
                 assertTrue("$style / dark=$dark 必须说明部分拉出也会触发",
                     ui.hasTextContaining("trigger.shade · 只观察拉出边沿（含部分）/ 完全收起"))
             }
