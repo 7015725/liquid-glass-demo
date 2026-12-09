@@ -507,7 +507,7 @@ object BuiltInComponents {
                 ParamOption("expanded", "已拉出（含部分）"), ParamOption("collapsed", "已完全收起")))),
             supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
             minTier = Tier.XPOSED,
-            description = "观察通知栏拉出（含部分拉出）与完全收起；需要 LSPosed，并在作用域中勾选 SystemUI。",
+            description = "观察通知栏拉出（含部分拉出）与完全收起；需要 LSPosed，并在作用域中勾选 SystemUI。Android 15 及以上也包含快速设置面板拉出。",
             outputs = listOf(
                 out("trigger.shade.state", "状态栏状态", VariableType.TEXT, "状态栏状态", "expanded 或 collapsed"),
             )
@@ -1074,7 +1074,7 @@ object BuiltInComponents {
                 LayerSupport(ExecutionLayer.XPOSED),
             ),
             minTier = Tier.NORMAL,
-            description = "点击系统 UI 快速设置磁贴时触发；可由无障碍点击或 SystemUI 只读钩子提供，两条来源按同文字去重。匹配前会去掉无障碍追加的「,已开启 / ,已关闭」后缀；「点击」不代表磁贴动作已经执行。",
+            description = "点击系统 UI 快速设置磁贴时触发；可由无障碍点击或 SystemUI 只读钩子提供，两条来源按磁贴名称去重。包含 / 精确 / 正则三种匹配都只比较第一个逗号（半角或全角）之前的磁贴名称；逗号后的内容（无障碍来源追加的「已开启 / 已关闭」，或名称本身带的逗号）不参与匹配，因此无法按开关状态区分。「点击」不代表磁贴动作已经执行。",
             outputs = listOf(
                 out("trigger.click.text", "磁贴文字", VariableType.TEXT, "磁贴文字", "点击控件的文字或内容描述"),
                 out("trigger.click.viewId", "View ID", VariableType.TEXT, "ViewID", "点击控件的完整资源 ID"),

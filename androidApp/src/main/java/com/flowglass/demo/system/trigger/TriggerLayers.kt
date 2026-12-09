@@ -34,8 +34,11 @@ internal object TriggerLayers {
         TriggerTypes.SHADE,
     )
 
-    /** Sources that have both a normal fallback and a system-hook provider. */
-    private val dualLayer = setOf(TriggerTypes.CLIPBOARD_CHANGED)
+    /**
+     * Sources that have both a normal fallback and a system-hook provider. This is a static
+     * capability declaration: it says a layer *can* serve the trigger, not that it is ready now.
+     */
+    private val dualLayer = setOf(TriggerTypes.CLIPBOARD_CHANGED, TriggerTypes.QS_TILE)
 
     fun requiresSystemHook(typeId: String): Boolean = typeId in xposedOnly
 
@@ -88,6 +91,13 @@ internal object TriggerLayers {
         }
         if (meta.typeId == TriggerTypes.KEYGUARD) {
             return if (hookReady(context) || uiHookReady(context)) ExecutionLayer.XPOSED else null
+        }
+        if (meta.typeId == TriggerTypes.QS_TILE) {
+            // The tile provider lives in the SystemUI process, so the system_server heartbeat
+            // means nothing here; only the SystemUI switch decides. When it is off, fall back to
+            // the accessibility implementation rather than reporting "no layer": NORMAL is a real
+            // provider and its permission request is what the editor must show.
+            return if (uiHookReady(context)) ExecutionLayer.XPOSED else ExecutionLayer.NORMAL
         }
         val layers = meta.supports.map { it.layer }.toSet()
         return when {
