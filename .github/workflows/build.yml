@@ -92,6 +92,28 @@ jobs:
             androidApp/build/test-results/testDebugUnitTest/TEST-*.xml
             out/unit-test-summary.json
 
+      # 全量与上传之后再采样：同一台已被 churn 过的 runner 上连跑 3 次单类。--rerun 强制重执行；
+      # 每次的 testsuite 行立刻落盘，循环的 XML 不拷回 test-results（重复 test id 会让门禁判红）。
+      - name: Repeat the threading test on the warmed runner
+        if: github.event_name == 'workflow_dispatch' && inputs.full_checks == true
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for i in 1 2 3; do
+            .github/scripts/run_tests.sh :androidApp:testDebugUnitTest --rerun \
+              --tests "com.flowglass.demo.system.trigger.TriggerHostThreadingTest"
+            grep -h '<testsuite ' androidApp/build/test-results/testDebugUnitTest/TEST-*TriggerHostThreadingTest.xml \
+              | sed "s/^/loop-$i: /" | tee -a out/threading-loop.log
+          done
+
+      - name: Upload threading loop samples
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.full_checks == true }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: threading-loop
+          if-no-files-found: error
+          path: out/threading-loop.log
+
       - name: Lint release
         if: github.event_name == 'workflow_dispatch' && inputs.full_checks == true
         run: ./gradlew :androidApp:lintRelease --stacktrace --no-configuration-cache

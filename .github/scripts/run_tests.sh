@@ -5,14 +5,15 @@
 # the download, the retry hit the same IOException. Allow three attempts with a short backoff.
 set -uo pipefail
 
-task="${1:?usage: run_tests.sh <gradle test task>}"
+task="${1:?usage: run_tests.sh <gradle test task> [extra gradle args...]}"
+shift
 max_attempts=3
 attempt=0
 
 while :; do
   attempt=$((attempt + 1))
   log="$(mktemp)"
-  ./gradlew "$task" --stacktrace --no-configuration-cache 2>&1 | tee "$log"
+  ./gradlew "$task" "$@" --stacktrace --no-configuration-cache 2>&1 | tee "$log"
   status=${PIPESTATUS[0]}
 
   if [ "$status" -eq 0 ]; then
