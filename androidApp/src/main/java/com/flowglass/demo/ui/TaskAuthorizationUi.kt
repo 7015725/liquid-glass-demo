@@ -25,6 +25,8 @@ import com.flowglass.demo.system.PermItem
 import com.flowglass.demo.system.Perms
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.SysTick
+import com.flowglass.demo.system.trigger.TriggerLayers
+import com.flowglass.engine.ComponentKind
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
@@ -68,10 +70,25 @@ internal fun CommandItem.permissionKey(): String? {
     }
 }
 
-/** Every permission the rule needs and the app does not hold right now. */
+/**
+ * Every permission the rule needs and the app does not hold right now.
+ *
+ * Triggers go through the layer-aware [TriggerLayers.requiredPermissions] — the same call the
+ * runtime admission uses — so the editor banner and rule admission can never disagree (e.g. a
+ * qs_tile rule served by a ready SystemUI hook must not demand accessibility, while the same
+ * rule with the SystemUI switch off still must). Actions/conditions keep the declared-union
+ * [CommandItem.permissionKey] path; legacy name-only rules keep working via that table.
+ */
 internal fun Cmd.missingPermissions(ctx: Context): List<PermItem> =
-    (triggers + conditions + actions).allItems()
-        .mapNotNull { it.permissionKey() }
+    ((triggers + conditions + actions).allItems()
+        .flatMap { item ->
+            val meta = item.typeId?.let { CommandCatalog.meta(it) }
+            if (meta?.kind == ComponentKind.TRIGGER) {
+                TriggerLayers.requiredPermissions(meta, ctx)
+            } else {
+                listOfNotNull(item.permissionKey())
+            }
+        })
         .distinct()
         .mapNotNull { key -> Perms.all.firstOrNull { it.key == key }?.takeIf { !it.check(ctx) } }
 
