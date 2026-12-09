@@ -1,6 +1,6 @@
 # SystemUI 只读钩子
 
-SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的钩子，也不能复用它的广播通道。本模块因此增加了一条独立的、只读的 SystemUI 观察链路，默认关闭。
+SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的钩子，也不能复用它的广播通道。本模块因此增加了一条独立的、只读的 SystemUI 观察链路；在 LSPosed 中勾选作用域并重启后自动启用，应用内没有开关。
 
 ## 支持的事件
 
@@ -36,7 +36,7 @@ SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的�
 | 15 / 16 | `StatusBarStateControllerImpl#onShadeOrQsExpanded` | `ShadeInteractor#isAnyExpanded`（shade 或 QS 展开） |
 | 14 回退 | `ShadeExpansionStateManager#onShadeExpansionFullyChanged` | 与 14 首选相同，公开扇出点 |
 
-15/16 的候选由 StateFlow 驱动，订阅时会回放当前值。钩子可能在回放之后才挂上（SystemUI 已在运行、用户中途打开开关），所以模块只丢弃**首个 `collapsed`** 作为基线，首个 `expanded` 照常发射：回放被看到时不会出现假 `collapsed`，回放已被消费时也不会吞掉第一次真实下拉。线上值域仍是 `expanded` / `collapsed`，没有第三个值。
+15/16 的候选由 StateFlow 驱动，订阅时会回放当前值。钩子可能在回放之后才挂上（SystemUI 已在运行、中途加入作用域），所以模块只丢弃**首个 `collapsed`** 作为基线，首个 `expanded` 照常发射：回放被看到时不会出现假 `collapsed`，回放已被消费时也不会吞掉第一次真实下拉。线上值域仍是 `expanded` / `collapsed`，没有第三个值。
 
 `peeking` 等其他取值一律在 `TriggerService` 边界丢弃，不进入引擎。
 
@@ -51,7 +51,7 @@ SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的�
 - `流光自动化`（本应用）
 - `系统界面` / `com.android.systemui`（仅使用上述事件时）
 
-系统框架（`android` / `system`）作用域仍只负责 system_server 事件。两个开关互相独立：只开 SystemUI 也可以使用磁贴、状态栏和锁屏事件。
+系统框架（`android` / `system`）作用域仍只负责 system_server 事件。两个作用域互相独立；没有应用内开关，勾选并重启即生效。
 
 ## 实现约束
 
@@ -60,7 +60,7 @@ SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的�
 - **候选互斥**：状态栏按顺序尝试 `StatusBarStateControllerImpl#onShadeExpansionFullyChanged`（14）→ `StatusBarStateControllerImpl#onShadeOrQsExpanded`（15/16）→ `ShadeExpansionStateManager#onShadeExpansionFullyChanged`（14 回退）。只安装第一个命中的方法，同一事件不会安装两次；15/16 候选的首个 `collapsed` 回放由模块丢弃。
 - **不再用 `setState` 兜底**：`setState(int, boolean)` 是 `StatusBarState` 状态机入口，语义不同；且 `StatusBarStateControllerImpl.isExpanded()` 返回的 `mIsExpanded` 只由首选回调更新，缺首选点的 ROM 上它永远读不到 `expanded=true`，只会产生假的 `collapsed`。
 - **边沿去重**：AOSP 自己已经过滤重复回调（`mIsExpanded != isExpanded`、`mShowing == showing && mOccluded == occluded`）；模块侧 `SystemUiEdgeGate` 只负责「一次回调边沿 = 一条事件」，覆盖模块重载/重新订阅的窗口，不是防框架双回调。
-- **订阅变化重置**：关闭开关或该事件族退订时清空边沿记忆，避免重新打开后第一次回调被旧状态吞掉。
+- **订阅变化重置**：该事件族退订或作用域移除时清空边沿记忆，避免重新加入后第一次回调被旧状态吞掉。
 - **上下文**：从 `SystemUIApplication#onCreate` / `SystemUIService#onCreate` 获取 `Context`，不依赖 `AndroidAppHelper.currentApplication()` 的时序。
 - **失败隔离**：所有回调都经 `HookFailureGuard` 包裹；一个检测点缺失只影响对应事件族。实际安装的是哪条候选只看 logcat `FlowGlass/SystemUIHook` 的 `installed systemui.shade.*` 行；设置页只有计数，没有候选名字段。
 
@@ -79,21 +79,20 @@ token 不会出现在广播、日志、命令 JSON 或备份中。通道的负�
 
 ## 状态
 
-设置 → LSPosed → 「SystemUI 钩子」，五行状态直接对应 `SystemUiSettings.Status`：
+设置 → LSPosed → 「钩子状态」里有两行：系统框架、SystemUI。SystemUI 的状态直接对应 `SystemUiSettings.Status`：
 
 - `NOT_LOADED`：SystemUI 进程没有加载模块，检查作用域并重启 SystemUI。
-- `LOADED_DISABLED`：钩子已加载，开关关闭。
 - `LOADED_WAITING`：已连接但超过 60 秒没有事件；点击一个磁贴或拉一下通知栏可验证。
 - `NO_HOOKS`：已连接，但当前 ROM 一个检测点都没装上，或所需事件族无可用的检测点。
 - `READY`：钩子可用，所需事件族齐全。
 
+`LOADED_DISABLED` 仅为旧版本兼容保留；当前版本没有应用内开关，正常路径不会出现。
+
 ## 验证
 
 1. LSPosed 勾选 SystemUI，重启 SystemUI（或重启设备）。
-2. 打开设置页开关。
-3. 新建规则：快速设置磁贴 → 匹配「WLAN」；或状态栏 → 已拉出；或锁屏 → 解锁。
-4. 点击磁贴 / 下拉通知栏，确认规则执行；重复操作不应双触发。
-5. 轻拉 20% 后松手，应看到一对 `expanded → collapsed`（证明 `expanded` 是「已露出」，不是「完全展开」）；两条边沿各恰好一次，没有重复。
-6. 刚打开开关 / 重启 SystemUI 后不应出现假 `collapsed`（15/16 首帧基线）。
-7. 关闭开关后再次操作，确认不再产生事件。
-8. 真机证据请给 `logcat -s FlowGlass*` 原始片段、事件 `at/seq/kind/label`、`versionName` 与 ROM；模拟器验不了 SystemUI 钩子。
+2. 新建规则：快速设置磁贴 → 匹配「WLAN」；或状态栏 → 已拉出；或锁屏 → 解锁。
+3. 点击磁贴 / 下拉通知栏，确认规则执行；重复操作不应双触发。
+4. 轻拉 20% 后松手，应看到一对 `expanded → collapsed`（证明 `expanded` 是「已露出」，不是「完全展开」）；两条边沿各恰好一次，没有重复。
+5. 重启 SystemUI 后不应出现假 `collapsed`（15/16 首帧基线）。
+6. 真机证据请给 `logcat -s FlowGlass*` 原始片段、事件 `at/seq/kind/label`、`versionName` 与 ROM；模拟器验不了 SystemUI 钩子。

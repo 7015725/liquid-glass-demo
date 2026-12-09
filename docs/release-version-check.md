@@ -18,13 +18,13 @@ python3 .github/scripts/check_release_version.py --baseline .github/release-base
 ```json
 {
   "applicationId": "com.flowglass.demo",
-  "versionCode": 241,
-  "versionName": "0.8.0-alpha203",
-  "apk": "flowglass-0.8.0-alpha203.apk"
+  "versionCode": 242,
+  "versionName": "0.8.0-alpha204",
+  "apk": "flowglass-0.8.0-alpha204.apk"
 }
 ```
 
-当前基线为 `0.8.0-alpha203 / 241`。字段必须齐全，`versionCode` 必须是正 32 位整数，`applicationId`、`versionName`、`apk` 必须是非空文本，`apk` 必须是单个 APK 文件名。
+当前基线为 `0.8.0-alpha204 / 242`。字段必须齐全，`versionCode` 必须是正 32 位整数，`applicationId`、`versionName`、`apk` 必须是非空文本，`apk` 必须是单个 APK 文件名。
 
 ## 判定
 
@@ -60,7 +60,7 @@ python3 .github/scripts/check_release_version.py \
 
 ## 基线维护规则
 
-基线只记录**已经正式发布**的版本，不记录测试包或待发布候选。当前基线为 `0.8.0-alpha203 / 241`。
+基线只记录**已经正式发布**的版本，不记录测试包或待发布候选。当前基线为 `0.8.0-alpha204 / 242`。
 
 - 每次正式发布后，把 `.github/release-baseline.json` 更新为刚发布的版本；该更新与下一次修改应用版本（`versionCode` / `versionName`）放在**同一个 PR** 中，版本号与基线一起审查合并。
 - 更新基线的 PR 必须同时把候选版本提升到刚发布版本之后（例如基线改为 `196` 时，候选至少为 `197`）。不要把基线改成待发布版本自己：`main` push 会在 `assembleRelease` 后立即比较候选与工作树基线，二者相同会被拒绝。
