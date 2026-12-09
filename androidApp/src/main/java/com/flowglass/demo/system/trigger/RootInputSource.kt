@@ -275,7 +275,15 @@ internal class RootInputSource(
      */
     @Suppress("DEPRECATION")
     private fun rotation(): Int =
-        runCatching { context.display?.rotation }.getOrNull()
+        runCatching {
+            // Context#getDisplay is API 30+; minSdk is 26, so guard instead of letting the call
+            // throw NoSuchMethodError on older devices.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                context.display?.rotation
+            } else {
+                null
+            }
+        }.getOrNull()
             ?: runCatching {
                 context.getSystemService(android.view.WindowManager::class.java)?.defaultDisplay?.rotation
             }.getOrNull()

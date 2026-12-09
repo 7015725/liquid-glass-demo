@@ -18,7 +18,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.UserManager
 import android.provider.Settings
-import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import com.flowglass.demo.system.SystemHookSettings
@@ -152,10 +151,7 @@ internal class AndroidTriggerEnvironment(
     override fun bluetoothEnabled(): Boolean? =
         runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled }.getOrNull()
 
-    override fun mobileDataEnabled(): Boolean? = runCatching {
-        @Suppress("DEPRECATION")
-        context.getSystemService(TelephonyManager::class.java)?.isDataEnabled
-    }.getOrNull()
+    override fun mobileDataEnabled(): Boolean? = readMobileDataState(context)
 
     override fun locationEnabled(): Boolean? = runCatching {
         val manager = context.getSystemService(LocationManager::class.java)
