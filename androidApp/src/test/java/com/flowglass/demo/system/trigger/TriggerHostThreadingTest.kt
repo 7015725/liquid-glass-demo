@@ -131,6 +131,15 @@ class TriggerHostThreadingTest {
             host.start()
             await("启动后应完成一次状态同步") { threads.isNotEmpty() }
             await("两条规则都应进入监听") { TriggerStatus.listeningRules >= 2 }
+            // The first emit happens after commitSubscriptionChanges(), so this is the observable
+            // "snapshotFlow is subscribed" point. Without it a rule edit can land between the
+            // initial read and the subscription commit and be lost for good (emits=1 forever).
+            // lastEnabled=2 also pins that the first value was read before the disable below.
+            await(
+                "snapshot 收集器应完成首次订阅",
+                timeoutMs = 10_000,
+                diagnostics = { host.snapshotDiagnostics() },
+            ) { host.snapshotEmitCount >= 1 && host.snapshotLastEnabledCount == 2 }
 
             assertTrue("启动后应完成一次状态同步", threads.isNotEmpty())
             assertFalse(

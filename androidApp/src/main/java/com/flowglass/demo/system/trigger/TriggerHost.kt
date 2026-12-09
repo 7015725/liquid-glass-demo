@@ -489,6 +489,10 @@ internal class TriggerHost(
         TriggerWorker.scope.launch {
             snapshotJobStarted = true
             snapshotFlow { state.triggerInput() }.collect { input ->
+                // Counted before the generation guard and before postControl: the counter is the
+                // observable "this emission happened after commitSubscriptionChanges()" point that
+                // TriggerHostThreadingTest synchronises on. Moving it later would silently reopen
+                // the read->subscribe race.
                 snapshotEmits.incrementAndGet()
                 snapshotLastEnabled = input.rules.count { it.enabled }
                 if (generation.get() != session) return@collect
