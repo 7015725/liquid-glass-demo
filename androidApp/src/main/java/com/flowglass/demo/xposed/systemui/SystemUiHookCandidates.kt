@@ -23,7 +23,20 @@ internal object SystemUiHookCandidates {
         ),
     )
 
-    /** First installed entry wins; the second is a fallback for builds without the callback. */
+    /**
+     * Tried in order; the first method that exists wins.
+     *
+     * - Android 14: `onShadeExpansionFullyChanged` (private callback).
+     * - Android 15/16: it was renamed to `onShadeOrQsExpanded`, driven by
+     *   `ShadeInteractor.isAnyExpanded` (shade or QS expanded). The source replays its current
+     *   value when the hook subscribes, so the module must swallow the first callback as baseline.
+     * - `ShadeExpansionStateManager` keeps the 14-only method as the last fallback.
+     *
+     * `setState` is deliberately not used: it is the `StatusBarState` machine, and
+     * `StatusBarStateControllerImpl.isExpanded()` returns a flag that only the primary callback
+     * updates. On a build where the primary method is missing, that fallback could therefore
+     * never observe `expanded=true` and would emit a false `collapsed` on every state change.
+     */
     val shade = listOf(
         HookSpec(
             label = "systemui.shade.fully-changed",
@@ -34,9 +47,17 @@ internal object SystemUiHookCandidates {
             kind = SystemUiProtocol.KIND_SHADE,
         ),
         HookSpec(
-            label = "systemui.shade.set-state",
+            label = "systemui.shade.or-qs-expanded",
             className = "com.android.systemui.statusbar.StatusBarStateControllerImpl",
-            methodName = "setState",
+            methodName = "onShadeOrQsExpanded",
+            source = HookEventSource.NONE,
+            family = SystemHookFamily.SHADE,
+            kind = SystemUiProtocol.KIND_SHADE,
+        ),
+        HookSpec(
+            label = "systemui.shade.manager",
+            className = "com.android.systemui.shade.ShadeExpansionStateManager",
+            methodName = "onShadeExpansionFullyChanged",
             source = HookEventSource.NONE,
             family = SystemHookFamily.SHADE,
             kind = SystemUiProtocol.KIND_SHADE,

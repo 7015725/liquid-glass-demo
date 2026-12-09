@@ -82,6 +82,53 @@ class SystemUiHookProtocolTest {
     }
 
     @Test
+    fun helloSwitchesSessionAndRejectsPacketsFromThePreviousOne() {
+        val verifier = verifier()
+        assertTrue(
+            verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0, session = "old")))
+                is SystemUiVerification.Accepted,
+        )
+        assertTrue(
+            verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_EVENT, seq = 1, session = "old")))
+                is SystemUiVerification.Accepted,
+        )
+        assertTrue(
+            verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0, session = "new")))
+                is SystemUiVerification.Accepted,
+        )
+        assertTrue(
+            verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_EVENT, seq = 2, session = "old")))
+                is SystemUiVerification.Rejected,
+        )
+        assertTrue(
+            verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_EVENT, seq = 1, session = "new")))
+                is SystemUiVerification.Accepted,
+        )
+    }
+
+    @Test
+    fun oversizedBodyIsRejectedBeforeParsing() {
+        val body = "{\"pad\":\"" + "x".repeat(SystemUiProtocol.MAX_BODY_CHARS) + "\"}"
+        val envelope = SystemUiPacketCodec.encodeEnvelope(body, MethodHookHmac.sign(TOKEN, body))
+        assertTrue(verifier().verify(envelope) is SystemUiVerification.Rejected)
+    }
+
+    @Test
+    fun unknownKindIsRejected() {
+        val verifier = verifier()
+        verifier.verify(envelope(packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0)))
+        val bad = packet(type = SystemUiProtocol.TYPE_EVENT, seq = 1, kind = "bogus")
+        assertTrue(verifier.verify(envelope(bad)) is SystemUiVerification.Rejected)
+    }
+
+    @Test
+    fun shadeCandidatesCoverAndroid14And15EntryPoints() {
+        val methods = SystemUiHookCandidates.shade.map { it.methodName }.toSet()
+        assertTrue("onShadeExpansionFullyChanged" in methods)
+        assertTrue("onShadeOrQsExpanded" in methods)
+    }
+
+    @Test
     fun candidatesAreReadOnlyAndUnique() {
         assertTrue(SystemUiHookCandidates.all.all { it.intent == HookIntent.OBSERVE })
         assertTrue(SystemUiHookCandidates.all.all { !it.interceptAllowed })
@@ -114,12 +161,17 @@ class SystemUiHookProtocolTest {
         assertFalse(SystemUiSettings.supportedMask and SystemHookFamily.PROCESS.mask != 0)
     }
 
-    private fun packet(type: String, seq: Long) = SystemUiPacket(
+    private fun packet(
+        type: String,
+        seq: Long,
+        session: String = "session-1",
+        kind: String = SystemUiProtocol.KIND_QS_TILE,
+    ) = SystemUiPacket(
         type = type,
-        session = "session-1",
+        session = session,
         seq = seq,
         atEpochMs = now,
-        kind = SystemUiProtocol.KIND_QS_TILE,
+        kind = kind,
         label = "harness",
         state = "expanded",
     )
