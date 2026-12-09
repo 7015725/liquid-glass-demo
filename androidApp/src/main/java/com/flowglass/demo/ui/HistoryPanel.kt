@@ -10,8 +10,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flowglass.demo.system.exec.StepStatus
 import com.flowglass.demo.system.exec.label
-import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
@@ -35,10 +39,12 @@ private val HistoryFilters = listOf("全部", "成功", "失败", "跳过")
 
 /**
  * Full execution history, opened from the home "最近执行" card. The compact card only shows the
- * newest few records; this panel keeps filters and per-step detail without nesting a second dialog.
+ * newest few records; this page keeps filters and per-step detail without nesting a second dialog.
+ * It is a real page rather than a 78%-height sheet so long histories never end under a clipped
+ * sheet edge.
  */
 @Composable
-internal fun HistoryPanel(state: AppState, backdrop: Backdrop, onClose: () -> Unit) {
+internal fun HistoryPanel(state: AppState, onClose: () -> Unit) {
     var filter by remember { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf<Long?>(null) }
     val all = state.logs
@@ -53,8 +59,18 @@ internal fun HistoryPanel(state: AppState, backdrop: Backdrop, onClose: () -> Un
     val skipped = all.count { it.skipped }
 
     BackHandler { onClose() }
-    Box(Modifier.fillMaxSize()) {
-        EditorGlassPanel(backdrop, "执行记录", bottom = true, onClose = onClose) {
+    Column(
+        Modifier.fillMaxSize().background(C.Bg).testTag("history-page")
+            .statusBarsPadding().navigationBarsPadding().imePadding(),
+    ) {
+        DetailTopBar(
+            onBack = onClose,
+            title = { T("执行记录", Type.Title, FontWeight.Bold, maxLines = 1) },
+        )
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Row(Modifier.fillMaxWidth().testTag("history-panel"), verticalAlignment = Alignment.CenterVertically) {
                 T("共 ${all.size} 条", 13.sp, FontWeight.Medium, C.OnSurfaceVar)
                 Spacer(Modifier.weight(1f))
