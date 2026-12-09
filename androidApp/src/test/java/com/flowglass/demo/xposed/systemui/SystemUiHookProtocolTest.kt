@@ -122,6 +122,13 @@ class SystemUiHookProtocolTest {
     }
 
     @Test
+    fun shadeCandidatesCoverAndroid14And15EntryPoints() {
+        val methods = SystemUiHookCandidates.shade.map { it.methodName }.toSet()
+        assertTrue("onShadeExpansionFullyChanged" in methods)
+        assertTrue("onShadeOrQsExpanded" in methods)
+    }
+
+    @Test
     fun candidatesAreReadOnlyAndUnique() {
         assertTrue(SystemUiHookCandidates.all.all { it.intent == HookIntent.OBSERVE })
         assertTrue(SystemUiHookCandidates.all.all { !it.interceptAllowed })

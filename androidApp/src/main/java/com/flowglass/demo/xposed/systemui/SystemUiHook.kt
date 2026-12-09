@@ -52,7 +52,7 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
     private var hooks = 0
     private var availableFamilies = 0
     private val keyguardGate = SystemUiEdgeGate()
-    private val shadeGate = SystemUiEdgeGate()
+    @Volatile private var shadeGate = SystemUiEdgeGate()
     @Volatile private var config = Config(enabled = false, token = "", families = 0)
 
     private val configReceiver = object : BroadcastReceiver() {
@@ -128,8 +128,10 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         } else {
             // Drop stale edges: state may have changed while this family was unsubscribed, and a
             // remembered edge would otherwise swallow the first callback after re-enabling.
+            // A plain gate (emitInitial = true) is correct here: the hook stays installed, so the
+            // 15/16 StateFlow does not replay again on re-enable.
             keyguardGate.reset()
-            shadeGate.reset()
+            shadeGate = SystemUiEdgeGate()
         }
         client?.onConfigChanged()
     }
@@ -183,6 +185,12 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
             }.getOrDefault(0)
             if (count > 0) {
                 availableFamilies = availableFamilies or family.mask
+                if (family == SystemHookFamily.SHADE && spec.methodName == "onShadeOrQsExpanded") {
+                    // Android 15/16 collects `isAnyExpanded` (a StateFlow) and replays the current
+                    // value on subscribe. The first callback is a baseline, not an edge; swallow
+                    // it so enabling the switch does not emit a spurious `collapsed`.
+                    shadeGate = SystemUiEdgeGate(emitInitial = false)
+                }
                 log("installed ${spec.label} hooks=$count")
                 return count
             }
@@ -234,14 +242,14 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
     }
 
     private fun onShade(args: Array<Any?>) {
-        // Both candidates expose the same value, and it is NOT "fully expanded":
-        // `!isFullyCollapsed() || mExpectingSynthesizedDown` (AOSP NotificationPanelViewController).
-        // True means the shade has been revealed at all (a partial pull counts), or an input-focus
-        // transfer synthesized an expansion while the panel did not move. "Fully expanded" is a
-        // different flag (`isFullyExpanded`) that this callback does not expose.
+        // The candidates share the boolean shape but not the source: on 14 it is
+        // `!isFullyCollapsed() || mExpectingSynthesizedDown`; on 15/16 it is
+        // `ShadeInteractor.isAnyExpanded` (shade or QS expanded). Either way it is NOT "fully
+        // expanded": a partial pull counts, and 14 can synthesize true without panel movement.
+        // `isFullyExpanded` is a different flag these callbacks do not expose.
         val expanded = args.firstOrNull { it is Boolean } as? Boolean ?: return
         if (!canEmit(SystemHookFamily.SHADE)) {
-            shadeGate.reset()
+            shadeGate = SystemUiEdgeGate()
             return
         }
         if (!shadeGate.accept(expanded)) return

@@ -30,6 +30,16 @@ class SystemUiEdgeGateTest {
     }
 
     @Test
+    fun firstCallbackOnlySeedsTheBaselineWhenConfigured() {
+        val gate = SystemUiEdgeGate(emitInitial = false)
+        assertFalse(gate.accept(false)) // replay on subscribe, must not emit
+        assertTrue(gate.accept(true))
+        assertFalse(gate.accept(true))
+        gate.reset()
+        assertFalse(gate.accept(false)) // a fresh subscribe replays again
+    }
+
+    @Test
     fun alternatingEdgesAreAllEmitted() {
         val gate = SystemUiEdgeGate()
         val edges = listOf(true, false, true, false)

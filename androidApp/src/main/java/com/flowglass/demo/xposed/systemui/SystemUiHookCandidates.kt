@@ -24,9 +24,13 @@ internal object SystemUiHookCandidates {
     )
 
     /**
-     * First installed entry wins. Both entries carry the same value: the controller's private
-     * callback is the narrow point, and the manager's public fan-out method is the fallback for
-     * builds that rename the private one.
+     * Tried in order; the first method that exists wins.
+     *
+     * - Android 14: `onShadeExpansionFullyChanged` (private callback).
+     * - Android 15/16: it was renamed to `onShadeOrQsExpanded`, driven by
+     *   `ShadeInteractor.isAnyExpanded` (shade or QS expanded). The source replays its current
+     *   value when the hook subscribes, so the module must swallow the first callback as baseline.
+     * - `ShadeExpansionStateManager` keeps the 14-only method as the last fallback.
      *
      * `setState` is deliberately not used: it is the `StatusBarState` machine, and
      * `StatusBarStateControllerImpl.isExpanded()` returns a flag that only the primary callback
@@ -38,6 +42,14 @@ internal object SystemUiHookCandidates {
             label = "systemui.shade.fully-changed",
             className = "com.android.systemui.statusbar.StatusBarStateControllerImpl",
             methodName = "onShadeExpansionFullyChanged",
+            source = HookEventSource.NONE,
+            family = SystemHookFamily.SHADE,
+            kind = SystemUiProtocol.KIND_SHADE,
+        ),
+        HookSpec(
+            label = "systemui.shade.or-qs-expanded",
+            className = "com.android.systemui.statusbar.StatusBarStateControllerImpl",
+            methodName = "onShadeOrQsExpanded",
             source = HookEventSource.NONE,
             family = SystemHookFamily.SHADE,
             kind = SystemUiProtocol.KIND_SHADE,

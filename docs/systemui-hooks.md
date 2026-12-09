@@ -7,7 +7,7 @@ SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的�
 | 事件 | 检测点（AOSP 公开类名） | 线上 `kind` | 引擎入口 |
 | --- | --- | --- | --- |
 | 快速设置磁贴点击 | `QSTileImpl#click` | `qs_tile` | `trigger.qs_tile` |
-| 通知栏露出 / 收起 | `StatusBarStateControllerImpl#onShadeExpansionFullyChanged`，缺失时回退 `ShadeExpansionStateManager#onShadeExpansionFullyChanged` | `shade` | `trigger.shade` |
+| 通知栏露出 / 收起 | Android 14：`StatusBarStateControllerImpl#onShadeExpansionFullyChanged`；15/16：`StatusBarStateControllerImpl#onShadeOrQsExpanded`；14 回退：`ShadeExpansionStateManager#onShadeExpansionFullyChanged` | `shade` | `trigger.shade` |
 | 锁屏 / 解锁 | `KeyguardStateControllerImpl#notifyKeyguardState` | `keyguard` | `trigger.keyguard` |
 
 快速设置磁贴仍可通过无障碍点击触发；SystemUI 钩子只是第二条只读来源，两条来源会按「同一文字 + 不同来源 + 短时间窗」去重。锁屏仍可由 system_server 钩子提供，SystemUI 来源用于 system_server 路径不可用的 ROM，同样自动去重。
@@ -26,7 +26,17 @@ SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的�
 
 - 手指下拉露出一点点就会出 `expanded`，松手回弹再出 `collapsed`；
 - 面板完全没动也可能出 `expanded`：输入焦点转移（`CentralSurfacesImpl#onInputFocusTransfer(start=true)` → `startWaitingForExpandGesture()`）会置 `mExpectingSynthesizedDown`；
-- 真正的「完全展开」是另一个量（`isFullyExpanded()`），这条回调不暴露它；要区分需新增触发器/字段，先提契约提案。
+- 真正的「完全展开」是另一个量（14 的 `isFullyExpanded()`、15+ 的 `ShadeInteractor#isAnyFullyExpanded`），这条回调不暴露它；要区分需新增触发器/字段，先提契约提案。
+
+**版本差异**（同一事件，检测点按顺序尝试）：
+
+| Android | 检测点 | 值的来源 |
+| --- | --- | --- |
+| 14 | `StatusBarStateControllerImpl#onShadeExpansionFullyChanged` | `!isFullyCollapsed() \|\| mExpectingSynthesizedDown` |
+| 15 / 16 | `StatusBarStateControllerImpl#onShadeOrQsExpanded` | `ShadeInteractor#isAnyExpanded`（shade 或 QS 展开） |
+| 14 回退 | `ShadeExpansionStateManager#onShadeExpansionFullyChanged` | 与 14 首选相同，公开扇出点 |
+
+15/16 的候选由 StateFlow 驱动，订阅时会立即回放当前值：模块只把该候选的**第 1 次回调当基线、不发射**，所以刚打开开关或重启 SystemUI 时不会出现假 `collapsed`。线上值域仍是 `expanded` / `collapsed`，没有第三个值。
 
 `peeking` 等其他取值一律在 `TriggerService` 边界丢弃，不进入引擎。
 
@@ -47,12 +57,12 @@ SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的�
 
 - **只读**：`SystemUiHook` 只实现 `ObserveCallback`，不跳过原方法、不改返回值、不改参数。
 - **按方法名安装**：同一事件在不同 ROM 上的重载可能不同（例如 `QSTileImpl.click(View)` 与 `click(Expandable)`），安装器按方法名 hook 所有重载，不写死参数类型。
-- **候选互斥**：状态栏优先使用 `StatusBarStateControllerImpl#onShadeExpansionFullyChanged`；该私有方法在 OEM 构建上可能被改名，缺失时回退到 `ShadeExpansionStateManager#onShadeExpansionFullyChanged`（同一个布尔值的公开扇出点）。同一事件不会安装两次。
+- **候选互斥**：状态栏按顺序尝试 `StatusBarStateControllerImpl#onShadeExpansionFullyChanged`（14）→ `StatusBarStateControllerImpl#onShadeOrQsExpanded`（15/16）→ `ShadeExpansionStateManager#onShadeExpansionFullyChanged`（14 回退）。只安装第一个命中的方法，同一事件不会安装两次；15/16 候选的首帧基线由模块吞掉。
 - **不再用 `setState` 兜底**：`setState(int, boolean)` 是 `StatusBarState` 状态机入口，语义不同；且 `StatusBarStateControllerImpl.isExpanded()` 返回的 `mIsExpanded` 只由首选回调更新，缺首选点的 ROM 上它永远读不到 `expanded=true`，只会产生假的 `collapsed`。
 - **边沿去重**：AOSP 自己已经过滤重复回调（`mIsExpanded != isExpanded`、`mShowing == showing && mOccluded == occluded`）；模块侧 `SystemUiEdgeGate` 只负责「一次回调边沿 = 一条事件」，覆盖模块重载/重新订阅的窗口，不是防框架双回调。
 - **订阅变化重置**：关闭开关或该事件族退订时清空边沿记忆，避免重新打开后第一次回调被旧状态吞掉。
 - **上下文**：从 `SystemUIApplication#onCreate` / `SystemUIService#onCreate` 获取 `Context`，不依赖 `AndroidAppHelper.currentApplication()` 的时序。
-- **失败隔离**：所有回调都经 `HookFailureGuard` 包裹；一个检测点缺失只影响对应事件族，诊断里能看到实际安装的是首选还是回退（`systemui.shade.fully-changed` / `systemui.shade.manager`）。
+- **失败隔离**：所有回调都经 `HookFailureGuard` 包裹；一个检测点缺失只影响对应事件族。实际安装的是哪条候选只看 logcat `FlowGlass/SystemUIHook` 的 `installed systemui.shade.*` 行；设置页只有计数，没有候选名字段。
 
 ## 回传通道
 
@@ -83,6 +93,7 @@ token 不会出现在广播、日志、命令 JSON 或备份中。通道的负�
 2. 打开设置页开关。
 3. 新建规则：快速设置磁贴 → 匹配「WLAN」；或状态栏 → 已拉出；或锁屏 → 解锁。
 4. 点击磁贴 / 下拉通知栏，确认规则执行；重复操作不应双触发。
-5. 轻拉 20% 后松手，应看到一对 `expanded → collapsed`（证明 `expanded` 是「已露出」，不是「完全展开」）。
-6. 关闭开关后再次操作，确认不再产生事件。
-7. 真机证据请给 `logcat -s FlowGlass*` 原始片段、事件 `at/seq/kind/label`、`versionName` 与 ROM；模拟器验不了 SystemUI 钩子。
+5. 轻拉 20% 后松手，应看到一对 `expanded → collapsed`（证明 `expanded` 是「已露出」，不是「完全展开」）；两条边沿各恰好一次，没有重复。
+6. 刚打开开关 / 重启 SystemUI 后不应出现假 `collapsed`（15/16 首帧基线）。
+7. 关闭开关后再次操作，确认不再产生事件。
+8. 真机证据请给 `logcat -s FlowGlass*` 原始片段、事件 `at/seq/kind/label`、`versionName` 与 ROM；模拟器验不了 SystemUI 钩子。

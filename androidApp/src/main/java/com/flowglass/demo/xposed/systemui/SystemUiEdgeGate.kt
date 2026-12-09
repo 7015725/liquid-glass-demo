@@ -9,14 +9,18 @@ package com.flowglass.demo.xposed.systemui
  * second candidate installed, or a config toggle clearing the subscription): one observed edge
  * produces exactly one event.
  */
-internal class SystemUiEdgeGate {
+internal class SystemUiEdgeGate(private val emitInitial: Boolean = true) {
     private var last: Boolean? = null
 
-    /** True only when [next] differs from the last accepted edge. */
+    /**
+     * True when [next] is an edge worth emitting. With [emitInitial] off the first call only
+     * records the baseline; this is for candidates whose source replays its current value when
+     * the hook subscribes (Android 15/16 `isAnyExpanded`).
+     */
     fun accept(next: Boolean): Boolean {
-        if (last == next) return false
+        val previous = last
         last = next
-        return true
+        return if (previous == null) emitInitial else previous != next
     }
 
     /** Forget the last edge so the next callback is always emitted. */
