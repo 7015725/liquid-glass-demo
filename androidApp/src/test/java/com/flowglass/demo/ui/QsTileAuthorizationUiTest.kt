@@ -94,6 +94,27 @@ class QsTileAuthorizationUiTest {
         }
     }
 
+    /**
+     * Relaxation is per component, not "accessibility is somehow satisfied": a click trigger in
+     * the same rule still needs accessibility, so the banner must survive next to a hook-served
+     * qs_tile trigger.
+     */
+    @Test fun aClickTriggerInTheSameRuleKeepsTheBanner() {
+        seedSystemUiHook(enabled = true)
+        val state = AppState()
+        val cmd = state.create(auto = true)
+        state.addItem(cmd.id, CommandSection.TRIGGERS,
+            CommandCatalog.options(CommandSection.TRIGGERS).single { it.typeId == "trigger.qs_tile" })
+        state.addItem(cmd.id, CommandSection.TRIGGERS,
+            CommandCatalog.options(CommandSection.TRIGGERS).single { it.typeId == "trigger.menu_action" })
+        state.openEditor(cmd.id)
+        assertTrue("同一规则里的点击触发器仍要求无障碍，黄条必须还在",
+            requireNotNull(state.find(cmd.id)).missingPermissions(app).any { it.key == "a11y" })
+        withEditor(state) { ui ->
+            assertTrue(ui.hasTag("editor-missing-permission"))
+        }
+    }
+
     @Test fun actionsStillUseTheDeclaredPermissionPath() {
         seedSystemUiHook(enabled = true)
         val state = AppState()
