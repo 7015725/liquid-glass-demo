@@ -1060,8 +1060,8 @@ class TriggerEngineTest {
                 ),
             ),
         )
-        fun click(text: String) = TriggerEvent(
-            TriggerKinds.QS_TILE, TriggerSource.A11Y, clock.now,
+        fun click(text: String, source: TriggerSource = TriggerSource.A11Y) = TriggerEvent(
+            TriggerKinds.QS_TILE, source, clock.now,
             mapOf(
                 "click.scope" to "systemui",
                 "click.text" to text,
@@ -1077,7 +1077,46 @@ class TriggerEngineTest {
         clock.now = 10_000
         assertEquals(1, d.dispatch(click("WLAN，已开启"), listOf(exact)).executions.size)
         clock.now = 15_000
+        assertEquals(1, d.dispatch(click("WLAN", TriggerSource.SYSTEM_UI), listOf(exact)).executions.size)
+        clock.now = 20_000
         assertEquals(0, d.dispatch(click("蓝牙,已关闭"), listOf(exact)).executions.size)
+    }
+
+    @Test
+    fun qsTileMatchingCutsAtTheFirstCommaForEveryMode() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        fun qsRule(id: String, label: String, mode: String) = rule(
+            id,
+            listOf(
+                TriggerComponent(
+                    "trigger.qs_tile",
+                    "qs",
+                    mapOf(
+                        "label" to JsonPrimitive(label),
+                        "matchMode" to JsonPrimitive(mode),
+                    ),
+                ),
+            ),
+        )
+        fun click(text: String) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.A11Y, clock.now,
+            mapOf(
+                "click.scope" to "systemui",
+                "click.text" to text,
+                "click.package" to "com.android.systemui",
+            ),
+        )
+
+        // The cut is at the first comma for every mode, so a tile whose own name contains a comma
+        // is matched by its short form only.
+        assertEquals(1, d.dispatch(click("WLAN，5G"), listOf(qsRule("a", "WLAN", "exact"))).executions.size)
+        clock.now = 5_000
+        assertEquals(0, d.dispatch(click("WLAN，5G"), listOf(qsRule("b", "WLAN，5G", "exact"))).executions.size)
+        clock.now = 10_000
+        assertEquals(1, d.dispatch(click("WLAN,已开启"), listOf(qsRule("c", "^WLAN$", "regex"))).executions.size)
+        clock.now = 15_000
+        assertEquals(0, d.dispatch(click("WLAN,已开启"), listOf(qsRule("d", "已开启$", "regex"))).executions.size)
     }
 
     @Test
@@ -1496,13 +1535,18 @@ class TriggerEngineTest {
             "trigger.keyguard", "keyguard", mapOf("state" to JsonPrimitive("unlocked")),
         )))
         val rules = listOf(locked, unlocked)
-        fun event(state: String) = TriggerEvent(
-            TriggerKinds.KEYGUARD, TriggerSource.SYSTEM, clock.now, mapOf("event" to state),
+        fun event(state: String, source: TriggerSource = TriggerSource.SYSTEM) = TriggerEvent(
+            TriggerKinds.KEYGUARD, source, clock.now, mapOf("event" to state),
         )
 
         assertEquals(listOf("locked"), d.dispatch(event("locked"), rules).executions.map { it.rule.id })
         clock.now = 3_000
         assertEquals(listOf("unlocked"), d.dispatch(event("unlocked"), rules).executions.map { it.rule.id })
+        clock.now = 6_000
+        // The SystemUI provider is a second source for the same trigger; it must not be filtered out
+        // just because system_server is the primary one.
+        assertEquals(listOf("locked"), d.dispatch(event("locked", TriggerSource.SYSTEM_UI), rules)
+            .executions.map { it.rule.id })
         assertEquals(0, d.dispatch(event("unknown"), rules).executions.size)
     }
 

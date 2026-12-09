@@ -320,7 +320,7 @@ class TriggerDispatcher(
         lastEventObjects.keys.retainAll(keys)
         queues.keys.retainAll(enabled.map { it.id }.toSet())
 
-        val bindings = allBindings.filter { it.source == event.source }
+        val bindings = allBindings.filter { event.source in it.sources }
         val matched = bindings.filter {
             TriggerMatcher.matches(it, event, states, environment.batteryPercent(), monotonicNow)
         }
@@ -356,7 +356,7 @@ class TriggerDispatcher(
                 continue
             }
             val ruleBindings = allBindings.filter { it.rule.id == rule.id }
-            val eventBindings = ruleBindings.filter { it.source == event.source }
+            val eventBindings = ruleBindings.filter { event.source in it.sources }
             if (eventBindings.isEmpty()) continue // No trigger of this rule listens to this event.
             val currentMatch = matched.firstOrNull { it.rule.id == rule.id }
             // A cached ALL window cannot supply the receiving binding for a different HTTP event.
