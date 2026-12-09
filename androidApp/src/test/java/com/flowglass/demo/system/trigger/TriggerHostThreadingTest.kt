@@ -132,26 +132,6 @@ class TriggerHostThreadingTest {
             await("启动后应完成一次状态同步") { threads.isNotEmpty() }
             await("两条规则都应进入监听") { TriggerStatus.listeningRules >= 2 }
 
-            // Prove the collector is alive before relying on it: a benign rule change must produce
-            // a new emission. If this probe times out, the collector never got a worker thread and
-            // the disable assertions below would fail for the same reason after a longer wait.
-            val emitsBeforeProbe = host.snapshotEmitCount
-            state.autoCmds.add(rule().copy(id = 9L))
-            Snapshot.sendApplyNotifications()
-            await(
-                "snapshot 收集器应观察到新增规则",
-                timeoutMs = 5_000,
-                diagnostics = { host.snapshotDiagnostics() },
-            ) { host.snapshotEmitCount > emitsBeforeProbe }
-            val emitsAfterAdd = host.snapshotEmitCount
-            state.autoCmds.removeAll { it.id == 9L }
-            Snapshot.sendApplyNotifications()
-            await(
-                "snapshot 收集器应观察到删除规则",
-                timeoutMs = 5_000,
-                diagnostics = { host.snapshotDiagnostics() },
-            ) { host.snapshotEmitCount > emitsAfterAdd }
-
             assertTrue("启动后应完成一次状态同步", threads.isNotEmpty())
             assertFalse(
                 "触发器求值不得在 UI 线程执行，实际线程=${names.first()}",

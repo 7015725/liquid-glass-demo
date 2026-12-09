@@ -435,9 +435,16 @@ internal class TriggerHost(
     internal val snapshotCollectorStarted: Boolean get() = snapshotJobStarted
     internal val snapshotEmitCount: Int get() = snapshotEmits.get()
     internal val snapshotLastEnabledCount: Int get() = snapshotLastEnabled
-    internal fun snapshotDiagnostics(): String =
-        "snapshotStarted=$snapshotJobStarted, emits=${snapshotEmits.get()}, " +
-            "lastEnabled=$snapshotLastEnabled, jobActive=${snapshotJob?.isActive}"
+    internal fun snapshotDiagnostics(): String {
+        val worker = Thread.getAllStackTraces().entries
+            .firstOrNull { it.key.name == TriggerWorker.THREAD_NAME }
+        val frames = worker?.value?.take(10)
+            ?.joinToString(" | ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+            .orEmpty()
+        return "gen=${generation.get()}, started=$snapshotJobStarted, emits=${snapshotEmits.get()}, " +
+            "lastEnabled=$snapshotLastEnabled, jobActive=${snapshotJob?.isActive}, " +
+            "worker=${worker?.key?.state ?: "none"}, stack=$frames"
+    }
 
     fun start() {
         if (started) return
