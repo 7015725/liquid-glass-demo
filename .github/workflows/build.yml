@@ -23,7 +23,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # androidApp 单测在 4 核 runner 上单步就要 25-35 分钟（forkEvery=1），加上 lint 与 release
+    # 构建，40 分钟不够用。先给足预算；拆 job 与 PR 自动化另行落地。
+    timeout-minutes: 90
     steps:
       # Action 一律锁定到提交 SHA（注释里保留人类可读的版本），避免可变标签被移动后执行未知代码。
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
