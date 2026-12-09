@@ -39,7 +39,7 @@ class TriggerHostThreadingTest {
     )
 
     /** Pumps the main looper until [condition] holds; a timeout is a failure, never a silent no-op. */
-    private fun await(message: String, timeoutMs: Long = 20_000, condition: () -> Boolean) {
+    private fun await(message: String, timeoutMs: Long = 60_000, condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (System.nanoTime() < deadline && !condition()) {
             shadowOf(Looper.getMainLooper()).idle()

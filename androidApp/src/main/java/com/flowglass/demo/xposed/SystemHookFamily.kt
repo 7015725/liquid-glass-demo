@@ -30,7 +30,7 @@ internal enum class SystemHookFamily(
     SHORTCUT(1 shl 13, "动态快捷方式"),
     GESTURE(1 shl 14, "手势拦截"),
     QS_TILE(1 shl 15, "QS 磁贴", systemServer = false),
-    SHADE(1 shl 16, "状态栏展开", systemServer = false),
+    SHADE(1 shl 16, "状态栏拉出", systemServer = false),
     ;
 
     companion object {
