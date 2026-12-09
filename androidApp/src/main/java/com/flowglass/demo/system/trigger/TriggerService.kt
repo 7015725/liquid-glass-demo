@@ -444,7 +444,8 @@ internal fun Intent.putAlarmEvent(
     putExtra("time", time)
 }
 
-private fun Intent.toTriggerEvent(
+/** Wire -> engine boundary; internal so [TriggerServiceEventMappingTest] can pin the mapping. */
+internal fun Intent.toTriggerEvent(
     occurredAtEpochMs: Long = 0L,
     enqueuedAtEpochMs: Long = 0L,
 ): TriggerEvent? = when (action) {
@@ -507,12 +508,15 @@ private fun Intent.toTriggerEvent(
         if (event == SystemHookProtocol.EVENT_KEYGUARD_LOCKED ||
             event == SystemHookProtocol.EVENT_KEYGUARD_UNLOCKED
         ) {
+            // The wire speaks `keyguard_locked`/`keyguard_unlocked`; `trigger.keyguard` matches
+            // the canonical `locked`/`unlocked` values from BuiltInComponents.
+            val state = if (event == SystemHookProtocol.EVENT_KEYGUARD_LOCKED) "locked" else "unlocked"
             return TriggerEvent(
                 kind = TriggerKinds.KEYGUARD,
                 source = if (systemUiSource) TriggerSource.SYSTEM_UI else TriggerSource.SYSTEM,
                 atEpochMs = eventTime,
                 enqueuedAtEpochMs = enqueuedAtEpochMs,
-                data = mapOf("event" to event),
+                data = mapOf("event" to state),
             )
         }
         if (event == SystemHookProtocol.EVENT_BACK_NAV_START ||
