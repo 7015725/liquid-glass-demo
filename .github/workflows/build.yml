@@ -16,9 +16,11 @@ on:
 permissions:
   contents: read
 
+# 同一提交的 PR/手动全量并发时，只取消 PR 自己的旧 run；手动全量按 SHA 分组，后续提交
+# 不再把正在跑的长 run 顶掉（androidApp 单步 25-30 分钟，被顶一次就白跑一轮）。
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
