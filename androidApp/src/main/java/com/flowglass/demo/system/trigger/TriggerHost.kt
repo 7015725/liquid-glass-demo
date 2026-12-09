@@ -378,6 +378,10 @@ internal class TriggerHost(
     private var snapshotJob: Job? = null
     @Volatile private var started = false
     @Volatile private var collectorReady = false
+    /** Test/diagnostic signals for the snapshotFlow collector; never used for behaviour. */
+    @Volatile private var snapshotJobStarted = false
+    private val snapshotEmits = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var snapshotLastEnabled = -1
     /** True until the first user unlock after boot; reset from UserManager when the host starts. */
     private var firstUnlockPending = false
     /** Bumped when a session starts or a teardown is queued, so a stale teardown cannot apply. */
@@ -427,6 +431,14 @@ internal class TriggerHost(
     /** True while the host owns listeners and the event collector. */
     val isRunning: Boolean get() = started
 
+    /** Test-only signals for the snapshotFlow collector; see TriggerHostThreadingTest. */
+    internal val snapshotCollectorStarted: Boolean get() = snapshotJobStarted
+    internal val snapshotEmitCount: Int get() = snapshotEmits.get()
+    internal val snapshotLastEnabledCount: Int get() = snapshotLastEnabled
+    internal fun snapshotDiagnostics(): String =
+        "snapshotStarted=$snapshotJobStarted, emits=${snapshotEmits.get()}, " +
+            "lastEnabled=$snapshotLastEnabled, jobActive=${snapshotJob?.isActive}"
+
     fun start() {
         if (started) return
         started = true
@@ -468,7 +480,10 @@ internal class TriggerHost(
             if (!opened) return@launch
         }
         TriggerWorker.scope.launch {
+            snapshotJobStarted = true
             snapshotFlow { state.triggerInput() }.collect { input ->
+                snapshotEmits.incrementAndGet()
+                snapshotLastEnabled = input.rules.count { it.enabled }
                 if (generation.get() != session) return@collect
                 // Rule changes are control commands: they jump ahead of queued ordinary events.
                 postControl(session) {

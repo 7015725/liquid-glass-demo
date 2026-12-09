@@ -39,13 +39,19 @@ class TriggerHostThreadingTest {
     )
 
     /** Pumps the main looper until [condition] holds; a timeout is a failure, never a silent no-op. */
-    private fun await(message: String, timeoutMs: Long = 60_000, condition: () -> Boolean) {
+    private fun await(
+        message: String,
+        timeoutMs: Long = 60_000,
+        diagnostics: (() -> String)? = null,
+        condition: () -> Boolean,
+    ) {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (System.nanoTime() < deadline && !condition()) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
         }
-        assertTrue(message, condition())
+        val detail = diagnostics?.invoke()?.let { " [$it]" }.orEmpty()
+        assertTrue(message + detail, condition())
     }
 
     @Test
@@ -126,6 +132,26 @@ class TriggerHostThreadingTest {
             await("启动后应完成一次状态同步") { threads.isNotEmpty() }
             await("两条规则都应进入监听") { TriggerStatus.listeningRules >= 2 }
 
+            // Prove the collector is alive before relying on it: a benign rule change must produce
+            // a new emission. If this probe times out, the collector never got a worker thread and
+            // the disable assertions below would fail for the same reason after a longer wait.
+            val emitsBeforeProbe = host.snapshotEmitCount
+            state.autoCmds.add(rule().copy(id = 9L))
+            Snapshot.sendApplyNotifications()
+            await(
+                "snapshot 收集器应观察到新增规则",
+                timeoutMs = 5_000,
+                diagnostics = { host.snapshotDiagnostics() },
+            ) { host.snapshotEmitCount > emitsBeforeProbe }
+            val emitsAfterAdd = host.snapshotEmitCount
+            state.autoCmds.removeAll { it.id == 9L }
+            Snapshot.sendApplyNotifications()
+            await(
+                "snapshot 收集器应观察到删除规则",
+                timeoutMs = 5_000,
+                diagnostics = { host.snapshotDiagnostics() },
+            ) { host.snapshotEmitCount > emitsAfterAdd }
+
             assertTrue("启动后应完成一次状态同步", threads.isNotEmpty())
             assertFalse(
                 "触发器求值不得在 UI 线程执行，实际线程=${names.first()}",
@@ -133,17 +159,29 @@ class TriggerHostThreadingTest {
             )
 
             val beforeRuleChanges = threads.size
-            // Rule edits happen outside composition; deliver the apply like a real frame does,
-            // otherwise snapshotFlow can miss the change and both awaits below observe stale data.
+            // Rule edits happen outside composition; deliver the apply like a real frame so the
+            // global snapshot observer on the worker thread receives the change.
             state.setEnabled(1L, false)
             Snapshot.sendApplyNotifications()
-            await("禁用一条后应重新同步为一条监听规则") {
+            await(
+                "禁用一条后应重新同步为一条监听规则",
+                diagnostics = {
+                    "${host.snapshotDiagnostics()}, listening=${TriggerStatus.listeningRules}, " +
+                        "threads=$beforeRuleChanges→${threads.size}"
+                },
+            ) {
                 threads.size > beforeRuleChanges && TriggerStatus.listeningRules == 1
             }
             val beforeEnable = threads.size
             state.setEnabled(1L, true)
             Snapshot.sendApplyNotifications()
-            await("重新启用后应再次同步为两条监听规则") {
+            await(
+                "重新启用后应再次同步为两条监听规则",
+                diagnostics = {
+                    "${host.snapshotDiagnostics()}, listening=${TriggerStatus.listeningRules}, " +
+                        "threads=$beforeEnable→${threads.size}"
+                },
+            ) {
                 threads.size > beforeEnable && TriggerStatus.listeningRules == 2
             }
             assertTrue("规则变化后应再次同步状态", threads.size > beforeRuleChanges)
