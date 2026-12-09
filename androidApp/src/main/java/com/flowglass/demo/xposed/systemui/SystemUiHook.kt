@@ -128,8 +128,8 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         } else {
             // Drop stale edges: state may have changed while this family was unsubscribed, and a
             // remembered edge would otherwise swallow the first callback after re-enabling.
-            // A plain gate (emitInitial = true) is correct here: the hook stays installed, so the
-            // 15/16 StateFlow does not replay again on re-enable.
+            // A plain gate (no leading-collapsed drop) is correct here: the hook stays installed,
+            // so the 15/16 StateFlow does not replay again on re-enable.
             keyguardGate.reset()
             shadeGate = SystemUiShadeGatePolicy.afterUnsubscribe()
         }

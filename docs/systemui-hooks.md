@@ -36,7 +36,7 @@ SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的�
 | 15 / 16 | `StatusBarStateControllerImpl#onShadeOrQsExpanded` | `ShadeInteractor#isAnyExpanded`（shade 或 QS 展开） |
 | 14 回退 | `ShadeExpansionStateManager#onShadeExpansionFullyChanged` | 与 14 首选相同，公开扇出点 |
 
-15/16 的候选由 StateFlow 驱动，订阅时会立即回放当前值：模块只把该候选的**第 1 次回调当基线、不发射**，所以刚打开开关或重启 SystemUI 时不会出现假 `collapsed`。线上值域仍是 `expanded` / `collapsed`，没有第三个值。
+15/16 的候选由 StateFlow 驱动，订阅时会回放当前值。钩子可能在回放之后才挂上（SystemUI 已在运行、用户中途打开开关），所以模块只丢弃**首个 `collapsed`** 作为基线，首个 `expanded` 照常发射：回放被看到时不会出现假 `collapsed`，回放已被消费时也不会吞掉第一次真实下拉。线上值域仍是 `expanded` / `collapsed`，没有第三个值。
 
 `peeking` 等其他取值一律在 `TriggerService` 边界丢弃，不进入引擎。
 
@@ -57,7 +57,7 @@ SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的�
 
 - **只读**：`SystemUiHook` 只实现 `ObserveCallback`，不跳过原方法、不改返回值、不改参数。
 - **按方法名安装**：同一事件在不同 ROM 上的重载可能不同（例如 `QSTileImpl.click(View)` 与 `click(Expandable)`），安装器按方法名 hook 所有重载，不写死参数类型。
-- **候选互斥**：状态栏按顺序尝试 `StatusBarStateControllerImpl#onShadeExpansionFullyChanged`（14）→ `StatusBarStateControllerImpl#onShadeOrQsExpanded`（15/16）→ `ShadeExpansionStateManager#onShadeExpansionFullyChanged`（14 回退）。只安装第一个命中的方法，同一事件不会安装两次；15/16 候选的首帧基线由模块吞掉。
+- **候选互斥**：状态栏按顺序尝试 `StatusBarStateControllerImpl#onShadeExpansionFullyChanged`（14）→ `StatusBarStateControllerImpl#onShadeOrQsExpanded`（15/16）→ `ShadeExpansionStateManager#onShadeExpansionFullyChanged`（14 回退）。只安装第一个命中的方法，同一事件不会安装两次；15/16 候选的首个 `collapsed` 回放由模块丢弃。
 - **不再用 `setState` 兜底**：`setState(int, boolean)` 是 `StatusBarState` 状态机入口，语义不同；且 `StatusBarStateControllerImpl.isExpanded()` 返回的 `mIsExpanded` 只由首选回调更新，缺首选点的 ROM 上它永远读不到 `expanded=true`，只会产生假的 `collapsed`。
 - **边沿去重**：AOSP 自己已经过滤重复回调（`mIsExpanded != isExpanded`、`mShowing == showing && mOccluded == occluded`）；模块侧 `SystemUiEdgeGate` 只负责「一次回调边沿 = 一条事件」，覆盖模块重载/重新订阅的窗口，不是防框架双回调。
 - **订阅变化重置**：关闭开关或该事件族退订时清空边沿记忆，避免重新打开后第一次回调被旧状态吞掉。

@@ -30,19 +30,25 @@ class SystemUiEdgeGateTest {
     }
 
     @Test
-    fun firstCallbackOnlySeedsTheBaselineWhenConfigured() {
-        val gate = SystemUiEdgeGate(emitInitial = false)
-        assertFalse(gate.accept(false)) // replay on subscribe, must not emit
+    fun leadingCollapsedIsDroppedButALaterCollapsedIsNot() {
+        val gate = SystemUiEdgeGate(dropLeadingCollapsed = true)
+        assertFalse(gate.accept(false))
         assertTrue(gate.accept(true))
-        assertFalse(gate.accept(true))
-        gate.reset()
-        assertFalse(gate.accept(false)) // a fresh subscribe replays again
+        assertTrue(gate.accept(false))
     }
 
     @Test
-    fun android15CandidateTreatsTheFirstCallbackAsBaseline() {
+    fun android15CandidateDropsTheLeadingCollapsedReplay() {
         val gate = SystemUiShadeGatePolicy.forCandidate("onShadeOrQsExpanded")
-        assertFalse(gate.accept(false)) // StateFlow replay on subscribe
+        assertFalse(gate.accept(false)) // replay observed after the hook attached
+        assertTrue(gate.accept(true))
+    }
+
+    @Test
+    fun android15CandidateEmitsTheFirstRealExpansionWhenTheReplayWasMissed() {
+        // Enabling the switch while SystemUI is already running: the controller subscribed before
+        // the hook, so the first callback the module sees is a real pull, not a replay.
+        val gate = SystemUiShadeGatePolicy.forCandidate("onShadeOrQsExpanded")
         assertTrue(gate.accept(true))
     }
 
