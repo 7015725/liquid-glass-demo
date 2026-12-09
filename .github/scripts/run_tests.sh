@@ -1,20 +1,37 @@
 #!/usr/bin/env bash
-# Runs one Gradle test task and retries once when Robolectric's runtime jar could not be
-# downloaded. MavenArtifactFetcher IOException is a known transient on fresh CI runners and
-# otherwise fails every Robolectric test class in the task.
+# Runs one Gradle test task and retries when Robolectric's runtime jar could not be downloaded.
+# MavenArtifactFetcher IOException is a known transient on fresh CI runners and otherwise fails
+# every Robolectric test class in the task. One retry was not enough: when the first attempt lost
+# the download, the retry hit the same IOException. Allow three attempts with a short backoff.
 set -uo pipefail
 
 task="${1:?usage: run_tests.sh <gradle test task>}"
-log="$(mktemp)"
-status=0
+max_attempts=3
+attempt=0
 
-./gradlew "$task" --stacktrace --no-configuration-cache 2>&1 | tee "$log" || status=$?
+while :; do
+  attempt=$((attempt + 1))
+  log="$(mktemp)"
+  ./gradlew "$task" --stacktrace --no-configuration-cache 2>&1 | tee "$log"
+  status=${PIPESTATUS[0]}
 
-if [ "$status" -ne 0 ] && grep -qE 'MavenArtifactFetcher|android-all|Could not (download|GET)' "$log"; then
-  echo "::warning::Retrying $task after a Robolectric dependency download failure"
-  ./gradlew "$task" --stacktrace --no-configuration-cache
-  status=$?
-fi
+  if [ "$status" -eq 0 ]; then
+    rm -f "$log"
+    exit 0
+  fi
 
-rm -f "$log"
-exit "$status"
+  if ! grep -qE 'MavenArtifactFetcher|android-all|Could not (download|GET)' "$log"; then
+    rm -f "$log"
+    exit "$status"
+  fi
+
+  if [ "$attempt" -ge "$max_attempts" ]; then
+    echo "::error::$task failed after $attempt attempts with a Robolectric dependency download error"
+    rm -f "$log"
+    exit "$status"
+  fi
+
+  echo "::warning::Retrying $task after a Robolectric dependency download failure (attempt $attempt/$max_attempts)"
+  rm -f "$log"
+  sleep 15
+done
