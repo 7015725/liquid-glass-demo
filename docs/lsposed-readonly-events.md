@@ -102,7 +102,7 @@ LSPosed 层，不提供假的普通回退；没有系统钩子时规则显示「
 
 ## 规则快照投递与所有权（alpha171）
 
-- **双通道投递**：规则快照同时写入 App 普通 `SharedPreferences("system_runtime")` 和 API 101
+- **双通道投递**：规则快照同时写入 App 普通 `SharedPreferences("system_runtime")` 和 API 101/102
   框架的 remote preferences，并在 `ACTION_RULES_UPDATED` 广播中携带同一份 JSON
   （`rules_json` / `rules_hash` / `rules_version`，上限 96 KB）。钩子优先使用广播内联快照，
   读不到 remote prefs 或字号超限时回退到 prefs。`ACTION_LOADED` 和 App 进程启动时会用

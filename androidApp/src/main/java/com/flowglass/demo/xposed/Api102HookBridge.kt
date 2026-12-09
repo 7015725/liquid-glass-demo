@@ -9,14 +9,14 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 /**
- * libxposed API 101 adapter. It is intentionally thin: the runtime still sees only
+ * libxposed API 101/102 adapter. It is intentionally thin: the runtime still sees only
  * [HookBridge], and the callback is an after-the-fact observer. `chain.proceed()` is called
  * exactly once, with the original arguments; the returned value is passed through untouched.
  *
  * The framework's PROTECTIVE exception mode is a second line of defence on top of the runtime's
  * own HookFailureGuard. No method in this class exposes setArg/returnEarly/replace.
  */
-internal class Api101HookBridge(
+internal class Api102HookBridge(
     private val module: XposedModule,
     private val loader: ClassLoader,
 ) : HookBridge {

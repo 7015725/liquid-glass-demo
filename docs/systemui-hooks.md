@@ -50,8 +50,9 @@ SystemUI 进程有独立的 LSPosed 作用域，不能复用 system_server 的�
 
 - `流光自动化`（本应用）
 - `系统界面` / `com.android.systemui`（仅使用上述事件时）
+- `系统框架` / `system`（仅使用 system_server 事件时）
 
-系统框架（`android` / `system`）作用域仍只负责 system_server 事件。两个作用域互相独立；没有应用内开关，勾选并重启即生效。
+模块的 `scope.list` 已把 `system` 和 `com.android.systemui` 声明为推荐作用域，LSPosed 会把它们标为「推荐」；首次配置可直接用「使用推荐」。两个作用域互相独立；没有应用内开关，勾选并重启即生效。
 
 ## 实现约束
 
