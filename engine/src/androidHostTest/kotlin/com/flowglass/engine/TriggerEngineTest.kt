@@ -121,9 +121,10 @@ class TriggerEngineTest {
         enabled: Boolean = true,
         mode: com.flowglass.engine.MatchMode = com.flowglass.engine.MatchMode.ANY,
         conditionMode: com.flowglass.engine.MatchMode = com.flowglass.engine.MatchMode.ALL,
+        windowSeconds: Int = 60,
     ) = TriggerRule(id = id, cmdId = id.hashCode().toLong(), name = id, enabled = enabled,
         triggers = triggers, conditions = conditions,
-        triggerMatch = com.flowglass.engine.MatchSpec(mode = mode),
+        triggerMatch = com.flowglass.engine.MatchSpec(mode = mode, windowSeconds = windowSeconds),
         conditionMatch = com.flowglass.engine.MatchSpec(mode = conditionMode))
 
     private fun screenEvent(kind: String = TriggerKinds.SCREEN_ON, at: Long = 0) =
@@ -1117,6 +1118,110 @@ class TriggerEngineTest {
         assertEquals(1, d.dispatch(click("WLAN,已开启"), listOf(qsRule("c", "^WLAN$", "regex"))).executions.size)
         clock.now = 15_000
         assertEquals(0, d.dispatch(click("WLAN,已开启"), listOf(qsRule("d", "已开启$", "regex"))).executions.size)
+    }
+
+    /**
+     * SystemUI serves qs_tile, keyguard and shade. An unrelated SYSTEM_UI event must not close an
+     * ALL window that a debounce-blocked tile click left open: the old `eventBindings.first()`
+     * fallback replayed that window with the previous tile's variables.
+     */
+    @Test
+    fun allModeDoesNotReplayAQsWindowForAnUnrelatedSystemUiEvent() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val qs = rule(
+            "qs",
+            listOf(TriggerComponent("trigger.qs_tile", "qs", mapOf("label" to JsonPrimitive("WLAN")))),
+            mode = com.flowglass.engine.MatchMode.ALL,
+            windowSeconds = 5,
+        )
+        fun shine(at: Long) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.A11Y, at,
+            mapOf("click.scope" to "systemui", "click.text" to "WLAN", "click.package" to "com.android.systemui"),
+        )
+        fun keyguard(at: Long) = TriggerEvent(
+            TriggerKinds.KEYGUARD, TriggerSource.SYSTEM_UI, at, mapOf("event" to "locked"),
+        )
+
+        assertEquals(1, d.dispatch(shine(0), listOf(qs)).executions.size)
+        clock.now = 1_000
+        // Matching but debounced: it refreshes lastEvents without consuming the window.
+        assertEquals(0, d.dispatch(shine(1_000), listOf(qs)).executions.size)
+        clock.now = 3_000
+        assertEquals(0, d.dispatch(keyguard(3_000), listOf(qs)).executions.size)
+    }
+
+    @Test
+    fun allModeDoesNotReplayAQsWindowForAShadeEvent() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val qs = rule(
+            "qs",
+            listOf(TriggerComponent("trigger.qs_tile", "qs", mapOf("label" to JsonPrimitive("WLAN")))),
+            mode = com.flowglass.engine.MatchMode.ALL,
+            windowSeconds = 5,
+        )
+        fun shine(at: Long) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.A11Y, at,
+            mapOf("click.scope" to "systemui", "click.text" to "WLAN", "click.package" to "com.android.systemui"),
+        )
+        fun shade(at: Long) = TriggerEvent(
+            TriggerKinds.SHADE, TriggerSource.SYSTEM_UI, at, mapOf("shade.state" to "expanded"),
+        )
+
+        assertEquals(1, d.dispatch(shine(0), listOf(qs)).executions.size)
+        clock.now = 1_000
+        assertEquals(0, d.dispatch(shine(1_000), listOf(qs)).executions.size)
+        clock.now = 3_000
+        assertEquals(0, d.dispatch(shade(3_000), listOf(qs)).executions.size)
+    }
+
+    @Test
+    fun allModeDoesNotReplayAKeyguardWindowForATileEvent() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val keyguard = rule(
+            "keyguard",
+            listOf(TriggerComponent("trigger.keyguard", "keyguard", mapOf("state" to JsonPrimitive("locked")))),
+            mode = com.flowglass.engine.MatchMode.ALL,
+            windowSeconds = 5,
+        )
+        fun locked(at: Long) = TriggerEvent(
+            TriggerKinds.KEYGUARD, TriggerSource.SYSTEM, at, mapOf("event" to "locked"),
+        )
+        fun tile(at: Long) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.SYSTEM_UI, at,
+            mapOf("click.scope" to "systemui", "click.text" to "WLAN", "click.package" to "com.android.systemui"),
+        )
+
+        assertEquals(1, d.dispatch(locked(0), listOf(keyguard)).executions.size)
+        clock.now = 1_000
+        assertEquals(0, d.dispatch(locked(1_000), listOf(keyguard)).executions.size)
+        clock.now = 3_000
+        assertEquals(0, d.dispatch(tile(3_000), listOf(keyguard)).executions.size)
+    }
+
+    @Test
+    fun anyModeStillIgnoresAnUnrelatedSharedSourceEvent() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val qs = rule(
+            "qs",
+            listOf(TriggerComponent("trigger.qs_tile", "qs", mapOf("label" to JsonPrimitive("WLAN")))),
+        )
+        fun shine(at: Long) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.A11Y, at,
+            mapOf("click.scope" to "systemui", "click.text" to "WLAN", "click.package" to "com.android.systemui"),
+        )
+        fun keyguard(at: Long) = TriggerEvent(
+            TriggerKinds.KEYGUARD, TriggerSource.SYSTEM_UI, at, mapOf("event" to "locked"),
+        )
+
+        assertEquals(1, d.dispatch(shine(0), listOf(qs)).executions.size)
+        clock.now = 1_000
+        assertEquals(0, d.dispatch(shine(1_000), listOf(qs)).executions.size)
+        clock.now = 3_000
+        assertEquals(0, d.dispatch(keyguard(3_000), listOf(qs)).executions.size)
     }
 
     @Test

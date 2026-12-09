@@ -359,11 +359,20 @@ class TriggerDispatcher(
             val eventBindings = ruleBindings.filter { event.source in it.sources }
             if (eventBindings.isEmpty()) continue // No trigger of this rule listens to this event.
             val currentMatch = matched.firstOrNull { it.rule.id == rule.id }
-            // A cached ALL window cannot supply the receiving binding for a different HTTP event.
-            if (event.source == TriggerSource.HTTP && currentMatch == null) continue
+            // ALL waits for the window, but only a stateful trigger may fire without a binding
+            // match: its first event is the baseline, and `allTriggersSatisfied` evaluates the live
+            // state instead. Event-type triggers must match, otherwise an unrelated event from a
+            // shared source (SystemUI serves qs_tile, keyguard and shade) replays a stale window
+            // with the previous event's variables.
+            if (rule.triggerMatch.mode == MatchMode.ALL &&
+                !allTriggersSatisfied(ruleBindings, rule.triggerMatch.windowSeconds, eventAt)
+            ) {
+                continue
+            }
             val binding = if (rule.triggerMatch.mode == MatchMode.ALL) {
-                if (!allTriggersSatisfied(ruleBindings, rule.triggerMatch.windowSeconds, eventAt)) continue
-                currentMatch ?: eventBindings.first()
+                currentMatch
+                    ?: eventBindings.firstOrNull { TriggerMatcher.isStateful(it) }
+                    ?: continue
             } else {
                 currentMatch ?: continue
             }
