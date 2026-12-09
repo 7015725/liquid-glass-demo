@@ -502,12 +502,12 @@ object BuiltInComponents {
                 out("trigger.keyguard.state", "锁屏状态", VariableType.TEXT, "锁屏状态", "locked 或 unlocked"),
             )
         ),
-        ComponentMeta("trigger.shade", "状态栏展开 / 收起", "系统", ComponentKind.TRIGGER,
+        ComponentMeta("trigger.shade", "状态栏拉出 / 收起", "系统", ComponentKind.TRIGGER,
             listOf(param("state", "状态", "expanded", ParamType.ENUM, required = true, options = listOf(
-                ParamOption("expanded", "已展开"), ParamOption("collapsed", "已收起")))),
+                ParamOption("expanded", "已拉出（含部分）"), ParamOption("collapsed", "已完全收起")))),
             supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
             minTier = Tier.XPOSED,
-            description = "观察通知栏 / 状态栏的展开与收起；需要 LSPosed，并在作用域中勾选 SystemUI。",
+            description = "观察通知栏拉出（含部分拉出）与完全收起；需要 LSPosed，并在作用域中勾选 SystemUI。",
             outputs = listOf(
                 out("trigger.shade.state", "状态栏状态", VariableType.TEXT, "状态栏状态", "expanded 或 collapsed"),
             )

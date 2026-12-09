@@ -977,7 +977,16 @@ object TriggerMatcher {
         // launcher click would satisfy the rule.
         val label = binding.component.params["label"]?.stringValue()?.trim().orEmpty()
         if (label.isEmpty()) return false
-        return textMatches(label, data["click.text"].orEmpty(), mode)
+        val text = data["click.text"].orEmpty()
+        // Accessibility appends the tile state after a comma ("WLAN,已开启"); the SystemUI hook
+        // reports the bare label. Strip the suffix so one rule matches both sources, which also
+        // keeps the dedupe key and the match consistent.
+        val matchable = if (typeId == TriggerTypes.QS_TILE) {
+            text.substringBefore(',').substringBefore('，').trim()
+        } else {
+            text
+        }
+        return textMatches(label, matchable, mode)
     }
 
     private fun matchesBrowserUrl(binding: TriggerBinding, event: TriggerEvent): Boolean {

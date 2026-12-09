@@ -1044,6 +1044,43 @@ class TriggerEngineTest {
     }
 
     @Test
+    fun qsTileMatchesBothTheA11yTextWithStateAndTheBareHookLabel() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val exact = rule(
+            "qs",
+            listOf(
+                TriggerComponent(
+                    "trigger.qs_tile",
+                    "qs",
+                    mapOf(
+                        "label" to JsonPrimitive("WLAN"),
+                        "matchMode" to JsonPrimitive("exact"),
+                    ),
+                ),
+            ),
+        )
+        fun click(text: String) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.A11Y, clock.now,
+            mapOf(
+                "click.scope" to "systemui",
+                "click.text" to text,
+                "click.package" to "com.android.systemui",
+            ),
+        )
+
+        // Accessibility reports "WLAN,已开启"; the SystemUI hook reports only "WLAN". One exact
+        // rule has to match both, otherwise the same rule behaves differently by event source.
+        assertEquals(1, d.dispatch(click("WLAN"), listOf(exact)).executions.size)
+        clock.now = 5_000
+        assertEquals(1, d.dispatch(click("WLAN,已开启"), listOf(exact)).executions.size)
+        clock.now = 10_000
+        assertEquals(1, d.dispatch(click("WLAN，已开启"), listOf(exact)).executions.size)
+        clock.now = 15_000
+        assertEquals(0, d.dispatch(click("蓝牙,已关闭"), listOf(exact)).executions.size)
+    }
+
+    @Test
     fun backDoneShortcutAndBrowserInterceptMatchTheirFilters() {
         val clock = FakeClock(0)
         val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
