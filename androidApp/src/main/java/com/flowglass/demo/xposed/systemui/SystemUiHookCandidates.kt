@@ -23,7 +23,16 @@ internal object SystemUiHookCandidates {
         ),
     )
 
-    /** First installed entry wins; the second is a fallback for builds without the callback. */
+    /**
+     * First installed entry wins. Both entries carry the same value: the controller's private
+     * callback is the narrow point, and the manager's public fan-out method is the fallback for
+     * builds that rename the private one.
+     *
+     * `setState` is deliberately not used: it is the `StatusBarState` machine, and
+     * `StatusBarStateControllerImpl.isExpanded()` returns a flag that only the primary callback
+     * updates. On a build where the primary method is missing, that fallback could therefore
+     * never observe `expanded=true` and would emit a false `collapsed` on every state change.
+     */
     val shade = listOf(
         HookSpec(
             label = "systemui.shade.fully-changed",
@@ -34,9 +43,9 @@ internal object SystemUiHookCandidates {
             kind = SystemUiProtocol.KIND_SHADE,
         ),
         HookSpec(
-            label = "systemui.shade.set-state",
-            className = "com.android.systemui.statusbar.StatusBarStateControllerImpl",
-            methodName = "setState",
+            label = "systemui.shade.manager",
+            className = "com.android.systemui.shade.ShadeExpansionStateManager",
+            methodName = "onShadeExpansionFullyChanged",
             source = HookEventSource.NONE,
             family = SystemHookFamily.SHADE,
             kind = SystemUiProtocol.KIND_SHADE,
