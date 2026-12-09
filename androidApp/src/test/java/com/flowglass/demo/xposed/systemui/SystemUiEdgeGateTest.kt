@@ -40,6 +40,29 @@ class SystemUiEdgeGateTest {
     }
 
     @Test
+    fun android15CandidateTreatsTheFirstCallbackAsBaseline() {
+        val gate = SystemUiShadeGatePolicy.forCandidate("onShadeOrQsExpanded")
+        assertFalse(gate.accept(false)) // StateFlow replay on subscribe
+        assertTrue(gate.accept(true))
+    }
+
+    @Test
+    fun android14CandidatesKeepTheFirstCallback() {
+        val gate = SystemUiShadeGatePolicy.forCandidate("onShadeExpansionFullyChanged")
+        assertTrue(gate.accept(false))
+    }
+
+    @Test
+    fun reenablingTheSwitchDoesNotSwallowTheFirstRealEdge() {
+        // While the switch is off the hook stays installed, so re-enabling does not subscribe
+        // again and there is no StateFlow replay: the next callback is a real edge.
+        val gate = SystemUiShadeGatePolicy.afterUnsubscribe()
+        assertTrue(gate.accept(true))
+        assertFalse(gate.accept(true))
+        assertTrue(gate.accept(false))
+    }
+
+    @Test
     fun alternatingEdgesAreAllEmitted() {
         val gate = SystemUiEdgeGate()
         val edges = listOf(true, false, true, false)

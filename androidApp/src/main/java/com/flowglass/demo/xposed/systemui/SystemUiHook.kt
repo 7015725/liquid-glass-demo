@@ -131,7 +131,7 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
             // A plain gate (emitInitial = true) is correct here: the hook stays installed, so the
             // 15/16 StateFlow does not replay again on re-enable.
             keyguardGate.reset()
-            shadeGate = SystemUiEdgeGate()
+            shadeGate = SystemUiShadeGatePolicy.afterUnsubscribe()
         }
         client?.onConfigChanged()
     }
@@ -185,11 +185,10 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
             }.getOrDefault(0)
             if (count > 0) {
                 availableFamilies = availableFamilies or family.mask
-                if (family == SystemHookFamily.SHADE && spec.methodName == "onShadeOrQsExpanded") {
-                    // Android 15/16 collects `isAnyExpanded` (a StateFlow) and replays the current
-                    // value on subscribe. The first callback is a baseline, not an edge; swallow
-                    // it so enabling the switch does not emit a spurious `collapsed`.
-                    shadeGate = SystemUiEdgeGate(emitInitial = false)
+                if (family == SystemHookFamily.SHADE) {
+                    // The 15/16 candidate replays its current value on subscribe; the gate policy
+                    // knows which candidates need their first callback treated as a baseline.
+                    shadeGate = SystemUiShadeGatePolicy.forCandidate(spec.methodName)
                 }
                 log("installed ${spec.label} hooks=$count")
                 return count
@@ -249,7 +248,7 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         // `isFullyExpanded` is a different flag these callbacks do not expose.
         val expanded = args.firstOrNull { it is Boolean } as? Boolean ?: return
         if (!canEmit(SystemHookFamily.SHADE)) {
-            shadeGate = SystemUiEdgeGate()
+            shadeGate = SystemUiShadeGatePolicy.afterUnsubscribe()
             return
         }
         if (!shadeGate.accept(expanded)) return
