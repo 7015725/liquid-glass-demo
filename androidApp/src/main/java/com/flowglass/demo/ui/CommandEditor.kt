@@ -320,68 +320,74 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             },
         )
     }
-    panel?.let { active ->
-        EditorGlassPanel(backdrop, when (active) {
-            is EditorPanel.Add -> "添加${active.section.label}"
-            is EditorPanel.Move -> "移动到…"
-            EditorPanel.Description -> "编辑描述"
-            EditorPanel.Icons -> "选择图标"
-            EditorPanel.Variables -> "变量"
-        },
-            bottom = active is EditorPanel.Add || active is EditorPanel.Move,
-            contentScrollable = active != EditorPanel.Icons && active !is EditorPanel.Add,
-            onClose = { panel = null }) {
-            when (active) {
-                EditorPanel.Icons -> CommandIconPicker(state, cmd, onPicked = { panel = null })
-                is EditorPanel.Add -> {
-                    ComponentPicker(
-                        section = active.section,
-                        onLocked = { required ->
-                            panel = null
-                            val page = when {
-                                ExecutionLayer.XPOSED in required -> SettingsPage.LSPosed
-                                ExecutionLayer.ROOT in required -> SettingsPage.Root
-                                else -> SettingsPage.Layers
-                            }
-                            onAuthorization(page)
-                        },
-                    ) { option ->
-                        panel = null
-                        val meta = option.typeId?.let {
-                            com.flowglass.engine.BuiltInComponents.registry().find(it)
-                        }
-                        if (meta != null &&
-                            componentAvailability(meta, LayerStatus.current()) is ComponentAvailability.AvailableWithHint
-                        ) {
-                            state.editorNotice =
-                                "系统框架前台事件未就绪：请到设置 → LSPosed 激活页打开「系统框架前台事件」并重启手机。"
-                        }
-                        val block = meta?.block
-                        when {
-                            // Blocks keep their parameters on the block page; add and jump there.
-                            block == com.flowglass.engine.BlockKind.LOOP ||
-                                block == com.flowglass.engine.BlockKind.WAIT -> {
-                                val id = state.addComponentDirect(
-                                    cmd.id, active.section, option, active.parentId, active.branch,
-                                )
-                                state.openBlock(id)
-                            }
-                            // Parameterless components (if, break, toastless actions, ...) are
-                            // complete as soon as they are picked.
-                            meta == null || meta.params.isEmpty() -> {
-                                state.addComponentDirect(
-                                    cmd.id, active.section, option, active.parentId, active.branch,
-                                )
-                            }
-                            else -> state.startComponentDraft(
-                                cmd.id, active.section, option, active.parentId, active.branch,
-                            )
-                        }
-                    }
+    val addPanel = panel as? EditorPanel.Add
+    if (addPanel != null) {
+        ComponentPickerPage(
+            title = "添加${addPanel.section.label}",
+            section = addPanel.section,
+            onBack = { panel = null },
+            onLocked = { required ->
+                panel = null
+                val page = when {
+                    ExecutionLayer.XPOSED in required -> SettingsPage.LSPosed
+                    ExecutionLayer.ROOT in required -> SettingsPage.Root
+                    else -> SettingsPage.Layers
                 }
-                is EditorPanel.Move -> MoveToPanel(state, cmd, active.sourceId) { panel = null }
-                EditorPanel.Description -> DescriptionPanel(state, cmd) { panel = null }
-                EditorPanel.Variables -> VariablePanel(state, cmd)
+                onAuthorization(page)
+            },
+            onPick = { option ->
+                panel = null
+                val meta = option.typeId?.let {
+                    com.flowglass.engine.BuiltInComponents.registry().find(it)
+                }
+                if (meta != null &&
+                    componentAvailability(meta, LayerStatus.current()) is ComponentAvailability.AvailableWithHint
+                ) {
+                    state.editorNotice =
+                        "系统框架前台事件未就绪：请到设置 → LSPosed 激活页打开「系统框架前台事件」并重启手机。"
+                }
+                val block = meta?.block
+                when {
+                    // Blocks keep their parameters on the block page; add and jump there.
+                    block == com.flowglass.engine.BlockKind.LOOP ||
+                        block == com.flowglass.engine.BlockKind.WAIT -> {
+                        val id = state.addComponentDirect(
+                            cmd.id, addPanel.section, option, addPanel.parentId, addPanel.branch,
+                        )
+                        state.openBlock(id)
+                    }
+                    // Parameterless components (if, break, toastless actions, ...) are
+                    // complete as soon as they are picked.
+                    meta == null || meta.params.isEmpty() -> {
+                        state.addComponentDirect(
+                            cmd.id, addPanel.section, option, addPanel.parentId, addPanel.branch,
+                        )
+                    }
+                    else -> state.startComponentDraft(
+                        cmd.id, addPanel.section, option, addPanel.parentId, addPanel.branch,
+                    )
+                }
+            },
+        )
+    } else {
+        panel?.let { active ->
+            EditorGlassPanel(backdrop, when (active) {
+                is EditorPanel.Add -> "添加${active.section.label}"
+                is EditorPanel.Move -> "移动到…"
+                EditorPanel.Description -> "编辑描述"
+                EditorPanel.Icons -> "选择图标"
+                EditorPanel.Variables -> "变量"
+            },
+                bottom = active is EditorPanel.Move,
+                contentScrollable = active != EditorPanel.Icons,
+                onClose = { panel = null }) {
+                when (active) {
+                    EditorPanel.Icons -> CommandIconPicker(state, cmd, onPicked = { panel = null })
+                    is EditorPanel.Add -> Unit
+                    is EditorPanel.Move -> MoveToPanel(state, cmd, active.sourceId) { panel = null }
+                    EditorPanel.Description -> DescriptionPanel(state, cmd) { panel = null }
+                    EditorPanel.Variables -> VariablePanel(state, cmd)
+                }
             }
         }
     }

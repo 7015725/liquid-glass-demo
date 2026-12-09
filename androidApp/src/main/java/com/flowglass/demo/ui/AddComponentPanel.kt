@@ -8,11 +8,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
@@ -39,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -71,6 +77,7 @@ import kotlinx.coroutines.withContext
 internal fun ComponentPicker(
     section: CommandSection,
     modifier: Modifier = Modifier,
+    headerColor: Color = C.Card,
     onLocked: (Set<ExecutionLayer>) -> Unit,
     onPick: (CommandOption) -> Unit,
 ) {
@@ -112,7 +119,7 @@ internal fun ComponentPicker(
 
     Column(modifier.fillMaxWidth().fillMaxHeight().testTag("component-picker")) {
         Column(
-            Modifier.fillMaxWidth().background(C.Card).padding(bottom = 10.dp),
+            Modifier.fillMaxWidth().background(headerColor).padding(bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PickerSearch(query) { query = it }
@@ -120,6 +127,7 @@ internal fun ComponentPicker(
                 categories = categories,
                 selected = category,
                 section = section,
+                surfaceColor = headerColor,
                 onSelect = { next -> category = if (next == category) null else next },
             )
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
@@ -168,6 +176,39 @@ internal fun ComponentPicker(
 }
 
 /**
+ * Full-screen catalog page for the editor's "添加" action. The picker used to live inside a
+ * bottom sheet, which clipped the category strip and the last rows on tall lists; a page has the
+ * full window height, safe-area padding and a real back target.
+ */
+@Composable
+internal fun ComponentPickerPage(
+    title: String,
+    section: CommandSection,
+    onBack: () -> Unit,
+    onLocked: (Set<ExecutionLayer>) -> Unit,
+    onPick: (CommandOption) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().background(C.Bg).testTag("component-picker-page")
+            .statusBarsPadding().navigationBarsPadding().imePadding()
+            .pointerInput(Unit) { detectTapGestures { } },
+    ) {
+        DetailTopBar(
+            onBack = onBack,
+            title = { T(title, Type.Title, FontWeight.Bold, maxLines = 1) },
+        )
+        ComponentPicker(
+            section = section,
+            modifier = Modifier.weight(1f).fillMaxWidth()
+                .padding(horizontal = 16.dp).padding(top = 4.dp),
+            headerColor = C.Bg,
+            onLocked = onLocked,
+            onPick = onPick,
+        )
+    }
+}
+
+/**
  * Single-row category strip. Deliberately separate from the shared [FilterChips] used by other
  * pages: this picker has more categories than fit on one phone width and must never wrap into a
  * second row. The strip is horizontally scrollable, keeps the selected capsule visible, and
@@ -178,6 +219,7 @@ private fun PickerCategoryBar(
     categories: List<String>,
     selected: String?,
     section: CommandSection,
+    surfaceColor: Color = C.Card,
     onSelect: (String?) -> Unit,
 ) {
     val allRequester = remember { BringIntoViewRequester() }
@@ -193,41 +235,52 @@ private fun PickerCategoryBar(
     }
 
     Box(Modifier.fillMaxWidth().height(36.dp).testTag("component-categories")) {
-        LazyRow(
-            state = rowState,
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(end = 36.dp),
-        ) {
-            item(key = "__all__") {
-                PickerCategoryTab(
-                    label = "全部",
-                    icon = Ic.Grid,
-                    selected = selected == null,
-                    modifier = Modifier.bringIntoViewRequester(allRequester),
-                ) { onSelect(null) }
-            }
-            categories.forEach { name ->
-                item(key = name) {
-                    PickerCategoryTab(
-                        label = name,
-                        icon = CommandCatalog.categoryIcon(name, section.kindOf()),
-                        selected = selected == name,
-                        modifier = Modifier.bringIntoViewRequester(requesters.getValue(name)),
-                    ) { onSelect(name) }
+        Row(Modifier.fillMaxWidth().height(36.dp)) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                LazyRow(
+                    state = rowState,
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(end = 8.dp),
+                ) {
+                    item(key = "__all__") {
+                        PickerCategoryTab(
+                            label = "全部",
+                            icon = Ic.Grid,
+                            selected = selected == null,
+                            modifier = Modifier.bringIntoViewRequester(allRequester),
+                        ) { onSelect(null) }
+                    }
+                    categories.forEach { name ->
+                        item(key = name) {
+                            PickerCategoryTab(
+                                label = name,
+                                icon = CommandCatalog.categoryIcon(name, section.kindOf()),
+                                selected = selected == name,
+                                modifier = Modifier.bringIntoViewRequester(requesters.getValue(name)),
+                            ) { onSelect(name) }
+                        }
+                    }
+                }
+                if (rowState.canScrollForward) {
+                    Box(
+                        Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(28.dp)
+                            .background(Brush.horizontalGradient(listOf(Color.Transparent, surfaceColor))),
+                    )
                 }
             }
-        }
-        if (rowState.canScrollForward) {
-            Box(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(56.dp)
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, C.Card))),
-            )
-            Box(
-                Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(28.dp)
-                    .clip(Capsule()).background(C.Card),
-                contentAlignment = Alignment.Center,
-            ) { T("›", 18.sp, FontWeight.Medium, C.Muted, maxLines = 1) }
+            // Reserve a rail for the affordance instead of drawing it on top of the last tab.
+            if (rowState.canScrollForward) {
+                Box(
+                    Modifier.width(28.dp).fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(28.dp).clip(Capsule()).background(surfaceColor),
+                        contentAlignment = Alignment.Center,
+                    ) { T("›", 18.sp, FontWeight.Medium, C.Muted, maxLines = 1) }
+                }
+            }
         }
     }
 }
@@ -249,7 +302,7 @@ private fun PickerCategoryTab(
     Row(
         modifier.height(36.dp).clip(Capsule()).background(bg)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {

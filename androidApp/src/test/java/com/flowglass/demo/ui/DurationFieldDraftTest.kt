@@ -3,6 +3,7 @@ package com.flowglass.demo.ui
 import android.app.Application
 import androidx.compose.runtime.snapshots.Snapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -108,6 +109,11 @@ class DurationFieldDraftTest {
                 "延时等待选项必须可选；picker=${h.hasTag("component-picker")} 文本=${h.texts()}",
                 opened,
             )
+            assertTrue("添加组件必须打开全屏页", h.hasTag("component-picker-page"))
+            assertFalse("添加组件不能再是底部面板", h.hasTag("editor-panel"))
+            val page = h.tagNode("component-picker-page").boundsInRoot
+            assertTrue("全屏页必须占满宽度，实际=${page.width}", page.width >= 1000f)
+            assertTrue("全屏页必须占满高度，实际=${page.height}", page.height >= 1800f)
             h.click("延时等待")
             assertNotNull("延时等待必须打开参数页", state.componentDraft)
             block(state, h)
