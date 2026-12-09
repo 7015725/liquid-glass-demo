@@ -886,10 +886,10 @@ private fun LSPosedPage() {
     var systemUiEnabled by remember { mutableStateOf(SystemUiSettings.isEnabled(ctx)) }
     val systemUiStatus = remember(t) { SystemUiSettings.status(ctx) }
     val systemUiStatusText = when (systemUiStatus) {
-        SystemUiSettings.Status.NOT_LOADED -> "未连接；请在 LSPosed 勾选「系统界面」并重启"
+        SystemUiSettings.Status.NOT_LOADED -> "未连接；请在 LSPosed 勾选「流光自动化」和「系统界面」并重启"
         SystemUiSettings.Status.LOADED_DISABLED -> "已连接但开关关闭"
         SystemUiSettings.Status.LOADED_WAITING -> "已连接；等待 SystemUI 心跳"
-        SystemUiSettings.Status.NO_HOOKS -> "已连接，但部分检测点不可用"
+        SystemUiSettings.Status.NO_HOOKS -> "已连接，但无可用检测点或已订阅事件缺少检测点"
         SystemUiSettings.Status.READY -> "已连接且开启；心跳正常"
     }
     // Entering the page is also a state-sync opportunity: if the app process was already alive
@@ -961,7 +961,7 @@ private fun LSPosedPage() {
             Triple("刷入 LSPosed 框架", "通过 Magisk / KernelSU 安装 LSPosed 模块并重启", managerInstalled || active),
             Triple("在模块列表中启用", "打开 LSPosed 管理器 → 模块 → 流光自动化", active),
             Triple("勾选作用域", if (ModuleStatus.isModern()) "作用域勾选「流光自动化」和「系统框架（system）」" else "作用域勾选「流光自动化」和「系统框架（android）」", active),
-            Triple("勾选 SystemUI 作用域", "如需快速设置磁贴或状态栏展开事件，再勾选「系统界面（com.android.systemui）」", active),
+            Triple("勾选 SystemUI 作用域", "如需快速设置磁贴或状态栏拉出事件，再勾选「系统界面（com.android.systemui）」", active),
             Triple("重启本应用", "在多任务里划掉后重新打开，这里会显示已激活", active),
         )
         steps.forEachIndexed { i, (title, sub, done) ->
@@ -1001,14 +1001,14 @@ private fun LSPosedPage() {
             false,
         )
     }
-    GroupTitle("SystemUI 钩子", k++)
+    GroupTitle("SystemUI 钩子（状态）", k++)
     GroupCard(k++) { bd ->
         ListRow(
             Row1(
                 Ic.Puzzle,
                 "快速设置 / 状态栏事件",
-                systemUiStatusText,
-                sub = "需要单独勾选 SystemUI 作用域；只读，不修改系统 UI",
+                // A trailing switch owns the value slot; diagnostics belong in the summary.
+                sub = "$systemUiStatusText\n需要单独勾选 SystemUI 作用域；只读，不修改系统 UI",
             ),
             true,
         ) {
@@ -1038,9 +1038,9 @@ private fun LSPosedPage() {
         ListRow(
             Row1(
                 Ic.Bolt,
-                "状态栏展开 / 收起",
+                "状态栏拉出 / 收起",
                 uiFamilyValue(SystemHookFamily.SHADE),
-                sub = "trigger.shade · 只观察展开边沿",
+                sub = "trigger.shade · 只观察拉出边沿（含部分）/ 完全收起",
             ),
             true,
         )
@@ -1056,7 +1056,7 @@ private fun LSPosedPage() {
     }
     NoteCard(
         k++,
-        "SystemUI 钩子默认关闭。开启后需要在 LSPosed 作用域中同时勾选「系统界面」；只观察快速设置磁贴、状态栏展开和锁屏状态，不修改系统 UI，也不读取通知内容。",
+        "SystemUI 钩子默认关闭。开启后需要在 LSPosed 作用域中同时勾选「流光自动化」和「系统界面」；只观察快速设置磁贴、状态栏拉出和锁屏状态，不修改系统 UI，也不读取通知内容。Android 15 及以上还包括快速设置面板拉出；不要求完全展开。",
     )
     GroupTitle("按需订阅事件", k++)
     GroupCard(k++) {
