@@ -159,6 +159,18 @@ object TriggerTypes {
         else -> null
     }
 
+    /**
+     * Every source that can deliver a type. Most types have exactly one; a few have a second,
+     * read-only provider (a11y click + SystemUI hook for tiles, system_server + SystemUI for
+     * keyguard). Dispatch filters bindings by this set, so a rule must not drop the second source
+     * just because [sourceOf] names the first one as primary.
+     */
+    fun sourcesOf(typeId: String): Set<TriggerSource> = when (typeId) {
+        QS_TILE -> setOf(TriggerSource.A11Y, TriggerSource.SYSTEM_UI)
+        KEYGUARD -> setOf(TriggerSource.SYSTEM, TriggerSource.SYSTEM_UI)
+        else -> setOfNotNull(sourceOf(typeId))
+    }
+
     /** Trigger types that still have no listener. */
     val comingSoon: Set<String> = emptySet()
 }
@@ -219,6 +231,8 @@ data class TriggerBinding(
     val triggerIndex: Int,
     val component: TriggerComponent,
     val source: TriggerSource?,
+    /** [source] plus any read-only alternate provider (see [TriggerTypes.sourcesOf]). */
+    val sources: Set<TriggerSource> = setOfNotNull(source),
 ) {
     val key: String get() = "${rule.id}#$triggerIndex"
 
@@ -240,7 +254,8 @@ fun TriggerRule.conjunctionKey(): String = buildString {
 
 object TriggerPlan {
     fun bindings(rule: TriggerRule): List<TriggerBinding> = rule.triggers.mapIndexed { index, component ->
-        TriggerBinding(rule, index, component, TriggerTypes.sourceOf(component.typeId))
+        TriggerBinding(rule, index, component, TriggerTypes.sourceOf(component.typeId),
+            TriggerTypes.sourcesOf(component.typeId))
     }
 
     /** Reference-count input: only enabled rules contribute, and unsupported triggers never do. */
@@ -977,7 +992,16 @@ object TriggerMatcher {
         // launcher click would satisfy the rule.
         val label = binding.component.params["label"]?.stringValue()?.trim().orEmpty()
         if (label.isEmpty()) return false
-        return textMatches(label, data["click.text"].orEmpty(), mode)
+        val text = data["click.text"].orEmpty()
+        // Accessibility appends the tile state after a comma ("WLAN,已开启"); the SystemUI hook
+        // reports the bare label. Strip the suffix so one rule matches both sources, which also
+        // keeps the dedupe key and the match consistent.
+        val matchable = if (typeId == TriggerTypes.QS_TILE) {
+            text.substringBefore(',').substringBefore('，').trim()
+        } else {
+            text
+        }
+        return textMatches(label, matchable, mode)
     }
 
     private fun matchesBrowserUrl(binding: TriggerBinding, event: TriggerEvent): Boolean {

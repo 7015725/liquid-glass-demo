@@ -51,8 +51,8 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
     private var installedFamilies = 0
     private var hooks = 0
     private var availableFamilies = 0
-    private var lastKeyguardShowing: Boolean? = null
-    private var lastShadeExpanded: Boolean? = null
+    private val keyguardGate = SystemUiEdgeGate()
+    @Volatile private var shadeGate = SystemUiEdgeGate()
     @Volatile private var config = Config(enabled = false, token = "", families = 0)
 
     private val configReceiver = object : BroadcastReceiver() {
@@ -125,6 +125,13 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         if (config.enabled) {
             installEventHooks()
             ensureClient(ctx)
+        } else {
+            // Drop stale edges: state may have changed while this family was unsubscribed, and a
+            // remembered edge would otherwise swallow the first callback after re-enabling.
+            // A plain gate (no leading-collapsed drop) is correct here: the hook stays installed,
+            // so the 15/16 StateFlow does not replay again on re-enable.
+            keyguardGate.reset()
+            shadeGate = SystemUiShadeGatePolicy.afterUnsubscribe()
         }
         client?.onConfigChanged()
     }
@@ -178,6 +185,11 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
             }.getOrDefault(0)
             if (count > 0) {
                 availableFamilies = availableFamilies or family.mask
+                if (family == SystemHookFamily.SHADE) {
+                    // The 15/16 candidate replays its current value on subscribe; the gate policy
+                    // knows which candidates need their first callback treated as a baseline.
+                    shadeGate = SystemUiShadeGatePolicy.forCandidate(spec.methodName)
+                }
                 log("installed ${spec.label} hooks=$count")
                 return count
             }
@@ -190,8 +202,8 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         SystemHookFamily.QS_TILE -> ObserveCallback { thisObject, _, _ ->
             HookFailureGuard.run("qs tile callback", log) { onQSTile(thisObject) }
         }
-        SystemHookFamily.SHADE -> ObserveCallback { thisObject, args, _ ->
-            HookFailureGuard.run("shade callback", log) { onShade(thisObject, args, spec) }
+        SystemHookFamily.SHADE -> ObserveCallback { _, args, _ ->
+            HookFailureGuard.run("shade callback", log) { onShade(args) }
         }
         else -> ObserveCallback { _, args, _ ->
             HookFailureGuard.run("keyguard callback", log) { onKeyguard(args) }
@@ -215,8 +227,11 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
 
     private fun onKeyguard(args: Array<Any?>) {
         val showing = args.firstOrNull { it is Boolean } as? Boolean ?: return
-        if (lastKeyguardShowing == showing) return
-        lastKeyguardShowing = showing
+        if (!canEmit(SystemHookFamily.KEYGUARD)) {
+            keyguardGate.reset()
+            return
+        }
+        if (!keyguardGate.accept(showing)) return
         emit(
             family = SystemHookFamily.KEYGUARD,
             kind = if (showing) SystemHookProtocol.EVENT_KEYGUARD_LOCKED
@@ -225,16 +240,18 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         )
     }
 
-    private fun onShade(thisObject: Any?, args: Array<Any?>, spec: HookSpec) {
-        // The primary candidate's boolean IS the fully-expanded flag. `setState(int, boolean)`'s
-        // boolean is `force`, so read the controller's own flag after the call instead.
-        val expanded = if (spec.methodName == "onShadeExpansionFullyChanged") {
-            args.firstOrNull { it is Boolean } as? Boolean
-        } else {
-            runCatching { bridge.callMethod(thisObject, "isExpanded") as? Boolean }.getOrNull()
-        } ?: return
-        if (lastShadeExpanded == expanded) return
-        lastShadeExpanded = expanded
+    private fun onShade(args: Array<Any?>) {
+        // The candidates share the boolean shape but not the source: on 14 it is
+        // `!isFullyCollapsed() || mExpectingSynthesizedDown`; on 15/16 it is
+        // `ShadeInteractor.isAnyExpanded` (shade or QS expanded). Either way it is NOT "fully
+        // expanded": a partial pull counts, and 14 can synthesize true without panel movement.
+        // `isFullyExpanded` is a different flag these callbacks do not expose.
+        val expanded = args.firstOrNull { it is Boolean } as? Boolean ?: return
+        if (!canEmit(SystemHookFamily.SHADE)) {
+            shadeGate = SystemUiShadeGatePolicy.afterUnsubscribe()
+            return
+        }
+        if (!shadeGate.accept(expanded)) return
         emit(
             family = SystemHookFamily.SHADE,
             kind = SystemHookProtocol.EVENT_UI_SHADE,
@@ -242,10 +259,13 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         )
     }
 
-    private fun emit(family: SystemHookFamily, kind: String, label: String? = null, payload: String? = null) {
+    private fun canEmit(family: SystemHookFamily): Boolean {
         val current = config
-        if (!current.enabled || current.families and family.mask == 0) return
-        if (installedFamilies == 0) return
+        return current.enabled && current.families and family.mask != 0 && installedFamilies != 0
+    }
+
+    private fun emit(family: SystemHookFamily, kind: String, label: String? = null, payload: String? = null) {
+        if (!canEmit(family)) return
         dispatcher.enqueue(
             HookEvent(
                 family = family,

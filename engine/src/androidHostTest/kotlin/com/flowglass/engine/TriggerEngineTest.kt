@@ -121,9 +121,10 @@ class TriggerEngineTest {
         enabled: Boolean = true,
         mode: com.flowglass.engine.MatchMode = com.flowglass.engine.MatchMode.ANY,
         conditionMode: com.flowglass.engine.MatchMode = com.flowglass.engine.MatchMode.ALL,
+        windowSeconds: Int = 60,
     ) = TriggerRule(id = id, cmdId = id.hashCode().toLong(), name = id, enabled = enabled,
         triggers = triggers, conditions = conditions,
-        triggerMatch = com.flowglass.engine.MatchSpec(mode = mode),
+        triggerMatch = com.flowglass.engine.MatchSpec(mode = mode, windowSeconds = windowSeconds),
         conditionMatch = com.flowglass.engine.MatchSpec(mode = conditionMode))
 
     private fun screenEvent(kind: String = TriggerKinds.SCREEN_ON, at: Long = 0) =
@@ -1044,6 +1045,186 @@ class TriggerEngineTest {
     }
 
     @Test
+    fun qsTileMatchesBothTheA11yTextWithStateAndTheBareHookLabel() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val exact = rule(
+            "qs",
+            listOf(
+                TriggerComponent(
+                    "trigger.qs_tile",
+                    "qs",
+                    mapOf(
+                        "label" to JsonPrimitive("WLAN"),
+                        "matchMode" to JsonPrimitive("exact"),
+                    ),
+                ),
+            ),
+        )
+        fun click(text: String, source: TriggerSource = TriggerSource.A11Y) = TriggerEvent(
+            TriggerKinds.QS_TILE, source, clock.now,
+            mapOf(
+                "click.scope" to "systemui",
+                "click.text" to text,
+                "click.package" to "com.android.systemui",
+            ),
+        )
+
+        // Accessibility reports "WLAN,已开启"; the SystemUI hook reports only "WLAN". One exact
+        // rule has to match both, otherwise the same rule behaves differently by event source.
+        assertEquals(1, d.dispatch(click("WLAN"), listOf(exact)).executions.size)
+        clock.now = 5_000
+        assertEquals(1, d.dispatch(click("WLAN,已开启"), listOf(exact)).executions.size)
+        clock.now = 10_000
+        assertEquals(1, d.dispatch(click("WLAN，已开启"), listOf(exact)).executions.size)
+        clock.now = 15_000
+        assertEquals(1, d.dispatch(click("WLAN", TriggerSource.SYSTEM_UI), listOf(exact)).executions.size)
+        clock.now = 20_000
+        assertEquals(0, d.dispatch(click("蓝牙,已关闭"), listOf(exact)).executions.size)
+    }
+
+    @Test
+    fun qsTileMatchingCutsAtTheFirstCommaForEveryMode() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        fun qsRule(id: String, label: String, mode: String) = rule(
+            id,
+            listOf(
+                TriggerComponent(
+                    "trigger.qs_tile",
+                    "qs",
+                    mapOf(
+                        "label" to JsonPrimitive(label),
+                        "matchMode" to JsonPrimitive(mode),
+                    ),
+                ),
+            ),
+        )
+        fun click(text: String) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.A11Y, clock.now,
+            mapOf(
+                "click.scope" to "systemui",
+                "click.text" to text,
+                "click.package" to "com.android.systemui",
+            ),
+        )
+
+        // The cut is at the first comma for every mode, so a tile whose own name contains a comma
+        // is matched by its short form only.
+        assertEquals(1, d.dispatch(click("WLAN，5G"), listOf(qsRule("a", "WLAN", "exact"))).executions.size)
+        clock.now = 5_000
+        assertEquals(0, d.dispatch(click("WLAN，5G"), listOf(qsRule("b", "WLAN，5G", "exact"))).executions.size)
+        clock.now = 10_000
+        assertEquals(1, d.dispatch(click("WLAN,已开启"), listOf(qsRule("c", "^WLAN$", "regex"))).executions.size)
+        clock.now = 15_000
+        assertEquals(0, d.dispatch(click("WLAN,已开启"), listOf(qsRule("d", "已开启$", "regex"))).executions.size)
+    }
+
+    /**
+     * SystemUI serves qs_tile, keyguard and shade. An unrelated SYSTEM_UI event must not close an
+     * ALL window that a debounce-blocked tile click left open: the old `eventBindings.first()`
+     * fallback replayed that window with the previous tile's variables.
+     */
+    @Test
+    fun allModeDoesNotReplayAQsWindowForAnUnrelatedSystemUiEvent() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val qs = rule(
+            "qs",
+            listOf(TriggerComponent("trigger.qs_tile", "qs", mapOf("label" to JsonPrimitive("WLAN")))),
+            mode = com.flowglass.engine.MatchMode.ALL,
+            windowSeconds = 5,
+        )
+        fun shine(at: Long) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.A11Y, at,
+            mapOf("click.scope" to "systemui", "click.text" to "WLAN", "click.package" to "com.android.systemui"),
+        )
+        fun keyguard(at: Long) = TriggerEvent(
+            TriggerKinds.KEYGUARD, TriggerSource.SYSTEM_UI, at, mapOf("event" to "locked"),
+        )
+
+        assertEquals(1, d.dispatch(shine(0), listOf(qs)).executions.size)
+        clock.now = 1_000
+        // Matching but debounced: it refreshes lastEvents without consuming the window.
+        assertEquals(0, d.dispatch(shine(1_000), listOf(qs)).executions.size)
+        clock.now = 3_000
+        assertEquals(0, d.dispatch(keyguard(3_000), listOf(qs)).executions.size)
+    }
+
+    @Test
+    fun allModeDoesNotReplayAQsWindowForAShadeEvent() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val qs = rule(
+            "qs",
+            listOf(TriggerComponent("trigger.qs_tile", "qs", mapOf("label" to JsonPrimitive("WLAN")))),
+            mode = com.flowglass.engine.MatchMode.ALL,
+            windowSeconds = 5,
+        )
+        fun shine(at: Long) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.A11Y, at,
+            mapOf("click.scope" to "systemui", "click.text" to "WLAN", "click.package" to "com.android.systemui"),
+        )
+        fun shade(at: Long) = TriggerEvent(
+            TriggerKinds.SHADE, TriggerSource.SYSTEM_UI, at, mapOf("shade.state" to "expanded"),
+        )
+
+        assertEquals(1, d.dispatch(shine(0), listOf(qs)).executions.size)
+        clock.now = 1_000
+        assertEquals(0, d.dispatch(shine(1_000), listOf(qs)).executions.size)
+        clock.now = 3_000
+        assertEquals(0, d.dispatch(shade(3_000), listOf(qs)).executions.size)
+    }
+
+    @Test
+    fun allModeDoesNotReplayAKeyguardWindowForATileEvent() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val keyguard = rule(
+            "keyguard",
+            listOf(TriggerComponent("trigger.keyguard", "keyguard", mapOf("state" to JsonPrimitive("locked")))),
+            mode = com.flowglass.engine.MatchMode.ALL,
+            windowSeconds = 5,
+        )
+        fun locked(at: Long) = TriggerEvent(
+            TriggerKinds.KEYGUARD, TriggerSource.SYSTEM, at, mapOf("event" to "locked"),
+        )
+        fun tile(at: Long) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.SYSTEM_UI, at,
+            mapOf("click.scope" to "systemui", "click.text" to "WLAN", "click.package" to "com.android.systemui"),
+        )
+
+        assertEquals(1, d.dispatch(locked(0), listOf(keyguard)).executions.size)
+        clock.now = 1_000
+        assertEquals(0, d.dispatch(locked(1_000), listOf(keyguard)).executions.size)
+        clock.now = 3_000
+        assertEquals(0, d.dispatch(tile(3_000), listOf(keyguard)).executions.size)
+    }
+
+    @Test
+    fun anyModeStillIgnoresAnUnrelatedSharedSourceEvent() {
+        val clock = FakeClock(0)
+        val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
+        val qs = rule(
+            "qs",
+            listOf(TriggerComponent("trigger.qs_tile", "qs", mapOf("label" to JsonPrimitive("WLAN")))),
+        )
+        fun shine(at: Long) = TriggerEvent(
+            TriggerKinds.QS_TILE, TriggerSource.A11Y, at,
+            mapOf("click.scope" to "systemui", "click.text" to "WLAN", "click.package" to "com.android.systemui"),
+        )
+        fun keyguard(at: Long) = TriggerEvent(
+            TriggerKinds.KEYGUARD, TriggerSource.SYSTEM_UI, at, mapOf("event" to "locked"),
+        )
+
+        assertEquals(1, d.dispatch(shine(0), listOf(qs)).executions.size)
+        clock.now = 1_000
+        assertEquals(0, d.dispatch(shine(1_000), listOf(qs)).executions.size)
+        clock.now = 3_000
+        assertEquals(0, d.dispatch(keyguard(3_000), listOf(qs)).executions.size)
+    }
+
+    @Test
     fun backDoneShortcutAndBrowserInterceptMatchTheirFilters() {
         val clock = FakeClock(0)
         val d = dispatcher(clock, FakeEnvironment(), RecordingExecutor())
@@ -1459,13 +1640,18 @@ class TriggerEngineTest {
             "trigger.keyguard", "keyguard", mapOf("state" to JsonPrimitive("unlocked")),
         )))
         val rules = listOf(locked, unlocked)
-        fun event(state: String) = TriggerEvent(
-            TriggerKinds.KEYGUARD, TriggerSource.SYSTEM, clock.now, mapOf("event" to state),
+        fun event(state: String, source: TriggerSource = TriggerSource.SYSTEM) = TriggerEvent(
+            TriggerKinds.KEYGUARD, source, clock.now, mapOf("event" to state),
         )
 
         assertEquals(listOf("locked"), d.dispatch(event("locked"), rules).executions.map { it.rule.id })
         clock.now = 3_000
         assertEquals(listOf("unlocked"), d.dispatch(event("unlocked"), rules).executions.map { it.rule.id })
+        clock.now = 6_000
+        // The SystemUI provider is a second source for the same trigger; it must not be filtered out
+        // just because system_server is the primary one.
+        assertEquals(listOf("locked"), d.dispatch(event("locked", TriggerSource.SYSTEM_UI), rules)
+            .executions.map { it.rule.id })
         assertEquals(0, d.dispatch(event("unknown"), rules).executions.size)
     }
 

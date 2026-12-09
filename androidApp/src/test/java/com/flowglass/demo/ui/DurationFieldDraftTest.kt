@@ -101,7 +101,7 @@ class DurationFieldDraftTest {
             // apply like a real frame, then wait for the actual picker panel (not a loose label)
             // with a CI-sized budget; the first composition on a cold runner can take seconds.
             Snapshot.sendApplyNotifications()
-            val opened = h.waitFor(timeoutMs = 15_000) {
+            val opened = h.waitFor(timeoutMs = 30_000) {
                 h.hasTag("component-picker") && h.hasLabel("延时等待")
             }
             assertTrue(

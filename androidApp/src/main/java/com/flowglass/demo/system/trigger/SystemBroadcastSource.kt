@@ -23,7 +23,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
-import android.telephony.TelephonyManager
 import android.view.Display
 import android.view.Surface
 import com.flowglass.engine.trigger.TriggerBinding
@@ -438,13 +437,7 @@ internal class SystemBroadcastSource(
     private fun readPowerSaveEnabled(): Boolean? =
         runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode }.getOrNull()
 
-    private fun readMobileDataEnabled(): Boolean? = runCatching {
-        @Suppress("DEPRECATION")
-        context.getSystemService(TelephonyManager::class.java)?.isDataEnabled
-            ?: Settings.Global.getInt(context.contentResolver, "mobile_data", -1)
-                .takeIf { it >= 0 }
-                ?.let { it != 0 }
-    }.getOrNull()
+    private fun readMobileDataEnabled(): Boolean? = readMobileDataState(context)
 
     private fun readVpnConnected(): Boolean? = runCatching {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching false

@@ -158,6 +158,8 @@ internal class SystemUiEventVerifier(
 /** Converts a validated SystemUI packet back into the app's existing trigger event pipeline. */
 internal object SystemUiEventSink {
     fun dispatch(context: Context, packet: SystemUiPacket) {
+        // A packet may have been queued just before the switch went off; do not dispatch it.
+        if (!SystemUiSettings.isEnabled(context)) return
         when (packet.kind) {
             SystemUiProtocol.KIND_QS_TILE -> {
                 if (!hasFamily(context, SystemHookFamily.QS_TILE)) return

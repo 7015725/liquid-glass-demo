@@ -16,14 +16,18 @@ on:
 permissions:
   contents: read
 
+# 同一提交的 PR/手动全量并发时，只取消 PR 自己的旧 run；手动全量按 SHA 分组，后续提交
+# 不再把正在跑的长 run 顶掉（androidApp 单步 25-30 分钟，被顶一次就白跑一轮）。
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # androidApp 单测在 4 核 runner 上单步就要 25-35 分钟（forkEvery=1），加上 lint 与 release
+    # 构建，40 分钟不够用。先给足预算；拆 job 与 PR 自动化另行落地。
+    timeout-minutes: 90
     steps:
       # Action 一律锁定到提交 SHA（注释里保留人类可读的版本），避免可变标签被移动后执行未知代码。
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -87,6 +91,28 @@ jobs:
             engine/build/test-results/testAndroidHostTest/TEST-*.xml
             androidApp/build/test-results/testDebugUnitTest/TEST-*.xml
             out/unit-test-summary.json
+
+      # 全量与上传之后再采样：同一台已被 churn 过的 runner 上连跑 3 次单类。--rerun 强制重执行；
+      # 每次的 testsuite 行立刻落盘，循环的 XML 不拷回 test-results（重复 test id 会让门禁判红）。
+      - name: Repeat the threading test on the warmed runner
+        if: github.event_name == 'workflow_dispatch' && inputs.full_checks == true
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for i in 1 2 3; do
+            .github/scripts/run_tests.sh :androidApp:testDebugUnitTest --rerun \
+              --tests "com.flowglass.demo.system.trigger.TriggerHostThreadingTest"
+            grep -h '<testsuite ' androidApp/build/test-results/testDebugUnitTest/TEST-*TriggerHostThreadingTest.xml \
+              | sed "s/^/loop-$i: /" | tee -a out/threading-loop.log
+          done
+
+      - name: Upload threading loop samples
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.full_checks == true }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: threading-loop
+          if-no-files-found: error
+          path: out/threading-loop.log
 
       - name: Lint release
         if: github.event_name == 'workflow_dispatch' && inputs.full_checks == true

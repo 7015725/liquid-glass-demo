@@ -502,12 +502,12 @@ object BuiltInComponents {
                 out("trigger.keyguard.state", "锁屏状态", VariableType.TEXT, "锁屏状态", "locked 或 unlocked"),
             )
         ),
-        ComponentMeta("trigger.shade", "状态栏展开 / 收起", "系统", ComponentKind.TRIGGER,
+        ComponentMeta("trigger.shade", "状态栏拉出 / 收起", "系统", ComponentKind.TRIGGER,
             listOf(param("state", "状态", "expanded", ParamType.ENUM, required = true, options = listOf(
-                ParamOption("expanded", "已展开"), ParamOption("collapsed", "已收起")))),
+                ParamOption("expanded", "已拉出（含部分）"), ParamOption("collapsed", "已完全收起")))),
             supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
             minTier = Tier.XPOSED,
-            description = "观察通知栏 / 状态栏的展开与收起；需要 LSPosed，并在作用域中勾选 SystemUI。",
+            description = "观察通知栏拉出（含部分拉出）与完全收起；需要 LSPosed，并在作用域中勾选 SystemUI。Android 15 及以上也包含快速设置面板拉出。",
             outputs = listOf(
                 out("trigger.shade.state", "状态栏状态", VariableType.TEXT, "状态栏状态", "expanded 或 collapsed"),
             )
@@ -1062,13 +1062,19 @@ object BuiltInComponents {
         ComponentMeta("trigger.qs_tile", "快速设置磁贴", "系统", ComponentKind.TRIGGER,
             listOf(
                 param("label", "磁贴文字", "", ParamType.TEXT, required = true,
-                    hint = "按无障碍点击事件的文字或内容描述匹配，例如 WLAN、蓝牙、飞行模式。"),
+                    hint = "按磁贴文字匹配，例如 WLAN、蓝牙、飞行模式。无障碍点击与 SystemUI 钩子两条来源都会使用这段文字；钩子来源需开启「SystemUI 钩子」并在 LSPosed 勾选「系统界面」。"),
                 param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = listOf(
                     ParamOption("contains", "包含"), ParamOption("exact", "精确"),
                     ParamOption("regex", "正则表达式"))),
-            ), permissions = listOf("a11y"), supports = normalSupport("a11y"),
+            ), permissions = listOf("a11y"),
+            // Two independent implementations of the same trigger: accessibility click and the
+            // read-only SystemUI hook. Declaring both keeps the catalog honest for hook-only setups.
+            supports = listOf(
+                LayerSupport(ExecutionLayer.NORMAL, listOf("a11y")),
+                LayerSupport(ExecutionLayer.XPOSED),
+            ),
             minTier = Tier.NORMAL,
-            description = "点击系统 UI 快速设置磁贴时触发；基于无障碍点击事件，可能包含其他系统 UI 控件。",
+            description = "点击系统 UI 快速设置磁贴时触发；可由无障碍点击或 SystemUI 只读钩子提供，两条来源按磁贴名称去重。包含 / 精确 / 正则三种匹配都只比较第一个逗号（半角或全角）之前的磁贴名称；逗号后的内容（无障碍来源追加的「已开启 / 已关闭」，或名称本身带的逗号）不参与匹配，因此无法按开关状态区分。「点击」不代表磁贴动作已经执行。",
             outputs = listOf(
                 out("trigger.click.text", "磁贴文字", VariableType.TEXT, "磁贴文字", "点击控件的文字或内容描述"),
                 out("trigger.click.viewId", "View ID", VariableType.TEXT, "ViewID", "点击控件的完整资源 ID"),

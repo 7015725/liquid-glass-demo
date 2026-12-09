@@ -18,7 +18,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.UserManager
 import android.provider.Settings
-import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import com.flowglass.demo.system.SystemHookSettings
@@ -152,10 +151,7 @@ internal class AndroidTriggerEnvironment(
     override fun bluetoothEnabled(): Boolean? =
         runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled }.getOrNull()
 
-    override fun mobileDataEnabled(): Boolean? = runCatching {
-        @Suppress("DEPRECATION")
-        context.getSystemService(TelephonyManager::class.java)?.isDataEnabled
-    }.getOrNull()
+    override fun mobileDataEnabled(): Boolean? = readMobileDataState(context)
 
     override fun locationEnabled(): Boolean? = runCatching {
         val manager = context.getSystemService(LocationManager::class.java)
@@ -382,6 +378,10 @@ internal class TriggerHost(
     private var snapshotJob: Job? = null
     @Volatile private var started = false
     @Volatile private var collectorReady = false
+    /** Test/diagnostic signals for the snapshotFlow collector; never used for behaviour. */
+    @Volatile private var snapshotJobStarted = false
+    private val snapshotEmits = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var snapshotLastEnabled = -1
     /** True until the first user unlock after boot; reset from UserManager when the host starts. */
     private var firstUnlockPending = false
     /** Bumped when a session starts or a teardown is queued, so a stale teardown cannot apply. */
@@ -431,6 +431,21 @@ internal class TriggerHost(
     /** True while the host owns listeners and the event collector. */
     val isRunning: Boolean get() = started
 
+    /** Test-only signals for the snapshotFlow collector; see TriggerHostThreadingTest. */
+    internal val snapshotCollectorStarted: Boolean get() = snapshotJobStarted
+    internal val snapshotEmitCount: Int get() = snapshotEmits.get()
+    internal val snapshotLastEnabledCount: Int get() = snapshotLastEnabled
+    internal fun snapshotDiagnostics(): String {
+        val worker = Thread.getAllStackTraces().entries
+            .firstOrNull { it.key.name == TriggerWorker.THREAD_NAME }
+        val frames = worker?.value?.take(10)
+            ?.joinToString(" | ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+            .orEmpty()
+        return "gen=${generation.get()}, started=$snapshotJobStarted, emits=${snapshotEmits.get()}, " +
+            "lastEnabled=$snapshotLastEnabled, jobActive=${snapshotJob?.isActive}, " +
+            "worker=${worker?.key?.state ?: "none"}, stack=$frames"
+    }
+
     fun start() {
         if (started) return
         started = true
@@ -472,7 +487,14 @@ internal class TriggerHost(
             if (!opened) return@launch
         }
         TriggerWorker.scope.launch {
+            snapshotJobStarted = true
             snapshotFlow { state.triggerInput() }.collect { input ->
+                // Counted before the generation guard and before postControl: the counter is the
+                // observable "this emission happened after commitSubscriptionChanges()" point that
+                // TriggerHostThreadingTest synchronises on. Moving it later would silently reopen
+                // the read->subscribe race.
+                snapshotEmits.incrementAndGet()
+                snapshotLastEnabled = input.rules.count { it.enabled }
                 if (generation.get() != session) return@collect
                 // Rule changes are control commands: they jump ahead of queued ordinary events.
                 postControl(session) {
