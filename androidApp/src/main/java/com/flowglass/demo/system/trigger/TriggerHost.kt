@@ -915,7 +915,7 @@ internal class TriggerHost(
                 // layer that is not ready yet). Keep the host alive so a later readiness or
                 // permission change can re-admit them; stopping here makes the readiness
                 // broadcast unreachable and the rules silently dead.
-                TriggerStatus.serviceActive = true
+                TriggerStatus.markServiceActive()
                 TriggerStatus.listeningRules = 0
                 TriggerStatus.registeredSources = 0
                 TriggerStatus.listeningRuleIds = emptySet()
@@ -965,7 +965,7 @@ internal class TriggerHost(
         val exact = canScheduleExactAlarms(context)
         TriggerStatus.exactAlarmAllowed = exact
         syncAlarms(runnable, exact)
-        TriggerStatus.serviceActive = true
+        TriggerStatus.markServiceActive()
         TriggerStatus.listeningRules = listeningCount
         TriggerStatus.registeredSources = sourceRegistry.registered.size
         TriggerStatus.listeningRuleIds = listening.map { it.cmdId }.toSet()

@@ -330,7 +330,8 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
                 }
                 // Only surface listen state pill on card when enabled and NOT in normal LISTENING state,
                 // avoiding redundant green pills next to an already-ON toggle.
-                if (cmd.auto && cmd.enabled && listen != com.flowglass.demo.system.trigger.RuleListenState.LISTENING) {
+                if (cmd.auto && cmd.enabled && listen != com.flowglass.demo.system.trigger.RuleListenState.LISTENING &&
+                    listen != com.flowglass.demo.system.trigger.RuleListenState.STARTING) {
                     Spacer(Modifier.height(6.dp))
                     ListenStatePill(listen)
                 }

@@ -227,7 +227,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                                 Type.Body,
                                 FontWeight.SemiBold,
                             )
-                            if (cmd.enabled) {
+                            if (cmd.enabled && listen != com.flowglass.demo.system.trigger.RuleListenState.STARTING) {
                                 Spacer(Modifier.width(8.dp))
                                 ListenStatePill(listen)
                             }

@@ -21,6 +21,11 @@ class MiuixCommandSwitchTest {
         val before = AppStyle.current
         val state = AppState()
         val cmd = state.create(auto = true)
+        state.addItem(
+            cmd.id,
+            CommandSection.TRIGGERS,
+            CommandCatalog.options(CommandSection.TRIGGERS).single { it.typeId == "trigger.screen_on" },
+        )
         state.setEnabled(cmd.id, false)
         try {
             AppStyle.current = UiStyle.MIUIX
@@ -36,6 +41,7 @@ class MiuixCommandSwitchTest {
                 ui.touch(switch)
                 assertTrue("点按开关必须开启指令", state.find(cmd.id)!!.enabled)
                 assertNull("点按开关不能误打开编辑器", state.editing)
+                assertFalse("启动服务期间不得闪出监听服务未启动", ui.hasLabel("监听服务未启动"))
 
                 ui.touch(ui.tagNode("command-toggle-${cmd.id}"))
                 assertFalse("再次点按必须关闭指令", state.find(cmd.id)!!.enabled)

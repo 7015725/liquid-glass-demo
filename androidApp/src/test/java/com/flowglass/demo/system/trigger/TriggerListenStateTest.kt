@@ -47,6 +47,12 @@ class TriggerListenStateTest {
     }
 
     @Test
+    fun anInFlightServiceStartDoesNotReportTheServiceAsMissing() {
+        TriggerStatus.markServiceStarting()
+        assertEquals(RuleListenState.STARTING, cmd.listenState(true, app))
+    }
+
+    @Test
     fun anActiveServiceWithoutTheRuleDoesNotReportTheEngineAsPaused() {
         TriggerStatus.serviceActive = true
         assertEquals("尚未监听", cmd.listenState(true, app).label)
