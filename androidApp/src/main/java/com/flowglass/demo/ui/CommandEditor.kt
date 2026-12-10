@@ -227,8 +227,10 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                                 Type.Body,
                                 FontWeight.SemiBold,
                             )
-                            Spacer(Modifier.width(8.dp))
-                            ListenStatePill(listen)
+                            if (cmd.enabled) {
+                                Spacer(Modifier.width(8.dp))
+                                ListenStatePill(listen)
+                            }
                         }
                         T(
                             when {
@@ -1020,7 +1022,7 @@ private fun ConfigItemRow(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).testTag("item-text-${item.id}")) {
                 T(item.name, Type.Body, FontWeight.SemiBold, maxLines = 1)
-                T(itemParameterLabel(section, item), Type.Label, color = C.OnSurfaceVar, maxLines = 1)
+                T(itemParameterLabel(section, item), Type.Label, color = C.OnSurfaceVar, maxLines = parameterSummaryMaxLines(item.typeId))
             }
             val rowHasOutputs = itemMeta != null &&
                 itemMeta.kind != com.flowglass.engine.ComponentKind.CONDITION &&
@@ -1943,7 +1945,7 @@ private fun ConditionPolicyControls(state: AppState, cmd: Cmd) {
     )
     val selected = modes.indexOf(cmd.conditionMatch.mode).coerceAtLeast(0)
     T("条件匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
-    PolicySegmented(listOf("全部满足", "任一满足", "全部不满足"), selected) { index ->
+    PolicySegmented(listOf("全部满足", "任一满足", "都不满足"), selected) { index ->
         state.setConditionMatch(cmd.id, modes[index])
     }
     val hint = when (cmd.conditionMatch.mode) {
