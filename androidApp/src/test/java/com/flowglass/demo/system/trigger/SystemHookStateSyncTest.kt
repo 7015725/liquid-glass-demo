@@ -92,6 +92,48 @@ class SystemHookStateSyncTest {
     }
 
     @Test
+    fun configCarriesWatchAllProcessFlag() {
+        val app = RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit().clear().commit()
+
+        SystemHookSettings.broadcastConfig(
+            app,
+            SystemHookFamily.PROCESS.mask,
+            emptyList(),
+            watchAllProcess = true,
+        )
+
+        val config = Shadows.shadowOf(app).broadcastIntents
+            .last { it.action == SystemHookProtocol.ACTION_CONFIG }
+        assertTrue(config.getBooleanExtra(SystemHookProtocol.EXTRA_WATCH_ALL_PROCESS, false))
+    }
+
+    @Test
+    fun unrelatedConfigPreservesWatchAllProcess() {
+        val app = RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit().clear().commit()
+
+        SystemHookSettings.broadcastConfig(
+            app,
+            SystemHookFamily.PROCESS.mask,
+            emptyList(),
+            watchAllProcess = true,
+        )
+        SystemHookSettings.resetBroadcastThrottle()
+        // Settings pages and auxiliary-family callers omit the new parameter; they must not
+        // silently disable an existing any-process subscription.
+        SystemHookSettings.broadcastConfig(
+            app,
+            SystemHookFamily.PROCESS.mask,
+            emptyList(),
+        )
+
+        val config = Shadows.shadowOf(app).broadcastIntents
+            .last { it.action == SystemHookProtocol.ACTION_CONFIG }
+        assertTrue(config.getBooleanExtra(SystemHookProtocol.EXTRA_WATCH_ALL_PROCESS, false))
+    }
+
+    @Test
     fun loadedHookWithSwitchOffRepliesDisabled() {
         val app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit().clear().commit()

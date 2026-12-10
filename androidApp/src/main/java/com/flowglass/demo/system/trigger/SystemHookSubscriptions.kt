@@ -60,6 +60,20 @@ internal object SystemHookSubscriptions {
         )
     }
 
+    /**
+     * True when an enabled process trigger deliberately omits its package filter. The hook then
+     * skips the package allowlist for PROCESS only; crash/media/foreground-service still require
+     * explicit targets.
+     */
+    fun watchAllProcess(rules: List<TriggerRule>): Boolean =
+        rules.asSequence()
+            .filter { it.enabled }
+            .flatMap { it.triggers.asSequence() }
+            .any { trigger ->
+                trigger.typeId == TriggerTypes.APP_PROCESS &&
+                    trigger.params["package"]?.toString()?.trim('"').isNullOrBlank()
+            }
+
     private fun TriggerRule.readsProcessState(): Boolean =
         processConditionComponents().any()
 

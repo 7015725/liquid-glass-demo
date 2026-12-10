@@ -430,8 +430,8 @@ object BuiltInComponents {
             listOf(
                 param("event", "事件", "started", ParamType.ENUM, required = true, options = listOf(
                     ParamOption("started", "进程启动"), ParamOption("ended", "进程结束"))),
-                param("package", "应用", "应用包名", ParamType.APPLICATION, required = true,
-                    hint = "需要 LSPosed 系统钩子；支持 package@userId 分身。",
+                param("package", "应用", "", ParamType.APPLICATION, required = false,
+                    hint = "留空匹配任意应用；需要 LSPosed 系统钩子；支持 package@userId 分身。",
                     applicationScope = ApplicationScope.ALL_PROFILES),
             ), supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
             minTier = Tier.XPOSED,

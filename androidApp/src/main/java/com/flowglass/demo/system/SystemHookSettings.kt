@@ -36,6 +36,7 @@ object SystemHookSettings {
     private const val KEY_SUBSCRIBED_FAMILIES = "subscribed_families"
     private const val KEY_AUXILIARY_FAMILIES = "auxiliary_families"
     private const val KEY_WATCHED = "watched_packages"
+    private const val KEY_WATCH_ALL_PROCESS = "watch_all_process"
     private const val KEY_KEYS = "subscribed_keys"
     private const val KEY_LONG_PRESS_MS = "key_long_press_ms"
     private const val KEY_MULTI_PRESS_MS = "key_multi_press_ms"
@@ -227,9 +228,11 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             store.getInt(KEY_AUXILIARY_FAMILIES, 0)) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
+        val watchAllProcess = store.getBoolean(KEY_WATCH_ALL_PROCESS, false)
         val ruleMask = store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) and
             knownFamilyMask()
-        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched, subscribedKeys(context), ruleMask)) {
+        if (!send(context, SystemHookProtocol.ACTION_CONFIG, mask, watched, subscribedKeys(context), ruleMask,
+                watchAllProcess = watchAllProcess)) {
             scheduleConfigRetry(context)
         }
     }
@@ -343,6 +346,7 @@ object SystemHookSettings {
         families: Int,
         watched: Collection<String>,
         keys: String = subscribedKeys(context),
+        watchAllProcess: Boolean = prefs(context).getBoolean(KEY_WATCH_ALL_PROCESS, false),
         gestureZones: Int = gestureZones(context),
         gestureSegments: Int = gestureSegments(context),
         gestureThickness: Float = gestureThickness(context),
@@ -354,6 +358,7 @@ object SystemHookSettings {
         prefs(context).edit {
             putInt(KEY_SUBSCRIBED_FAMILIES, mask)
             putString(KEY_WATCHED, normalized.joinToString(","))
+            putBoolean(KEY_WATCH_ALL_PROCESS, watchAllProcess)
             putString(KEY_KEYS, keys)
             putInt(KEY_GESTURE_ZONES, gestureZones)
             putInt(KEY_GESTURE_SEGMENTS, gestureSegments)
@@ -365,6 +370,7 @@ object SystemHookSettings {
                 normalized,
                 keys,
                 mask,
+                watchAllProcess = watchAllProcess,
                 gestureZones = gestureZones,
                 gestureSegments = gestureSegments,
                 gestureThickness = gestureThickness,
@@ -471,9 +477,11 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             store.getInt(KEY_AUXILIARY_FAMILIES, 0)) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
+        val watchAllProcess = store.getBoolean(KEY_WATCH_ALL_PROCESS, false)
         val ruleMask = store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) and
             knownFamilyMask()
-        if (!send(context, SystemHookProtocol.ACTION_STATE, mask, watched, subscribedKeys(context), ruleMask)) {
+        if (!send(context, SystemHookProtocol.ACTION_STATE, mask, watched, subscribedKeys(context), ruleMask,
+                watchAllProcess = watchAllProcess)) {
             scheduleStateRetry(context)
         }
     }
@@ -525,6 +533,7 @@ object SystemHookSettings {
         gestureSegments: Int = gestureSegments(context),
         gestureThickness: Float = gestureThickness(context),
         gestureLength: Float = gestureActiveLength(context),
+        watchAllProcess: Boolean = false,
     ): Boolean {
         val enabled = isEnabled(context)
         val loaded = isLoaded(context)
@@ -533,7 +542,8 @@ object SystemHookSettings {
             .sorted()
             .joinToString(",")
         val key = "$action|$enabled|$loaded|$families|$triggerFamilies|$normalizedWatched|$keys|" +
-            "$longPressMs|$multiPressMs|$gestureZones|$gestureSegments|$gestureThickness|$gestureLength"
+            "$longPressMs|$multiPressMs|$gestureZones|$gestureSegments|$gestureThickness|$gestureLength|" +
+            "$watchAllProcess"
         if (!sendLimiter.allow(key, clock())) return false
         runCatching {
             context.applicationContext.sendBroadcast(
@@ -544,6 +554,7 @@ object SystemHookSettings {
                     .putExtra(SystemHookProtocol.EXTRA_FAMILIES, families)
                     .putExtra(SystemHookProtocol.EXTRA_TRIGGER_FAMILIES, triggerFamilies)
                     .putExtra(SystemHookProtocol.EXTRA_WATCHED, normalizedWatched)
+                    .putExtra(SystemHookProtocol.EXTRA_WATCH_ALL_PROCESS, watchAllProcess)
                     .putExtra(SystemHookProtocol.EXTRA_KEYS, keys)
                     .putExtra(SystemHookProtocol.EXTRA_KEY_LONG_PRESS_MS, longPressMs)
                     .putExtra(SystemHookProtocol.EXTRA_KEY_MULTI_PRESS_MS, multiPressMs)

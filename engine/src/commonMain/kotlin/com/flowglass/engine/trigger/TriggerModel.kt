@@ -1064,7 +1064,7 @@ object TriggerMatcher {
         if (binding.component.typeId != TriggerTypes.APP_PROCESS) return false
         if (binding.component.params["event"]?.stringValue() != eventName) return false
         val target = binding.component.params["package"]?.stringValue()?.trim().orEmpty()
-        return target.isNotEmpty() && sameApp(target, event.data["app"].orEmpty())
+        return target.isEmpty() || sameApp(target, event.data["app"].orEmpty())
     }
 
     private fun matchesCrashEvent(

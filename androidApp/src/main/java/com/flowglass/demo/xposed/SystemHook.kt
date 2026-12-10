@@ -44,6 +44,7 @@ internal object SystemHook {
     private val subscribedFamilies = AtomicInteger(SystemHookFamily.defaultMask)
     private val triggerFamilies = AtomicInteger(0)
     private val watchedKeys = AtomicReference<Set<String>>(emptySet())
+    private val watchAllProcess = AtomicBoolean(false)
     private val subscribedKeys = AtomicReference<Map<Int, Int>>(emptyMap())
     private val keyLock = Any()
     private var keyTimerAt = Long.MAX_VALUE
@@ -1105,7 +1106,7 @@ internal object SystemHook {
             logSkip(candidate, "ProcessRecord identity unavailable")
             return
         }
-        if (!isWatched(identity)) {
+        if (!watchAllProcess.get() && !isWatched(identity)) {
             logSkip(candidate, "package/user not subscribed")
             return
         }
@@ -1477,6 +1478,10 @@ internal object SystemHook {
                     families,
                 ) and knownFamilyMask()
                 val watched = parseWatched(intent.getStringExtra(SystemHookProtocol.EXTRA_WATCHED))
+                val watchAll = intent.getBooleanExtra(
+                    SystemHookProtocol.EXTRA_WATCH_ALL_PROCESS,
+                    false,
+                )
                 val keys = KeySubscriptionSpec.decode(
                     intent.getStringExtra(SystemHookProtocol.EXTRA_KEYS),
                 )
@@ -1505,7 +1510,7 @@ internal object SystemHook {
                 val stateKey = "$enabledValue|$families|$ruleFamilies|${watched.sorted().joinToString(",")}|" +
                     "${keys.entries.joinToString(",") { "${it.key}:${it.value}" }}|" +
                     "$longPressMs|$multiPressMs|$gestureZoneMask|$gestureSegmentMask|" +
-                    "$gestureThicknessValue|$gestureLengthValue|$appKnowsLoaded"
+                    "$gestureThicknessValue|$gestureLengthValue|$appKnowsLoaded|$watchAll"
                 val changed = stateGate.allow(stateKey)
                 if (changed) {
                     enabled.set(enabledValue)
@@ -1513,6 +1518,7 @@ internal object SystemHook {
                     subscribedFamilies.set(families)
                     triggerFamilies.set(ruleFamilies)
                     watchedKeys.set(watched)
+                    watchAllProcess.set(watchAll)
                     subscribedKeys.set(keys)
                     keyLongPressMs.set(longPressMs)
                     keyMultiPressMs.set(multiPressMs)

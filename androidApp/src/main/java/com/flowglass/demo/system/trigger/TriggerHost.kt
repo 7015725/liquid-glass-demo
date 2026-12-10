@@ -842,6 +842,7 @@ internal class TriggerHost(
                 families and SystemHookFamily.systemServerMask,
                 SystemHookSubscriptions.watchedPackages(observable),
                 SystemHookSubscriptions.requiredKeys(observable, systemOwnedRuleIds()),
+                watchAllProcess = SystemHookSubscriptions.watchAllProcess(observable),
                 gestureZones = masks.zones,
                 gestureSegments = masks.segments,
             )
@@ -931,6 +932,7 @@ internal class TriggerHost(
             families and SystemHookFamily.systemServerMask,
             SystemHookSubscriptions.watchedPackages(observable),
             SystemHookSubscriptions.requiredKeys(observable, systemOwned),
+            watchAllProcess = SystemHookSubscriptions.watchAllProcess(observable),
             gestureZones = masks.zones,
             gestureSegments = masks.segments,
         )
