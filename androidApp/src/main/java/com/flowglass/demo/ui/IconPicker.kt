@@ -174,7 +174,7 @@ internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = M
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(2.dp),
+                contentPadding = PaddingValues(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -201,7 +201,7 @@ internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = M
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(2.dp),
+                    contentPadding = PaddingValues(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

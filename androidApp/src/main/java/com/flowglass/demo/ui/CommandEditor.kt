@@ -400,6 +400,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             },
                 bottom = active is EditorPanel.Move,
                 contentScrollable = active != EditorPanel.Icons,
+                maxHeightFraction = if (active == EditorPanel.Icons) 0.90f else 0.78f,
                 onClose = { panel = null }) {
                 when (active) {
                     EditorPanel.Icons -> CommandIconPicker(state, cmd, onPicked = { panel = null })
@@ -961,25 +962,36 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
     if (AppStyle.current == UiStyle.MIUIX) {
         MiuixTextField(
             text, { text = it.take(500) },
-            Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll(),
+            Modifier.fillMaxWidth().heightIn(min = 104.dp).testTag("description-editor").imeAutoScroll(),
+            singleLine = false,
+            placeholder = "写下这条指令的说明…",
+            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
+            containerColor = C.Tonal,
+            insideMargin = androidx.compose.ui.unit.DpSize(12.dp, 12.dp),
             inputTransformation = truncated(500),
         )
     } else {
         BasicTextField(
             text, { text = it.take(500) },
-            Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll()
+            Modifier.fillMaxWidth().heightIn(min = 104.dp).testTag("description-editor").imeAutoScroll()
                 .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
             textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
-            maxLines = 2,
+            maxLines = 5,
             cursorBrush = SolidColor(C.Primary),
+            decorationBox = { inner ->
+                Box {
+                    if (text.isEmpty()) T("写下这条指令的说明…", Type.BodySm, color = C.Muted)
+                    inner()
+                }
+            },
         )
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        EditorPill("清空", "清空描述") {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        EditorPill("清空", "清空描述", Modifier.weight(1f)) {
             state.setDescription(cmd.id, "")
             onDone()
         }
-        EditorPill("完成", "保存描述") {
+        EditorPrimaryPill("完成", "保存描述", Modifier.weight(1f)) {
             state.setDescription(cmd.id, text.trim())
             onDone()
         }
@@ -1278,7 +1290,7 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
         state.addEditorVariable(cmd.id, com.flowglass.engine.VariableScope.GLOBAL)
     }
     Spacer(Modifier.height(6.dp))
-    T("在参数里用 {rule.变量名} 或 {global.变量名} 引用；运行期临时变量用 {run.变量名}。旧写法 %{...} 同样可用。",
+    T("参数里写 {名字}；需要区分作用域时用 {rule.名字}（当前指令）或 {global.名字}（全局）。旧写法 %{...} 仅作兼容。",
         Type.Caption, color = C.Muted, lineHeight = 17.sp)
 }
 
@@ -1293,7 +1305,7 @@ private fun VariableRow(name: String, value: String, onName: (String) -> Unit, o
                 singleLine = true,
                 placeholder = "值",
                 textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label),
-                containerColor = C.Card,
+                containerColor = C.Tonal,
                 insideMargin = androidx.compose.ui.unit.DpSize(10.dp, 8.dp),
             )
         } else {

@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.getOrNull
 import com.flowglass.engine.VariableScope
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +32,19 @@ import java.time.Duration
 class VariableEditingUiTest {
     @Test fun quickAddGlobalAfterDeletionPreservesTheRemainingVariable() = quickAdd(VariableScope.GLOBAL)
     @Test fun quickAddLocalAfterDeletionPreservesTheRemainingVariable() = quickAdd(VariableScope.LOCAL)
+
+    @Test fun variablePanelShowsTheCurrentUserFacingSyntax() {
+        val state = AppState()
+        val command = state.create(auto = false)
+        withContent({ androidx.compose.foundation.layout.Column { VariablePanel(state, command) } }) {
+            val copy = nodes()
+                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                .joinToString("\n") { it.text }
+            assertTrue("变量面板应说明当前指令作用域", copy.contains("{rule.名字}"))
+            assertTrue("变量面板应说明全局作用域", copy.contains("{global.名字}"))
+            assertFalse("不应再宣传运行期内部作用域", copy.contains("{run.变量名}"))
+        }
+    }
 
     private fun quickAdd(scope: VariableScope) {
         val state = AppState()
