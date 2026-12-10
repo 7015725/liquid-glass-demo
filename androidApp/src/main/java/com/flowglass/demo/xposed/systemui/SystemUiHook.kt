@@ -116,7 +116,7 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         val ctx = context ?: return
         val prefs = bridge.readPreferences(SystemUiProtocol.PREFS)
         config = Config(
-            enabled = prefs[SystemUiProtocol.KEY_ENABLED]?.toBoolean() ?: false,
+            enabled = prefs[SystemUiProtocol.KEY_ENABLED]?.toBoolean() ?: true,
             token = prefs[SystemUiProtocol.KEY_TOKEN].orEmpty(),
             families = (prefs[SystemUiProtocol.KEY_FAMILIES]?.toIntOrNull() ?: 0) and
                 (SystemHookFamily.QS_TILE.mask or SystemHookFamily.SHADE.mask or SystemHookFamily.KEYGUARD.mask),

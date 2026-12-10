@@ -62,7 +62,6 @@ import com.flowglass.demo.system.RootGrantResult
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.system.SystemUiSettings
 import com.flowglass.demo.system.exec.JavaCodeGate
-import com.flowglass.demo.xposed.SystemHookFamily
 import com.flowglass.demo.system.RootGrants
 import com.flowglass.demo.system.SysTick
 import com.flowglass.demo.system.exec.LayerHeadline
@@ -881,59 +880,28 @@ private fun LSPosedPage() {
     val t = tick()
     val active = remember(t) { ModuleStatus.isActive() }
     val version = remember(t) { ModuleStatus.frameworkVersion() }
-    var hookEnabled by remember { mutableStateOf(SystemHookSettings.isEnabled(ctx)) }
     val hookStatus = remember(t) { SystemHookSettings.status(ctx) }
-    var systemUiEnabled by remember { mutableStateOf(SystemUiSettings.isEnabled(ctx)) }
     val systemUiStatus = remember(t) { SystemUiSettings.status(ctx) }
+    val hookStatusText = when (hookStatus) {
+        SystemHookSettings.Status.NOT_LOADED -> "未加载"
+        SystemHookSettings.Status.LOADED_DISABLED -> "已加载"
+        SystemHookSettings.Status.LOADED_WAITING -> "等待心跳"
+        SystemHookSettings.Status.NO_HOOKS -> "检测点缺失"
+        SystemHookSettings.Status.FAMILY_UNAVAILABLE -> "事件族缺失"
+        SystemHookSettings.Status.READY -> "正常"
+    }
     val systemUiStatusText = when (systemUiStatus) {
-        SystemUiSettings.Status.NOT_LOADED -> "未连接；请在 LSPosed 勾选「流光自动化」和「系统界面」并重启"
-        SystemUiSettings.Status.LOADED_DISABLED -> "已连接但开关关闭"
-        SystemUiSettings.Status.LOADED_WAITING -> "已连接；等待 SystemUI 心跳"
-        SystemUiSettings.Status.NO_HOOKS -> "已连接，但无可用检测点或已订阅事件缺少检测点"
-        SystemUiSettings.Status.READY -> "已连接且开启；心跳正常"
+        SystemUiSettings.Status.NOT_LOADED -> "未连接"
+        SystemUiSettings.Status.LOADED_DISABLED -> "已连接"
+        SystemUiSettings.Status.LOADED_WAITING -> "等待心跳"
+        SystemUiSettings.Status.NO_HOOKS -> "检测点不可用"
+        SystemUiSettings.Status.READY -> "正常"
     }
     // Entering the page is also a state-sync opportunity: if the app process was already alive
-    // when the system hook loaded, this reply tells the hook the current switch value.
-    LaunchedEffect(Unit) { SystemHookSettings.broadcastState(ctx) }
-    LaunchedEffect(Unit) { SystemUiSettings.broadcastConfig(ctx) }
-    val engineCheckText = remember(t) {
-        val diag = com.flowglass.demo.system.EngineDiagnostics.snapshot(ctx)
-        fun time(ms: Long) = if (ms > 0) {
-            java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.getDefault())
-                .format(java.util.Date(ms))
-        } else "—"
-        buildString {
-            append("引擎开关").append(
-                if (com.flowglass.demo.system.EngineDiagnostics.engineSwitch(ctx)) "开" else "关",
-            )
-            append(" · 服务").append(if (diag.serviceAt > 0) "启动于 ${time(diag.serviceAt)}" else "未启动过")
-            append(" · 上次开机 ${time(diag.bootAt)}")
-            if (diag.decision.isNotBlank()) append(" · 决策 ${diag.decision}")
-        }
-    }
-    val runtimeStatusText = remember(t) {
-        val status = SystemHookSettings.runtimeStatus(ctx)
-        if (status == null) {
-            "尚无回传：按一次按键后这里会显示钩子持有的规则数"
-        } else {
-            val at = if (status.keyAt > 0) {
-                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                    .format(java.util.Date(status.keyAt))
-            } else "—"
-            buildString {
-                append("规则 ${status.rules} 条（其中系统侧 ${status.systemRules} 条，v${status.version}）")
-                append(" · 上次按键 $at ${status.keyLabel}")
-                if (status.result.isNotBlank()) append(" · ${status.result}")
-            }
-        }
-    }
-    val hookStatusText = when (hookStatus) {
-        SystemHookSettings.Status.NOT_LOADED -> "钩子未加载；请检查 LSPosed 作用域并重启"
-        SystemHookSettings.Status.LOADED_DISABLED -> "已加载但开关关闭"
-        SystemHookSettings.Status.LOADED_WAITING -> "已加载；等待系统钩子心跳"
-        SystemHookSettings.Status.NO_HOOKS -> "系统钩子已加载，但未找到可用的检测点"
-        SystemHookSettings.Status.FAMILY_UNAVAILABLE -> "已加载，但已订阅的事件族缺少检测点"
-        SystemHookSettings.Status.READY -> "已加载且开启；系统钩子心跳正常"
+    // when a hook loaded, these replies tell it the current rule-derived subscriptions.
+    LaunchedEffect(Unit) {
+        SystemHookSettings.broadcastState(ctx)
+        SystemUiSettings.broadcastConfig(ctx)
     }
     val managerInstalled = remember(t) { ModuleStatus.managerPackage(ctx) != null }
     var k = 0
@@ -944,7 +912,8 @@ private fun LSPosedPage() {
         if (active) {
             listOf(
                 "Xposed API $version",
-                if (ModuleStatus.isModern()) "作用域：本应用 + 系统框架（system）" else "作用域：本应用 + 系统框架（android）",
+                if (ModuleStatus.isModern()) "作用域：本应用 + 系统框架（system）+ 系统界面"
+                else "作用域：本应用 + 系统框架（android）+ 系统界面",
             )
         } else listOf("需要 LSPosed 框架"),
         action = {
@@ -958,258 +927,32 @@ private fun LSPosedPage() {
     GroupTitle("激活步骤", k++)
     GroupCard(k++) {
         val steps = listOf(
-            Triple("刷入 LSPosed 框架", "通过 Magisk / KernelSU 安装 LSPosed 模块并重启", managerInstalled || active),
-            Triple("在模块列表中启用", "打开 LSPosed 管理器 → 模块 → 流光自动化", active),
-            Triple("勾选作用域", if (ModuleStatus.isModern()) "作用域勾选「流光自动化」和「系统框架（system）」" else "作用域勾选「流光自动化」和「系统框架（android）」", active),
-            Triple("勾选 SystemUI 作用域", "如需快速设置磁贴或状态栏拉出事件，再勾选「系统界面（com.android.systemui）」", active),
-            Triple("重启本应用", "在多任务里划掉后重新打开，这里会显示已激活", active),
+            Triple("安装并启用模块", "LSPosed 管理器 → 模块 → 流光自动化", managerInstalled || active),
+            Triple("勾选作用域", "勾选「流光自动化」「系统框架」和「系统界面」", active),
+            Triple("重启设备", "作用域变更后重启；钩子自动生效，无需应用内开关", active),
         )
         steps.forEachIndexed { i, (title, sub, done) ->
             StepRow(i + 1, title, sub, done, i < steps.lastIndex)
         }
     }
-    NoteCard(k++, "新版 LSPosed 的管理器可能没有桌面图标，可以从通知栏的 LSPosed 通知进入。")
-    GroupTitle("系统钩子", k++)
-    GroupCard(k++) { bd ->
-        ListRow(
-            Row1(
-                Ic.Puzzle,
-                "系统框架前台事件",
-                hookStatusText,
-            ),
-            true,
-        ) {
-            LiquidToggle({ hookEnabled }, {
-                hookEnabled = it
-                SystemHookSettings.setEnabled(ctx, it)
-            }, bd, label = "系统框架前台事件")
-        }
-        ListRow(
-            Row1(
-                Ic.Bolt,
-                "系统侧按键执行",
-                runtimeStatusText,
-            ),
-            false,
-        )
-        ListRow(
-            Row1(
-                Ic.Bolt,
-                "引擎自检",
-                engineCheckText,
-            ),
-            false,
-        )
-    }
-    GroupTitle("SystemUI 钩子（状态）", k++)
-    GroupCard(k++) { bd ->
-        ListRow(
-            Row1(
-                Ic.Puzzle,
-                "快速设置 / 状态栏事件",
-                // A trailing switch owns the value slot; diagnostics belong in the summary.
-                sub = "$systemUiStatusText\n需要单独勾选 SystemUI 作用域；只读，不修改系统 UI",
-            ),
-            true,
-        ) {
-            LiquidToggle({ systemUiEnabled }, {
-                systemUiEnabled = it
-                SystemUiSettings.setEnabled(ctx, it)
-            }, bd, label = "SystemUI 钩子")
-        }
-        val uiFamilyValue: (SystemHookFamily) -> String = { family ->
-            when {
-                !systemUiEnabled -> "开关关闭"
-                systemUiStatus == SystemUiSettings.Status.NOT_LOADED -> "未连接"
-                SystemUiSettings.availableFamilies(ctx) and family.mask == 0 -> "未找到检测点"
-                SystemUiSettings.families(ctx) and family.mask != 0 -> "已按规则订阅"
-                else -> "暂无规则使用"
-            }
-        }
-        ListRow(
-            Row1(
-                Ic.Grid,
-                "快速设置磁贴",
-                uiFamilyValue(SystemHookFamily.QS_TILE),
-                sub = "按第一个逗号前的名称匹配，逗号后的内容不参与；读取磁贴文字，不读取开关状态",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Bolt,
-                "状态栏拉出 / 收起",
-                uiFamilyValue(SystemHookFamily.SHADE),
-                sub = "trigger.shade · 只观察拉出边沿（含部分）/ 完全收起",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Lock,
-                "锁屏 / 解锁（SystemUI）",
-                uiFamilyValue(SystemHookFamily.KEYGUARD),
-                sub = "SystemUI 来源；与系统框架事件自动去重",
-            ),
-            true,
-        )
-    }
-    NoteCard(
-        k++,
-        "SystemUI 钩子默认关闭。开启后需要在 LSPosed 作用域中同时勾选「流光自动化」和「系统界面」；只观察快速设置磁贴、状态栏拉出和锁屏状态，不修改系统 UI，也不读取通知内容。Android 15 及以上还包括快速设置面板拉出；不要求完全展开。",
-    )
-    GroupTitle("按需订阅事件", k++)
+    GroupTitle("钩子状态", k++)
     GroupCard(k++) {
-        val familyValue: (SystemHookFamily) -> String = { family ->
-            val loaded = SystemHookSettings.isLoaded(ctx)
-            val available = SystemHookSettings.availableFamilies(ctx)
-            val subscribed = SystemHookSettings.subscribedFamilies(ctx)
-            when {
-                !loaded -> "钩子未加载"
-                !hookEnabled -> "开关关闭"
-                (available and family.mask) == 0 -> "未找到检测点"
-                (subscribed and family.mask) != 0 -> "已按规则订阅"
-                else -> "暂无规则使用"
-            }
-        }
         ListRow(
-            Row1(
-                Ic.Bolt,
-                "应用进程启动 / 结束",
-                familyValue(SystemHookFamily.PROCESS),
-                sub = "trigger.app_process · 支持 package@userId",
-            ),
-            true,
+            Row1(Ic.Puzzle, "系统框架", hookStatusText,
+                sub = "前台、进程、崩溃、媒体、按键等只读事件"),
+            false,
         )
         ListRow(
-            Row1(
-                Ic.Info,
-                "应用崩溃 / ANR",
-                familyValue(SystemHookFamily.CRASH),
-                sub = "trigger.app_crash · 只发送事件类型，不读取堆栈",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Lock,
-                "锁屏 / 解锁",
-                familyValue(SystemHookFamily.KEYGUARD),
-                sub = "trigger.keyguard · 只观察锁屏状态变化",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Play,
-                "媒体播放状态",
-                familyValue(SystemHookFamily.MEDIA),
-                sub = "trigger.media · 只观察播放/暂停/停止，不控制播放",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Info,
-                "前台服务",
-                familyValue(SystemHookFamily.FOREGROUND_SERVICE),
-                sub = "trigger.foreground_service · 只观察进入/退出，不读取通知",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Bolt,
-                "Activity 生命周期",
-                familyValue(SystemHookFamily.ACTIVITY),
-                sub = "trigger.activity · 只观察启动/停止/销毁，不读取页面内容",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Info,
-                "任务从最近列表移除",
-                familyValue(SystemHookFamily.TASK),
-                sub = "trigger.task_removed · 只观察任务清理，不读取最近任务快照",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Play,
-                "音频焦点",
-                familyValue(SystemHookFamily.AUDIO),
-                sub = "trigger.audio_focus · 只观察焦点请求/放弃，不读取音频内容",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Edit,
-                "输入法显示 / 隐藏",
-                familyValue(SystemHookFamily.IME),
-                sub = "trigger.ime_visibility · 只读取输入法包名与显隐状态",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Tap,
-                "返回导航",
-                familyValue(SystemHookFamily.BACK_NAV),
-                sub = "trigger.back_nav_start / back_nav_done · 观察预测返回开始与完成",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Grid,
-                "动态快捷方式",
-                familyValue(SystemHookFamily.SHORTCUT),
-                sub = "trigger.dynamic_shortcut · 读取 shortcutId 与目标应用",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Copy,
-                "全局剪贴板",
-                familyValue(SystemHookFamily.CLIPBOARD),
-                sub = "trigger.clipboard_changed · 全局记录剪贴板，不依赖规则",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Tap,
-                "按键 / 组合键",
-                familyValue(SystemHookFamily.KEYS),
-                sub = "trigger.key_event · 只观察按键，不消费系统按键",
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Search,
-                "应用进程状态条件",
-                if (SystemHookSettings.isLoaded(ctx)) "依赖上面的进程事件" else "钩子未加载",
-                sub = "condition.app_process_state · 缓存过期按不满足处理",
-                valueColor = C.Muted,
-            ),
+            Row1(Ic.Grid, "SystemUI", systemUiStatusText,
+                sub = "快速设置磁贴、状态栏拉出、锁屏；需「系统界面」作用域"),
             false,
         )
     }
     NoteCard(
         k++,
-        if (hookEnabled) {
-            "系统钩子只观察前台切换、进程启动/结束、崩溃/ANR、锁屏状态、媒体播放状态和前台服务，并通过受保护广播回传，不修改系统行为。进程、崩溃/ANR、锁屏、媒体和前台服务只在有启用规则使用时订阅，默认不采集。若出现异常，可在 LSPosed 管理器里关闭本模块或禁用系统框架作用域，再重启设备。"
-        } else {
-            "默认关闭。启用后需要 LSPosed 的系统框架作用域；关闭后已注册的钩子不再发送任何事件。"
-        },
+        "作用域勾选并重启后自动生效，应用内没有开关。未连接 / 未加载时，请在 LSPosed 勾选对应作用域并重启设备。钩子只读：系统框架观察系统事件，SystemUI 观察磁贴、状态栏拉出和锁屏；不修改系统行为，不读取通知内容。",
     )
 }
-
 
 private object KeyTimingPresets {
     val long = listOf(300, 400, 500, 600, 800, 1_000)

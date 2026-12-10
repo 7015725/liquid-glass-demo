@@ -1,11 +1,18 @@
 package com.flowglass.demo.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -13,17 +20,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.system.exec.StepStatus
 import com.flowglass.demo.system.exec.label
-import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.RoundedRectangle
 
+/**
+ * One execution log as a full-screen page. It is rendered at the app root rather than in a
+ * Dialog so the page always fills the window, including under a status bar or navigation bar.
+ */
 @Composable
-internal fun RunLogPanel(log: RunLog, backdrop: Backdrop, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        EditorGlassPanel(backdrop, "执行日志", bottom = false, onClose = onClose) {
+internal fun RunLogPanel(log: RunLog, onClose: () -> Unit) {
+    BackHandler { onClose() }
+    Column(
+        Modifier.fillMaxSize().background(C.Bg).testTag("run-log-page")
+            .statusBarsPadding().navigationBarsPadding().imePadding(),
+    ) {
+        DetailTopBar(
+            onBack = onClose,
+            title = { T("执行日志", Type.Title, FontWeight.Bold, maxLines = 1) },
+        )
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             T(log.title, 18.sp, FontWeight.Bold)
             T("${log.reason} · ${log.time}", 12.sp, color = C.Muted)
             if (log.skipped) {

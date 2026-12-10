@@ -10,15 +10,15 @@ import com.flowglass.demo.xposed.method.MethodHookTargetBootstrap
 import com.flowglass.demo.xposed.systemui.SystemUiHook
 
 /**
- * libxposed API 101 entry. The module app itself is not injected by modern frameworks, so this
+ * libxposed API 102 entry. The module app itself is not injected by modern frameworks, so this
  * entry does not try to replace ModuleStatus; the app process learns activation from
  * XposedServiceHelper instead.
  *
  * Only system_server installs system hooks here. Target-app method hooks are added in a later PR;
  * they must not run in the module's own package or in system_server/SystemUI.
  */
-@SuppressLint("NewApi") // libxposed API101 only runs on Android Q+; minSdk 26 is for the app UI.
-class Api101Entry : XposedModule() {
+@SuppressLint("NewApi") // libxposed API 102 only runs on Android Q+; minSdk 26 is for the app UI.
+class Api102Entry : XposedModule() {
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         runCatching {
             log(Log.INFO, TAG, "onModuleLoaded process=${param.processName} api=$apiVersion")
@@ -32,7 +32,7 @@ class Api101Entry : XposedModule() {
             SystemRuntimeSelfCheck.run { message -> log(Log.INFO, TAG, message) }
         }
         runCatching {
-            SystemHook.install(Api101HookBridge(this, param.classLoader), param.classLoader)
+            SystemHook.install(Api102HookBridge(this, param.classLoader), param.classLoader)
         }.onFailure { failure ->
             runCatching {
                 log(Log.ERROR, TAG, "system hook install failed: ${failure.javaClass.simpleName}: ${failure.message}")
@@ -41,7 +41,7 @@ class Api101Entry : XposedModule() {
         // Independent and failure-isolated: a broken keep-alive must not disable the read-only hook.
         runCatching {
             com.flowglass.demo.xposed.a11y.A11yKeepAliveHook
-                .install(Api101HookBridge(this, param.classLoader), param.classLoader)
+                .install(Api102HookBridge(this, param.classLoader), param.classLoader)
         }.onFailure { failure ->
             runCatching { log(Log.WARN, TAG, "a11y keepalive install failed: ${failure.javaClass.simpleName}") }
         }
@@ -60,7 +60,7 @@ class Api101Entry : XposedModule() {
         if (packageName == "com.android.systemui") {
             runCatching {
                 SystemUiHook.install(
-                    Api101HookBridge(this, param.defaultClassLoader),
+                    Api102HookBridge(this, param.defaultClassLoader),
                     param.defaultClassLoader,
                 )
             }.onFailure { failure ->
@@ -73,7 +73,7 @@ class Api101Entry : XposedModule() {
         }
         runCatching {
             MethodHookTargetBootstrap.installOnApplicationAttach(
-                Api101HookBridge(this, param.defaultClassLoader),
+                Api102HookBridge(this, param.defaultClassLoader),
                 param.defaultClassLoader,
                 packageName,
             )
@@ -83,6 +83,6 @@ class Api101Entry : XposedModule() {
     }
 
     private companion object {
-        const val TAG = "FlowGlass/Api101"
+        const val TAG = "FlowGlass/Api102"
     }
 }

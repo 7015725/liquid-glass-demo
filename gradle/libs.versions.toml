@@ -1,8 +1,8 @@
 [versions]
 agp = "9.3.2"
 kotlin = "2.5.0"
-libxposedApi = "101.0.1"
-libxposedService = "101.0.0"
+libxposedApi = "102.0.0"
+libxposedService = "102.0.0"
 
 activity = "1.13.0"
 core = "1.19.0"

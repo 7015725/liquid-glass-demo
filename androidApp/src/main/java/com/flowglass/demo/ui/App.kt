@@ -241,7 +241,7 @@ fun FlowGlassApp() {
 
     val appContent: @Composable () -> Unit = {
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        Box(Modifier.fillMaxSize().then(if (state.editing != null || state.menu != null || state.renaming != null || state.historyOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
+        Box(Modifier.fillMaxSize().then(if (state.editing != null || state.menu != null || state.renaming != null || state.historyOpen || state.selectedLog != null) Modifier.clearAndSetSemantics { } else Modifier)) {
         // ---------------- content (also the backdrop the glass samples)
         Box(
             Modifier
@@ -493,7 +493,8 @@ fun FlowGlassApp() {
                 state.componentAuthorizationPage = destination
             }
         }
-        if (state.historyOpen) HistoryPanel(state, backdrop) { state.historyOpen = false }
+        if (state.historyOpen) HistoryPanel(state) { state.historyOpen = false }
+        state.selectedLog?.let { log -> RunLogPanel(log) { state.selectedLog = null } }
         PermissionPromptHost(state)
 
         // ---------------- undo bar, long-press menu and rename dialog float above everything

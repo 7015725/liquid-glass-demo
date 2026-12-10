@@ -4,7 +4,7 @@
 
 - 目标应用必须在 LSPosed 作用域勾选；入口只对 `packageName` 匹配的普通应用进程安装，排除
   `system_server`（`android`）、`com.android.systemui` 和模块自身 `com.flowglass.demo`。
-- classic 入口在 `handleLoadPackage` 中、modern101 在 `onPackageLoaded` 中先 hook
+- classic 入口在 `handleLoadPackage` 中、modern API 101/102 在 `onPackageLoaded` 中先 hook
   `Application#attach(Context)`；拿到 Context 后按 `packageName + userId` 过滤配置，再在目标进程
   内解析类和方法。每个进程独立安装、独立限流、独立上报，状态键为
   `package@userId/processName`。

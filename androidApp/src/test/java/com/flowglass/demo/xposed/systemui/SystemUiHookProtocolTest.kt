@@ -1,6 +1,7 @@
 package com.flowglass.demo.xposed.systemui
 
 import android.content.Context
+import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.system.SystemUiSettings
 import com.flowglass.demo.xposed.HookIntent
 import com.flowglass.demo.xposed.SystemHookFamily
@@ -151,6 +152,28 @@ class SystemUiHookProtocolTest {
         assertTrue(first.isNotBlank())
         assertEquals(first, second)
         assertEquals(first, SystemUiSettings.token(context))
+    }
+
+    @Test
+    fun hooksAreEnabledByDefaultWithoutAnAppSwitch() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(SystemUiProtocol.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        assertTrue(SystemHookSettings.isEnabled(context))
+        assertTrue(SystemUiSettings.isEnabled(context))
+    }
+
+    @Test
+    fun legacyPersistedOffIsClearedOnUpgrade() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("system_hook", Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", false).commit()
+        context.getSharedPreferences(SystemUiProtocol.PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(SystemUiProtocol.KEY_ENABLED, false).commit()
+        SystemHookSettings.migrateToAutoEnabled(context)
+        SystemUiSettings.migrateToAutoEnabled(context)
+        assertTrue(SystemHookSettings.isEnabled(context))
+        assertTrue(SystemUiSettings.isEnabled(context))
     }
 
     @Test

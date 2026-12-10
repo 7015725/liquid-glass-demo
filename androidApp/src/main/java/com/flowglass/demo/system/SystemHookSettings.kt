@@ -12,11 +12,10 @@ import com.flowglass.demo.xposed.SystemHookFamily
 import com.flowglass.demo.xposed.SystemHookProtocol
 
 /**
- * User-controlled switch, per-family subscription and handshake state for the system-framework
- * hook.
+ * Per-family subscription and handshake state for the system-framework hook.
  *
- * The hook defaults to off. It announces that it is loaded with a protected broadcast; the app
- * replies with its persisted switch value, subscriptions and an
+ * There is no user switch: the LSPosed scope is the opt-in. The hook announces that it is
+ * loaded with a protected broadcast; the app replies with its persisted subscriptions and an
  * [SystemHookProtocol.EXTRA_APP_KNOWS_LOADED] flag. That flag lets the hook distinguish a normal
  * app update from an acknowledgement of the loaded announcement, so the two broadcasts cannot
  * form a loop.
@@ -73,9 +72,9 @@ object SystemHookSettings {
     enum class Status {
         /** No ACTION_LOADED has ever reached this app process. */
         NOT_LOADED,
-        /** The hook is installed, but the user's switch is off. */
+        /** Legacy: a persisted "off" from an older build; current builds auto-enable. */
         LOADED_DISABLED,
-        /** The switch is on, but no recent heartbeat has proved the hook is working. */
+        /** The hook is installed, but no recent heartbeat has proved that it is working. */
         LOADED_WAITING,
         /** A fresh heartbeat arrived but none of the expected detection points was installed. */
         NO_HOOKS,
@@ -85,7 +84,15 @@ object SystemHookSettings {
         READY,
     }
 
-    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
+    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
+
+    /** Clear a legacy persisted "off" once the user opens this build; the scope is the opt-in. */
+    fun migrateToAutoEnabled(context: Context) {
+        val store = prefs(context)
+        if (!store.getBoolean(KEY_ENABLED, true)) {
+            store.edit { putBoolean(KEY_ENABLED, true) }
+        }
+    }
 
     /** What the hook reports about its own rule set and last key, for the settings page. */
     data class RuntimeStatus(
@@ -230,7 +237,7 @@ object SystemHookSettings {
     fun status(context: Context): Status {
         val store = prefs(context)
         return status(
-            enabled = store.getBoolean(KEY_ENABLED, false),
+            enabled = store.getBoolean(KEY_ENABLED, true),
             loaded = store.getBoolean(KEY_LOADED, false),
             heartbeatFresh = heartbeatFresh(store.getLong(KEY_HEARTBEAT, 0L)),
             hookCount = store.getInt(KEY_HOOKS, -1),
@@ -428,7 +435,7 @@ object SystemHookSettings {
         }
     }
 
-    /** Clear subscriptions when the trigger host stops; the master switch is not changed. */
+    /** Clear subscriptions when the trigger host stops; the auto-enabled state is not changed. */
     fun clearSubscriptions(context: Context) {
         prefs(context).edit {
             putInt(KEY_SUBSCRIBED_FAMILIES, 0)

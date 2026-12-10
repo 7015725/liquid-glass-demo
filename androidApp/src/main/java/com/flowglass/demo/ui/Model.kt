@@ -311,6 +311,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
     // --- Overlays & settings ---
     var menu by mutableStateOf<MenuReq?>(null)
     var historyOpen by mutableStateOf(false)
+    var selectedLog by mutableStateOf<RunLog?>(null)
     var renaming by mutableStateOf<Cmd?>(null)
     var undo: UndoInfo?
         get() = doc.undo

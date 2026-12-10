@@ -334,7 +334,6 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
 
 @Composable
 private fun RecentRuns(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modifier) {
-    var selectedLog by remember { mutableStateOf<RunLog?>(null) }
     val backdrop = rememberLayerBackdrop()
     PressCard(modifier.fillMaxWidth().layerBackdrop(backdrop), contentPadding = 0.dp) {
         Column {
@@ -359,7 +358,7 @@ private fun RecentRuns(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modi
                     Column(Modifier.staggerIn(0)) {
                         Row(
                             Modifier.fillMaxWidth().testTag("home-run-${log.id}")
-                                .pressable(0.985f) { selectedLog = log }
+                                .pressable(0.985f) { state.selectedLog = log }
                                 .padding(horizontal = 20.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -392,7 +391,6 @@ private fun RecentRuns(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modi
             Spacer(Modifier.height(10.dp))
         }
     }
-    selectedLog?.let { log -> RunLogPanel(log, backdrop) { selectedLog = null } }
 }
 
 @Composable

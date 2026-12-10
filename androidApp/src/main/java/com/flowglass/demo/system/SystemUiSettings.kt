@@ -13,10 +13,8 @@ import java.security.SecureRandom
 /**
  * App-side state for the read-only SystemUI hook.
  *
- * The switch is independent from the system_server switch: a user may want QS/keyguard events
- * without granting the framework hook, or the other way around. Enabling the hook requires the
- * user to add `com.android.systemui` to the module scope in LSPosed; the status row reports
- * whether the SystemUI process has actually connected.
+ * There is no user switch: selecting `com.android.systemui` in the LSPosed scope and rebooting is
+ * the opt-in. The status row only reports whether that process has connected and produced events.
  */
 object SystemUiSettings {
     private const val HEARTBEAT_TTL_MS = 60_000L
@@ -36,7 +34,16 @@ object SystemUiSettings {
         READY,
     }
 
-    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(SystemUiProtocol.KEY_ENABLED, false)
+    fun isEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(SystemUiProtocol.KEY_ENABLED, true)
+
+    /** Clear a legacy persisted "off" once the user opens this build; the scope is the opt-in. */
+    fun migrateToAutoEnabled(context: Context) {
+        val store = prefs(context)
+        if (!store.getBoolean(SystemUiProtocol.KEY_ENABLED, true)) {
+            store.edit { putBoolean(SystemUiProtocol.KEY_ENABLED, true) }
+        }
+    }
 
     fun isLoaded(context: Context): Boolean = prefs(context).getBoolean(SystemUiProtocol.KEY_LOADED, false)
 
@@ -65,20 +72,19 @@ object SystemUiSettings {
         return value
     }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
-        if (enabled) ensureToken(context)
-        prefs(context).edit { putBoolean(SystemUiProtocol.KEY_ENABLED, enabled) }
-        publishRemote(context)
-        broadcastConfig(context)
-        TriggerService.notifySystemHookReadinessChanged()
-    }
-
     /** Rule-derived subscription; called by TriggerHost whenever the eligible rule set changes. */
     fun publish(context: Context, families: Int) {
+        // There is no user switch: selecting the LSPosed scope and rebooting is the opt-in.
+        ensureToken(context)
         val mask = families and supportedMask
         val store = prefs(context)
-        if (store.getInt(SystemUiProtocol.KEY_FAMILIES, 0) != mask) {
-            store.edit { putInt(SystemUiProtocol.KEY_FAMILIES, mask) }
+        if (store.getInt(SystemUiProtocol.KEY_FAMILIES, 0) != mask ||
+            !store.getBoolean(SystemUiProtocol.KEY_ENABLED, true)
+        ) {
+            store.edit {
+                putInt(SystemUiProtocol.KEY_FAMILIES, mask)
+                putBoolean(SystemUiProtocol.KEY_ENABLED, true)
+            }
         }
         publishRemote(context)
         broadcastConfig(context)
@@ -165,7 +171,7 @@ object SystemUiSettings {
         val service = ModernModuleStatus.service() ?: return
         runCatching {
             service.getRemotePreferences(SystemUiProtocol.PREFS)?.edit()?.apply {
-                putBoolean(SystemUiProtocol.KEY_ENABLED, store.getBoolean(SystemUiProtocol.KEY_ENABLED, false))
+                putBoolean(SystemUiProtocol.KEY_ENABLED, store.getBoolean(SystemUiProtocol.KEY_ENABLED, true))
                 putInt(SystemUiProtocol.KEY_FAMILIES, store.getInt(SystemUiProtocol.KEY_FAMILIES, 0))
                 putString(SystemUiProtocol.KEY_TOKEN, store.getString(SystemUiProtocol.KEY_TOKEN, null))
             }?.apply()

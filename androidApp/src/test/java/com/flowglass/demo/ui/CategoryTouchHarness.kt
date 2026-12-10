@@ -28,7 +28,7 @@ internal fun ScreenHarness.sendTouch(start: Long, action: Int, point: Offset) {
     val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, point.x, point.y, 0)
     try { roots(activity.window.decorView).single().dispatchTouchEvent(event) } finally { event.recycle() }
 }
-internal fun ScreenHarness.tagNode(tag: String): SemanticsNode = nodes().single {
+internal fun ScreenHarness.tagNode(tag: String, dialog: Boolean = false): SemanticsNode = nodes(dialog).single {
     it.config.getOrNull(SemanticsProperties.TestTag) == tag
 }
 internal fun ScreenHarness.labelNode(label: String): SemanticsNode = nodes().last { label in it.labels() }
