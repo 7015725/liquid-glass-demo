@@ -965,7 +965,7 @@ private fun DeleteItemButton(
             .editorAction(label, onClick),
         contentAlignment = Alignment.Center,
     ) {
-        LineIcon(Ic.Close, C.Muted, if (size < 48.dp) 20.dp else 22.dp)
+        LineIcon(Ic.TrashMin, C.Muted, if (size < 48.dp) 20.dp else 22.dp)
     }
 }
 
@@ -1347,12 +1347,12 @@ private fun ActionOutputButton(
     val size = if (compact) 40.dp else 48.dp
     Box(
         Modifier.size(size).testTag("output-item-${item.id}")
-            // Secondary affordance: same neutral treatment as the delete button next to it.
-            .clip(Capsule()).background(C.TonalStrong)
+            // Secondary affordance: blue marks the output action without competing with delete.
+            .clip(Capsule()).background(C.PrimarySoft)
             .editorAction("配置输出变量${item.name}") { state.outputItemId = item.id },
         contentAlignment = Alignment.Center,
     ) {
-        LineIcon(Ic.Output, C.OnSurfaceVar, if (size < 48.dp) 20.dp else 22.dp)
+        LineIcon(Ic.OutputVars, C.Primary, if (size < 48.dp) 20.dp else 22.dp)
     }
 }
 
