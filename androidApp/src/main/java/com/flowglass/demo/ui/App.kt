@@ -2,11 +2,14 @@ package com.flowglass.demo.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -206,12 +209,15 @@ fun FlowGlassApp() {
     // settings sub pages get their own page key so each keeps its own scroll position
     val pageKey = if (tab == 3) 30 + state.settingsPage else tab
     fun titleOf(key: Int) = if (key >= 30) SettingsPage.title(key - 30) else Dests[key].title
-    BackHandler(enabled = tab == 3 && state.settingsPage != 0) { state.settingsPage = 0 }
     BackHandler(enabled = state.query != null) { state.query = null }
     BackHandler(enabled = state.menu != null || state.renaming != null) {
         state.menu = null
         state.renaming = null
     }
+    val settingsBackModifier = rememberPredictiveBackModifier(
+        enabled = tab == 3 && state.settingsPage != 0,
+        onBack = { state.settingsPage = 0 },
+    )
     val density = LocalDensity.current
 
     // bottom bar sinks on scroll-down, floats back on scroll-up
@@ -255,7 +261,18 @@ fun FlowGlassApp() {
             AnimatedContent(
                 targetState = pageKey,
                 transitionSpec = {
-                    (fadeIn(effect()) + scaleIn(spatial(), initialScale = 0.96f)) togetherWith fadeOut(effect())
+                    val forward = targetState > initialState
+                    val motion = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = 220,
+                        easing = FastOutSlowInEasing,
+                    )
+                    val enter = slideInHorizontally(motion) { width ->
+                        if (forward) width / 12 else -width / 12
+                    } + fadeIn(tween(durationMillis = 160))
+                    val exit = slideOutHorizontally(motion) { width ->
+                        if (forward) -width / 12 else width / 12
+                    } + fadeOut(tween(durationMillis = 120))
+                    enter togetherWith exit
                 },
                 label = "page"
             ) { page ->
@@ -263,7 +280,8 @@ fun FlowGlassApp() {
                     PageColumn(
                         scrollOf(page), statusTop, navBottom, titleOf(page),
                         collapse = { if (page == pageKey) collapse else 0f },
-                        onBack = if (page > 30) ({ state.settingsPage = 0 }) else null
+                        onBack = if (page > 30) ({ state.settingsPage = 0 }) else null,
+                        modifier = settingsBackModifier,
                     ) {
                         StorageErrorNotice(state.storageError)
                         when {
@@ -550,13 +568,15 @@ private fun PageColumn(
     title: String,
     collapse: () -> Float,
     onBack: (() -> Unit)?,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Box(
         Modifier
             .fillMaxSize()
             .imePadding()
-            .verticalScroll(scroll),
+            .verticalScroll(scroll)
+            .then(modifier),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(

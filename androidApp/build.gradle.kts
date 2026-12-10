@@ -56,8 +56,8 @@ android {
         applicationId = "com.flowglass.demo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 246
-        versionName = "0.8.0-alpha208"
+        versionCode = 247
+        versionName = "0.8.0-alpha209"
         androidResources.localeFilters += arrayOf("zh", "en")
     }
 
