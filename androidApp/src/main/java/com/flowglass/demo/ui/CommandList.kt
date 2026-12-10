@@ -339,6 +339,23 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
             if (cmd.auto) {
                 val blocked = state.validationIssues(cmd)
                 Box(Modifier.graphicsLayer { alpha = if (blocked.isNotEmpty() && !cmd.enabled) 0.45f else 1f }) {
+                val toggleModifier = Modifier.testTag("command-toggle-${cmd.id}").then(
+                    if (AppStyle.current == UiStyle.MIUIX) {
+                        // Miuix Switch owns its click handling. The extra Main-pass consumer below
+                        // exists only for the custom glass thumb and can swallow OEM touch events.
+                        Modifier
+                    } else {
+                        Modifier.pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false).consume()
+                                do {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { it.consume() }
+                                } while (event.changes.any { it.pressed })
+                            }
+                        }
+                    },
+                )
                 LiquidToggle({ cmd.enabled }, { desired ->
                     if (desired == cmd.enabled) return@LiquidToggle
                     if (desired) {
@@ -348,18 +365,7 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
                         PermissionGate.request(state, cmd, context, false)
                     }
                 }, cardBackdrop,
-                    Modifier.testTag("command-toggle-${cmd.id}")
-                        // The liquid thumb observes gestures without consuming them. Consume on
-                        // the parent's Main pass, after the thumb but before the card recognizer.
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false).consume()
-                                do {
-                                    val event = awaitPointerEvent()
-                                    event.changes.forEach { it.consume() }
-                                } while (event.changes.any { it.pressed })
-                            }
-                        },
+                    toggleModifier,
                     label = "启用${cmd.title}")
                 }
             } else {
