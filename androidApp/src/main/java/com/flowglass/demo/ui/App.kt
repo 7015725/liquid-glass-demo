@@ -6,7 +6,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -258,7 +259,14 @@ fun FlowGlassApp() {
             AnimatedContent(
                 targetState = pageKey,
                 transitionSpec = {
-                    (fadeIn(effect()) + scaleIn(spatial(), initialScale = 0.96f)) togetherWith fadeOut(effect())
+                    val forward = targetState > initialState
+                    val enter = slideInHorizontally(spatial()) { width ->
+                        if (forward) width / 12 else -width / 12
+                    } + fadeIn(effect())
+                    val exit = slideOutHorizontally(spatial()) { width ->
+                        if (forward) -width / 12 else width / 12
+                    } + fadeOut(effect())
+                    enter togetherWith exit
                 },
                 label = "page"
             ) { page ->
