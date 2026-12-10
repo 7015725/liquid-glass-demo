@@ -1024,49 +1024,6 @@ private fun ItemDivider() {
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(C.Divider))
 }
 
-/**
- * A dedicated drag handle keeps long-press sorting away from the output/delete buttons.
- * The row itself stays tappable; only this 28dp grip starts a reorder.
- */
-@Composable
-private fun DragHandle(
-    itemName: String,
-    tag: String,
-    onDragStart: () -> Unit,
-    onDrag: (Float) -> Unit,
-    onDragEnd: () -> Unit,
-    onDragCancel: () -> Unit,
-    onDragPointer: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var topInRoot by remember { mutableFloatStateOf(0f) }
-    val start = rememberUpdatedState(onDragStart)
-    val move = rememberUpdatedState(onDrag)
-    val end = rememberUpdatedState(onDragEnd)
-    val cancel = rememberUpdatedState(onDragCancel)
-    val pointer = rememberUpdatedState(onDragPointer)
-    Box(
-        modifier.size(28.dp).testTag(tag)
-            .onGloballyPositioned { topInRoot = it.positionInRoot().y }
-            .semantics { contentDescription = "拖动排序$itemName" }
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { start.value() },
-                    onDragEnd = { end.value() },
-                    onDragCancel = { cancel.value() },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        move.value(amount.y)
-                        pointer.value(topInRoot + change.position.y)
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        LineIcon(Ic.UpDown, C.Muted, 16.dp)
-    }
-}
-
 @Composable
 private fun ConfigItemRow(
     state: AppState,
@@ -1082,6 +1039,12 @@ private fun ConfigItemRow(
     onDragPointer: (Float) -> Unit = {},
 ) {
     val itemMeta = item.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
+    val dragStart = rememberUpdatedState(onDragStart)
+    val dragMove = rememberUpdatedState(onDrag)
+    val dragEnd = rememberUpdatedState(onDragEnd)
+    val dragCancel = rememberUpdatedState(onDragCancel)
+    val dragPointer = rememberUpdatedState(onDragPointer)
+    var topInRoot by remember { mutableFloatStateOf(0f) }
     val deleteLabel = when (section) {
         CommandSection.TRIGGERS -> "删除触发器${item.name}"
         CommandSection.CONDITIONS -> "删除条件${item.name}"
@@ -1089,11 +1052,26 @@ private fun ConfigItemRow(
     }
     Column(
         Modifier.fillMaxWidth().testTag("item-${item.id}")
-            .onGloballyPositioned { onMeasuredHeight(it.size.height) }
+            .onGloballyPositioned {
+                topInRoot = it.positionInRoot().y
+                onMeasuredHeight(it.size.height)
+            }
             .pointerInput(item.id) {
                 detectTapGestures(onTap = {
                     state.openComponentEditor(cmd.id, section, item)
                 })
+            }
+            .pointerInput(item.id) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { dragStart.value() },
+                    onDragEnd = { dragEnd.value() },
+                    onDragCancel = { dragCancel.value() },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragMove.value(amount.y)
+                        dragPointer.value(topInRoot + change.position.y)
+                    },
+                )
             }
             .semantics {
                 contentDescription = "编辑${item.name}"
@@ -1105,16 +1083,6 @@ private fun ConfigItemRow(
             .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            DragHandle(
-                itemName = item.name,
-                tag = "drag-item-${item.id}",
-                onDragStart = onDragStart,
-                onDrag = onDrag,
-                onDragEnd = onDragEnd,
-                onDragCancel = onDragCancel,
-                onDragPointer = onDragPointer,
-            )
-            Spacer(Modifier.width(6.dp))
             ComponentIconBadge(item.ic)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).testTag("item-text-${item.id}")) {
@@ -1811,6 +1779,8 @@ private fun ActionTreeRow(
     val dragMove = rememberUpdatedState(onDrag)
     val dragEnd = rememberUpdatedState(onDragEnd)
     val dragCancel = rememberUpdatedState(onDragCancel)
+    val dragPointer = rememberUpdatedState(onDragPointer)
+    var topInRoot by remember { mutableFloatStateOf(0f) }
     val hint = state.validationIssues(cmd).firstOrNull { it.contains("「${item.name}」") }
     // 360dp-class phones already crowd two 48dp buttons; below 360dp the row must compact so the
     // delete button never leaves the card.
@@ -1826,10 +1796,14 @@ private fun ActionTreeRow(
         )
         return
     }
-    Column(Modifier.fillMaxWidth().onGloballyPositioned { onMeasuredHeight(it.size.height) },
+    Column(Modifier.fillMaxWidth().onGloballyPositioned {
+            topInRoot = it.positionInRoot().y
+            onMeasuredHeight(it.size.height)
+        },
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth()
+                .testTag("action-item-${item.id}")
                 .then(
                     if (flat) Modifier
                     else Modifier.clip(RoundedRectangle(Corners.Md)).background(C.Tonal),
@@ -1842,6 +1816,18 @@ private fun ActionTreeRow(
                         state.openComponentEditor(cmd.id, CommandSection.ACTIONS, item, parentId, branch)
                     })
                 }
+                .pointerInput(item.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { dragStart.value() },
+                        onDragEnd = { dragEnd.value() },
+                        onDragCancel = { dragCancel.value() },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            dragMove.value(amount.y)
+                            dragPointer.value(topInRoot + change.position.y)
+                        },
+                    )
+                }
                 .semantics {
                     contentDescription = "编辑${item.name}"
                     onClick(label = "编辑") {
@@ -1851,16 +1837,6 @@ private fun ActionTreeRow(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DragHandle(
-                itemName = item.name,
-                tag = "drag-action-${item.id}",
-                onDragStart = { dragStart.value() },
-                onDrag = { dragMove.value(it) },
-                onDragEnd = { dragEnd.value() },
-                onDragCancel = { dragCancel.value() },
-                onDragPointer = onDragPointer,
-            )
-            Spacer(Modifier.width(if (compact) 2.dp else 4.dp))
             if (container && nested > 0) {
                 Box(Modifier.size(if (compact) 32.dp else 40.dp).clip(Capsule()).background(C.Card)
                     .editorAction(if (open) "折叠${item.name}" else "展开${item.name}") {
