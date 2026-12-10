@@ -2,8 +2,10 @@ package com.flowglass.demo.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -260,12 +262,16 @@ fun FlowGlassApp() {
                 targetState = pageKey,
                 transitionSpec = {
                     val forward = targetState > initialState
-                    val enter = slideInHorizontally(spatial()) { width ->
+                    val motion = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = 220,
+                        easing = FastOutSlowInEasing,
+                    )
+                    val enter = slideInHorizontally(motion) { width ->
                         if (forward) width / 12 else -width / 12
-                    } + fadeIn(effect())
-                    val exit = slideOutHorizontally(spatial()) { width ->
+                    } + fadeIn(tween(durationMillis = 160))
+                    val exit = slideOutHorizontally(motion) { width ->
                         if (forward) -width / 12 else width / 12
-                    } + fadeOut(effect())
+                    } + fadeOut(tween(durationMillis = 120))
                     enter togetherWith exit
                 },
                 label = "page"
