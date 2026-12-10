@@ -164,4 +164,32 @@ class SystemHookSubscriptionsTest {
             ),
         )
     }
+
+    @Test
+    fun blankProcessPackageRequestsWatchAllApps() {
+        val rules = listOf(
+            rule("process", "trigger.app_process" to mapOf("event" to "started", "package" to "")),
+        )
+        assertEquals(true, SystemHookSubscriptions.watchAllProcess(rules))
+        assertEquals(emptySet<String>(), SystemHookSubscriptions.watchedPackages(rules))
+    }
+
+    @Test
+    fun explicitProcessPackageDoesNotRequestWatchAllApps() {
+        val rules = listOf(
+            rule(
+                "process",
+                "trigger.app_process" to mapOf("event" to "started", "package" to "com.example.app"),
+            ),
+        )
+        assertEquals(false, SystemHookSubscriptions.watchAllProcess(rules))
+    }
+
+    @Test
+    fun blankCrashPackageDoesNotRequestWatchAllApps() {
+        val rules = listOf(
+            rule("crash", "trigger.app_crash" to mapOf("event" to "crash", "package" to "")),
+        )
+        assertEquals(false, SystemHookSubscriptions.watchAllProcess(rules))
+    }
 }

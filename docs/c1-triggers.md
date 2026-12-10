@@ -1,12 +1,13 @@
-# C1 触发器：Activity 生命周期、任务移除与任意应用前台
+# C1 触发器：Activity 生命周期、任务移除、任意应用前台与进程
 
-本批在现有 LSPosed 系统钩子和普通前台监听之上增加 3 个触发器。它们只读取生命周期与任务状态，不读取页面内容、最近任务快照或输入内容。
+本批在现有 LSPosed 系统钩子和普通前台监听之上增加 3 个触发器，并补充应用进程启动/结束。它们只读取生命周期与任务状态，不读取页面内容、最近任务快照或输入内容。
 
 | typeId | 名称 | 参数 | 说明 |
 |---|---|---|---|
 | `trigger.activity` | Activity 生命周期 | `event`: started/stopped/destroyed/any；可选 `package`、`className` | Activity 进入前台（RESUMED）、停止或销毁 |
 | `trigger.task_removed` | 任务从最近列表移除 | 可选 `package` | 任务从最近任务列表清理时触发 |
 | `trigger.app_foreground_any` | 任意应用前台/离开 | `state`: foreground/background；可选 `package` | 不预先指定包名，任何应用切换前台或离开前台 |
+| `trigger.app_process` | 应用进程启动/结束 | `event`: started/ended；可选 `package`，留空表示任意应用 | 需要 LSPosed 系统钩子；只观察进程启动/结束，不读取堆栈 |
 
 ## 实现与边界
 
@@ -24,6 +25,7 @@
 ## 权限与执行层
 
 - `trigger.activity`、`trigger.task_removed` 需要 LSPosed 系统钩子，声明为 XPOSED 专用。
+- `trigger.app_process` 的 `package` 留空时，系统钩子会观察所有应用的进程事件；事件量可能明显高于指定包名，建议只在确实需要时使用。
 - `trigger.app_foreground_any` 支持 XPOSED、Root 和普通方式；普通方式需要无障碍服务或使用情况访问权限，与 `trigger.app_foreground` 一致。
 - 新增的系统钩子 family 只做只读观察，不修改系统状态：
   - `ACTIVITY`：Activity 生命周期；

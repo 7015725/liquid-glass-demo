@@ -61,6 +61,7 @@ object SystemHookProtocol {
     const val EXTRA_TRIGGER_FAMILIES = "trigger_families"
     const val EXTRA_AVAILABLE_FAMILIES = "available_families"
     const val EXTRA_WATCHED = "watched"
+    const val EXTRA_WATCH_ALL_PROCESS = "watch_all_process"
     const val EXTRA_EVENT = "event"
     const val EXTRA_SEQ = "seq"
     /** Full activity class name carried by activity lifecycle and task-removal events. */
