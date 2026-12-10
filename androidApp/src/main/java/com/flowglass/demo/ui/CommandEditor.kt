@@ -13,9 +13,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +40,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.changedToUp
@@ -126,6 +129,20 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     if (outputTarget != null) {
         BackHandler(enabled = true) { state.outputItemId = null }
     }
+    val editorScroll = rememberScrollState()
+    val density = LocalDensity.current
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val edgePx = with(density) { 72.dp.toPx() }
+    // `verticalScroll` does not follow a consumed drag gesture; nudge the page when the finger
+    // reaches the viewport edge so a long task list remains sortable.
+    val editorAutoScroll: (Float) -> Unit = { pointerY ->
+        val delta = when {
+            pointerY < edgePx -> (pointerY - edgePx) * 0.45f
+            pointerY > screenHeightPx - edgePx -> (pointerY - (screenHeightPx - edgePx)) * 0.45f
+            else -> 0f
+        }
+        if (delta != 0f) scope.launch { editorScroll.scrollBy(delta.coerceIn(-28f, 28f)) }
+    }
     Box(Modifier.fillMaxSize().background(C.Bg).testTag("command-editor")
         .pointerInput(Unit) { detectTapGestures { } }) {
     // Record the page content only; the glass panels below stay outside this wrapper so they
@@ -135,7 +152,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     Column(Modifier.fillMaxSize()
         .then(if (panel != null) Modifier.clearAndSetSemantics { } else Modifier)
         .statusBarsPadding().navigationBarsPadding().imePadding()
-        .verticalScroll(rememberScrollState()).padding(16.dp),
+        .verticalScroll(editorScroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DetailTopBar(
             onBack = { back() },
@@ -271,7 +288,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         val sections = if (cmd.auto) CommandSection.entries else listOf(CommandSection.ACTIONS)
         sections.forEachIndexed { i, section ->
             Column(Modifier.fillMaxWidth().testTag("section-${section.name}")
-                .staggerIn(i).clip(com.kyant.shapes.RoundedRectangle(Corners.Card)).background(C.Card).padding(14.dp),
+                .staggerIn(i).background(C.Card, RoundedRectangle(Corners.Card)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     T(section.label, Type.Title, FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -285,9 +302,10 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                         state = state, cmd = cmd, items = cmd.actions, depth = 0,
                         parentId = null, branch = null, onPanel = { panel = it },
                         cards = true, flat = true, onOpenBlock = { state.openBlock(it) },
+                        onDragPointer = editorAutoScroll,
                     )
                 } else {
-                    ConfigItemList(state, cmd, section, cmd.items(section))
+                    ConfigItemList(state, cmd, section, cmd.items(section), onDragPointer = editorAutoScroll)
                 }
                 if (section == CommandSection.CONDITIONS && cmd.items(section).isNotEmpty()) {
                     ConditionPolicyControls(state, cmd)
@@ -484,10 +502,23 @@ private fun BlockPage(
         add(cmd.title)
         state.blockPath.forEach { id -> cmd.actions.findActionNode(id)?.let { add(it.name) } }
     }
+    val blockScroll = rememberScrollState()
+    val blockScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val edgePx = with(density) { 72.dp.toPx() }
+    val blockAutoScroll: (Float) -> Unit = { pointerY ->
+        val delta = when {
+            pointerY < edgePx -> (pointerY - edgePx) * 0.45f
+            pointerY > screenHeightPx - edgePx -> (pointerY - (screenHeightPx - edgePx)) * 0.45f
+            else -> 0f
+        }
+        if (delta != 0f) blockScope.launch { blockScroll.scrollBy(delta.coerceIn(-28f, 28f)) }
+    }
     Column(
         Modifier.fillMaxSize().background(C.Bg).testTag("block-page")
             .statusBarsPadding().navigationBarsPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(16.dp),
+            .verticalScroll(blockScroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         DetailTopBar(
@@ -524,8 +555,8 @@ private fun BlockPage(
             },
         )
         when (kind) {
-            com.flowglass.engine.BlockKind.IF -> IfBlockSections(state, cmd, block, onPanel)
-            com.flowglass.engine.BlockKind.LOOP -> LoopBlockSections(state, cmd, block, onPanel)
+            com.flowglass.engine.BlockKind.IF -> IfBlockSections(state, cmd, block, onPanel, blockAutoScroll)
+            com.flowglass.engine.BlockKind.LOOP -> LoopBlockSections(state, cmd, block, onPanel, blockAutoScroll)
             com.flowglass.engine.BlockKind.WAIT -> WaitBlockSections(state, cmd, block, onPanel)
             else -> Unit
         }
@@ -536,7 +567,7 @@ private fun BlockPage(
 @Composable
 private fun PageSection(title: String, tag: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().testTag(tag).clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(14.dp),
+        Modifier.fillMaxWidth().testTag(tag).background(C.Card, RoundedRectangle(Corners.Card)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         T(title, Type.Section, FontWeight.Bold)
@@ -573,12 +604,14 @@ private fun StepSection(
     addTag: String,
     addLabel: String,
     onPanel: (EditorPanel) -> Unit,
+    onDragPointer: (Float) -> Unit = {},
 ) {
     if (items.isEmpty()) T("还没有步骤", Type.Label, color = C.Muted)
     ActionList(
         state = state, cmd = cmd, items = items, depth = 0,
         parentId = parentId, branch = branch, onPanel = onPanel,
         cards = true, flat = true, onOpenBlock = { state.openBlock(it) },
+        onDragPointer = onDragPointer,
     )
     BlockAddButton(
         label = addLabel,
@@ -593,6 +626,7 @@ private fun IfBlockSections(
     cmd: Cmd,
     block: CommandItem,
     onPanel: (EditorPanel) -> Unit,
+    onDragPointer: (Float) -> Unit = {},
 ) {
     PageSection("如果", "block-page-section-if") {
         ConditionSection(state, cmd, block, onPanel)
@@ -601,7 +635,7 @@ private fun IfBlockSections(
         StepSection(
             state = state, cmd = cmd, items = block.children, parentId = block.id, branch = null,
             addTag = "block-page-add-${block.id}",
-            addLabel = "向就添加步骤", onPanel = onPanel,
+            addLabel = "向就添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
         )
     }
     val elseIndex = block.branches.indexOfFirst { it.conditions.isEmpty() }
@@ -616,7 +650,7 @@ private fun IfBlockSections(
                 state = state, cmd = cmd, items = branch.children,
                 parentId = block.id, branch = elseIndex,
                 addTag = "block-page-add-else-step-${block.id}",
-                addLabel = "向否则添加步骤", onPanel = onPanel,
+                addLabel = "向否则添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
             )
         }
     }
@@ -628,6 +662,7 @@ private fun LoopBlockSections(
     cmd: Cmd,
     block: CommandItem,
     onPanel: (EditorPanel) -> Unit,
+    onDragPointer: (Float) -> Unit = {},
 ) {
     val mode = block.parameter.substringBefore('|').trim().ifBlank { "按次数" }
     val timesLoop = mode in listOf("按次数", "times")
@@ -692,7 +727,7 @@ private fun LoopBlockSections(
         StepSection(
             state = state, cmd = cmd, items = block.children, parentId = block.id, branch = null,
             addTag = "block-page-add-${block.id}",
-            addLabel = "向循环体添加步骤", onPanel = onPanel,
+            addLabel = "向循环体添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
         )
     }
 }
@@ -956,13 +991,18 @@ private fun DeleteItemButton(
     label: String,
     testTag: String,
     size: Dp = 48.dp,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Box(
         Modifier.size(size).testTag(testTag)
             // Neutral until the user actually commits a removal; danger colour lives in menus and dialogs.
             .clip(Capsule()).background(C.Tonal)
-            .editorAction(label, onClick),
+            .then(
+                if (enabled) Modifier.editorAction(label, onClick)
+                else Modifier.clearAndSetSemantics { },
+            )
+            .alpha(if (enabled) 1f else 0.45f),
         contentAlignment = Alignment.Center,
     ) {
         LineIcon(Ic.TrashMin, C.Muted, if (size < 48.dp) 20.dp else 22.dp)
@@ -984,22 +1024,63 @@ private fun ItemDivider() {
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(C.Divider))
 }
 
+/**
+ * A dedicated drag handle keeps long-press sorting away from the output/delete buttons.
+ * The row itself stays tappable; only this 28dp grip starts a reorder.
+ */
+@Composable
+private fun DragHandle(
+    itemName: String,
+    tag: String,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    onDragPointer: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var topInRoot by remember { mutableFloatStateOf(0f) }
+    val start = rememberUpdatedState(onDragStart)
+    val move = rememberUpdatedState(onDrag)
+    val end = rememberUpdatedState(onDragEnd)
+    val cancel = rememberUpdatedState(onDragCancel)
+    val pointer = rememberUpdatedState(onDragPointer)
+    Box(
+        modifier.size(28.dp).testTag(tag)
+            .onGloballyPositioned { topInRoot = it.positionInRoot().y }
+            .semantics { contentDescription = "拖动排序$itemName" }
+            .pointerInput(Unit) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { start.value() },
+                    onDragEnd = { end.value() },
+                    onDragCancel = { cancel.value() },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        move.value(amount.y)
+                        pointer.value(topInRoot + change.position.y)
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        LineIcon(Ic.UpDown, C.Muted, 16.dp)
+    }
+}
+
 @Composable
 private fun ConfigItemRow(
     state: AppState,
     cmd: Cmd,
     section: CommandSection,
     item: CommandItem,
+    dragging: Boolean = false,
     onMeasuredHeight: (Int) -> Unit = {},
     onDragStart: () -> Unit = {},
     onDrag: (Float) -> Unit = {},
     onDragEnd: () -> Unit = {},
     onDragCancel: () -> Unit = {},
+    onDragPointer: (Float) -> Unit = {},
 ) {
-    val dragStart = rememberUpdatedState(onDragStart)
-    val dragMove = rememberUpdatedState(onDrag)
-    val dragEnd = rememberUpdatedState(onDragEnd)
-    val dragCancel = rememberUpdatedState(onDragCancel)
     val itemMeta = item.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
     val deleteLabel = when (section) {
         CommandSection.TRIGGERS -> "删除触发器${item.name}"
@@ -1014,14 +1095,6 @@ private fun ConfigItemRow(
                     state.openComponentEditor(cmd.id, section, item)
                 })
             }
-            .pointerInput(item.id) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { dragStart.value() },
-                    onDragEnd = { dragEnd.value() },
-                    onDragCancel = { dragCancel.value() },
-                    onDrag = { change, amount -> change.consume(); dragMove.value(amount.y) },
-                )
-            }
             .semantics {
                 contentDescription = "编辑${item.name}"
                 onClick(label = "编辑") {
@@ -1032,6 +1105,16 @@ private fun ConfigItemRow(
             .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            DragHandle(
+                itemName = item.name,
+                tag = "drag-item-${item.id}",
+                onDragStart = onDragStart,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel,
+                onDragPointer = onDragPointer,
+            )
+            Spacer(Modifier.width(6.dp))
             ComponentIconBadge(item.ic)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).testTag("item-text-${item.id}")) {
@@ -1042,12 +1125,13 @@ private fun ConfigItemRow(
                 itemMeta.kind != com.flowglass.engine.ComponentKind.CONDITION &&
                 com.flowglass.engine.OutputCatalog.allOutputs(itemMeta).isNotEmpty()
             if (rowHasOutputs) {
-                ActionOutputButton(state, item)
+                ActionOutputButton(state, item, enabled = !dragging)
                 Spacer(Modifier.width(6.dp))
             }
             DeleteItemButton(
                 label = deleteLabel,
                 testTag = "delete-item-${item.id}",
+                enabled = !dragging,
             ) {
                 state.removeItemWithUndo(cmd.id, section, item.id)
             }
@@ -1065,6 +1149,7 @@ private fun ConfigItemList(
     cmd: Cmd,
     section: CommandSection,
     items: List<CommandItem>,
+    onDragPointer: (Float) -> Unit = {},
 ) {
     var preview by remember(items) { mutableStateOf<List<Long>?>(null) }
     var draggingId by remember { mutableStateOf<Long?>(null) }
@@ -1076,7 +1161,9 @@ private fun ConfigItemList(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val gap = with(density) { 0.dp.toPx() }
-    val shadow = with(density) { 18.dp.toPx() }
+    val dragShape = RoundedRectangle(Corners.Md)
+    val isMiuix = AppStyle.current == UiStyle.MIUIX
+    val dragShadow = with(density) { if (isMiuix) 3.dp.toPx() else 10.dp.toPx() }
     val shown = preview?.let { ids -> ids.mapNotNull { id -> items.firstOrNull { it.id == id } } } ?: items
 
     fun movePreview(id: Long, direction: Int) {
@@ -1101,16 +1188,25 @@ private fun ConfigItemList(
                         .graphicsLayer {
                             if (isDragging) {
                                 translationY = offset.value
-                                scaleX = 1.02f
-                                scaleY = 1.02f
-                                shadowElevation = shadow
+                                scaleX = 1.01f
+                                scaleY = 1.01f
+                                shape = dragShape
+                                clip = true
+                                shadowElevation = dragShadow
                             }
                         }
-                        .then(if (isDragging) Modifier else Modifier.animatePlacement()),
+                        .then(
+                            if (isDragging) {
+                                Modifier.background(C.Card, dragShape)
+                                    .then(if (isMiuix) Modifier.border(1.dp, C.Divider, dragShape) else Modifier)
+                            } else Modifier.animatePlacement(),
+                        ),
                 ) {
                     ConfigItemRow(
                         state = state, cmd = cmd, section = section, item = item,
+                        dragging = isDragging,
                         onMeasuredHeight = { heights[item.id] = it },
+                        onDragPointer = onDragPointer,
                         onDragStart = {
                             if (draggingId == null) {
                                 draggingId = item.id
@@ -1159,6 +1255,13 @@ private fun ConfigItemList(
                             }
                         },
                     )
+                    if (isDragging) {
+                        Box(
+                            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                                .padding(horizontal = 16.dp).height(2.dp)
+                                .clip(Capsule()).background(C.Primary),
+                        )
+                    }
                 }
             }
         }
@@ -1343,11 +1446,13 @@ private fun ActionDeleteButton(
     cmd: Cmd,
     item: CommandItem,
     compact: Boolean = false,
+    enabled: Boolean = true,
 ) {
     DeleteItemButton(
         label = "删除动作${item.name}",
         testTag = "delete-item-${item.id}",
         size = if (compact) 40.dp else 48.dp,
+        enabled = enabled,
     ) {
         state.removeActionItemWithUndo(cmd.id, item.id)
     }
@@ -1358,13 +1463,18 @@ private fun ActionOutputButton(
     state: AppState,
     item: CommandItem,
     compact: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val size = if (compact) 40.dp else 48.dp
     Box(
         Modifier.size(size).testTag("output-item-${item.id}")
             // Secondary affordance: blue marks the output action without competing with delete.
             .clip(Capsule()).background(C.PrimarySoft)
-            .editorAction("配置输出变量${item.name}") { state.outputItemId = item.id },
+            .then(
+                if (enabled) Modifier.editorAction("配置输出变量${item.name}") { state.outputItemId = item.id }
+                else Modifier.clearAndSetSemantics { },
+            )
+            .alpha(if (enabled) 1f else 0.45f),
         contentAlignment = Alignment.Center,
     ) {
         LineIcon(Ic.OutputVars, C.Primary, if (size < 48.dp) 20.dp else 22.dp)
@@ -1460,6 +1570,7 @@ private fun ActionList(
     cards: Boolean = false,
     flat: Boolean = false,
     onOpenBlock: (Long) -> Unit = {},
+    onDragPointer: (Float) -> Unit = {},
 ) {
     var preview by remember(items) { mutableStateOf<List<Long>?>(null) }
     var draggingId by remember { mutableStateOf<Long?>(null) }
@@ -1471,7 +1582,9 @@ private fun ActionList(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val gap = with(density) { (if (flat) 0.dp else 8.dp).toPx() }
-    val shadow = with(density) { 18.dp.toPx() }
+    val dragShape = RoundedRectangle(Corners.Md)
+    val isMiuix = AppStyle.current == UiStyle.MIUIX
+    val dragShadow = with(density) { if (isMiuix) 3.dp.toPx() else 10.dp.toPx() }
     val shown = preview?.let { ids -> ids.mapNotNull { id -> items.firstOrNull { it.id == id } } } ?: items
 
     fun movePreview(id: Long, direction: Int) {
@@ -1496,18 +1609,27 @@ private fun ActionList(
                         .graphicsLayer {
                             if (isDragging) {
                                 translationY = offset.value
-                                scaleX = 1.02f
-                                scaleY = 1.02f
-                                shadowElevation = shadow
+                                scaleX = 1.01f
+                                scaleY = 1.01f
+                                shape = dragShape
+                                clip = true
+                                shadowElevation = dragShadow
                             }
                         }
-                        .then(if (isDragging) Modifier else Modifier.animatePlacement()),
+                        .then(
+                            if (isDragging) {
+                                Modifier.background(C.Card, dragShape)
+                                    .then(if (isMiuix) Modifier.border(1.dp, C.Divider, dragShape) else Modifier)
+                            } else Modifier.animatePlacement(),
+                        ),
                 ) {
                     ActionTreeRow(
                         state = state, cmd = cmd, item = item, depth = depth,
                         index = index, lastIndex = shown.lastIndex,
                         parentId = parentId, branch = branch,
                         flat = flat,
+                        dragging = isDragging,
+                        onDragPointer = onDragPointer,
                         onMeasuredHeight = { heights[item.id] = it },
                         onDragStart = {
                             if (draggingId == null) {
@@ -1560,6 +1682,13 @@ private fun ActionList(
                         cards = cards,
                         onOpenBlock = onOpenBlock,
                     )
+                    if (isDragging) {
+                        Box(
+                            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                                .padding(horizontal = 16.dp).height(2.dp)
+                                .clip(Capsule()).background(C.Primary),
+                        )
+                    }
                 }
             }
         }
@@ -1659,6 +1788,8 @@ private fun ActionTreeRow(
     onPanel: (EditorPanel) -> Unit,
     cards: Boolean = false,
     flat: Boolean = false,
+    dragging: Boolean = false,
+    onDragPointer: (Float) -> Unit = {},
     onOpenBlock: (Long) -> Unit = {},
 ) {
     val meta = item.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
@@ -1695,9 +1826,10 @@ private fun ActionTreeRow(
         )
         return
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().onGloballyPositioned { onMeasuredHeight(it.size.height) },
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.fillMaxWidth().onGloballyPositioned { onMeasuredHeight(it.size.height) }
+            Modifier.fillMaxWidth()
                 .then(
                     if (flat) Modifier
                     else Modifier.clip(RoundedRectangle(Corners.Md)).background(C.Tonal),
@@ -1710,14 +1842,6 @@ private fun ActionTreeRow(
                         state.openComponentEditor(cmd.id, CommandSection.ACTIONS, item, parentId, branch)
                     })
                 }
-                .pointerInput(item.id) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { dragStart.value() },
-                        onDragEnd = { dragEnd.value() },
-                        onDragCancel = { dragCancel.value() },
-                        onDrag = { change, amount -> change.consume(); dragMove.value(amount.y) },
-                    )
-                }
                 .semantics {
                     contentDescription = "编辑${item.name}"
                     onClick(label = "编辑") {
@@ -1727,6 +1851,16 @@ private fun ActionTreeRow(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            DragHandle(
+                itemName = item.name,
+                tag = "drag-action-${item.id}",
+                onDragStart = { dragStart.value() },
+                onDrag = { dragMove.value(it) },
+                onDragEnd = { dragEnd.value() },
+                onDragCancel = { dragCancel.value() },
+                onDragPointer = onDragPointer,
+            )
+            Spacer(Modifier.width(if (compact) 2.dp else 4.dp))
             if (container && nested > 0) {
                 Box(Modifier.size(if (compact) 32.dp else 40.dp).clip(Capsule()).background(C.Card)
                     .editorAction(if (open) "折叠${item.name}" else "展开${item.name}") {
@@ -1751,10 +1885,10 @@ private fun ActionTreeRow(
             }
             Spacer(Modifier.width(if (compact) 2.dp else 4.dp))
             if (hasOutputs) {
-                ActionOutputButton(state, item, compact)
+                ActionOutputButton(state, item, compact, enabled = !dragging)
                 Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
             }
-            ActionDeleteButton(state, cmd, item, compact)
+            ActionDeleteButton(state, cmd, item, compact, enabled = !dragging)
         }
         if (open) {
             item.conditions.forEach { condition ->
@@ -1789,7 +1923,8 @@ private fun ActionTreeRow(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ActionList(state, cmd, item.children, depth + 1, item.id, null, onPanel,
-                        cards = cards, flat = false, onOpenBlock = onOpenBlock)
+                        cards = cards, flat = false, onOpenBlock = onOpenBlock,
+                        onDragPointer = onDragPointer)
                 }
             }
             item.branches.forEachIndexed { branchIndex, branch ->
@@ -1813,7 +1948,8 @@ private fun ActionTreeRow(
                         }
                     }
                     ActionList(state, cmd, branch.children, depth + 1, item.id, branchIndex, onPanel,
-                        cards = cards, flat = false, onOpenBlock = onOpenBlock)
+                        cards = cards, flat = false, onOpenBlock = onOpenBlock,
+                        onDragPointer = onDragPointer)
                     BlockAddButton(
                         label = "向该分支添加内容",
                         tag = "branch-add-${item.id}-$branchIndex",
