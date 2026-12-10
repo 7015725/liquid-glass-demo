@@ -284,7 +284,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     ActionList(
                         state = state, cmd = cmd, items = cmd.actions, depth = 0,
                         parentId = null, branch = null, onPanel = { panel = it },
-                        cards = true, onOpenBlock = { state.openBlock(it) },
+                        cards = true, flat = true, onOpenBlock = { state.openBlock(it) },
                     )
                 } else {
                     ConfigItemList(state, cmd, section, cmd.items(section))
@@ -578,7 +578,7 @@ private fun StepSection(
     ActionList(
         state = state, cmd = cmd, items = items, depth = 0,
         parentId = parentId, branch = branch, onPanel = onPanel,
-        cards = true, onOpenBlock = { state.openBlock(it) },
+        cards = true, flat = true, onOpenBlock = { state.openBlock(it) },
     )
     BlockAddButton(
         label = addLabel,
@@ -970,6 +970,21 @@ private fun DeleteItemButton(
 }
 
 @Composable
+private fun ComponentIconBadge(ic: Ic, size: Dp = 34.dp) {
+    Box(
+        Modifier.size(size).clip(Capsule()).background(C.Tonal),
+        contentAlignment = Alignment.Center,
+    ) {
+        LineIcon(ic, C.OnSurfaceVar, 20.dp)
+    }
+}
+
+@Composable
+private fun ItemDivider() {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(C.Divider))
+}
+
+@Composable
 private fun ConfigItemRow(
     state: AppState,
     cmd: Cmd,
@@ -994,7 +1009,6 @@ private fun ConfigItemRow(
     Column(
         Modifier.fillMaxWidth().testTag("item-${item.id}")
             .onGloballyPositioned { onMeasuredHeight(it.size.height) }
-            .clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
             .pointerInput(item.id) {
                 detectTapGestures(onTap = {
                     state.openComponentEditor(cmd.id, section, item)
@@ -1015,10 +1029,10 @@ private fun ConfigItemRow(
                     true
                 }
             }
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LineIcon(item.ic, C.OnSurfaceVar, 22.dp)
+            ComponentIconBadge(item.ic)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).testTag("item-text-${item.id}")) {
                 T(item.name, Type.Body, FontWeight.SemiBold, maxLines = 1)
@@ -1061,7 +1075,7 @@ private fun ConfigItemList(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val gap = with(density) { 8.dp.toPx() }
+    val gap = with(density) { 0.dp.toPx() }
     val shadow = with(density) { 18.dp.toPx() }
     val shown = preview?.let { ids -> ids.mapNotNull { id -> items.firstOrNull { it.id == id } } } ?: items
 
@@ -1076,8 +1090,9 @@ private fun ConfigItemList(
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        shown.forEach { item ->
+    Column(Modifier.fillMaxWidth()) {
+        shown.forEachIndexed { index, item ->
+            if (index > 0) ItemDivider()
             key(item.id) {
                 val isDragging = draggingId == item.id
                 Box(
@@ -1443,6 +1458,7 @@ private fun ActionList(
     branch: Int?,
     onPanel: (EditorPanel) -> Unit,
     cards: Boolean = false,
+    flat: Boolean = false,
     onOpenBlock: (Long) -> Unit = {},
 ) {
     var preview by remember(items) { mutableStateOf<List<Long>?>(null) }
@@ -1454,7 +1470,7 @@ private fun ActionList(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val gap = with(density) { 8.dp.toPx() }
+    val gap = with(density) { (if (flat) 0.dp else 8.dp).toPx() }
     val shadow = with(density) { 18.dp.toPx() }
     val shown = preview?.let { ids -> ids.mapNotNull { id -> items.firstOrNull { it.id == id } } } ?: items
 
@@ -1469,8 +1485,9 @@ private fun ActionList(
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = if (flat) Arrangement.Top else Arrangement.spacedBy(8.dp)) {
         shown.forEachIndexed { index, item ->
+            if (flat && index > 0) ItemDivider()
             key(item.id) {
                 val isDragging = draggingId == item.id
                 Box(
@@ -1490,6 +1507,7 @@ private fun ActionList(
                         state = state, cmd = cmd, item = item, depth = depth,
                         index = index, lastIndex = shown.lastIndex,
                         parentId = parentId, branch = branch,
+                        flat = flat,
                         onMeasuredHeight = { heights[item.id] = it },
                         onDragStart = {
                             if (draggingId == null) {
@@ -1640,6 +1658,7 @@ private fun ActionTreeRow(
     onDragCancel: () -> Unit,
     onPanel: (EditorPanel) -> Unit,
     cards: Boolean = false,
+    flat: Boolean = false,
     onOpenBlock: (Long) -> Unit = {},
 ) {
     val meta = item.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
@@ -1679,7 +1698,11 @@ private fun ActionTreeRow(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth().onGloballyPositioned { onMeasuredHeight(it.size.height) }
-                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(rowPadding)
+                .then(
+                    if (flat) Modifier
+                    else Modifier.clip(RoundedRectangle(Corners.Md)).background(C.Tonal),
+                )
+                .padding(if (flat) 12.dp else rowPadding)
                 // Tap opens the parameter page; the drag detector only starts after a 300 ms
                 // hold, and a scroll gesture cancels the tap because the list consumes it.
                 .pointerInput(item.id) {
@@ -1714,7 +1737,7 @@ private fun ActionTreeRow(
                 }
                 Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
             }
-            LineIcon(item.ic, C.OnSurfaceVar, if (compact) 18.dp else 22.dp)
+            if (flat) ComponentIconBadge(item.ic) else LineIcon(item.ic, C.OnSurfaceVar, if (compact) 18.dp else 22.dp)
             Spacer(Modifier.width(if (compact) 6.dp else 10.dp))
             Column(
                 Modifier.weight(1f).then(if (compact) Modifier else Modifier.widthIn(min = 120.dp))
@@ -1765,7 +1788,8 @@ private fun ActionTreeRow(
                     }.padding(start = childIndent(depth)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ActionList(state, cmd, item.children, depth + 1, item.id, null, onPanel, cards, onOpenBlock)
+                    ActionList(state, cmd, item.children, depth + 1, item.id, null, onPanel,
+                        cards = cards, flat = false, onOpenBlock = onOpenBlock)
                 }
             }
             item.branches.forEachIndexed { branchIndex, branch ->
@@ -1788,7 +1812,8 @@ private fun ActionTreeRow(
                             ConditionDeleteButton(state, cmd, item, condition, branchIndex, compact)
                         }
                     }
-                    ActionList(state, cmd, branch.children, depth + 1, item.id, branchIndex, onPanel, cards, onOpenBlock)
+                    ActionList(state, cmd, branch.children, depth + 1, item.id, branchIndex, onPanel,
+                        cards = cards, flat = false, onOpenBlock = onOpenBlock)
                     BlockAddButton(
                         label = "向该分支添加内容",
                         tag = "branch-add-${item.id}-$branchIndex",
