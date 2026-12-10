@@ -206,12 +206,15 @@ fun FlowGlassApp() {
     // settings sub pages get their own page key so each keeps its own scroll position
     val pageKey = if (tab == 3) 30 + state.settingsPage else tab
     fun titleOf(key: Int) = if (key >= 30) SettingsPage.title(key - 30) else Dests[key].title
-    BackHandler(enabled = tab == 3 && state.settingsPage != 0) { state.settingsPage = 0 }
     BackHandler(enabled = state.query != null) { state.query = null }
     BackHandler(enabled = state.menu != null || state.renaming != null) {
         state.menu = null
         state.renaming = null
     }
+    val settingsBackModifier = rememberPredictiveBackModifier(
+        enabled = tab == 3 && state.settingsPage != 0,
+        onBack = { state.settingsPage = 0 },
+    )
     val density = LocalDensity.current
 
     // bottom bar sinks on scroll-down, floats back on scroll-up
@@ -263,7 +266,8 @@ fun FlowGlassApp() {
                     PageColumn(
                         scrollOf(page), statusTop, navBottom, titleOf(page),
                         collapse = { if (page == pageKey) collapse else 0f },
-                        onBack = if (page > 30) ({ state.settingsPage = 0 }) else null
+                        onBack = if (page > 30) ({ state.settingsPage = 0 }) else null,
+                        modifier = settingsBackModifier,
                     ) {
                         StorageErrorNotice(state.storageError)
                         when {
@@ -550,13 +554,15 @@ private fun PageColumn(
     title: String,
     collapse: () -> Float,
     onBack: (() -> Unit)?,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Box(
         Modifier
             .fillMaxSize()
             .imePadding()
-            .verticalScroll(scroll),
+            .verticalScroll(scroll)
+            .then(modifier),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
