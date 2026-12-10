@@ -28,11 +28,13 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
 
 @Composable
 internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean, onClose: () -> Unit,
     contentScrollable: Boolean = true,
+    maxHeightFraction: Float = 0.78f,
     content: @Composable ColumnScope.() -> Unit) {
     val close by rememberUpdatedState(onClose)
     // Export the panel surface so nested controls can refract the sheet itself, not just the page.
@@ -56,7 +58,7 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
             }.pointerInput(Unit) { detectTapGestures { close() } })
         val base = Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.Center)
             .navigationBarsPadding().statusBarsPadding().padding(16.dp).fillMaxWidth()
-            .heightIn(max = maxHeight * 0.78f)
+            .heightIn(max = maxHeight * maxHeightFraction)
             .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
             .pointerInput(Unit) { detectTapGestures { } }.padding(16.dp)
         val body: @Composable ColumnScope.() -> Unit = {
@@ -88,18 +90,38 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
 }
 
 @Composable
-internal fun EditorPill(text: String, label: String, modifier: Modifier = Modifier, action: () -> Unit) {
+internal fun EditorPill(text: String, label: String, modifier: Modifier = Modifier, action: () -> Unit) =
+    EditorPillStyled(text, label, modifier, primary = false, action = action)
+
+/** The one blue action in a panel footer; use sparingly. */
+@Composable
+internal fun EditorPrimaryPill(text: String, label: String, modifier: Modifier = Modifier, action: () -> Unit) =
+    EditorPillStyled(text, label, modifier, primary = true, action = action)
+
+@Composable
+private fun EditorPillStyled(
+    text: String,
+    label: String,
+    modifier: Modifier,
+    primary: Boolean,
+    action: () -> Unit,
+) {
     if (AppStyle.current == UiStyle.MIUIX) {
         TextButton(
             text = text,
             onClick = action,
             modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
+            colors = if (primary) {
+                ButtonDefaults.textButtonColorsPrimary(color = C.Primary, textColor = C.OnPrimary)
+            } else {
+                ButtonDefaults.textButtonColors(color = C.Tonal, textColor = C.OnSurface)
+            },
         )
         return
     }
     // Ordinary actions are neutral; blue is reserved for selection and the single primary action.
-    Box(modifier.heightIn(min = 48.dp).clip(Capsule()).background(C.TonalStrong)
+    Box(modifier.heightIn(min = 48.dp).clip(Capsule()).background(if (primary) C.Primary else C.TonalStrong)
         .editorAction(label, action).padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-        T(text, 14.sp, FontWeight.SemiBold, C.OnSurface, maxLines = 1)
+        T(text, 14.sp, FontWeight.SemiBold, if (primary) C.OnPrimary else C.OnSurface, maxLines = 1)
     }
 }
