@@ -189,6 +189,10 @@ class AppLogStore(
             clauses += "kind IN (${filter.kinds.joinToString(",") { "?" }})"
             args += filter.kinds.map { it.name }
         }
+        if (filter.statuses.isNotEmpty()) {
+            clauses += "status IN (${filter.statuses.joinToString(",") { "?" }})"
+            args += filter.statuses.map { it.name }
+        }
         if (filter.search.isNotBlank()) {
             clauses += "(message LIKE ? ESCAPE '\\' OR payload LIKE ? ESCAPE '\\' " +
                 "OR trace_id LIKE ? ESCAPE '\\' OR rule_id LIKE ? ESCAPE '\\' " +

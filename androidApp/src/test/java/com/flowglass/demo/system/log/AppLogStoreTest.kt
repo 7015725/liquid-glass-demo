@@ -179,6 +179,32 @@ class AppLogStoreTest {
         }
     }
 
+    @Test
+    fun filtersByStatusAndKeepsCountConsistent() = runBlocking {
+        val settings = LogSettings(context).apply {
+            enabled = true
+            level = TraceLevel.TRACE
+        }
+        val store = AppLogStore(context, settings)
+        store.clear()
+        val now = System.currentTimeMillis()
+        store.record(TraceEvent(
+            traceId = "trace-ok", atEpochMs = now - 2_000, kind = TraceKind.EVENT,
+            status = TraceStatus.SUCCESS, level = TraceLevel.INFO, message = "ok",
+        ))
+        store.record(TraceEvent(
+            traceId = "trace-fail", atEpochMs = now - 1_000, kind = TraceKind.EVENT,
+            status = TraceStatus.FAILURE, level = TraceLevel.ERROR, message = "failed",
+        ))
+
+        val filter = LogFilter(statuses = setOf(TraceStatus.FAILURE), limit = 10)
+        waitForRows(store, LogFilter(limit = 10), 2)
+        assertEquals(listOf("failed"), store.query(filter).map { it.message })
+        assertEquals(1, store.count(filter))
+        store.clear()
+        store.close()
+    }
+
     private suspend fun waitForRows(store: AppLogStore, filter: LogFilter, expected: Int) {
         withTimeoutOrNull(2_000) {
             while (store.count(filter) != expected) delay(20)
