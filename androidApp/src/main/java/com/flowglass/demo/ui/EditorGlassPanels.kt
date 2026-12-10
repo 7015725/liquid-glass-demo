@@ -66,7 +66,13 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
             Spacer(Modifier.height(12.dp))
             Column(
                 Modifier.fillMaxWidth()
-                    .then(if (contentScrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier.fillMaxHeight()),
+                    .then(
+                        if (contentScrollable) Modifier.verticalScroll(rememberScrollState())
+                        // The header sits in the same bounded Column; using fillMaxHeight here
+                        // would request the panel height again and push the footer past the
+                        // rounded edge. Weight takes only the remaining viewport.
+                        else Modifier.weight(1f),
+                    ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 content = content,
             )

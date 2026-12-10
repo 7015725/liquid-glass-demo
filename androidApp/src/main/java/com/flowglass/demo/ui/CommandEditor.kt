@@ -986,7 +986,7 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
             },
         )
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         EditorPill("清空", "清空描述", Modifier.weight(1f)) {
             state.setDescription(cmd.id, "")
             onDone()
