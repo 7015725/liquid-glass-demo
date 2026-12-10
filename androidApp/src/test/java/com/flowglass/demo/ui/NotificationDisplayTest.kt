@@ -25,6 +25,12 @@ class NotificationDisplayTest {
         assertEquals("|%{last}", ParameterForm.compose(meta, fields).getOrThrow())
     }
 
+    @Test fun notificationSummaryAllowsTwoLinesButOtherActionsStayCompact() {
+        assertEquals(2, parameterSummaryMaxLines("action.post_notification"))
+        assertEquals(1, parameterSummaryMaxLines("action.toast"))
+        assertEquals(1, parameterSummaryMaxLines(null))
+    }
+
     @Test fun aCommandDescriptionUsesTheDisplayForm() {
         val command = Cmd(
             id = 3, auto = false, ic = Ic.Bell, title = "通知测试", desc = "",

@@ -1,8 +1,10 @@
 package com.flowglass.demo.system.trigger
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.flowglass.demo.system.Perms
@@ -18,6 +20,7 @@ enum class RuleListenState(val label: String) {
     LISTENING("监听中"),
     PAUSED("引擎已暂停"),
     SERVICE_UNAVAILABLE("监听服务未启动"),
+    STARTING("正在启动"),
     NOT_LISTENING("尚未监听"),
     MISSING_PERMISSION("缺少权限"),
     WAITING_SYSTEM_HOOK("等待系统钩子"),
@@ -29,6 +32,8 @@ enum class RuleListenState(val label: String) {
 /** Live values published by the foreground service; the UI only reads them. */
 object TriggerStatus {
     var serviceActive by mutableStateOf(false)
+    /** Monotonic timestamp of the latest start request; suppresses the startup flash. */
+    private var serviceStartingAt by mutableLongStateOf(0L)
     var listeningRules by mutableIntStateOf(0)
     var registeredSources by mutableIntStateOf(0)
     /** App-owned listeners only; system-owned rules must never enter the App executor. */
@@ -52,8 +57,23 @@ object TriggerStatus {
         droppedBySource = droppedBySource + (key to ((droppedBySource[key] ?: 0) + count))
     }
 
+    /** Called before the asynchronous service start so the card does not flash an error. */
+    fun markServiceStarting() {
+        serviceStartingAt = SystemClock.elapsedRealtime()
+    }
+
+    fun isServiceStarting(graceMs: Long = 4_000): Boolean =
+        serviceStartingAt != 0L &&
+            SystemClock.elapsedRealtime() - serviceStartingAt < graceMs
+
+    fun markServiceActive() {
+        serviceStartingAt = 0L
+        serviceActive = true
+    }
+
     fun reset() {
         serviceActive = false
+        serviceStartingAt = 0L
         listeningRules = 0
         registeredSources = 0
         listeningRuleIds = emptySet()
@@ -75,6 +95,7 @@ fun Cmd.listenState(running: Boolean, context: Context): RuleListenState = when 
     missingPermissionItems(context).isNotEmpty() -> RuleListenState.MISSING_PERMISSION
     triggers.any { needsUnreadyHook(it.typeId.orEmpty(), context) } ->
         RuleListenState.WAITING_SYSTEM_HOOK
+    !TriggerStatus.serviceActive && TriggerStatus.isServiceStarting() -> RuleListenState.STARTING
     !TriggerStatus.serviceActive -> RuleListenState.SERVICE_UNAVAILABLE
     id !in TriggerStatus.listeningRuleIds && id !in TriggerStatus.systemListeningRuleIds -> RuleListenState.NOT_LISTENING
     else -> RuleListenState.LISTENING

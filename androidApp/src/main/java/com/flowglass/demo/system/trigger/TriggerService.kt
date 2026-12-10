@@ -232,7 +232,7 @@ class TriggerService : Service() {
     }
 
     private fun updateNotification(count: Int) {
-        TriggerStatus.serviceActive = true
+        TriggerStatus.markServiceActive()
         RunningNotification.onTriggerStatus(this, count)
     }
 
@@ -410,6 +410,9 @@ class TriggerService : Service() {
 
         /** Used by screens / jobs after the engine is switched back on. */
         fun ensureStarted(context: Context, allowLocationUpgrade: Boolean = false) {
+            // Mark before the async load/start; the card otherwise renders "监听服务未启动"
+            // for the gap between enabling the rule and the host publishing its first status.
+            TriggerStatus.markServiceStarting()
             ExecutionRuntime.scope.launch {
                 val state = withContext(Dispatchers.IO) { AppRuntime.of(context).load() }
                 val decision = when {

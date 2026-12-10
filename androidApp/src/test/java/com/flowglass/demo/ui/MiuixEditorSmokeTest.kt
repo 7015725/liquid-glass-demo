@@ -1,6 +1,7 @@
 package com.flowglass.demo.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,11 @@ class MiuixEditorSmokeTest {
         val before = AppStyle.current
         val state = AppState()
         val cmd = state.create(auto = true)
+        state.addItem(
+            cmd.id,
+            CommandSection.CONDITIONS,
+            CommandCatalog.options(CommandSection.CONDITIONS).single { it.typeId == "condition.charging" },
+        )
         state.openEditor(cmd.id)
         try {
             AppStyle.current = UiStyle.MIUIX
@@ -31,6 +37,10 @@ class MiuixEditorSmokeTest {
             }.use { ui ->
                 assertTrue("编辑器必须渲染 Miuix 标题框", ui.hasTag("editor-name"))
                 assertTrue("编辑器必须渲染启用开关", ui.hasTag("editor-toggle"))
+                assertTrue("关闭状态不得再重复显示未启用标签", ui.hasLabel("自动监听已关闭"))
+                assertFalse("关闭状态不得同时出现未启用徽标", ui.hasLabel("未启用"))
+                assertTrue("条件匹配第三项必须使用不截断的四字文案", ui.hasLabel("都不满足"))
+                assertFalse("旧的五字文案不应再出现在界面", ui.hasLabel("全部不满足"))
 
                 ui.type("editor-name", "Miuix 指令")
                 assertEquals("输入必须写入标题草稿", "Miuix 指令", state.editorTitleDraft)

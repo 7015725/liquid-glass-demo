@@ -155,6 +155,9 @@ fun List<CommandItem>.moveItemTo(id: Long, newIndex: Int): List<CommandItem> {
     return toMutableList().apply { add(to, removeAt(from)) }
 }
 
+internal fun parameterSummaryMaxLines(typeId: String?): Int =
+    if (typeId == "action.post_notification") 2 else 1
+
 /**
  * The notification parameter stores `title|content` for compatibility. User-facing rows must
  * never show that separator: an empty title shows only the content; a non-empty title uses the
