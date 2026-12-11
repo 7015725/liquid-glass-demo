@@ -26,6 +26,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.system.SysTick
 import com.flowglass.demo.system.exec.ApplicationCatalog
 import com.flowglass.demo.system.exec.LaunchableApps
+import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.ParamSpec
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
@@ -106,6 +107,9 @@ internal fun itemParameterLabel(section: CommandSection, item: CommandItem): Str
     if (section == CommandSection.ACTIONS && item.typeId == "action.post_notification") {
         return notificationDisplayText(item.parameter)
     }
+    // Parameterless triggers are complete on selection; there is no page behind "点按设置参数".
+    val meta = item.typeId?.let { BuiltInComponents.registry().find(it) }
+    if (meta != null && meta.params.isEmpty()) return "无需设置参数"
     val context = LocalContext.current
     val tick = SysTick.tick
     var label by remember(item.parameter) { mutableStateOf(item.parameter) }

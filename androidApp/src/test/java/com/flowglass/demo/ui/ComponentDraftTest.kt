@@ -63,22 +63,21 @@ class ComponentDraftTest {
     }
 
     @Test
-    fun parameterlessTriggerOpensOutputOnlyEditorAndPersistsRenames() {
+    fun parameterlessTriggerHasNoParameterPageButOutputsStayEditable() {
         val (state, cmdId) = stateWithCommand()
         val option = CommandCatalog.options(CommandSection.TRIGGERS).single { it.typeId == "trigger.screen_on" }
         state.addItem(cmdId, CommandSection.TRIGGERS, option)
         val item = requireNotNull(state.find(cmdId)).triggers.single()
-        assertTrue("无参数但有输出的触发器应能打开编辑页", state.openComponentEditor(cmdId, CommandSection.TRIGGERS, item))
-        val draft = requireNotNull(state.componentDraft)
-        assertTrue(draft.item.outputs.isNotEmpty())
 
-        val renamed = draft.item.outputs.mapIndexed { index, binding ->
+        assertFalse("无参数触发器没有参数页", state.openComponentEditor(cmdId, CommandSection.TRIGGERS, item))
+        assertNull("不能为无参数触发器创建草稿", state.componentDraft)
+        assertTrue("输出变量必须仍然存在", item.outputs.isNotEmpty())
+
+        val renamed = item.outputs.mapIndexed { index, binding ->
             if (index == 0) binding.copy(name = "亮屏时间") else binding
         }
-        state.updateComponentOutputs(renamed)
-        assertTrue(state.saveComponentDraft())
+        state.updateItemOutputs(cmdId, CommandSection.TRIGGERS, item.id, renamed)
 
         assertEquals(renamed, requireNotNull(state.find(cmdId)).triggers.single().outputs)
-        assertNull(state.componentDraft)
     }
 }

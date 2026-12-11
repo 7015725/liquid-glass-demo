@@ -1072,6 +1072,8 @@ private fun ConfigItemRow(
     onDragPointer: (Float) -> Unit = {},
 ) {
     val itemMeta = item.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
+    // Parameterless triggers/conditions have no parameter page; the row must not advertise one.
+    val editable = itemMeta != null && hasParameterPage(itemMeta, section)
     val dragStart = rememberUpdatedState(onDragStart)
     val dragMove = rememberUpdatedState(onDrag)
     val dragEnd = rememberUpdatedState(onDragEnd)
@@ -1089,11 +1091,15 @@ private fun ConfigItemRow(
                 topInRoot = it.positionInRoot().y
                 onMeasuredHeight(it.size.height)
             }
-            .pointerInput(item.id) {
-                detectTapGestures(onTap = {
-                    state.openComponentEditor(cmd.id, section, item)
-                })
-            }
+            .then(
+                if (editable) {
+                    Modifier.pointerInput(item.id) {
+                        detectTapGestures(onTap = {
+                            state.openComponentEditor(cmd.id, section, item)
+                        })
+                    }
+                } else Modifier,
+            )
             .pointerInput(item.id) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { dragStart.value() },
@@ -1106,13 +1112,17 @@ private fun ConfigItemRow(
                     },
                 )
             }
-            .semantics {
-                contentDescription = "编辑${item.name}"
-                onClick(label = "编辑") {
-                    state.openComponentEditor(cmd.id, section, item)
-                    true
-                }
-            }
+            .then(
+                if (editable) {
+                    Modifier.semantics {
+                        contentDescription = "编辑${item.name}"
+                        onClick(label = "编辑") {
+                            state.openComponentEditor(cmd.id, section, item)
+                            true
+                        }
+                    }
+                } else Modifier,
+            )
             .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
