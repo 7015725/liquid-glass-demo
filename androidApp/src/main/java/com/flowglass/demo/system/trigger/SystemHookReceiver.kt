@@ -152,8 +152,11 @@ class SystemHookReceiver : BroadcastReceiver() {
             )
             val pending = goAsync()
             ClipboardArchive.recordFromSystem(context, payload) { recorded ->
-                pending.finish()
-                if (recorded) ClipboardTriggerDispatch.deliver(context, payload)
+                try {
+                    if (recorded) ClipboardTriggerDispatch.deliver(context, payload)
+                } finally {
+                    pending.finish()
+                }
             }
             return
         }

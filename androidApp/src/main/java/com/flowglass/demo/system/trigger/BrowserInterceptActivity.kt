@@ -45,10 +45,12 @@ class BrowserInterceptActivity : Activity() {
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val browser = packageManager.resolveActivity(view, 0)?.activityInfo?.packageName
-        if (browser == null || browser == packageName) {
-            startActivity(Intent.createChooser(view, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } else {
-            startActivity(view.setPackage(browser))
+        runCatching {
+            if (browser == null || browser == packageName) {
+                startActivity(Intent.createChooser(view, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } else {
+                startActivity(view.setPackage(browser))
+            }
         }
     }
 }

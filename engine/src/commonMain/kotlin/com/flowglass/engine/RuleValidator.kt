@@ -29,7 +29,7 @@ object RuleValidator {
         }
         rule.locals.forEachIndexed { index, local ->
             if (local.name.isBlank()) add(ValidationIssue("locals[$index].name", "变量名不能为空"))
-            if (!Regex("[A-Za-z0-9_-]+").matches(local.name)) add(ValidationIssue("locals[$index].name", "变量名只能包含字母、数字、_ -"))
+            else if (!VariableName.isValid(local.name)) add(ValidationIssue("locals[$index].name", "变量名不合法：${local.name}"))
         }
         rule.triggers.forEachIndexed { index, component ->
             if (component.children.isNotEmpty() || component.branches.isNotEmpty()) {

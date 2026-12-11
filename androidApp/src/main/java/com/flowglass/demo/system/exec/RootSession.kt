@@ -19,6 +19,8 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * One long-lived `su` shell. Commands are serialized and framed with a random request id;
@@ -32,10 +34,10 @@ internal class RootSession(
     private val newShell: (RootInfo) -> RootShell = { SuRootShell(it) },
 ) {
     private val mutex = Mutex()
-    private var shell: RootShell? = null
+    private val shell = AtomicReference<RootShell?>(null)
     private var shellPath: String? = null
-    private var active: ActiveCommand? = null
-    private var closed = false
+    private val active = AtomicReference<ActiveCommand?>(null)
+    private val closed = AtomicBoolean(false)
 
     suspend fun execute(
         root: RootInfo,
@@ -48,13 +50,17 @@ internal class RootSession(
         require(outputLimit in 0..BoundedProcess.MAX_OUTPUT_LIMIT)
 
         return mutex.withLock {
-            check(!closed) { "Root 会话已关闭" }
+            check(!closed.get()) { "Root 会话已关闭" }
             ensureShell(root)
+            check(!closed.get()) {
+                destroyShell()
+                "Root 会话已关闭"
+            }
             val id = "flowglass-${UUID.randomUUID()}"
             val activeCommand = ActiveCommand(id, outputLimit)
-            active = activeCommand
+            active.set(activeCommand)
             try {
-                val target = checkNotNull(shell)
+                val target = checkNotNull(shell.get()) { "Root 会话已断开" }
                 target.request(id, command)
                 val readerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
                 val reader = readerScope.async { readUntilExit(target, activeCommand) }
@@ -96,26 +102,29 @@ internal class RootSession(
                 withContext(NonCancellable) { abort(activeCommand, "Root 会话中断") }
                 throw failure
             } finally {
-                active = null
+                active.compareAndSet(activeCommand, null)
             }
         }
     }
 
     /** Closes the shell and its active child group; used on service shutdown and root revocation. */
     suspend fun close() {
+        closed.set(true)
+        // Abort any in-flight command without blocking behind execute()'s mutex so shutdown
+        // immediately terminates the hung root process instead of waiting up to timeoutMs.
+        val current = active.get()
+        if (current != null) {
+            withContext(NonCancellable) { abort(current, "关闭 Root 会话") }
+        } else {
+            shell.getAndSet(null)?.let { runCatching { it.destroy() } }
+        }
         mutex.withLock {
-            closed = true
-            val current = active
-            if (current != null) {
-                withContext(NonCancellable) { abort(current, "关闭 Root 会话") }
-            } else {
-                destroyShell()
-            }
+            destroyShell()
         }
     }
 
     private suspend fun ensureShell(root: RootInfo) {
-        val existing = shell
+        val existing = shell.get()
         if (existing != null && shellPath == root.suPath && existing.isAlive()) return
         destroyShell()
         val created = newShell(root)
@@ -123,7 +132,7 @@ internal class RootSession(
             runCatching { created.destroy() }
             error("Root 会话启动失败")
         }
-        shell = created
+        shell.set(created)
         shellPath = root.suPath
     }
 
@@ -172,7 +181,7 @@ internal class RootSession(
     }
 
     private suspend fun abort(activeCommand: ActiveCommand, reason: String) {
-        val target = shell
+        val target = shell.getAndSet(null)
         val pid = activeCommand.pid
         if (target != null && pid != null) {
             runCatching { target.killGroup(pid, activeCommand.grouped) }
@@ -180,25 +189,27 @@ internal class RootSession(
         if (target != null) {
             runCatching { target.destroy() }
         }
-        shell = null
         shellPath = null
         // Keep the reason visible in the step output even when the command produced output.
-        activeCommand.append(reason)
+        if (activeCommand.markAborted()) {
+            activeCommand.append(reason)
+        }
     }
 
-    private suspend fun destroyShell() {
-        shell?.let { runCatching { it.destroy() } }
-        shell = null
+    private fun destroyShell() {
+        shell.getAndSet(null)?.let { runCatching { it.destroy() } }
         shellPath = null
     }
 
     private class ActiveCommand(val id: String, limit: Int) {
         private val stdout = StreamBuffer(limit)
         private val stderr = StreamBuffer(limit)
-        var pid: Long? = null
-        var grouped = false
+        private val aborted = AtomicBoolean(false)
+        @Volatile var pid: Long? = null
+        @Volatile var grouped = false
         val truncated: Boolean get() = stdout.truncated || stderr.truncated
 
+        fun markAborted(): Boolean = aborted.compareAndSet(false, true)
         fun append(line: String) = stdout.append(line)
         fun appendError(line: String) = stderr.append(line)
         fun output(): String = stdout.value()
@@ -207,9 +218,10 @@ internal class RootSession(
 
     private class StreamBuffer(private val limit: Int) {
         private val text = StringBuilder()
-        var truncated = false
+        @Volatile var truncated = false
             private set
 
+        @Synchronized
         fun append(line: String) {
             if (text.length >= limit) {
                 truncated = true
@@ -224,6 +236,7 @@ internal class RootSession(
             }
         }
 
+        @Synchronized
         fun value(): String = text.toString().trimEnd()
     }
 

@@ -94,6 +94,8 @@ internal object ScriptTask {
             TaskOutcome(StepStatus.FAILURE, memory.message ?: "脚本资源超过保护上限")
         } catch (error: EvaluatorException) {
             TaskOutcome(StepStatus.FAILURE, "脚本第 ${error.lineNumber} 行：${error.details()}")
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
         } catch (error: InterruptedException) {
             throw error
         } catch (error: Throwable) {
@@ -102,11 +104,11 @@ internal object ScriptTask {
     }
 
     /**
-     * Read-only JavaScript evaluation for `condition.js_expression`. Exposes `context`, `get(name)`,
-     * and read-only variable bindings without mutating side-effect APIs.
+     * Sandboxed read-only JavaScript evaluation for `condition.js_expression`. Exposes `get(name)`
+     * and read-only variable bindings without Java reflection (`ClassShutter`) or Android `context`.
      */
     fun evaluateBooleanExpression(
-        context: Context,
+        @Suppress("UNUSED_PARAMETER") context: Context,
         rawScript: String,
         timeoutSeconds: Int,
         variables: Map<String, Any?>,
@@ -122,9 +124,9 @@ internal object ScriptTask {
         val prepared = JavaScriptLanguage.prepare(script, bindings)
         return try {
             val truthy = DeadlineFactory(deadline).call { cx ->
-                val scope = cx.initStandardObjects()
+                cx.setClassShutter { false }
+                val scope = cx.initSafeStandardObjects()
                 val scriptable = scope as? ScriptableObject
-                ScriptableObject.putProperty(scope, "context", RhinoContext.javaToJS(context, scope))
                 for ((name, value) in prepared.bindings) {
                     ScriptableObject.putProperty(scope, name, jsValue(cx, scope, value))
                     scriptable?.setAttributes(name, ScriptableObject.READONLY)
@@ -142,6 +144,10 @@ internal object ScriptTask {
                 RhinoContext.toBoolean(result)
             }
             com.flowglass.engine.ConditionEvaluation(truthy)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: InterruptedException) {
+            throw error
         } catch (timeout: ScriptTimeoutException) {
             com.flowglass.engine.ConditionEvaluation(false, "${timeout.message}（上限 ${boundedTimeout} 秒）")
         } catch (memory: ScriptMemoryException) {
@@ -292,14 +298,52 @@ internal object ScriptTask {
         else -> value.toString()
     }
 
-    private fun fromJsValue(value: Any?): Any? = when (value) {
-        is NativeArray -> (0 until value.length.toInt()).map { fromJsValue(value.get(it, value)) }
-        is Array<*> -> value.map(::fromJsValue)
+    private fun fromJsValue(
+        value: Any?,
+        depth: Int = 0,
+        seen: java.util.IdentityHashMap<Any, Boolean> = java.util.IdentityHashMap(),
+    ): Any? = when (value) {
+        is NativeArray -> {
+            if (depth >= MAX_JS_ARRAY_DEPTH) {
+                throw ScriptMemoryException("脚本数组嵌套过深（最多 $MAX_JS_ARRAY_DEPTH 层）")
+            }
+            val length = value.length
+            if (length > MAX_JS_ARRAY_ELEMENTS) {
+                throw ScriptMemoryException("脚本数组长度超过上限（最多 $MAX_JS_ARRAY_ELEMENTS 项）")
+            }
+            if (seen.put(value, true) != null) {
+                throw ScriptMemoryException("脚本数组包含循环引用")
+            }
+            try {
+                (0 until length.toInt()).map { fromJsValue(value.get(it, value), depth + 1, seen) }
+            } finally {
+                seen.remove(value)
+            }
+        }
+        is Array<*> -> {
+            if (depth >= MAX_JS_ARRAY_DEPTH) {
+                throw ScriptMemoryException("脚本数组嵌套过深（最多 $MAX_JS_ARRAY_DEPTH 层）")
+            }
+            if (value.size > MAX_JS_ARRAY_ELEMENTS) {
+                throw ScriptMemoryException("脚本数组长度超过上限（最多 $MAX_JS_ARRAY_ELEMENTS 项）")
+            }
+            if (seen.put(value, true) != null) {
+                throw ScriptMemoryException("脚本数组包含循环引用")
+            }
+            try {
+                value.map { fromJsValue(it, depth + 1, seen) }
+            } finally {
+                seen.remove(value)
+            }
+        }
         is Double -> if (value == value.toLong().toDouble()) value.toLong() else value
         is Float -> if (value == value.toLong().toFloat()) value.toLong() else value
         is CharSequence -> value.toString()
         else -> value
     }
+
+    private const val MAX_JS_ARRAY_ELEMENTS = 10_000
+    private const val MAX_JS_ARRAY_DEPTH = 16
 
     private fun http(method: String, rawUrl: String, body: String?, deadline: Long): String {
         require(method == "GET" || method == "POST") { "http 仅支持 GET / POST" }

@@ -2,6 +2,8 @@
 <paths>
     <cache-path name="log_exports" path="log-exports/" />
     <cache-path name="shared_cache" path="shared/" />
-    <files-path name="shared_files" path="." />
+    <files-path name="shared_qrcodes" path="qrcodes/" />
+    <files-path name="shared_recordings" path="recordings/" />
+    <files-path name="shared_downloads" path="Flowglass/" />
     <external-files-path name="ext_shared_files" path="." />
 </paths>

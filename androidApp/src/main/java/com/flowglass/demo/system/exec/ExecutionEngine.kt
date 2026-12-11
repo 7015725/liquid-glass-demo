@@ -76,7 +76,7 @@ private const val MAX_STORED_STEPS = 301
 
 class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, CommandItem) -> TaskOutcome)? = null) {
     private val context = context.applicationContext
-    private val active = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+    private val activeCounts = java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicInteger>()
     private val registry = BuiltInComponents.registry()
     private val environment = AndroidConditionProvider(context) { name -> ruleLookup?.invoke(name)?.enabled }
     private val layerResolver = LayerResolver()
@@ -147,17 +147,28 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
         traceId: String? = null,
     ): RunResult {
         currentCoroutineContext().ensureActive()
-        if (!allowParallel && !active.add(cmd.id)) {
+        var acquired = false
+        activeCounts.compute(cmd.id) { _, current ->
+            if (!allowParallel && current != null && current.get() > 0) {
+                current
+            } else {
+                acquired = true
+                (current ?: java.util.concurrent.atomic.AtomicInteger(0)).apply { incrementAndGet() }
+            }
+        }
+        if (!acquired) {
             return RunResult(cmd.id, reason, emptyList(), 0, ignored = true)
         }
         try {
             return runInternal(cmd, reason, variables, null, null, readOnlyNames, traceId)
         } finally {
-            if (!allowParallel) active.remove(cmd.id)
+            activeCounts.computeIfPresent(cmd.id) { _, current ->
+                if (current.decrementAndGet() <= 0) null else current
+            }
         }
     }
 
-    fun isRunning(cmdId: Long): Boolean = cmdId in active
+    fun isRunning(cmdId: Long): Boolean = (activeCounts[cmdId]?.get() ?: 0) > 0
 
     private suspend fun runInternal(
         cmd: Cmd,

@@ -172,6 +172,10 @@ internal object ClipboardArchive {
     fun latestContent(context: Context): String? =
         runCatching { store(context).query(ClipboardQuery(limit = 1)).rows.firstOrNull()?.content }.getOrNull()
 
-    private fun store(context: Context): ClipboardHistoryStore =
-        storeRef.get() ?: ClipboardHistoryStore(context.applicationContext).also { storeRef.set(it) }
+    private fun store(context: Context): ClipboardHistoryStore {
+        storeRef.get()?.let { return it }
+        return synchronized(this) {
+            storeRef.get() ?: ClipboardHistoryStore(context.applicationContext).also { storeRef.set(it) }
+        }
+    }
 }

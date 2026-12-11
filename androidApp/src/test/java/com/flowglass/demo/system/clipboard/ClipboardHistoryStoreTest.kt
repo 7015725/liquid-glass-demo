@@ -213,4 +213,23 @@ class ClipboardHistoryStoreTest {
             store.close()
         }
     }
+
+    @Test
+    fun searchEscapesSqlLikeWildcards() {
+        val store = store("like-escape")
+        try {
+            store.record(entry(content = "100% complete", at = 1_000L))
+            store.record(entry(content = "1000 complete", at = 2_000L))
+            store.record(entry(content = "foo_bar", at = 3_000L))
+            store.record(entry(content = "fooxbar", at = 4_000L))
+
+            val percent = store.query(ClipboardQuery(search = "100%"))
+            assertEquals(listOf("100% complete"), percent.rows.map { it.content })
+
+            val underscore = store.query(ClipboardQuery(search = "foo_bar"))
+            assertEquals(listOf("foo_bar"), underscore.rows.map { it.content })
+        } finally {
+            store.close()
+        }
+    }
 }

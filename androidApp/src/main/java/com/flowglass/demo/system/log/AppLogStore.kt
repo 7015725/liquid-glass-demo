@@ -48,8 +48,10 @@ class AppLogStore(
 
     init {
         writer.launch {
-            runCatching { trimIfNeeded(database.writableDatabase) }
-                .onFailure { reportStorageFailure("启动清理", it) }
+            synchronized(writeLock) {
+                runCatching { trimIfNeeded(database.writableDatabase) }
+                    .onFailure { reportStorageFailure("启动清理", it) }
+            }
             for (queued in queue) {
                 beforeWrite(queued.event)
                 synchronized(writeLock) {
@@ -64,8 +66,10 @@ class AppLogStore(
         writer.launch {
             while (true) {
                 delay(cleanupIntervalMs)
-                runCatching { trimIfNeeded(database.writableDatabase) }
-                    .onFailure { reportStorageFailure("定期清理", it) }
+                synchronized(writeLock) {
+                    runCatching { trimIfNeeded(database.writableDatabase) }
+                        .onFailure { reportStorageFailure("定期清理", it) }
+                }
             }
         }
     }

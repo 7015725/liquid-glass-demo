@@ -184,6 +184,15 @@ class SystemUiHookProtocolTest {
         assertFalse(SystemUiSettings.supportedMask and SystemHookFamily.PROCESS.mask != 0)
     }
 
+    @Test
+    fun replayingSeenHelloSessionIsRejected() {
+        val verifier = verifier()
+        val firstHello = packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0L, session = "session-replay")
+        assertTrue(verifier.verify(envelope(firstHello)) is SystemUiVerification.Accepted)
+        val duplicateHello = packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0L, session = "session-replay")
+        assertTrue(verifier.verify(envelope(duplicateHello)) is SystemUiVerification.Rejected)
+    }
+
     private fun packet(
         type: String,
         seq: Long,

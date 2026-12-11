@@ -56,6 +56,7 @@ internal object SystemControlActions {
     private var managedWakeLock: PowerManager.WakeLock? = null
     private var wakeReleaseJob: Job? = null
 
+    private val ringtoneLock = Any()
     private val activeRingtone = AtomicReference<Ringtone?>(null)
     private var ringtoneStopJob: Job? = null
 
@@ -427,36 +428,40 @@ internal object SystemControlActions {
         val params = parseActionParams("action.play_ringtone", raw)
         val kind = params.str("kind", "notification")
         val durationMs = params.longVal("duration", 3_000L).coerceIn(0L, 60_000L)
-        ringtoneStopJob?.cancel()
-        ringtoneStopJob = null
-        activeRingtone.getAndSet(null)?.let { runCatching { it.stop() } }
-        if (kind == "stop") {
-            return TaskOutcome(StepStatus.SUCCESS, "已停止提示音播放")
-        }
-        val type = when (kind) {
-            "alarm" -> RingtoneManager.TYPE_ALARM
-            "ringtone" -> RingtoneManager.TYPE_RINGTONE
-            else -> RingtoneManager.TYPE_NOTIFICATION
-        }
-        val uri = RingtoneManager.getDefaultUri(type)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            ?: return TaskOutcome(StepStatus.FAILURE, "未找到系统默认提示音")
-        val ringtone = RingtoneManager.getRingtone(context, uri)
-            ?: return TaskOutcome(StepStatus.FAILURE, "无法创建系统提示音播放器")
-        return runCatching {
-            ringtone.play()
-            activeRingtone.set(ringtone)
-            if (durationMs > 0L) {
-                ringtoneStopJob = bgScope.launch {
-                    delay(durationMs)
-                    if (activeRingtone.compareAndSet(ringtone, null)) {
-                        runCatching { ringtone.stop() }
+        return synchronized(ringtoneLock) {
+            ringtoneStopJob?.cancel()
+            ringtoneStopJob = null
+            activeRingtone.getAndSet(null)?.let { runCatching { it.stop() } }
+            if (kind == "stop") {
+                return@synchronized TaskOutcome(StepStatus.SUCCESS, "已停止提示音播放")
+            }
+            val type = when (kind) {
+                "alarm" -> RingtoneManager.TYPE_ALARM
+                "ringtone" -> RingtoneManager.TYPE_RINGTONE
+                else -> RingtoneManager.TYPE_NOTIFICATION
+            }
+            val uri = RingtoneManager.getDefaultUri(type)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                ?: return@synchronized TaskOutcome(StepStatus.FAILURE, "未找到系统默认提示音")
+            val ringtone = RingtoneManager.getRingtone(context, uri)
+                ?: return@synchronized TaskOutcome(StepStatus.FAILURE, "无法创建系统提示音播放器")
+            runCatching {
+                ringtone.play()
+                activeRingtone.set(ringtone)
+                if (durationMs > 0L) {
+                    ringtoneStopJob = bgScope.launch {
+                        delay(durationMs)
+                        synchronized(ringtoneLock) {
+                            if (activeRingtone.compareAndSet(ringtone, null)) {
+                                runCatching { ringtone.stop() }
+                            }
+                        }
                     }
                 }
+                TaskOutcome(StepStatus.SUCCESS, "已播放提示音")
+            }.getOrElse {
+                TaskOutcome(StepStatus.FAILURE, "播放提示音失败：${it.message.orEmpty()}")
             }
-            TaskOutcome(StepStatus.SUCCESS, "已播放提示音")
-        }.getOrElse {
-            TaskOutcome(StepStatus.FAILURE, "播放提示音失败：${it.message.orEmpty()}")
         }
     }
 

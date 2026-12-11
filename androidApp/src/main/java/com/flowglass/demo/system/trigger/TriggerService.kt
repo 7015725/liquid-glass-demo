@@ -788,6 +788,7 @@ class TriggerAlarmReceiver : BroadcastReceiver() {
         triggerName: String,
     ) {
         Log.w(TriggerService.ALARM_TAG, "recording start failure cmd=$cmdId trigger=$triggerName")
+        val pending = runCatching { goAsync() }.getOrNull()
         ExecutionRuntime.scope.launch {
             try {
                 val state = withContext(Dispatchers.IO) { AppRuntime.of(context).load() }
@@ -816,6 +817,8 @@ class TriggerAlarmReceiver : BroadcastReceiver() {
                     AppRuntime.of(context).requestSave { state.snapshot() }
                 }
             } catch (_: Throwable) {
+            } finally {
+                runCatching { pending?.finish() }
             }
         }
     }

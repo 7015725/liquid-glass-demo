@@ -579,6 +579,10 @@ internal class TriggerHost(
             if (previous != null && now - previous.first <= window && previous.second != event.source) {
                 return true
             }
+            if (lastUiEvents.size >= 64) {
+                lastUiEvents.entries.removeAll { (_, entry) -> now - entry.first > 5_000L }
+                if (lastUiEvents.size >= 64) lastUiEvents.clear()
+            }
             lastUiEvents[key] = now to event.source
             return false
         }
@@ -1292,14 +1296,16 @@ internal class AlarmScheduler(
         val start = localTime(component.params["start"]) ?: return null
         val end = localTime(component.params["end"]) ?: return null
         val fixed = localTime(component.params["time"]) ?: return null
+        val overnight = !end.isAfter(start)
         return (0L..7L).asSequence()
             .map { now.toLocalDate().plusDays(it) }
             .filter { it.dayOfWeek.value in days }
             .mapNotNull { date ->
-                val candidate = date.atTime(fixed).atZone(now.zone)
-                if (!candidate.isAfter(now)) return@mapNotNull null
                 val startAt = date.atTime(start).atZone(now.zone)
                 val endAt = windowEnd(date, start, end, now.zone)
+                val targetDate = if (overnight && fixed.isBefore(start)) date.plusDays(1) else date
+                val candidate = targetDate.atTime(fixed).atZone(now.zone)
+                if (!candidate.isAfter(now)) return@mapNotNull null
                 if (candidate.isBefore(startAt) || candidate.isAfter(endAt)) null else candidate
             }
             .firstOrNull()

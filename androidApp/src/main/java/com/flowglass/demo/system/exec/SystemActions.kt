@@ -122,6 +122,8 @@ internal object SystemActions {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             TaskOutcome(StepStatus.SUCCESS, "已打开网页")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: ActivityNotFoundException) {
             TaskOutcome(StepStatus.FAILURE, "没有可打开网页的应用")
         } catch (_: Throwable) {
@@ -168,6 +170,8 @@ internal object SystemActions {
                 "error" -> TaskOutcome(StepStatus.FAILURE, "朗读失败")
                 else -> TaskOutcome(StepStatus.SUCCESS, "朗读超过 30 秒，已继续下一步")
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Throwable) {
             return TaskOutcome(StepStatus.FAILURE, "系统 TTS 不可用")
         } finally {
@@ -199,6 +203,8 @@ internal object SystemActions {
                 ).show()
             }
             TaskOutcome(StepStatus.SUCCESS, "已显示 Toast")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Throwable) {
             TaskOutcome(StepStatus.FAILURE, "显示 Toast 失败")
         }

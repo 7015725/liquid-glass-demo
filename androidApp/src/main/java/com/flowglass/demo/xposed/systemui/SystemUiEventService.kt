@@ -95,7 +95,10 @@ internal class SystemUiEventVerifier(
 ) {
     private var session: String? = null
     private var lastSeq = 0L
+    private var lastHelloAt = 0L
+    private val seenSessions = LinkedHashSet<String>()
 
+    @Synchronized
     fun verify(packetText: String): SystemUiVerification {
         val (body, mac) = runCatching { SystemUiPacketCodec.decodeEnvelope(packetText) }
             .getOrElse { return SystemUiVerification.Rejected("packet 不是合法 JSON") }
@@ -119,8 +122,16 @@ internal class SystemUiEventVerifier(
         }
         return when (packet.type) {
             SystemUiProtocol.TYPE_HELLO -> {
+                if (packet.session in seenSessions || packet.atEpochMs < lastHelloAt) {
+                    return SystemUiVerification.Rejected("HELLO 重放或过旧")
+                }
+                if (seenSessions.size >= MAX_SEEN_SESSIONS) {
+                    seenSessions.iterator().let { it.next(); it.remove() }
+                }
+                seenSessions += packet.session
                 session = packet.session
                 lastSeq = 0L
+                lastHelloAt = packet.atEpochMs
                 onHello(packet.hooks.coerceIn(0, 64), packet.families)
                 SystemUiVerification.Accepted
             }
@@ -147,6 +158,7 @@ internal class SystemUiEventVerifier(
     private companion object {
         const val MAX_LABEL_CHARS = 256
         const val MAX_STATE_CHARS = 32
+        const val MAX_SEEN_SESSIONS = 32
         val ALLOWED_KINDS = setOf(
             SystemUiProtocol.KIND_QS_TILE,
             SystemUiProtocol.KIND_KEYGUARD,
