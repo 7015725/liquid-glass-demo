@@ -13,7 +13,6 @@ import com.flowglass.engine.BuiltInActions
 import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.CancellationCheckpoint
 import com.flowglass.demo.system.SystemHookSettings
-import com.flowglass.demo.system.trigger.SystemEventCache
 import com.flowglass.engine.ConditionEnvironment
 import com.flowglass.engine.ExecutionLayer
 import com.flowglass.engine.ParameterCodec
@@ -79,7 +78,7 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
     private val context = context.applicationContext
     private val active = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     private val registry = BuiltInComponents.registry()
-    private val environment = AndroidConditionEnvironment(context)
+    private val environment = AndroidConditionProvider(context) { name -> ruleLookup?.invoke(name)?.enabled }
     private val layerResolver = LayerResolver()
 
     /** Resolves a target rule by name; set by [com.flowglass.demo.ui.AppState]. */
@@ -334,56 +333,4 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
     private companion object {
         const val CHAIN_DEPTH = "chain.depth"
     }
-}
-
-/** Android-backed condition inputs for blocks evaluated inside a run. */
-private class AndroidConditionEnvironment(private val context: Context) : ConditionEnvironment {
-    override fun zoneOffsetMinutes(atEpochMs: Long): Int =
-        java.util.TimeZone.getDefault().getOffset(atEpochMs) / 60_000
-
-    override fun batteryPercent(): Int? = runCatching {
-        val manager = context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
-        manager.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
-    }.getOrNull()
-
-    override fun isCharging(): Boolean = runCatching {
-        val intent = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
-        val status = intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
-        status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == android.os.BatteryManager.BATTERY_STATUS_FULL
-    }.getOrDefault(false)
-
-    override fun isScreenOn(): Boolean = runCatching {
-        val manager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-        manager.isInteractive
-    }.getOrDefault(true)
-
-    override fun appProcessRunning(packageName: String, userId: Int): Boolean? =
-        SystemEventCache.isProcessRunning(packageName, userId)
-
-    override fun isDndOn(): Boolean? = runCatching {
-        val manager = context.getSystemService(android.app.NotificationManager::class.java)
-            ?: return null
-        val filter = manager.currentInterruptionFilter
-        if (filter == android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN) null
-        else filter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL
-    }.getOrNull()
-
-    override fun networkType(): com.flowglass.engine.trigger.NetworkType = runCatching {
-        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
-            ?: return com.flowglass.engine.trigger.NetworkType.NONE
-        val network = connectivity.activeNetwork ?: return com.flowglass.engine.trigger.NetworkType.NONE
-        val capabilities = connectivity.getNetworkCapabilities(network)
-            ?: return com.flowglass.engine.trigger.NetworkType.NONE
-        when {
-            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ->
-                com.flowglass.engine.trigger.NetworkType.WIFI
-            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ->
-                com.flowglass.engine.trigger.NetworkType.MOBILE
-            else -> com.flowglass.engine.trigger.NetworkType.NONE
-        }
-    }.getOrDefault(com.flowglass.engine.trigger.NetworkType.NONE)
-
-    override fun fileExists(path: String, layer: com.flowglass.engine.ExecutionLayer?): Boolean? =
-        ConditionFileAccess.exists(path, layer)
 }

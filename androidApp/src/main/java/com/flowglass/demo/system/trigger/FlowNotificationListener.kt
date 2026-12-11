@@ -49,6 +49,21 @@ class FlowNotificationListener : NotificationListenerService() {
     /** Recent notification keys and their display fingerprints; bounded to avoid process growth. */
     private val seen = LinkedHashMap<String, String>()
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        instance = this
+    }
+
+    override fun onListenerDisconnected() {
+        if (instance === this) instance = null
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val info = snapshot(sbn, removed = false) ?: return
         val key = notificationKey(sbn)
@@ -113,5 +128,27 @@ class FlowNotificationListener : NotificationListenerService() {
             postedAt = sbn.postTime,
             removed = removed,
         )
+    }
+
+    companion object {
+        @Volatile
+        var instance: FlowNotificationListener? = null
+            private set
+
+        fun activeNotificationsSnapshot(): List<com.flowglass.engine.ActiveNotificationInfo>? {
+            val service = instance ?: return null
+            val list = runCatching { service.activeNotifications }.getOrNull() ?: return null
+            return list.mapNotNull { sbn ->
+                val pkg = sbn?.packageName ?: return@mapNotNull null
+                if (pkg == service.packageName) return@mapNotNull null
+                val extras = sbn.notification?.extras
+                val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                val rawText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                val text = rawText.ifEmpty {
+                    extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+                }
+                com.flowglass.engine.ActiveNotificationInfo(pkg, title, text)
+            }
+        }
     }
 }

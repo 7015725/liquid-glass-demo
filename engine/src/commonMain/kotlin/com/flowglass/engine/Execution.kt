@@ -797,11 +797,12 @@ class RuleExecutor(
     ): SequenceOutcome {
         val variables = scopes.flattened()
         fun results(conditions: List<RuleComponent>): List<ConditionEvaluation> =
-            conditions.map { evaluate(it, variables, context) }
+            conditions.filter { it.enabled }.map { evaluate(it, variables, context) }
         // Evaluate each condition once. The failure detail and the branch decision must see the
         // same live values (battery/time/process state can change between two calls).
-        val evaluated = results(node.conditions)
-        val passed = node.conditions.isNotEmpty() && evaluated.all { it.passed }
+        val activeMain = node.conditions.filter { it.enabled }
+        val evaluated = results(activeMain)
+        val passed = activeMain.isNotEmpty() && evaluated.all { it.passed }
         val branchIndex: Int
         val children: List<RuleComponent>
         var missed: ConditionEvaluation? = null
@@ -812,7 +813,8 @@ class RuleExecutor(
                 var elseIf = -1
                 for (index in node.branches.indices) {
                     val branch = node.branches[index]
-                    if (branch.conditions.isEmpty() || !results(branch.conditions).all { it.passed }) continue
+                    val activeBranch = branch.conditions.filter { it.enabled }
+                    if (activeBranch.isEmpty() || !results(activeBranch).all { it.passed }) continue
                     elseIf = index
                     break
                 }
@@ -861,8 +863,9 @@ class RuleExecutor(
             while (iterations < limit) {
                 if (whileMode) {
                     val variables = scopes.flattened()
-                    val evaluated = node.conditions.map { evaluate(it, variables, context) }
-                    val pass = node.conditions.isNotEmpty() && evaluated.all { it.passed }
+                    val active = node.conditions.filter { it.enabled }
+                    val evaluated = active.map { evaluate(it, variables, context) }
+                    val pass = active.isNotEmpty() && evaluated.all { it.passed }
                     if (!pass) {
                         lastConditionDetail = evaluated.firstOrNull { !it.passed }?.detail.orEmpty()
                         break
@@ -900,7 +903,8 @@ class RuleExecutor(
         scopes: RunScopes,
         record: (StepStatus, String) -> Unit,
     ): SequenceOutcome {
-        if (node.conditions.isEmpty()) {
+        val activeConditions = node.conditions.filter { it.enabled }
+        if (activeConditions.isEmpty()) {
             record(StepStatus.FAILURE, "等待缺少条件")
             return SequenceOutcome(StepStatus.FAILURE, "等待缺少条件")
         }
@@ -910,14 +914,14 @@ class RuleExecutor(
         while (true) {
             cancellationCheckpoint.ensureActive()
             val variables = scopes.flattened()
-            val evaluated = node.conditions.map { evaluate(it, variables, context) }
+            val evaluated = activeConditions.map { evaluate(it, variables, context) }
             if (evaluated.all { it.passed }) {
                 record(StepStatus.SUCCESS, "条件已成立")
                 return SequenceOutcome(StepStatus.SUCCESS, "条件已成立")
             }
             val elapsed = started.elapsedNow().inWholeMilliseconds
             if (elapsed >= timeout) {
-                val names = node.conditions.joinToString("、") { it.type.substringAfter('.') }
+                val names = activeConditions.joinToString("、") { it.type.substringAfter('.') }
                 val reason = evaluated.firstOrNull { !it.passed }?.detail?.takeIf { it.isNotBlank() }
                 val detail = "等待超时：$names" + reason?.let { "（$it）" }.orEmpty()
                 record(StepStatus.FAILURE, detail)
@@ -1020,6 +1024,7 @@ class RuleExecutor(
             environment ?: DefaultEnvironment,
             clock.nowEpochMs(),
             layer,
+            ruleId = context.rule.id,
         )
         trace.record(
             TraceEvent(

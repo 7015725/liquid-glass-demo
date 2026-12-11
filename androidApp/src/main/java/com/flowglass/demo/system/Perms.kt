@@ -188,13 +188,17 @@ internal data class AccessibilityFocus(
 
 class FlowAccessibilityService : android.accessibilityservice.AccessibilityService() {
     @Volatile private var lastPackage: String? = null
+    @Volatile private var lastActivity: Pair<String, String>? = null
     @Volatile private var lastFocusKey: String? = null
+    @Volatile private var lastFocusInfo: AccessibilityFocus? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         lastPackage = null
+        lastActivity = null
         lastFocusKey = null
+        lastFocusInfo = null
     }
 
     override fun onDestroy() {
@@ -207,6 +211,12 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         when (change.eventType) {
             android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val packageName = change.packageName?.toString()
+                val className = change.className?.toString().orEmpty()
+                if (!packageName.isNullOrBlank() && className.isNotBlank() &&
+                    !className.startsWith("android.widget.") && !className.startsWith("android.view.")
+                ) {
+                    lastActivity = packageName to className
+                }
                 if (packageName != null && packageName != lastPackage) {
                     lastPackage = packageName
                     foregroundListeners.forEach { listener ->
@@ -230,7 +240,6 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
      * status bar, navigation bar and IME do not look like app window focus changes.
      */
     private fun notifyWindowFocus(event: android.view.accessibility.AccessibilityEvent) {
-        if (windowFocusListeners.isEmpty()) return
         val windows = runCatching { windows }.getOrNull().orEmpty()
         val focused = windows.firstOrNull {
             it.isFocused && it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
@@ -238,10 +247,12 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         val packageName = runCatching { focused.root?.packageName?.toString() }.getOrNull()
             ?: event.packageName?.toString()
         val title = focused.title?.toString()
+        val info = AccessibilityFocus(packageName, title)
+        lastFocusInfo = info
+        if (windowFocusListeners.isEmpty()) return
         val key = "${packageName.orEmpty()}|${title.orEmpty()}"
         if (key == lastFocusKey) return
         lastFocusKey = key
-        val info = AccessibilityFocus(packageName, title)
         windowFocusListeners.forEach { listener ->
             runCatching { listener(info) }
         }
@@ -266,6 +277,137 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
     override fun onInterrupt() {}
 
     fun perform(action: Int): Boolean = performGlobalAction(action)
+
+    fun currentForegroundPackage(): String? =
+        runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: lastPackage
+
+    fun currentActivitySnapshot(): Pair<String, String>? = lastActivity
+
+    fun currentFocusSnapshot(): Pair<String, String>? {
+        val live = runCatching {
+            val win = windows.firstOrNull {
+                it.isFocused && it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+            } ?: windows.firstOrNull { it.isFocused }
+            val pkg = win?.root?.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            pkg to win.title?.toString().orEmpty()
+        }.getOrNull()
+        if (live != null) return live
+        val cached = lastFocusInfo ?: return null
+        val pkg = cached.packageName?.takeIf { it.isNotBlank() } ?: return null
+        return pkg to cached.title.orEmpty()
+    }
+
+    fun isImeWindowVisible(): Boolean? = runCatching {
+        windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    }.getOrNull()
+
+    fun hasMatchingScreenNode(
+        packageName: String,
+        text: String,
+        viewId: String,
+        matchMode: String,
+    ): Boolean {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return false
+        val regexText = if (matchMode == "regex" && text.isNotEmpty()) {
+            runCatching { Regex(text, RegexOption.IGNORE_CASE) }.getOrNull() ?: return false
+        } else null
+        val regexId = if (matchMode == "regex" && viewId.isNotEmpty()) {
+            runCatching { Regex(viewId, RegexOption.IGNORE_CASE) }.getOrNull() ?: return false
+        } else null
+
+        fun match(pattern: String, value: String, compiled: Regex?): Boolean = when (matchMode) {
+            "regex" -> compiled?.containsMatchIn(value) == true
+            "exact" -> value.equals(pattern, ignoreCase = true)
+            else -> value.contains(pattern, ignoreCase = true)
+        }
+
+        val queue = ArrayDeque<Pair<android.view.accessibility.AccessibilityNodeInfo, Int>>()
+        queue.addLast(root to 0)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 300) {
+            val (node, depth) = queue.removeFirst()
+            visited++
+            val nodePkg = node.packageName?.toString().orEmpty()
+            val nodeText = node.text?.toString()?.trim().orEmpty()
+                .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
+            val nodeViewId = node.viewIdResourceName.orEmpty()
+            val pkgOk = packageName.isEmpty() || nodePkg == packageName
+            val textOk = text.isEmpty() || match(text, nodeText, regexText)
+            val idOk = viewId.isEmpty() || match(viewId, nodeViewId, regexId)
+            if (pkgOk && textOk && idOk && (text.isNotEmpty() || viewId.isNotEmpty())) {
+                return true
+            }
+            if (depth < 12) {
+                for (i in 0 until node.childCount) {
+                    runCatching { node.getChild(i) }.getOrNull()?.let { child ->
+                        queue.addLast(child to depth + 1)
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    fun screenNodeTextsById(viewId: String): List<String> {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return emptyList()
+        val nodes = runCatching { root.findAccessibilityNodeInfosByViewId(viewId) }.getOrNull().orEmpty()
+        return nodes.map { node ->
+            node.text?.toString().orEmpty().ifEmpty { node.contentDescription?.toString().orEmpty() }
+        }
+    }
+
+    fun capturePixelRgb(points: List<com.flowglass.engine.ColorPointSpec>): IntArray? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var pixels: IntArray? = null
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            takeScreenshot(
+                android.view.Display.DEFAULT_DISPLAY,
+                executor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        val buffer = screenshot.hardwareBuffer
+                        try {
+                            val hwBitmap = android.graphics.Bitmap.wrapHardwareBuffer(
+                                buffer, screenshot.colorSpace,
+                            ) ?: return
+                            val swBitmap = hwBitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                            hwBitmap.recycle()
+                            if (swBitmap != null) {
+                                try {
+                                    pixels = IntArray(points.size) { index ->
+                                        val p = points[index]
+                                        if (p.x in 0 until swBitmap.width && p.y in 0 until swBitmap.height) {
+                                            swBitmap.getPixel(p.x, p.y) and 0x00FFFFFF
+                                        } else -1
+                                    }
+                                } finally {
+                                    swBitmap.recycle()
+                                }
+                            }
+                        } catch (_: Throwable) {
+                        } finally {
+                            buffer.close()
+                            latch.countDown()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        latch.countDown()
+                    }
+                },
+            )
+            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            return pixels
+        } catch (_: Throwable) {
+            return null
+        } finally {
+            executor.shutdownNow()
+        }
+    }
 
     companion object {
         @Volatile

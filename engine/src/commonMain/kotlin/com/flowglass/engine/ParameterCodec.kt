@@ -4,10 +4,11 @@ import kotlinx.serialization.json.*
 
 /** The only adapter between v0.5 editor text and canonical v2 parameter values. */
 object ParameterCodec {
-    /** Code actions whose source can contain `|` and newlines, so they are stored as JSON. */
+    /** Code actions/conditions whose source can contain `|` and newlines, so they are stored as JSON. */
     private val structuredCodeKeys = mapOf(
         "action.script" to "script",
         "action.java_code" to "code",
+        "condition.js_expression" to "script",
     )
     val switchOptions = listOf(ParamOption("on", "开启"), ParamOption("off", "关闭"), ParamOption("toggle", "切换"))
     private val clock = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
@@ -116,8 +117,15 @@ object ParameterCodec {
             ParamType.TRI_STATE -> require(string() in setOf("on", "off", "toggle")) { "三态值无效" }
             ParamType.WEEKDAYS -> {
                 val text = string()
-                require(weekdayPattern.matches(text)) { "星期必须为 1–7 的逗号列表" }
-                val days = text.split(',').map { requireNotNull(it.toIntOrNull()) }
+                // Legacy condition.weekday rules stored enum tokens ("everyday"/"workday"/"weekend").
+                val canonical = when (text.lowercase()) {
+                    "everyday" -> "1,2,3,4,5,6,7"
+                    "workday" -> "1,2,3,4,5"
+                    "weekend" -> "6,7"
+                    else -> text
+                }
+                require(weekdayPattern.matches(canonical)) { "星期必须为 1–7 的逗号列表" }
+                val days = canonical.split(',').map { requireNotNull(it.toIntOrNull()) }
                 require(days == days.distinct().sorted()) { "星期必须去重并升序" }
             }
             ParamType.ENUM -> require(spec.options.any { it.value == string() }) { "枚举值无效" }
@@ -154,7 +162,7 @@ object ParameterCodec {
             ParamType.TIME_RANGE -> "${value.jsonObject.getValue("from").jsonPrimitive.content}–${value.jsonObject.getValue("to").jsonPrimitive.content}"
             ParamType.INT_RANGE -> "${value.jsonObject.getValue("min").jsonPrimitive.content}${spec.suffix}–${value.jsonObject.getValue("max").jsonPrimitive.content}${spec.suffix}"
             ParamType.TRI_STATE -> (spec.options.ifEmpty { switchOptions }).first { it.value == value.jsonPrimitive.content }.label
-            ParamType.WEEKDAYS -> weekdayLabel(value.jsonPrimitive.content)
+            ParamType.WEEKDAYS -> weekdayLabel(weekdays(value.jsonPrimitive.content))
             ParamType.ENUM -> spec.options.first { it.value == value.jsonPrimitive.content }.label
             else -> value.jsonPrimitive.content
         }

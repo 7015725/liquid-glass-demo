@@ -63,8 +63,8 @@ object SystemActionWhitelist {
             entry.triggers.isNotEmpty() &&
             entry.triggers.all { it.typeId in keyTriggers } &&
             // Only conditions the system can evaluate accurately: the app-side runtimes own
-            // network state, persisted variables and app-process state.
-            entry.conditions.all { it.typeId in systemConditions } &&
+            // network state, persisted variables, app-process state, and inverted/disabled overrides.
+            entry.conditions.all { it.typeId in systemConditions && !it.invert && it.enabled } &&
             entry.actions.isNotEmpty() &&
             entry.actions.all(::supportsEntry)
 

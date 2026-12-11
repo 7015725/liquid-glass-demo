@@ -50,6 +50,10 @@ data class SystemComponentEntry(
     val outputs: List<OutputBinding> = emptyList(),
     /** Per-action failure policy; omitted legacy entries behave like STOP. */
     val onError: OnError = OnError.STOP,
+    /** Condition-only: invert the evaluated boolean result when true. */
+    val invert: Boolean = false,
+    /** Condition-only: disabled conditions are skipped during evaluation. */
+    val enabled: Boolean = true,
 )
 
 object SystemRuleSnapshotCodec {
@@ -106,6 +110,8 @@ fun SystemComponentEntry.toTriggerComponent(): TriggerComponent = TriggerCompone
         key to element
     }.toMap(),
     outputs = outputs,
+    invert = invert,
+    enabled = enabled,
 )
 
 fun TriggerComponent.toEntry(): SystemComponentEntry = SystemComponentEntry(
@@ -114,6 +120,8 @@ fun TriggerComponent.toEntry(): SystemComponentEntry = SystemComponentEntry(
     itemId = itemId,
     params = params.mapValues { (_, value) -> value.toString() },
     outputs = outputs,
+    invert = invert,
+    enabled = enabled,
 )
 
 fun SystemRuleEntry.toTriggerRule(): TriggerRule = TriggerRule(

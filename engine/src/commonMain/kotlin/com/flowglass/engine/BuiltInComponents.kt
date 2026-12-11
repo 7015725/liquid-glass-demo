@@ -1196,22 +1196,189 @@ object BuiltInComponents {
         ),
     )
 
+    private fun intParam(
+        key: String,
+        label: String,
+        default: Long,
+        minValue: Long? = null,
+        maxValue: Long? = null,
+        suffix: String = "",
+        hint: String = "",
+        required: Boolean = true,
+    ) = ParamSpec(
+        key = key,
+        label = label,
+        type = ParamType.INTEGER,
+        required = required,
+        defaultValue = JsonPrimitive(default),
+        minValue = minValue,
+        maxValue = maxValue,
+        suffix = suffix,
+        hint = hint,
+    )
+
+    private val textMatchModeOptions = listOf(
+        ParamOption("contains", "包含"),
+        ParamOption("exact", "精确匹配"),
+        ParamOption("regex", "正则表达式"),
+    )
+
+    private val compareOptions = listOf(
+        ParamOption("ge", "大于等于"),
+        ParamOption("gt", "大于"),
+        ParamOption("le", "小于等于"),
+        ParamOption("lt", "小于"),
+        ParamOption("eq", "等于"),
+    )
+
     val conditions = listOf(
+        // --- 定时 ---
         ComponentMeta("condition.time_range", "时间段", "定时", ComponentKind.CONDITION,
             listOf(param("range", "时间范围", "08:00–22:00", ParamType.TIME_RANGE)), supports = normalLayer),
         ComponentMeta("condition.weekday", "星期", "定时", ComponentKind.CONDITION,
-            listOf(param("days", "星期", "workday", ParamType.ENUM, options = listOf(
-                ParamOption("everyday", "每天"), ParamOption("workday", "工作日"),
-                ParamOption("weekend", "周末")))), supports = normalLayer),
+            listOf(param("days", "星期", "1,2,3,4,5", ParamType.WEEKDAYS, required = true,
+                hint = "可选每天、工作日、周末，或自定义点选具体星期。")), supports = normalLayer),
+
+        // --- 设备 ---
         ComponentMeta("condition.battery_range", "电量范围", "设备", ComponentKind.CONDITION,
             // A range keeps both numeric endpoints and uses the range text editor.
             listOf(param("range", "电量范围", "20%–80%", ParamType.INT_RANGE)), supports = normalLayer),
         ComponentMeta("condition.charging", "充电状态", "设备", ComponentKind.CONDITION,
             listOf(param("state", "状态", "charging", ParamType.ENUM, options = listOf(
                 ParamOption("charging", "充电中"), ParamOption("not_charging", "未充电")))), supports = normalLayer),
+        ComponentMeta("condition.charge_type", "充电方式", "设备", ComponentKind.CONDITION,
+            listOf(param("plug", "方式", "ac", ParamType.ENUM, options = listOf(
+                ParamOption("ac", "交流充电"), ParamOption("usb", "USB 充电"),
+                ParamOption("wireless", "无线充电"), ParamOption("unplugged", "未插电")))),
+            supports = normalLayer, description = "判断当前连接的充电电源类型。"),
         ComponentMeta("condition.screen_state", "屏幕状态", "设备", ComponentKind.CONDITION,
             listOf(param("state", "屏幕状态", "on", ParamType.ENUM, options = listOf(
                 ParamOption("on", "已亮屏"), ParamOption("off", "已熄屏")))), supports = normalLayer),
+        ComponentMeta("condition.keyguard_locked", "锁屏状态", "设备", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "locked", ParamType.ENUM, options = listOf(
+                ParamOption("locked", "已锁屏"), ParamOption("unlocked", "已解锁")))),
+            supports = normalLayer, description = "判断设备当前是否处于锁屏界面。"),
+        ComponentMeta("condition.screen_orientation", "屏幕方向", "设备", ComponentKind.CONDITION,
+            listOf(param("orientation", "方向", "portrait", ParamType.ENUM, options = listOf(
+                ParamOption("portrait", "竖屏"), ParamOption("landscape", "横屏"),
+                ParamOption("rot_zero", "0°（默认）"), ParamOption("rot_ninety", "90°"),
+                ParamOption("rot_one_eighty", "180°"), ParamOption("rot_two_seventy", "270°")))),
+            supports = normalLayer, description = "判断屏幕横竖屏或具体旋转角度。"),
+        ComponentMeta("condition.ringer_mode", "铃音模式", "设备", ComponentKind.CONDITION,
+            listOf(param("mode", "模式", "normal", ParamType.ENUM, options = listOf(
+                ParamOption("normal", "响铃"), ParamOption("vibrate", "振动"),
+                ParamOption("silent", "静音")))),
+            supports = normalLayer, description = "判断系统当前铃音模式。"),
+        ComponentMeta("condition.dnd_state", "勿扰状态", "设备", ComponentKind.CONDITION,
+            listOf(param("state", "勿扰状态", "off", ParamType.ENUM, options = listOf(
+                ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            permissions = listOf("dnd"), supports = normalSupport("dnd")),
+        ComponentMeta("condition.airplane_mode", "飞行模式", "设备", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "on", ParamType.ENUM, options = listOf(
+                ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            supports = normalLayer, description = "判断系统飞行模式开关状态。"),
+        ComponentMeta("condition.call_state", "通话状态", "设备", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "in_call", ParamType.ENUM, options = listOf(
+                ParamOption("in_call", "通话或响铃中"), ParamOption("ringing", "来电响铃中"),
+                ParamOption("offhook", "已接通通话"), ParamOption("idle", "空闲")))),
+            supports = normalLayer, description = "判断当前是否处于来电或通话状态。"),
+        ComponentMeta("condition.headset_connected", "耳机连接", "设备", ComponentKind.CONDITION,
+            listOf(
+                param("kind", "类型", "any", ParamType.ENUM, options = listOf(
+                    ParamOption("any", "任意耳机"), ParamOption("wired", "有线耳机"),
+                    ParamOption("bluetooth", "蓝牙耳机"))),
+                param("state", "状态", "connected", ParamType.ENUM, options = listOf(
+                    ParamOption("connected", "已连接"), ParamOption("disconnected", "未连接"))),
+            ), supports = normalLayer, description = "判断有线或蓝牙音频输出设备是否已连接。"),
+        ComponentMeta("condition.available_memory", "可用内存", "设备", ComponentKind.CONDITION,
+            listOf(
+                param("op", "比较方式", "lt", ParamType.ENUM, options = compareOptions),
+                intParam("thresholdMb", "阈值", 1024, minValue = 1, maxValue = 65536, suffix = "MB",
+                    hint = "系统当前可用运行内存（MB）。"),
+            ), supports = normalLayer, description = "判断设备当前可用 RAM 是否满足阈值。"),
+        ComponentMeta("condition.flashlight_state", "手电筒状态", "设备", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "on", ParamType.ENUM, options = listOf(
+                ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            supports = normalLayer, description = "监听并读取相机闪光灯（手电筒）当前开关状态。"),
+        ComponentMeta("condition.screen_on_duration", "今日亮屏时长", "设备", ComponentKind.CONDITION,
+            listOf(
+                param("op", "比较方式", "ge", ParamType.ENUM, options = compareOptions),
+                intParam("minutes", "时长", 60, minValue = 0, maxValue = 1440, suffix = "分钟",
+                    hint = "从今日 00:00 起由本应用统计的累计亮屏分钟数。"),
+            ), supports = normalLayer, description = "判断今日累计亮屏时长是否满足条件。"),
+
+        // --- 网络 ---
+        ComponentMeta("condition.network_type", "网络类型", "网络", ComponentKind.CONDITION,
+            listOf(param("network", "网络类型", "wifi", ParamType.ENUM, options = listOf(
+                ParamOption("wifi", "WiFi"), ParamOption("mobile", "移动网络"),
+                ParamOption("none", "无网络")))), supports = normalLayer),
+        ComponentMeta("condition.wifi_connected", "WiFi 连接", "网络", ComponentKind.CONDITION,
+            listOf(
+                param("state", "状态", "connected", ParamType.ENUM, options = listOf(
+                    ParamOption("connected", "已连接"), ParamOption("disconnected", "未连接"))),
+                param("ssid", "WiFi 名称", "", ParamType.TEXT, required = false,
+                    hint = "留空则匹配任意 WiFi；按名称匹配需要定位权限。",
+                    source = ParamSource.WIFI_NETWORKS),
+                param("matchMode", "匹配方式", "exact", ParamType.ENUM, options = textMatchModeOptions),
+            ), supports = normalLayer, description = "判断是否连接 WiFi，或是否连接到指定 SSID。"),
+        ComponentMeta("condition.wifi_signal", "WiFi 信号等级", "网络", ComponentKind.CONDITION,
+            listOf(
+                param("op", "比较方式", "ge", ParamType.ENUM, options = compareOptions),
+                intParam("level", "信号等级", 3, minValue = 0, maxValue = 4, suffix = "级",
+                    hint = "范围 0–4 级，数值越大信号越强。"),
+            ), supports = normalLayer, description = "判断当前已连接 WiFi 的信号强度等级（0–4）。"),
+        ComponentMeta("condition.bluetooth_connected", "蓝牙连接", "网络", ComponentKind.CONDITION,
+            listOf(
+                param("state", "状态", "connected", ParamType.ENUM, options = listOf(
+                    ParamOption("connected", "已连接"), ParamOption("disconnected", "未连接"))),
+                param("device", "设备名称", "", ParamType.TEXT, required = false,
+                    hint = "留空则判断是否有任意已连接蓝牙设备。",
+                    source = ParamSource.PAIRED_BLUETOOTH),
+                param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = textMatchModeOptions),
+            ), permissions = listOf("bluetooth_connect"), supports = normalSupport("bluetooth_connect"),
+            description = "判断当前是否连接了蓝牙设备（或指定名称的设备）。"),
+        ComponentMeta("condition.mobile_data", "移动数据开关", "网络", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "on", ParamType.ENUM, options = listOf(
+                ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
+            supports = normalLayer, description = "判断系统移动数据总开关是否开启。"),
+        ComponentMeta("condition.vpn_connected", "VPN 状态", "网络", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "connected", ParamType.ENUM, options = listOf(
+                ParamOption("connected", "已连接"), ParamOption("disconnected", "未连接")))),
+            supports = normalLayer, description = "判断当前活跃网络是否走 VPN 通道。"),
+
+        // --- 应用 ---
+        ComponentMeta("condition.foreground_app", "前台应用", "应用", ComponentKind.CONDITION,
+            listOf(
+                ParamSpec("package", "应用", ParamType.APPLICATION, defaultValue = JsonPrimitive("应用包名"),
+                    hint = "优先读取 LSPosed 前台缓存，依次回退 Root 与无障碍/使用情况。",
+                    applicationScope = ApplicationScope.ALL_PROFILES,
+                    source = ParamSource.LAUNCHER_APPS),
+                param("state", "状态", "in_foreground", ParamType.ENUM, required = true, options = listOf(
+                    ParamOption("in_foreground", "正在前台"), ParamOption("not_in_foreground", "不在前台"))),
+            ),
+            applicationCapability = ApplicationCapability.FOREGROUND_EVENTS,
+            supports = listOf(
+                LayerSupport(ExecutionLayer.XPOSED),
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL),
+            ),
+            description = "判断指定应用当前是否位于前台。"),
+        ComponentMeta("condition.current_activity", "当前页面（Activity）", "应用", ComponentKind.CONDITION,
+            listOf(
+                ParamSpec("package", "应用", ParamType.APPLICATION, required = false,
+                    defaultValue = JsonPrimitive(""),
+                    hint = "可选；留空则仅按页面类名匹配。",
+                    source = ParamSource.LAUNCHER_APPS),
+                param("activity", "页面名称", "", ParamType.TEXT, required = false,
+                    hint = "完整类名或后缀，如 MainActivity。"),
+                param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = textMatchModeOptions),
+            ),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.XPOSED),
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL),
+            ),
+            description = "判断当前顶层 Activity 是否匹配指定包名或类名。"),
         ComponentMeta("condition.app_process_state", "应用进程状态", "应用", ComponentKind.CONDITION,
             listOf(
                 ParamSpec("package", "应用", ParamType.APPLICATION, defaultValue = JsonPrimitive("应用包名"),
@@ -1223,14 +1390,98 @@ object BuiltInComponents {
             ), supports = normalLayer,
             description = "读取最近一次 LSPosed 进程事件缓存；缓存过期返回不满足。",
         ),
-        ComponentMeta("condition.network_type", "网络类型", "网络", ComponentKind.CONDITION,
-            listOf(param("network", "网络类型", "wifi", ParamType.ENUM, options = listOf(
-                ParamOption("wifi", "WiFi"), ParamOption("mobile", "移动网络"),
-                ParamOption("none", "无网络")))), supports = normalLayer),
-        ComponentMeta("condition.dnd_state", "勿扰状态", "设备", ComponentKind.CONDITION,
-            listOf(param("state", "勿扰状态", "off", ParamType.ENUM, options = listOf(
-                ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
-            permissions = listOf("dnd"), supports = normalSupport("dnd")),
+        ComponentMeta("condition.app_has_notification", "应用存在通知", "应用", ComponentKind.CONDITION,
+            listOf(
+                ParamSpec("package", "应用", ParamType.APPLICATION, required = false,
+                    defaultValue = JsonPrimitive(""),
+                    hint = "留空则检查状态栏中所有应用的通知。",
+                    source = ParamSource.LAUNCHER_APPS),
+                param("title", "标题包含", "", ParamType.TEXT, required = false, hint = "可选"),
+                param("text", "正文包含", "", ParamType.TEXT, required = false, hint = "可选"),
+                param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = textMatchModeOptions),
+            ), permissions = listOf("notification_listener"), supports = normalSupport("notification_listener"),
+            description = "检查当前状态栏中是否存在匹配条件的活跃通知。"),
+        ComponentMeta("condition.app_window_focus", "应用窗口焦点", "应用", ComponentKind.CONDITION,
+            listOf(
+                ParamSpec("package", "应用", ParamType.APPLICATION, defaultValue = JsonPrimitive("应用包名"),
+                    hint = "需要开启无障碍服务以读取当前焦点窗口。",
+                    source = ParamSource.LAUNCHER_APPS),
+                param("title", "窗口标题包含", "", ParamType.TEXT, required = false, hint = "可选"),
+            ), permissions = listOf("a11y"), supports = normalSupport("a11y"),
+            description = "判断指定应用窗口当前是否拥有输入焦点。"),
+        ComponentMeta("condition.app_audio_focus", "应用音频焦点", "应用", ComponentKind.CONDITION,
+            listOf(
+                ParamSpec("package", "应用", ParamType.APPLICATION, defaultValue = JsonPrimitive("应用包名"),
+                    hint = "需要 LSPosed 音频焦点钩子。",
+                    source = ParamSource.LAUNCHER_APPS),
+                param("state", "状态", "playing", ParamType.ENUM, options = listOf(
+                    ParamOption("playing", "持有音频焦点"), ParamOption("not_playing", "未持有焦点"))),
+            ), minTier = Tier.XPOSED, supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            description = "判断指定应用当前是否持有系统音频焦点。"),
+        ComponentMeta("condition.ime_visible", "输入法可见", "应用", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "visible", ParamType.ENUM, options = listOf(
+                ParamOption("visible", "已弹出"), ParamOption("hidden", "未弹出")))),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.XPOSED),
+                LayerSupport(ExecutionLayer.NORMAL, listOf("a11y")),
+            ),
+            description = "判断软键盘（输入法）当前是否显示在屏幕上。"),
+        ComponentMeta("condition.notification_panel", "通知栏展开", "应用", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "expanded", ParamType.ENUM, options = listOf(
+                ParamOption("expanded", "已展开"), ParamOption("collapsed", "已收起")))),
+            minTier = Tier.XPOSED, supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            description = "判断系统通知栏/控制中心当前是否展开（需要 SystemUI 钩子）。"),
+        ComponentMeta("condition.qs_tile_state", "快捷磁贴状态", "应用", ComponentKind.CONDITION,
+            listOf(
+                param("tile", "磁贴标识", "", ParamType.TEXT, required = true,
+                    hint = "磁贴 spec 或名称，如 wifi、bt、flashlight。"),
+                param("state", "状态", "active", ParamType.ENUM, options = listOf(
+                    ParamOption("active", "已开启"), ParamOption("inactive", "已关闭"),
+                    ParamOption("unavailable", "不可用"))),
+            ), minTier = Tier.XPOSED, supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
+            description = "判断指定系统快捷磁贴的最新状态（需要 SystemUI 钩子）。"),
+
+        // --- 屏幕 ---
+        ComponentMeta("condition.screen_node_exists", "屏幕存在节点", "屏幕", ComponentKind.CONDITION,
+            listOf(
+                ParamSpec("package", "限定应用", ParamType.APPLICATION, required = false,
+                    defaultValue = JsonPrimitive(""), hint = "可选，留空不限包名。",
+                    source = ParamSource.LAUNCHER_APPS),
+                param("text", "节点文本", "", ParamType.TEXT, required = false,
+                    hint = "匹配文本或无障碍描述；与视图 ID 至少填一项。"),
+                param("viewId", "视图 ID", "", ParamType.TEXT, required = false,
+                    hint = "例如 com.example:id/btn_ok。"),
+                param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = textMatchModeOptions),
+            ), permissions = listOf("a11y"), supports = normalSupport("a11y"),
+            description = "通过无障碍检查当前活跃窗口中是否存在匹配的界面元素。"),
+        ComponentMeta("condition.screen_node_text", "屏幕节点文本", "屏幕", ComponentKind.CONDITION,
+            listOf(
+                param("viewId", "视图 ID", "", ParamType.TEXT, required = true,
+                    hint = "完整资源 ID，例如 com.example:id/title。"),
+                param("op", "判断方式", "contains", ParamType.ENUM, options = listOf(
+                    ParamOption("contains", "包含"), ParamOption("exact", "等于"),
+                    ParamOption("regex", "正则匹配"), ParamOption("not_empty", "不为空"),
+                    ParamOption("empty", "为空"))),
+                param("value", "期望文本", "", ParamType.TEXT, required = false,
+                    hint = "选择为空/不为空时可留空。"),
+            ), permissions = listOf("a11y"), supports = normalSupport("a11y"),
+            description = "按视图 ID 查找当前屏幕节点并判断其文本内容。"),
+        ComponentMeta("condition.screen_color_match", "屏幕取色匹配", "屏幕", ComponentKind.CONDITION,
+            listOf(
+                param("points", "取色坐标与颜色", "", ParamType.MULTILINE_TEXT, required = true,
+                    hint = "格式：x,y:#RRGGBB；多点用分号或换行分隔，最多 16 点。"),
+                intParam("tolerance", "色差容差", 16, minValue = 0, maxValue = 255,
+                    hint = "RGB 单通道允许的最大差值（0–255）。"),
+                param("matchMode", "多点匹配", "all", ParamType.ENUM, options = listOf(
+                    ParamOption("all", "全部点匹配"), ParamOption("any", "任一点匹配"))),
+            ),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL, listOf("a11y")),
+            ),
+            description = "截取当前屏幕并检查指定坐标的像素颜色是否匹配；优先 Root 截屏，其次 Android 11+ 无障碍截屏。"),
+
+        // --- 流程控制 ---
         ComponentMeta("condition.variable", "变量判断", "流程控制", ComponentKind.CONDITION,
             listOf(
                 param("left", "变量", "", ParamType.TEXT,
@@ -1240,6 +1491,8 @@ object BuiltInComponents {
                     ParamOption("lt", "小于"), ParamOption("le", "小于等于"),
                     ParamOption("eq", "等于"), ParamOption("ne", "不等于"),
                     ParamOption("contains", "包含"), ParamOption("not_contains", "不包含"),
+                    ParamOption("starts_with", "前缀为"), ParamOption("ends_with", "后缀为"),
+                    ParamOption("regex", "正则匹配"), ParamOption("not_regex", "正则不匹配"),
                     ParamOption("unset", "未设置"), ParamOption("set", "已设置"),
                     ParamOption("empty", "为空"), ParamOption("not_empty", "不为空"),
                     ParamOption("file_exists", "文件存在"), ParamOption("file_not_exists", "文件不存在"),
@@ -1247,12 +1500,42 @@ object BuiltInComponents {
                 param("right", "比较值", "", ParamType.TEXT,
                     hint = "只有需要第二个值的判断才显示；文本不需要加引号。"),
             ),
-            description = "按整数、真假、文本、状态或文件判断变量；文件判断优先使用 Root 执行层。",
+            description = "按数值（含小数）、真假、文本、正则、状态或文件判断变量；文件判断优先使用 Root 执行层。",
             supports = listOf(
                 LayerSupport(ExecutionLayer.ROOT),
                 LayerSupport(ExecutionLayer.NORMAL),
             ),
         ),
+        ComponentMeta("condition.rule_enabled", "指令开关状态", "流程控制", ComponentKind.CONDITION,
+            listOf(
+                param("rule", "目标指令", "", ParamType.TEXT, required = true,
+                    editor = ParamEditor.RULE, source = ParamSource.RULES,
+                    hint = "选择要检查开关状态的指令。"),
+                param("state", "状态", "enabled", ParamType.ENUM, options = listOf(
+                    ParamOption("enabled", "已启用"), ParamOption("disabled", "已关闭"))),
+            ), supports = normalLayer, description = "判断另一条自动指令当前是否处于启用状态。"),
+        ComponentMeta("condition.js_expression", "JavaScript 表达式", "流程控制", ComponentKind.CONDITION,
+            listOf(
+                ParamSpec("script", "表达式脚本", ParamType.TEXT, required = true,
+                    defaultValue = JsonPrimitive("true"),
+                    hint = "最后一条表达式的真假值将作为条件结果，支持直接访问变量；只读执行。",
+                    expansion = ParamExpansion.SCRIPT, editor = ParamEditor.CODE),
+                intParam("timeout", "超时", 3, minValue = 1, maxValue = 10, suffix = "秒",
+                    hint = "单次条件求值超时上限（1–10 秒）。"),
+            ), supports = normalLayer,
+            description = "运行只读 JavaScript 表达式并按返回值真假判断条件；与脚本动作共享 Rhino 引擎。"),
+        ComponentMeta("condition.trigger_count", "周期计数条件", "流程控制", ComponentKind.CONDITION,
+            listOf(
+                param("period", "统计周期", "day", ParamType.ENUM, options = listOf(
+                    ParamOption("day", "今日"), ParamOption("week", "本周"),
+                    ParamOption("month", "本月"), ParamOption("total", "累计"))),
+                param("op", "比较方式", "le", ParamType.ENUM, options = listOf(
+                    ParamOption("le", "不超过（≤）"), ParamOption("eq", "恰好第 N 次"),
+                    ParamOption("ge", "不少于（≥）"), ParamOption("mod", "每 N 次满足一次"))),
+                intParam("count", "次数 N", 1, minValue = 1, maxValue = 100000, suffix = "次",
+                    hint = "每次求值会递增 1，用于限频或第 N 次触发。"),
+            ), supports = normalLayer,
+            description = "按日/周/月/累计统计当前条件触发次数，用于每日限次或间隔执行。"),
     )
 
     val all: List<ComponentMeta> = triggers + conditions + BuiltInActions.metadata + BuiltInBlocks.metadata

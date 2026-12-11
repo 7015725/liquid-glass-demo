@@ -31,14 +31,26 @@ internal object SystemHookSubscriptions {
             .flatMap { it.triggers.asSequence() }
             .mapNotNull { familyOf(it.typeId) }
             .fold(0) { mask, family -> mask or family.mask }
-        // 「应用进程状态」is a condition, not a trigger: without this the cache it reads never
-        // receives an event and the rule skips with 「进程状态未知」forever.
-        val fromConditions = if (rules.any { it.enabled && it.readsProcessState() }) {
-            SystemHookFamily.PROCESS.mask
-        } else {
-            0
-        }
+        // Conditions that read SystemEventCache (rule-level or inside blocks) also require their
+        // corresponding hook families, otherwise the cache never populates.
+        val fromConditions = rules.asSequence()
+            .filter { it.enabled }
+            .flatMap { it.conditions.asSequence() + it.nestedConditions.asSequence() }
+            .filter { it.enabled }
+            .mapNotNull { conditionFamilyOf(it.typeId) }
+            .fold(0) { mask, family -> mask or family.mask }
         return fromTriggers or fromConditions
+    }
+
+    private fun conditionFamilyOf(typeId: String): SystemHookFamily? = when (typeId) {
+        APP_PROCESS_STATE -> SystemHookFamily.PROCESS
+        "condition.foreground_app" -> SystemHookFamily.FOREGROUND
+        "condition.current_activity" -> SystemHookFamily.ACTIVITY
+        "condition.app_audio_focus" -> SystemHookFamily.AUDIO
+        "condition.ime_visible" -> SystemHookFamily.IME
+        "condition.notification_panel" -> SystemHookFamily.SHADE
+        "condition.qs_tile_state" -> SystemHookFamily.QS_TILE
+        else -> null
     }
 
     fun watchedPackages(rules: List<TriggerRule>): Set<String> {
@@ -74,13 +86,10 @@ internal object SystemHookSubscriptions {
                     trigger.params["package"]?.toString()?.trim('"').isNullOrBlank()
             }
 
-    private fun TriggerRule.readsProcessState(): Boolean =
-        processConditionComponents().any()
-
     /** Conditions that read the process cache, at rule level or inside a block. */
     private fun TriggerRule.processConditionComponents(): Sequence<TriggerComponent> =
         (conditions.asSequence() + nestedConditions.asSequence())
-            .filter { it.typeId == APP_PROCESS_STATE }
+            .filter { it.enabled && it.typeId == APP_PROCESS_STATE }
 
     /**
      * The key allowlist for the system hook. Only keys an enabled rule actually listens to are

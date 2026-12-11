@@ -59,7 +59,7 @@ class OutputVariablesTest {
         val conditions = registry.byKind(ComponentKind.CONDITION)
         val actions = registry.byKind(ComponentKind.ACTION)
         assertEquals(88, triggers.size)
-        assertEquals(9, conditions.size)
+        assertEquals(38, conditions.size)
         assertEquals(35, actions.size)
         assertTrue(triggers.all { OutputCatalog.allOutputs(it).isNotEmpty() })
         assertTrue(actions.all { OutputCatalog.allOutputs(it).isNotEmpty() })

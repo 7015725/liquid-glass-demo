@@ -88,6 +88,16 @@ class CanonicalLegacyMatrixTest {
                     "trigger.back_nav_start", "trigger.back_nav_done",
                     "trigger.dynamic_shortcut", "trigger.browser_intercept", // C3 对齐
                     "trigger.shade", // alpha204, no v0.5 form
+                    "condition.charge_type", "condition.keyguard_locked", "condition.screen_orientation",
+                    "condition.ringer_mode", "condition.airplane_mode", "condition.call_state",
+                    "condition.headset_connected", "condition.available_memory", "condition.flashlight_state",
+                    "condition.screen_on_duration", "condition.wifi_connected", "condition.wifi_signal",
+                    "condition.bluetooth_connected", "condition.mobile_data", "condition.vpn_connected",
+                    "condition.foreground_app", "condition.current_activity", "condition.app_has_notification",
+                    "condition.app_window_focus", "condition.app_audio_focus", "condition.ime_visible",
+                    "condition.notification_panel", "condition.qs_tile_state", "condition.screen_node_exists",
+                    "condition.screen_node_text", "condition.screen_color_match", "condition.rule_enabled",
+                    "condition.js_expression", "condition.trigger_count", // 条件体系扩展，无 v0.5 形态
                 )
         }
         assertEquals(expected.keys, legacyComponents.map { it.typeId }.toSet())
@@ -166,6 +176,16 @@ class CanonicalLegacyMatrixTest {
             "trigger.back_nav_start", "trigger.back_nav_done",
             "trigger.dynamic_shortcut", "trigger.browser_intercept",
             "trigger.shade",
+            "condition.charge_type", "condition.keyguard_locked", "condition.screen_orientation",
+            "condition.ringer_mode", "condition.airplane_mode", "condition.call_state",
+            "condition.headset_connected", "condition.available_memory", "condition.flashlight_state",
+            "condition.screen_on_duration", "condition.wifi_connected", "condition.wifi_signal",
+            "condition.bluetooth_connected", "condition.mobile_data", "condition.vpn_connected",
+            "condition.foreground_app", "condition.current_activity", "condition.app_has_notification",
+            "condition.app_window_focus", "condition.app_audio_focus", "condition.ime_visible",
+            "condition.notification_panel", "condition.qs_tile_state", "condition.screen_node_exists",
+            "condition.screen_node_text", "condition.screen_color_match", "condition.rule_enabled",
+            "condition.js_expression", "condition.trigger_count",
         )
         for (meta in BuiltInComponents.all.filter {
             it.typeId != "trigger.keyguard" && it.typeId !in a1Triggers // no v0.5 legacy form
