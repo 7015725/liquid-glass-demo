@@ -239,6 +239,16 @@ internal class RunScopes(
         }
     }
 
+    fun isSecret(rawName: String): Boolean {
+        val trimmed = clean(rawName)
+        return when {
+            trimmed.startsWith("global.") -> globalMeta[trimmed.removePrefix("global.")]?.secret == true
+            trimmed.startsWith("rule.") -> localMeta[trimmed.removePrefix("rule.")]?.secret == true
+            else -> localMeta[trimmed]?.secret == true ||
+                (trimmed !in ruleVars && globalMeta[trimmed]?.secret == true)
+        }
+    }
+
     /**
      * SET_VAR resolves a bare name local -> global; absent names are created in [scope].
      * [retain] applies to a newly created local variable.
@@ -709,7 +719,7 @@ class RuleExecutor(
                 throw StopSignal(success, message)
             }
             BlockKind.SET_VAR -> runSetVar(node, context, scopes) { s, d -> record(s, d) }
-            BlockKind.RUN_RULE -> runChain(node, depth, budget, scopes) { s, d -> record(s, d) }
+            BlockKind.RUN_RULE -> runChain(node, depth, budget, scopes, ::record)
             BlockKind.DELETE_VAR -> runDeleteVar(node, scopes) { s, d -> record(s, d) }
             BlockKind.FOREACH -> runForEach(node, meta, path, depth, context, scopes, budget, steps, ::record)
             BlockKind.SWITCH -> runSwitch(node, path, depth, context, scopes, budget, steps) { s, d -> record(s, d) }
@@ -1034,6 +1044,8 @@ class RuleExecutor(
             val retain = (node.params["retain"]?.stringValue() ?: "false") == "true"
             val before = scopes.read(name)
             val stored = scopes.setNamed(name, value, type, op, scope, retain)
+            val secret = scopes.isSecret(name)
+            val maskedAfter = TraceRedaction.text(name, stored, force = secret)
             trace.record(
                 TraceEvent(
                     traceId = traceId,
@@ -1045,18 +1057,19 @@ class RuleExecutor(
                     ruleName = context.rule.name,
                     componentTypeId = node.type,
                     componentPath = context.currentPath,
-                    message = "$name = ${TraceRedaction.text(name, stored)}",
+                    message = "$name = $maskedAfter",
                     params = mapOf(
                         "name" to name,
                         "op" to op,
                         "scope" to scope.name,
-                        "before" to TraceRedaction.text(name, before?.toString().orEmpty()),
-                        "after" to TraceRedaction.text(name, stored),
+                        "before" to TraceRedaction.text(name, before?.toString().orEmpty(), force = secret),
+                        "after" to maskedAfter,
                     ),
                 ),
             )
-            record(StepStatus.SUCCESS, "$name = ${stored.ifEmpty { "(空)" }}")
-            SequenceOutcome(StepStatus.SUCCESS, "$name = $stored")
+            val shown = if (secret) "***" else stored.ifEmpty { "(空)" }
+            record(StepStatus.SUCCESS, "$name = $shown")
+            SequenceOutcome(StepStatus.SUCCESS, "$name = $shown")
         } catch (invalid: IllegalArgumentException) {
             record(StepStatus.FAILURE, invalid.message ?: "变量赋值失败")
             SequenceOutcome(StepStatus.FAILURE, invalid.message ?: "变量赋值失败")
@@ -1068,20 +1081,22 @@ class RuleExecutor(
         depth: Int,
         budget: RunBudget,
         scopes: RunScopes,
-        record: (StepStatus, String) -> Unit,
+        record: (StepStatus, String, Map<String, Any?>) -> Unit,
     ): SequenceOutcome {
         val target = node.params["rule"]?.stringValue().orEmpty().trim()
         if (target.isEmpty()) {
-            record(StepStatus.FAILURE, "未选择目标指令")
+            record(StepStatus.FAILURE, "未选择目标指令", mapOf("run_rule.result" to "未选择目标指令", "run_rule.ok" to false))
             return SequenceOutcome(StepStatus.FAILURE, "未选择目标指令")
         }
         if (depth + 1 > MAX_DEPTH) {
-            record(StepStatus.FAILURE, "调用层级超过 $MAX_DEPTH 层")
-            return SequenceOutcome(StepStatus.FAILURE, "调用层级超过 $MAX_DEPTH 层")
+            val msg = "调用层级超过 $MAX_DEPTH 层"
+            record(StepStatus.FAILURE, msg, mapOf("run_rule.result" to msg, "run_rule.ok" to false))
+            return SequenceOutcome(StepStatus.FAILURE, msg)
         }
         val host = caller ?: run {
-            record(StepStatus.FAILURE, "当前执行器不支持调用指令")
-            return SequenceOutcome(StepStatus.FAILURE, "当前执行器不支持调用指令")
+            val msg = "当前执行器不支持调用指令"
+            record(StepStatus.FAILURE, msg, mapOf("run_rule.result" to msg, "run_rule.ok" to false))
+            return SequenceOutcome(StepStatus.FAILURE, msg)
         }
         val wait = node.params["wait"]?.stringValue() != "false"
         val outcome = if (wait) {
@@ -1089,7 +1104,11 @@ class RuleExecutor(
         } else {
             host.launch(target, depth + 1, scopes.flattened())
         }
-        record(outcome.status, outcome.detail)
+        val outputs = outcome.outputs + mapOf(
+            "run_rule.result" to outcome.detail,
+            "run_rule.ok" to (outcome.status == StepStatus.SUCCESS),
+        )
+        record(outcome.status, outcome.detail, outputs)
         return SequenceOutcome(outcome.status, outcome.detail)
     }
 

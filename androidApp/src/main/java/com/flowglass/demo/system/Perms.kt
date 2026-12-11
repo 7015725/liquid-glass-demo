@@ -198,6 +198,18 @@ internal data class AccessibilityFocus(
     val title: String?,
 )
 
+/** Snapshot of one visible accessibility node used by the interactive screen picker. */
+data class PickedNodeInfo(
+    val packageName: String,
+    val viewId: String,
+    val text: String,
+    val contentDesc: String,
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+)
+
 class FlowAccessibilityService : android.accessibilityservice.AccessibilityService() {
     @Volatile private var lastPackage: String? = null
     @Volatile private var lastActivity: Pair<String, String>? = null
@@ -640,6 +652,46 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         } finally {
             swBitmap.recycle()
         }
+    }
+
+    /** Captures visible labeled/clickable accessibility nodes for the interactive screen picker. */
+    fun snapshotVisibleNodes(): List<PickedNodeInfo> {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return emptyList()
+        val result = mutableListOf<PickedNodeInfo>()
+        val queue = ArrayDeque<Pair<android.view.accessibility.AccessibilityNodeInfo, Int>>()
+        queue.addLast(root to 0)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 320 && result.size < 120) {
+            val (node, depth) = queue.removeFirst()
+            visited++
+            val bounds = android.graphics.Rect()
+            node.getBoundsInScreen(bounds)
+            val text = node.text?.toString()?.trim().orEmpty()
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val viewId = node.viewIdResourceName.orEmpty()
+            if (bounds.width() > 8 && bounds.height() > 8 &&
+                (text.isNotEmpty() || desc.isNotEmpty() || viewId.isNotEmpty() || node.isClickable)
+            ) {
+                result += PickedNodeInfo(
+                    packageName = node.packageName?.toString().orEmpty(),
+                    viewId = viewId,
+                    text = text,
+                    contentDesc = desc,
+                    left = bounds.left,
+                    top = bounds.top,
+                    right = bounds.right,
+                    bottom = bounds.bottom,
+                )
+            }
+            if (depth < 16) {
+                for (i in 0 until node.childCount) {
+                    runCatching { node.getChild(i) }.getOrNull()?.let { child ->
+                        queue.addLast(child to depth + 1)
+                    }
+                }
+            }
+        }
+        return result
     }
 
     companion object {

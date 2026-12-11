@@ -21,27 +21,55 @@ import java.util.Locale
  */
 internal object ScreenInputActions {
 
+    /**
+     * Resolves a screen coordinate that may be specified as:
+     * - percentage: `"50%"` -> `0.5f * axisPixels`
+     * - normalized ratio: `"0.5"` (contains `.` and within `0.0..1.0`) -> `value * axisPixels`
+     * - absolute pixels: `"540"` -> `540f`
+     */
+    internal fun resolveCoord(raw: String, axisPixels: Int): Float? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        if (text.endsWith("%")) {
+            val pct = text.dropLast(1).trim().toFloatOrNull() ?: return null
+            if (axisPixels <= 0) return null
+            return (pct / 100f).coerceIn(0f, 1f) * axisPixels
+        }
+        val value = text.toFloatOrNull() ?: return null
+        if ('.' in text && value in 0f..1f && axisPixels > 0) {
+            return value * axisPixels
+        }
+        return value
+    }
+
+    internal fun screenMetrics(context: Context?): Pair<Int, Int> {
+        val dm = context?.resources?.displayMetrics ?: return 0 to 0
+        return dm.widthPixels to dm.heightPixels
+    }
+
     // ── Tap ───────────────────────────────────────────────────────────────
-    suspend fun tapNormal(raw: String): TaskOutcome = withContext(Dispatchers.IO) {
+    suspend fun tapNormal(raw: String, context: Context? = null): TaskOutcome = withContext(Dispatchers.IO) {
         val a11y = FlowAccessibilityService.instance
             ?: return@withContext TaskOutcome(StepStatus.FAILURE, "无障碍服务未启用")
+        val (w, h) = screenMetrics(context ?: a11y)
         val params = parseActionParams("action.tap", raw)
-        val x = params.str("x").trim().toFloatOrNull()
-            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "横坐标 X 必须是数字")
-        val y = params.str("y").trim().toFloatOrNull()
-            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "纵坐标 Y 必须是数字")
+        val x = resolveCoord(params.str("x"), w)
+            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "横坐标 X 必须是数字或比例（如 540 / 0.5 / 50%）")
+        val y = resolveCoord(params.str("y"), h)
+            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "纵坐标 Y 必须是数字或比例（如 1200 / 0.5 / 50%）")
         val dur = params.longVal("duration", 50L).coerceIn(10L, 10_000L)
         val ok = a11y.dispatchTap(x, y, dur)
         if (ok) TaskOutcome(StepStatus.SUCCESS, "已点击坐标 (${x.toInt()}, ${y.toInt()})")
         else TaskOutcome(StepStatus.FAILURE, "无障碍手势点击失败")
     }
 
-    suspend fun tapRoot(raw: String, root: RootInfo): TaskOutcome {
+    suspend fun tapRoot(raw: String, root: RootInfo, context: Context? = null): TaskOutcome {
+        val (w, h) = screenMetrics(context)
         val params = parseActionParams("action.tap", raw)
-        val x = params.str("x").trim().toFloatOrNull()?.toInt()
-            ?: return TaskOutcome(StepStatus.FAILURE, "横坐标 X 必须是数字")
-        val y = params.str("y").trim().toFloatOrNull()?.toInt()
-            ?: return TaskOutcome(StepStatus.FAILURE, "纵坐标 Y 必须是数字")
+        val x = resolveCoord(params.str("x"), w)?.toInt()
+            ?: return TaskOutcome(StepStatus.FAILURE, "横坐标 X 必须是数字或比例（如 540 / 0.5 / 50%）")
+        val y = resolveCoord(params.str("y"), h)?.toInt()
+            ?: return TaskOutcome(StepStatus.FAILURE, "纵坐标 Y 必须是数字或比例（如 1200 / 0.5 / 50%）")
         val dur = params.longVal("duration", 50L).coerceIn(10L, 10_000L)
         val cmd = if (dur >= 200L) "input swipe $x $y $x $y $dur" else "input tap $x $y"
         val res = RootSessions.run(root, cmd, timeoutMs = (dur + 5_000L))
@@ -49,34 +77,36 @@ internal object ScreenInputActions {
     }
 
     // ── Swipe ─────────────────────────────────────────────────────────────
-    suspend fun swipeNormal(raw: String): TaskOutcome = withContext(Dispatchers.IO) {
+    suspend fun swipeNormal(raw: String, context: Context? = null): TaskOutcome = withContext(Dispatchers.IO) {
         val a11y = FlowAccessibilityService.instance
             ?: return@withContext TaskOutcome(StepStatus.FAILURE, "无障碍服务未启用")
+        val (w, h) = screenMetrics(context ?: a11y)
         val params = parseActionParams("action.swipe", raw)
-        val sx = params.str("startX").trim().toFloatOrNull()
-            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "起点 X 必须是数字")
-        val sy = params.str("startY").trim().toFloatOrNull()
-            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "起点 Y 必须是数字")
-        val ex = params.str("endX").trim().toFloatOrNull()
-            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "终点 X 必须是数字")
-        val ey = params.str("endY").trim().toFloatOrNull()
-            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "终点 Y 必须是数字")
+        val sx = resolveCoord(params.str("startX"), w)
+            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "起点 X 必须是数字或比例")
+        val sy = resolveCoord(params.str("startY"), h)
+            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "起点 Y 必须是数字或比例")
+        val ex = resolveCoord(params.str("endX"), w)
+            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "终点 X 必须是数字或比例")
+        val ey = resolveCoord(params.str("endY"), h)
+            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "终点 Y 必须是数字或比例")
         val dur = params.longVal("duration", 300L).coerceIn(50L, 10_000L)
         val ok = a11y.dispatchSwipe(sx, sy, ex, ey, dur)
         if (ok) TaskOutcome(StepStatus.SUCCESS, "已滑动 (${sx.toInt()},${sy.toInt()})→(${ex.toInt()},${ey.toInt()})")
         else TaskOutcome(StepStatus.FAILURE, "无障碍滑动手势失败")
     }
 
-    suspend fun swipeRoot(raw: String, root: RootInfo): TaskOutcome {
+    suspend fun swipeRoot(raw: String, root: RootInfo, context: Context? = null): TaskOutcome {
+        val (w, h) = screenMetrics(context)
         val params = parseActionParams("action.swipe", raw)
-        val sx = params.str("startX").trim().toFloatOrNull()?.toInt()
-            ?: return TaskOutcome(StepStatus.FAILURE, "起点 X 必须是数字")
-        val sy = params.str("startY").trim().toFloatOrNull()?.toInt()
-            ?: return TaskOutcome(StepStatus.FAILURE, "起点 Y 必须是数字")
-        val ex = params.str("endX").trim().toFloatOrNull()?.toInt()
-            ?: return TaskOutcome(StepStatus.FAILURE, "终点 X 必须是数字")
-        val ey = params.str("endY").trim().toFloatOrNull()?.toInt()
-            ?: return TaskOutcome(StepStatus.FAILURE, "终点 Y 必须是数字")
+        val sx = resolveCoord(params.str("startX"), w)?.toInt()
+            ?: return TaskOutcome(StepStatus.FAILURE, "起点 X 必须是数字或比例")
+        val sy = resolveCoord(params.str("startY"), h)?.toInt()
+            ?: return TaskOutcome(StepStatus.FAILURE, "起点 Y 必须是数字或比例")
+        val ex = resolveCoord(params.str("endX"), w)?.toInt()
+            ?: return TaskOutcome(StepStatus.FAILURE, "终点 X 必须是数字或比例")
+        val ey = resolveCoord(params.str("endY"), h)?.toInt()
+            ?: return TaskOutcome(StepStatus.FAILURE, "终点 Y 必须是数字或比例")
         val dur = params.longVal("duration", 300L).coerceIn(50L, 10_000L)
         val res = RootSessions.run(root, "input swipe $sx $sy $ex $ey $dur", timeoutMs = (dur + 5_000L))
         return SystemControlActions.rootResult(res, "已滑动 ($sx,$sy)→($ex,$ey)（Root）", "Root 滑动失败")

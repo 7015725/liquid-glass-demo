@@ -121,10 +121,23 @@ internal fun ClipboardOverlayScreen(
     var copiedId by remember { mutableStateOf<Long?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var previewEntry by remember { mutableStateOf<ClipboardEntry?>(null) }
+    var quickCommandsMode by remember { mutableStateOf(false) }
+    var quickCommands by remember { mutableStateOf<List<com.flowglass.demo.ui.Cmd>>(emptyList()) }
     val retentionDays = remember { ClipboardSettings(context).retentionDays }
 
     val sheetOffsetY = remember { Animatable(0f) }
     val dismissThresholdPx = with(density) { 108.dp.toPx() }
+
+    LaunchedEffect(quickCommandsMode, refreshTick) {
+        if (quickCommandsMode) {
+            val loaded = withContext(Dispatchers.IO) {
+                com.flowglass.demo.ui.AppRuntime.of(context).load()
+            }
+            quickCommands = loaded.oneTaps.sortedWith(
+                compareByDescending<com.flowglass.demo.ui.Cmd> { it.pinned }.thenBy { it.title },
+            )
+        }
+    }
 
     LaunchedEffect(search, filter, refreshTick, refresh) {
         loading = true
@@ -239,6 +252,26 @@ internal fun ClipboardOverlayScreen(
                 confirmClear = confirmClear,
                 retentionDays = retentionDays,
                 canInsert = canInsert,
+                quickCommandsMode = quickCommandsMode,
+                quickCommands = remember(quickCommands, search) {
+                    val needle = search.trim()
+                    if (needle.isEmpty()) quickCommands
+                    else quickCommands.filter {
+                        it.title.contains(needle, ignoreCase = true) ||
+                            it.desc.contains(needle, ignoreCase = true)
+                    }
+                },
+                onQuickCommandsMode = { enabled ->
+                    quickCommandsMode = enabled
+                },
+                onRunQuickCommand = { cmd ->
+                    onClose()
+                    com.flowglass.demo.system.QuickCommandRunner.runById(
+                        context,
+                        cmd.id,
+                        reason = "悬浮快捷面板",
+                    )
+                },
                 onDragDelta = { delta ->
                     scope.launch {
                         val target = (sheetOffsetY.value + delta).coerceAtLeast(0f)
@@ -358,6 +391,10 @@ private fun ClipboardSheet(
     confirmClear: Boolean,
     retentionDays: Int,
     canInsert: Boolean,
+    quickCommandsMode: Boolean,
+    quickCommands: List<com.flowglass.demo.ui.Cmd>,
+    onQuickCommandsMode: (Boolean) -> Unit,
+    onRunQuickCommand: (com.flowglass.demo.ui.Cmd) -> Unit,
     onDragDelta: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
     onSearchToggle: () -> Unit,
@@ -456,9 +493,16 @@ private fun ClipboardSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            T("全局剪贴板", Type.Title, FontWeight.Bold, C.OnSurface, maxLines = 1)
+                            T(
+                                if (quickCommandsMode) "一键指令" else "全局剪贴板",
+                                Type.Title,
+                                FontWeight.Bold,
+                                C.OnSurface,
+                                maxLines = 1,
+                            )
                             Spacer(Modifier.height(2.dp))
                             val subtitle = when {
+                                quickCommandsMode -> "${quickCommands.size} 条一键指令 · 轻点立即执行"
                                 !initialized -> "正在读取本机记录…"
                                 search.isNotBlank() || filter != ClipboardFilter.ALL -> "匹配 $total 条 · 仅本机"
                                 else -> "$total 条 · 保留 $retentionDays 天 · 仅本机"
@@ -511,22 +555,98 @@ private fun ClipboardSheet(
         ) {
             FilterChip(
                 label = "全部",
-                selected = filter == ClipboardFilter.ALL,
-                onClick = { onFilterChange(ClipboardFilter.ALL) },
+                selected = !quickCommandsMode && filter == ClipboardFilter.ALL,
+                onClick = {
+                    onQuickCommandsMode(false)
+                    onFilterChange(ClipboardFilter.ALL)
+                },
             )
             FilterChip(
                 label = if (pinnedCount > 0) "已置顶 $pinnedCount" else "已置顶",
-                selected = filter == ClipboardFilter.PINNED,
-                onClick = { onFilterChange(ClipboardFilter.PINNED) },
+                selected = !quickCommandsMode && filter == ClipboardFilter.PINNED,
+                onClick = {
+                    onQuickCommandsMode(false)
+                    onFilterChange(ClipboardFilter.PINNED)
+                },
             )
             FilterChip(
                 label = "链接",
-                selected = filter == ClipboardFilter.LINKS,
-                onClick = { onFilterChange(ClipboardFilter.LINKS) },
+                selected = !quickCommandsMode && filter == ClipboardFilter.LINKS,
+                onClick = {
+                    onQuickCommandsMode(false)
+                    onFilterChange(ClipboardFilter.LINKS)
+                },
+            )
+            FilterChip(
+                label = "一键指令",
+                selected = quickCommandsMode,
+                onClick = { onQuickCommandsMode(true) },
             )
         }
 
-        if (loading && !initialized) {
+        if (quickCommandsMode) {
+            if (quickCommands.isEmpty()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T(
+                        if (search.isNotBlank()) "没有匹配的一键指令" else "还没有一键指令，在流光首页创建后会显示在这里",
+                        Type.BodySm,
+                        color = C.Muted,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(quickCommands, key = { it.id }) { cmd ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(Corners.Card))
+                                .background(C.Card)
+                                .clickable { onRunQuickCommand(cmd) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(C.Tonal),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LineIcon(cmd.ic, C.OnSurfaceVar, 18.dp)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                T(cmd.title, Type.CardTitle, FontWeight.SemiBold, C.OnSurface, maxLines = 1)
+                                if (cmd.desc.isNotBlank()) {
+                                    Spacer(Modifier.height(2.dp))
+                                    T(cmd.desc, Type.Caption, color = C.Muted, maxLines = 1)
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(C.PrimarySoft)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                T("运行", Type.Caption, FontWeight.SemiBold, C.Primary)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (loading && !initialized) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -590,13 +710,17 @@ private fun ClipboardSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             T(
-                if (canInsert) "轻点输入 · 长按看全文" else "轻点复制 · 长按看全文",
+                when {
+                    quickCommandsMode -> "轻点指令立即执行并关闭面板"
+                    canInsert -> "轻点输入 · 长按看全文"
+                    else -> "轻点复制 · 长按看全文"
+                },
                 Type.Caption,
                 color = C.Muted,
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
-            val hasClearable = when (filter) {
+            val hasClearable = !quickCommandsMode && when (filter) {
                 ClipboardFilter.PINNED -> false
                 ClipboardFilter.ALL -> total > pinnedCount
                 ClipboardFilter.LINKS -> total > 0

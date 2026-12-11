@@ -171,6 +171,12 @@ internal fun ImportPreviewDialog(
                                 12.sp, color = C.Bad, lineHeight = 17.sp,
                             )
                         }
+                        if (command.secretVariables.isNotEmpty()) {
+                            T(
+                                "含密钥变量（导出已自动清空，导入后请补充）：${command.secretVariables.joinToString("、")}",
+                                Type.Caption, color = C.WarnText,
+                            )
+                        }
                         if (command.sensitive.isNotEmpty()) {
                             T(
                                 "敏感动作：${command.sensitive.joinToString("、")}",

@@ -56,8 +56,8 @@ internal object RootTasks {
             "action.switch_last_app" -> AppControlActions.switchLastAppRoot(root)
             "action.expand_panel" -> AppControlActions.expandPanelRoot(task.parameter, root)
             // Phase 2
-            "action.tap" -> ScreenInputActions.tapRoot(task.parameter, root)
-            "action.swipe" -> ScreenInputActions.swipeRoot(task.parameter, root)
+            "action.tap" -> ScreenInputActions.tapRoot(task.parameter, root, context)
+            "action.swipe" -> ScreenInputActions.swipeRoot(task.parameter, root, context)
             "action.inject_key" -> ScreenInputActions.injectKeyRoot(task.parameter, root)
             "action.take_screenshot" -> ScreenInputActions.takeScreenshotRoot(context, task.parameter, root)
             "action.find_color" -> ScreenInputActions.findColorRoot(context, task.parameter, root)

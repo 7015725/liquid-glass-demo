@@ -24,6 +24,7 @@ data class VariableOption(
     val ownerId: Long? = null,
     val ownerItemId: Long? = null,
     val ownerTitle: String = "",
+    val secret: Boolean = false,
 )
 
 object VariableCatalog {
@@ -60,6 +61,7 @@ object VariableCatalog {
                     references = references(state, local.name, VariableScope.LOCAL, cmdId),
                     ownerId = cmdId,
                     ownerTitle = state.find(cmdId)?.title.orEmpty(),
+                    secret = local.secret,
                 ),
             )
         }
@@ -86,6 +88,7 @@ object VariableCatalog {
                         references = references(state, local.name, VariableScope.LOCAL, owner?.id),
                         ownerId = owner?.id,
                         ownerTitle = owner?.title.orEmpty(),
+                        secret = local.secret,
                     ),
                 )
             }
@@ -292,6 +295,7 @@ object VariableCatalog {
             note = meta?.note.orEmpty(),
             value = displayValue(value, typeOf(meta?.type)),
             references = references(state, name, VariableScope.GLOBAL, null),
+            secret = meta?.secret == true,
         )
     }
 

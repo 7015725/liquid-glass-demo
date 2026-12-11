@@ -184,8 +184,8 @@ internal object NormalTasks {
                 TaskOutcome(StepStatus.SUCCESS, "已停止 $count 个运行中的指令")
             }
             // Phase 2: Screen Automation & Input
-            "action.tap" -> ScreenInputActions.tapNormal(task.parameter)
-            "action.swipe" -> ScreenInputActions.swipeNormal(task.parameter)
+            "action.tap" -> ScreenInputActions.tapNormal(task.parameter, context)
+            "action.swipe" -> ScreenInputActions.swipeNormal(task.parameter, context)
             "action.click_node" -> ScreenInputActions.clickNode(task.parameter)
             "action.read_node_text" -> ScreenInputActions.readNodeText(task.parameter)
             "action.scroll_page" -> ScreenInputActions.scrollPage(task.parameter)

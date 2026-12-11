@@ -68,6 +68,8 @@ internal data class PreviewCommand(
     val sensitive: List<String>,
     /** Actions whose only implementation is the Root layer. */
     val rootRequired: List<String> = emptyList(),
+    /** Secret variable names stripped during export that the importer should refill. */
+    val secretVariables: List<String> = emptyList(),
 )
 
 internal data class ImportPreview(
@@ -161,13 +163,33 @@ private fun commandDocument(state: AppState, cmd: Cmd): RuleDocument {
     }.toMap()
     val knownGlobals = state.engineGlobals.keys + state.engineGlobalMeta.keys
     val usedGlobals = usedGlobalNames(state, commands, knownGlobals)
+    val exportedRules = ruleIds.mapNotNull { id -> state.engineRules.firstOrNull { it.id == id } }
+        .map { rule ->
+            rule.copy(
+                locals = rule.locals.map { local ->
+                    if (!local.secret) local else {
+                        val t = com.flowglass.engine.VariableType.fromStorage(local.type)
+                            ?: com.flowglass.engine.VariableType.TEXT
+                        val blank: Any = when (t) {
+                            com.flowglass.engine.VariableType.INT -> 0L
+                            com.flowglass.engine.VariableType.BOOLEAN -> false
+                            com.flowglass.engine.VariableType.TEXT -> ""
+                            com.flowglass.engine.VariableType.INT_LIST -> emptyList<Long>()
+                            com.flowglass.engine.VariableType.BOOLEAN_LIST -> emptyList<Boolean>()
+                            com.flowglass.engine.VariableType.TEXT_LIST -> emptyList<String>()
+                        }
+                        local.copy(initial = com.flowglass.engine.VariableValues.toJson(blank))
+                    }
+                },
+            )
+        }
     return PersistedAppState(
         autoCmds = commands.filter { it.auto }.map { it.copy(userCategoryId = null) },
         oneTaps = commands.filterNot { it.auto }.map { it.copy(userCategoryId = null) },
         logs = emptyList(),
         running = state.running,
         mode = state.mode,
-        engineRules = ruleIds.mapNotNull { id -> state.engineRules.firstOrNull { it.id == id } },
+        engineRules = exportedRules,
         engineUi = state.engineUi.copy(logs = emptyList(), categories = emptyList(),
             presentation = presentation.mapValues { (_, p) -> p.copy(userCategoryId = null) }),
         engineGlobals = emptyMap(),
@@ -349,6 +371,13 @@ private fun buildParsed(
         } else {
             cmd.title
         }
+        val ruleForCmd = document.rules.firstOrNull { rule ->
+            document.ui.presentation[rule.id]?.legacyId == cmd.id || rule.name == cmd.title
+        }
+        val secretNames = buildList {
+            ruleForCmd?.locals?.filter { it.secret }?.forEach { add(it.name) }
+            document.globalMeta.filterValues { it.secret }.keys.forEach { add(it) }
+        }.distinct()
         PreviewCommand(
             title = planned,
             auto = cmd.auto,
@@ -360,6 +389,7 @@ private fun buildParsed(
             actions = cmd.actions.allItems().map { it.display },
             sensitive = sensitiveActions(cmd),
             rootRequired = rootOnlyActions(cmd),
+            secretVariables = secretNames,
         )
     }
     return ParsedImport(

@@ -14,5 +14,10 @@ data class ComponentDraft(
     val category: Int? = null,
 ) {
     val isNew: Boolean get() = original == null
-    val dirty: Boolean get() = item.parameter != original?.parameter || item.outputs != original?.outputs
+    val dirty: Boolean
+        get() = item.parameter != original?.parameter ||
+            item.outputs != original?.outputs ||
+            item.enabled != original?.enabled ||
+            item.invert != original?.invert ||
+            item.onError != original?.onError
 }

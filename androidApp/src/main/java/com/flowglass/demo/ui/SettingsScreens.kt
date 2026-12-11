@@ -110,6 +110,7 @@ object SettingsPage {
     const val LicenseTabler = 14
     const val LicenseLucide = 15
     const val Gesture = 16
+    const val QuickTiles = 17
     fun title(p: Int) = when (p) {
         KeepAlive -> "App 保活"
         Root -> "Root 激活"
@@ -127,6 +128,7 @@ object SettingsPage {
         LicenseTabler -> "Tabler 许可证"
         LicenseLucide -> "Lucide 许可证"
         Gesture -> "边缘手势"
+        QuickTiles -> "快捷磁贴配置"
         else -> "设置"
     }
 }
@@ -155,6 +157,7 @@ fun SettingsHost(
         SettingsPage.LicenseTabler -> LicensePage("tabler", "Tabler Icons", "https://tabler.io/icons")
         SettingsPage.LicenseLucide -> LicensePage("lucide", "Lucide", "https://lucide.dev")
         SettingsPage.Gesture -> GesturePage()
+        SettingsPage.QuickTiles -> QuickTilesPage(state)
         else -> SettingsMain(state, themeMode)
     }
 }
@@ -434,6 +437,14 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
             sub = "触发厚度与活跃长度") { state.settingsPage = SettingsPage.Gesture }, true)
         ListRow(Row1(Ic.Copy, "全局剪贴板", sub = "历史记录与全局浮窗") {
             state.settingsPage = SettingsPage.Clipboard
+        }, true)
+        val boundTileCount = remember(t) {
+            com.flowglass.demo.system.trigger.QuickTileSlots.readAll(ctx).count { it.cmdId > 0L }
+        }
+        ListRow(Row1(Ic.Grid, "快捷磁贴配置",
+            if (boundTileCount > 0) "$boundTileCount/3 已绑定" else "3 个槽位",
+            sub = "将一键或自动指令绑定到控制中心磁贴") {
+            state.settingsPage = SettingsPage.QuickTiles
         }, false)
     }
     GroupTitle("数据与日志", k++)

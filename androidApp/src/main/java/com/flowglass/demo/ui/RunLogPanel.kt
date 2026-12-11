@@ -74,9 +74,46 @@ internal fun RunLogPanel(log: RunLog, onClose: () -> Unit) {
                         T(status, 12.sp, FontWeight.SemiBold, color)
                     }
                     T(step.detail, 13.sp, color = C.OnSurfaceVar)
+                    if (step.status == StepStatus.FAILURE) {
+                        failureFixHint(step.detail)?.let { fixHint ->
+                            T("排查建议：$fixHint", Type.Caption, color = C.WarnText)
+                        }
+                    }
                     T("层：${step.layer?.label() ?: "未记录"} · 耗时 ${step.durationMs} ms", 12.sp, color = C.Muted)
                 }
             }
         }
+    }
+}
+
+/** Maps common runtime error messages to concise, actionable remediation hints. */
+internal fun failureFixHint(detail: String): String? {
+    val text = detail.lowercase()
+    return when {
+        "无障碍" in detail || "accessibility" in text ->
+            "请前往「设置 → 权限声明管理 / 无障碍管理」开启流光无障碍服务。"
+        "悬浮窗" in detail || "system_alert_window" in text || "overlay" in text ->
+            "请在系统设置中授予流光「显示在其他应用上层（悬浮窗）」权限。"
+        "root" in text || "su " in text || "权限不足" in detail ->
+            "此动作当前走 Root 层或需要高权限，请在「设置 → Root 激活」确认授权。"
+        "通知使用权" in detail || "通知监听" in detail ->
+            "请在「设置 → 权限声明管理」中开启流光的通知使用权。"
+        "修改系统设置" in detail || "write_settings" in text ->
+            "请在「设置 → 权限声明管理」授予「修改系统设置」权限。"
+        "勿扰" in detail || "notification_policy" in text ->
+            "请在「设置 → 权限声明管理」授予「勿扰模式访问」权限。"
+        "精确闹钟" in detail || "exact_alarm" in text ->
+            "请在系统应用设置中允许流光「闹钟和提醒」。"
+        "生物识别" in detail || "biometric" in text ->
+            "请确认设备已录入指纹或面容，并允许流光在后台弹出验证通知。"
+        "后台" in detail || "background" in text || "bal" in text ->
+            "Android 14+ 限制后台直接拉起页面，请授予悬浮窗权限或在系统电池设置中允许后台弹窗。"
+        "短信" in detail || "send_sms" in text ->
+            "请在「设置 → 权限声明管理」授予短信权限，或先通过短信草稿确认发送。"
+        "定位" in detail || "location" in text ->
+            "请在系统设置中开启位置信息开关，并授予流光定位权限。"
+        "录音" in detail || "record_audio" in text ->
+            "请授予流光麦克风（录音）权限后再重试。"
+        else -> null
     }
 }
