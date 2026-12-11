@@ -31,7 +31,7 @@
     队满或执行器拒绝的触发不算接受，不会消耗窗口。
   - 状态型触发器没有历史边沿要求，因此只含状态触发器的规则在任一相关事件到达时按当前状态判断。
   - 不支持监听、参数无效或没有事件的触发器不会让 `ALL` 规则误触发。
-  - 系统广播类触发器全部按事件型处理，详见 [`system-broadcast-triggers.md`](system-broadcast-triggers.md)。
+  - 系统广播类触发器全部按事件型处理，详见 [`triggers-catalog.md`](triggers-catalog.md)。
 
 ## 条件匹配模式
 
@@ -106,7 +106,4 @@
 GPS 次之，采样间隔两分钟，不申请后台定位权限。
 
 
-外部入口（显式 Intent、本机 HTTP、快速设置磁贴、系统分享）的边界见 [external-entry-triggers.md](external-entry-triggers.md)。
-
-
-电话、短信、日历、媒体与通知移除触发器的权限和边界见 [phone-sms-calendar-media-triggers.md](phone-sms-calendar-media-triggers.md)。
+各分类触发器（状态/连接、系统广播、电话短信日历媒体、外部入口、应用/焦点/界面、按键、手势）的参数、权限与边界见 [`triggers-catalog.md`](triggers-catalog.md)。

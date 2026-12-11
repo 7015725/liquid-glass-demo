@@ -64,6 +64,7 @@ class OutputDraftRestoreTest {
                 val activity = current.get()
                 openOutputs(activity, action.id)
                 assertEquals(action.id, state.outputItemId)
+                openEdit(activity)
                 assertEquals(ORIGINAL, editableName(activity))
                 val input = outputField(activity).config[SemanticsActions.SetText]
                 assertTrue(requireNotNull(input.action).invoke(AnnotatedString(DRAFT)))
@@ -109,6 +110,10 @@ class OutputDraftRestoreTest {
 
     private fun openOutputs(activity: ComponentActivity, item: Long) = click(activity) {
         it.config.getOrNull(SemanticsProperties.TestTag) == "output-item-$item"
+    }
+
+    private fun openEdit(activity: ComponentActivity) = click(activity) {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("output-edit-") == true
     }
 
     private fun outputField(activity: ComponentActivity) = nodes(activity.window.decorView).single {

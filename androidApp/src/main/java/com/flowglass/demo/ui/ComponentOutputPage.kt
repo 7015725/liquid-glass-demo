@@ -1,5 +1,9 @@
 package com.flowglass.demo.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -25,12 +30,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.ComponentKind
 import com.flowglass.engine.ComponentMeta
@@ -39,6 +45,7 @@ import com.flowglass.engine.OutputCatalog
 import com.flowglass.engine.VariableName
 import com.flowglass.engine.VariableType
 import com.flowglass.engine.methodhook.AppMethodCall
+import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
 private val OutputDraftSaver = listSaver<List<OutputBinding>, Any>(
@@ -49,6 +56,67 @@ private val OutputDraftSaver = listSaver<List<OutputBinding>, Any>(
         }
     },
 )
+
+internal fun copyVariableToken(context: Context, token: String) {
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    manager.setPrimaryClip(ClipData.newPlainText("变量", token))
+    Toast.makeText(context.applicationContext, "已复制 $token", Toast.LENGTH_SHORT).show()
+}
+
+/**
+ * Single-line full variable token chip (including braces, e.g. `{JS返回值}` / `{rule.name}`).
+ * Tapping copies the complete braced variable expression to the system clipboard.
+ */
+@Composable
+internal fun VariableTokenCopyBar(
+    token: String,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onCopy: () -> Unit,
+) {
+    Row(
+        modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedRectangle(Corners.Md))
+            .background(C.Tonal)
+            .testTag(tag)
+            .editorAction("复制变量$token", onCopy)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        T(
+            text = token,
+            size = Type.BodySm,
+            weight = FontWeight.SemiBold,
+            color = C.OnSurface,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        LineIcon(Ic.Copy, C.Muted, 16.dp)
+    }
+}
+
+@Composable
+internal fun VariableRowIconButton(
+    ic: Ic,
+    label: String,
+    modifier: Modifier = Modifier,
+    tint: Color = C.OnSurfaceVar,
+    background: Color = C.Tonal,
+    action: () -> Unit,
+) {
+    Box(
+        modifier
+            .size(44.dp)
+            .clip(Capsule())
+            .background(background)
+            .editorAction(label, action),
+        contentAlignment = Alignment.Center,
+    ) {
+        LineIcon(ic, tint, 20.dp)
+    }
+}
 
 /**
  * Component-level output editor. It edits a copy and only calls [onSave] after every name is
@@ -66,10 +134,12 @@ internal fun ComponentOutputPage(
 ) {
     val meta = item.typeId?.let { BuiltInComponents.registry().find(it) } ?: return
     if (meta.kind == ComponentKind.CONDITION) return
+    val context = LocalContext.current
     val specs = remember(meta.typeId) { OutputCatalog.allOutputs(meta) }
     var outputs by rememberSaveable(item.id, meta.typeId, stateSaver = OutputDraftSaver) {
         mutableStateOf(OutputCatalog.bindingsForEditor(item.outputs, meta))
     }
+    var editingIndex by rememberSaveable(item.id, meta.typeId) { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun update(index: Int, binding: OutputBinding) {
@@ -104,27 +174,48 @@ internal fun ComponentOutputPage(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             T(
-                if (section == CommandSection.TRIGGERS) "触发时写入，条件和动作可使用。" else "该动作完成后写入，后续步骤可使用。",
-                13.sp, color = C.OnSurfaceVar, lineHeight = 19.sp,
+                if (section == CommandSection.TRIGGERS) "触发时写入，条件和动作可使用；点击变量名即可复制。" else "该动作完成后写入，后续步骤可使用；点击变量名即可复制。",
+                Type.Label, color = C.OnSurfaceVar,
             )
-            T("输出变量只读，不会被「设置变量」或脚本改写。", 12.sp, color = C.Muted)
+            T("输出变量只读，不会被「设置变量」或脚本改写。", Type.Caption, color = C.Muted)
         }
 
         for ((index, binding) in outputs.withIndex()) {
             val spec = specs.firstOrNull { it.key == binding.key } ?: continue
             // 同一 key 的第二条起是历史别名：界面不再新增，但已有数据必须能移除。
             val isAlias = outputs.take(index).any { it.key == binding.key }
+            val editing = editingIndex == index
             OutputRow(
                 spec = spec,
                 binding = binding,
                 index = index,
+                editing = editing,
                 isAlias = isAlias,
+                onCopy = { token -> copyVariableToken(context, token) },
+                onStartEdit = {
+                    editingIndex = index
+                    error = null
+                },
+                onFinishEdit = {
+                    val trimmed = binding.name.trim()
+                    val issue = VariableName.error(trimmed) ?: validateName?.invoke(trimmed)
+                    if (issue != null) {
+                        error = issue
+                    } else {
+                        update(index, binding.copy(name = trimmed))
+                        editingIndex = null
+                    }
+                },
                 onChange = { update(index, it) },
                 onRemoveAlias = {
                     outputs = outputs.toMutableList().also { it.removeAt(index) }
+                    if (editingIndex == index) editingIndex = null
+                    else if ((editingIndex ?: -1) > index) editingIndex = editingIndex!! - 1
                     error = null
                 },
-                onRestore = { update(index, binding.copy(name = OutputCatalog.defaultName(spec))) },
+                onRestore = {
+                    update(index, binding.copy(name = OutputCatalog.defaultName(spec)))
+                },
             )
         }
 
@@ -135,11 +226,18 @@ internal fun ComponentOutputPage(
             if (extractions.isNotEmpty()) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    T("提取输出（只读）", 15.sp, FontWeight.SemiBold)
-                    T("这些名字来自「配置提取数据」，在输出页不能改名或删除。", 12.sp, color = C.OnSurfaceVar)
-                    extractions.forEach { name -> T("· $name", 13.sp) }
+                    T("提取输出（只读）", Type.Body, FontWeight.SemiBold)
+                    T("这些名字来自「配置提取数据」，点击变量名即可复制。", Type.Caption, color = C.OnSurfaceVar)
+                    extractions.forEach { name ->
+                        val token = "{$name}"
+                        VariableTokenCopyBar(
+                            token = token,
+                            tag = "output-extraction-$name",
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { copyVariableToken(context, token) }
+                    }
                     if (onConfigureExtractions != null) {
                         EditorPill("去配置提取数据", "去配置提取数据", action = onConfigureExtractions)
                     }
@@ -147,7 +245,7 @@ internal fun ComponentOutputPage(
             }
         }
 
-        error?.let { T(it, 13.sp, color = C.Bad, lineHeight = 19.sp) }
+        error?.let { T(it, Type.Label, color = C.Bad) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             EditorPill("取消", "取消", action = onBack, modifier = Modifier.weight(1f))
             EditorPrimaryPill("保存", "保存输出变量", action = {
@@ -163,49 +261,98 @@ private fun OutputRow(
     spec: com.flowglass.engine.OutputSpec,
     binding: OutputBinding,
     index: Int,
+    editing: Boolean,
     isAlias: Boolean = false,
+    onCopy: (String) -> Unit,
+    onStartEdit: () -> Unit,
+    onFinishEdit: () -> Unit,
     onChange: (OutputBinding) -> Unit,
     onRemoveAlias: () -> Unit = {},
     onRestore: () -> Unit,
 ) {
+    val trimmedName = binding.name.trim()
+    val fullToken = "{$trimmedName}"
+    val renamed = trimmedName.replace(" ", "") != spec.label.replace(" ", "")
+    val metaLine = buildList {
+        if (renamed) add(spec.label)
+        add(typeLabel(spec.type))
+        if (isAlias) add("别名")
+        if (spec.description.isNotBlank()) add(spec.description)
+    }.joinToString(" · ")
     Column(
         Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(14.dp)
             .testTag("output-row-${spec.key}"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                T(spec.label, 15.sp, FontWeight.SemiBold)
-                T(if (isAlias) "${typeLabel(spec.type)} · 别名" else typeLabel(spec.type), 12.sp, color = C.Muted)
+        if (editing) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (AppStyle.current == UiStyle.MIUIX) {
+                    MiuixTextField(
+                        binding.name,
+                        { onChange(binding.copy(name = it)) },
+                        Modifier.weight(1f).testTag("output-name-${spec.key}-$index"),
+                        singleLine = true,
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm),
+                    )
+                } else {
+                    BasicTextField(
+                        binding.name,
+                        { onChange(binding.copy(name = it)) },
+                        Modifier.weight(1f).heightIn(min = 44.dp)
+                            .clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
+                            .padding(horizontal = 12.dp, vertical = 11.dp)
+                            .testTag("output-name-${spec.key}-$index"),
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm),
+                        cursorBrush = SolidColor(C.Primary),
+                        singleLine = true,
+                    )
+                }
+                VariableRowIconButton(
+                    ic = Ic.Check,
+                    label = "完成修改${spec.label}",
+                    modifier = Modifier.testTag("output-edit-done-${spec.key}-$index"),
+                    action = onFinishEdit,
+                )
             }
-        }
-        if (AppStyle.current == UiStyle.MIUIX) {
-            MiuixTextField(
-                binding.name,
-                { onChange(binding.copy(name = it)) },
-                Modifier.fillMaxWidth().testTag("output-name-${spec.key}-$index"),
-                singleLine = true,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isAlias) {
+                    EditorPill("移除别名", "移除${spec.label}的别名", action = onRemoveAlias)
+                }
+                EditorPill("恢复默认", "恢复默认名", action = onRestore)
+            }
         } else {
-            BasicTextField(
-                binding.name,
-                { onChange(binding.copy(name = it)) },
-                Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                    .clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
-                    .padding(horizontal = 12.dp, vertical = 11.dp)
-                    .testTag("output-name-${spec.key}-$index"),
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
-                cursorBrush = SolidColor(C.Primary),
-                singleLine = true,
-            )
-        }
-        if (spec.description.isNotBlank()) T(spec.description, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (isAlias) {
-                EditorPill("移除别名", "移除${spec.label}的别名", action = onRemoveAlias)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                VariableTokenCopyBar(
+                    token = fullToken,
+                    tag = "output-token-${spec.key}-$index",
+                    modifier = Modifier.weight(1f),
+                    onCopy = { onCopy(fullToken) },
+                )
+                VariableRowIconButton(
+                    ic = Ic.Edit,
+                    label = "修改变量名${spec.label}",
+                    modifier = Modifier.testTag("output-edit-${spec.key}-$index"),
+                    action = onStartEdit,
+                )
+                if (isAlias) {
+                    VariableRowIconButton(
+                        ic = Ic.TrashMin,
+                        label = "移除${spec.label}的别名",
+                        tint = C.Muted,
+                        action = onRemoveAlias,
+                    )
+                }
             }
-            EditorPill("恢复默认", "恢复默认名", action = onRestore)
         }
+        T(metaLine, Type.Caption, color = C.OnSurfaceVar)
     }
 }
 

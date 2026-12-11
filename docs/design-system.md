@@ -110,8 +110,7 @@
 显式选过玻璃模式的用户保持玻璃模式。
 
 - **玻璃模式**：采用第 1–6 节的全部规则（明度阶梯、玻璃、色散、颗粒等）。
-- **Miuix 模式**：引入 `top.yukonga.miuix.kmp:miuix-ui`，使用扁平卡片、系统化排版与原生控件；
-  `glassEffects` 自动跳过渲染特效，`glassFill` 返回不透明填充，环境色斑关闭。
+- **Miuix 模式**：引入 `top.yukonga.miuix.kmp:miuix-ui` 与 `miuix-preference`（`0.9.5-rc05`），使用扁平卡片、系统化排版与原生控件；`glassEffects` 自动跳过渲染特效，`glassFill` 返回不透明填充，环境色斑关闭。
 
 组件通过 `AppStyle.current` 分流，同一份布局渲染两种 primitive：
 
@@ -121,18 +120,18 @@
 | 开关 | `LiquidToggle` | `Switch` |
 | 滑块 | `LiquidSlider` | `Slider` |
 | 按钮 | `EditorPill` / `PrimaryButton` | `TextButton` / `Button` |
-| 设置行 | `ListRow` 自绘 | `BasicComponent` |
+| 设置行 / 摘要行 | `ListRow` 自绘 | `BasicComponent` |
+| 选项选择器（策略/枚举） | `GlassSegmented` | `WindowSpinnerPreference` / `WindowDropdownPreference` |
+| 轻量页签切换 | `GlassSegmented` | `TabRow` |
 | 底部导航 | `LiquidBottomTabs` | `NavigationBar` |
 | 顶部工具条 | 折叠玻璃顶栏 + `LiquidButton` 胶囊 | 不透明页面条 + 卡片胶囊 |
 | 输入框 | 自绘 Card/Tonal 容器 + `BasicTextField` | `MiuixTextField`（`TextFieldState`） |
-| 分段控件 | `GlassSegmented` | `TabRow` |
-| 面板 | `drawBackdrop` 玻璃面板 | 不透明 `Card` 面板 |
-| 菜单 / 浮条 | 玻璃表面 | 不透明卡片 / 胶囊 |
+| 面板 / 菜单 / 浮条 | `drawBackdrop` 玻璃表面 | 不透明 `Card` / 原生弹层 |
 
 新增共享组件时必须同时提供两种渲染分支；玻璃规范只约束玻璃分支。
 Miuix 模式下的颜色、圆角由 `MiuixLightPalette` / `MiuixDarkPalette` 与 `Corners` 动态提供。
 
-### Miuix 模式的例外
+### Miuix 与系统集成约束
 
 Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此：
 
@@ -144,7 +143,11 @@ Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此�
 - **间距允许 12dp**：Miuix 的 `SmallTitle` + `Card` 组合使用 12/16dp，其余仍走 8dp 网格。
 - **不建立 backdrop 录制层**：Miuix 模式不执行 `drawBackdrop` / `layerBackdrop`，顶栏、菜单、
   弹层使用原生组件，`glassEffects` 的提前返回只作为玻璃分支的兜底。
+- **优先原生 Preference 列表而非堆叠 `TabRow`**：多个策略/枚举选项位于同一张卡片内时，Miuix 分支使用 `WindowSpinnerPreference`（带选项副标题说明）或 `WindowDropdownPreference`（简洁列表），并由 `HorizontalDivider` 分隔；外层须有 `MiuixTheme` + `Scaffold` / 弹层宿主承接窗口浮层。
+- **不做 Monet 动态取色覆盖 `C.*`**：系统壁纸取色无法保证第 1 节的明度阶梯与 WCAG 对比度阈值。
+- **系统返回**：保留平台预测性返回（Predictive Back）与 Compose `BackHandler`；禁止自定义拦截系统边缘手势。
 - `MiuixTheme` 的配色由同一份调色板派生（`miuixColorScheme`），组件与 `C.*` 不再各用一套颜色。
+- **UI 单测隔离**：`androidApp` 的 Compose UI 单测使用 `forkEvery = 1` 防止双风格全局状态串扰。
 
 ## 8. 强制执行与基线
 
@@ -195,3 +198,9 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 - 面板与弹层用 `SheetTopBar`（标题在左、关闭在右、`Ic.Close` + 「关闭」），不属于页面页头，也不要求返回按钮。
 - 尾部可以有多个操作（例如脚本页的帮助、运行、完成），统一 48dp 触摸高度，按从左到右的重要性排列。
 - `TopBar.kt` 的 `TopBarControlVisual`（44dp）、`TopBarControlTouch`（48dp）、`TopBarPageInset`（16dp）是唯一来源，由 `TopBarLayoutTest` 断言，不得在页面里另写一套尺寸。
+
+## 10. 关键页面排版约定
+
+- **代码编辑器（脚本 / Shell / Java）**：统一使用 `Sora Editor` + TextMate（`SoraEditorHost` + `SoraThemeBridge` 随 `C.*` 同步深浅色）。页面由 `DetailTopBar`（简短不截断副标题 + 帮助/运行/完成）+ 单张 `C.Card` 工作台（精简工具条 + 代码区）+ 紧贴底部的快捷符号条构成；高频动作（如「插入变量」）固定在快捷符号条首位，不在页面底部堆叠冗余按钮栏。
+- **概览 / 状态主卡**：突出核心指标与单一状态胶囊，删除无信息增量的装饰性徽章和重复小字；主数值与单位保持清晰主次，辅助指标一行横排。
+- **次要配置折叠卡片**：编辑页中的低频策略项（如「进阶选项」）默认收起为可折叠卡片，标题行显示当前配置摘要与旋转展开箭头；展开后按当前风格渲染（Miuix 使用 `WindowSpinnerPreference` / `WindowDropdownPreference` + `BasicComponent`，玻璃使用 `GlassSegmented`）。

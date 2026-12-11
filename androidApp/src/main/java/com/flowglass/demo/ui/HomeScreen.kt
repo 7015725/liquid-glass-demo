@@ -89,14 +89,16 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
     val sources = if (state.running) com.flowglass.demo.system.trigger.TriggerStatus.registeredSources else 0
     val dropped = com.flowglass.demo.system.trigger.TriggerStatus.droppedEvents
     val heroNum = if (state.running && serviceReady) listening else enabled
-    val heroUnit = if (state.running && serviceReady) "监听中" else "已启用"
-    val heroCaption = when {
-        !state.running ->
-            if (enabled > 0) "已启用 $enabled 条 · 等待恢复" else "自动引擎已暂停"
-        state.autoCmds.isEmpty() -> "还没有自动指令，添加后会自动监听"
-        !serviceReady -> "已启用 $enabled 条 · 正在连接监听服务"
-        sources > 0 -> "正在监听 $listening 条 · $sources 个监听源"
-        else -> "正在监听 $listening 条自动指令"
+    val heroUnit = when {
+        state.autoCmds.isEmpty() -> "暂无自动指令"
+        state.running && serviceReady -> "条自动指令监听中"
+        else -> "条自动指令已启用"
+    }
+    val statusNote = when {
+        !state.running -> "自动引擎已暂停"
+        state.autoCmds.isEmpty() -> null
+        !serviceReady -> "正在连接监听服务"
+        else -> null
     }
     val warningText = when {
         !state.running -> null
@@ -135,75 +137,46 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
                 ) {
                     LineIcon(Ic.Info, C.WarnText, 16.dp)
                     Spacer(Modifier.width(8.dp))
-                    T(warningText, Type.Caption, FontWeight.Medium, C.WarnText, lineHeight = 17.sp)
+                    T(warningText, Type.Label, FontWeight.Medium, C.WarnText)
                 }
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        RollingText(
-                            "$heroNum", Type.Hero, FontWeight.Bold,
-                            if (state.running) C.OnSurface else C.Muted,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        T(
-                            "/ ${state.autoCmds.size}", Type.Title, color = C.Muted,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        T(
-                            heroUnit, Type.Caption, color = C.Muted,
-                            modifier = Modifier.padding(bottom = 9.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    T(heroCaption, Type.Caption, color = C.Muted, maxLines = 2, lineHeight = 17.sp)
-                }
-                Spacer(Modifier.width(12.dp))
-                AlwaysOnBadge(active = state.running)
+                RollingText(
+                    "$heroNum", Type.Hero, FontWeight.Bold,
+                    if (state.running) C.OnSurface else C.Muted,
+                )
+                Spacer(Modifier.width(4.dp))
+                T(
+                    "/ ${state.autoCmds.size}", Type.Title, color = C.Muted,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                    tabular = true,
+                )
+                Spacer(Modifier.width(8.dp))
+                T(
+                    heroUnit, Type.Body, FontWeight.SemiBold,
+                    color = if (state.running) C.OnSurfaceVar else C.Muted,
+                    maxLines = 1,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            if (statusNote != null) {
+                Spacer(Modifier.height(4.dp))
+                T(statusNote, Type.Label, color = C.Muted, maxLines = 1)
             }
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1.4f)) {
                     T("运行时长", Type.Caption, color = C.Muted)
-                    Spacer(Modifier.height(2.dp))
-                    T(uptime, Type.CardTitle, FontWeight.Bold, maxLines = 2, lineHeight = 20.sp)
+                    Spacer(Modifier.height(4.dp))
+                    T(uptime, Type.CardTitle, FontWeight.Bold, maxLines = 1, tabular = true)
                 }
                 Meta("监听源", if (state.running) "$sources 个" else "—", Modifier.weight(0.8f))
                 Meta("一键指令", "${state.oneTaps.size} 条", Modifier.weight(0.8f))
             }
         }
-    }
-}
-
-/**
- * Replaces the old start/pause scallop. The engine is a permanent background service, so this is
- * a status explainer rather than a control; keeping it non-interactive avoids implying that the
- * user can switch automation off from the overview.
- */
-@Composable
-private fun AlwaysOnBadge(active: Boolean) {
-    val bg = if (active) C.PrimarySoft else C.Tonal
-    val fg = if (active) C.Primary else C.Muted
-    Column(
-        Modifier.width(126.dp).clip(RoundedRectangle(Corners.Md)).background(bg)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
-    ) {
-        Box(
-            Modifier.size(30.dp).clip(Capsule())
-                .background(if (active) C.Card.copy(alpha = 0.72f) else C.Card),
-            contentAlignment = Alignment.Center,
-        ) { LineIcon(if (active) Ic.Shield else Ic.Info, fg, 17.dp) }
-        Spacer(Modifier.height(8.dp))
-        T(if (active) "长期开启" else "等待恢复", Type.BodySm, FontWeight.Bold, fg)
-        Spacer(Modifier.height(2.dp))
-        T(
-            if (active) "无需手动切换" else "在自动指令页恢复",
-            Type.Caption, color = C.OnSurfaceVar, lineHeight = 15.sp,
-        )
     }
 }
 
@@ -397,8 +370,8 @@ private fun RecentRuns(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modi
 private fun Meta(label: String, value: String, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.End) {
         T(label, Type.Caption, color = C.Muted)
-        Spacer(Modifier.height(2.dp))
-        T(value, Type.CardTitle, FontWeight.Bold, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        T(value, Type.CardTitle, FontWeight.Bold, maxLines = 1, tabular = true)
     }
 }
 

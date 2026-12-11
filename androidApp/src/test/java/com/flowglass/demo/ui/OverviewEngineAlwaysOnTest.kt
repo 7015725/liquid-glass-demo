@@ -34,7 +34,7 @@ class OverviewEngineAlwaysOnTest {
                 switchLabels.any { it in description }
             }
             assertFalse("概览页不得再渲染引擎开关", exposed)
-            assertTrue("概览页应明确展示长期开启状态", screen.hasTextContaining("长期开启"))
+            assertFalse("概览页不再展示右侧长期开启卡片", screen.hasTextContaining("长期开启"))
             assertTrue("概览页应展示运行中状态", screen.hasTextContaining("运行中"))
         }
     }

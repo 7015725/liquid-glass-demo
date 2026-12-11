@@ -34,6 +34,14 @@
 - **应用进程**：无障碍、Root `getevent`、Logcat 等作为普通层实现。
 - **Binder**：跨进程查询/通知走显式接口；同步调用只允许在系统侧专用线程，且必须有超时。
 
+## Root 写动作：`action.force_stop`
+
+`action.force_stop` 是唯一不经过 LSPosed 的 Root 写动作：
+
+- 参数仅接受 `package` 或 `package@userId`；包名须匹配 `[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*`，`userId` 为 `0–999999`（默认 `0`），严禁任何 Shell 元字符。
+- 硬拒绝 `android`、`com.android.systemui`、`com.flowglass.demo` 以及系统查询到的所有桌面启动器包名。
+- 在 App 进程校验后以固定格式 `am force-stop --user <userId> <package>` 在现有 Root 会话执行，超时 30 秒，输出截断/超时/非 0 退出一律返回失败不重试；无 Root 授权时不可用，不降级。
+
 ## 审计
 
 - `HookSurfaceAuditTest` 负责检查拦截 spec 的 allowlist、跳过原方法的文件范围、Binder/设置写入点。

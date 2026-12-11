@@ -7,11 +7,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -47,6 +50,7 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -72,6 +76,11 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import top.yukonga.miuix.kmp.preference.WindowSpinnerPreference
 
 /** Editor UI; native execution lifetime is owned by ExecutionRuntime. */
 @Composable
@@ -94,7 +103,7 @@ fun CommandEditorHost(state: AppState, backdrop: com.kyant.backdrop.backdrops.La
 @Composable
 private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAuthorization: (Int) -> Unit, backdrop: com.kyant.backdrop.backdrops.LayerBackdrop) {
     RefreshEditorRoot(state, cmd)
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val tick = com.flowglass.demo.system.SysTick.tick
     val issues = state.validationItems(cmd)
     var panel by remember { mutableStateOf<EditorPanel?>(null) }
@@ -317,16 +326,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             }
         }
         if (cmd.auto) {
-            Column(
-                Modifier.fillMaxWidth().testTag("section-advanced")
-                    .staggerIn(sections.size)
-                    .clip(com.kyant.shapes.RoundedRectangle(Corners.Card)).background(C.Card).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                T("进阶选项", Type.Title, FontWeight.Bold)
-                ExecutionSideControls(state, cmd)
-                TriggerPolicyControls(state, cmd)
-            }
+            AdvancedOptionsCard(state, cmd, sections.size)
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -1296,13 +1296,12 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
 
     T("指令变量", Type.Body, FontWeight.SemiBold)
     T("只在这条指令里有效，运行结束后写回初始值。", Type.Caption, color = C.Muted)
-    if (locals.isNotEmpty() || addingLocal) {
-        VariableHeaderRow()
-    }
-    locals.forEach { variable ->
+    locals.forEachIndexed { index, variable ->
+        if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
         key(variable.name) {
             VariableRow(
                 name = variable.name,
+                scope = com.flowglass.engine.VariableScope.LOCAL,
                 value = variable.initial.toString().trim('"'),
                 onRename = { nextName ->
                     val invalid = VariableCatalog.validateName(
@@ -1346,13 +1345,12 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
     Spacer(Modifier.height(6.dp))
     T("全局变量", Type.Body, FontWeight.SemiBold)
     T("所有指令共用；运行成功或失败都会写回，手动停止不写。", Type.Caption, color = C.Muted)
-    if (globals.isNotEmpty() || addingGlobal) {
-        VariableHeaderRow()
-    }
-    globals.forEach { (name, json) ->
+    globals.entries.forEachIndexed { index, (name, json) ->
+        if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
         key(name) {
             VariableRow(
                 name = name,
+                scope = com.flowglass.engine.VariableScope.GLOBAL,
                 value = json.toString().trim('"'),
                 onRename = { nextName ->
                     val invalid = VariableCatalog.validateName(
@@ -1393,60 +1391,104 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
         EditorPill("＋全局变量", "添加全局变量") { addingGlobal = true }
     }
     Spacer(Modifier.height(6.dp))
-    T("参数里写 {名字}；需要区分作用域时用 {rule.名字}（当前指令）或 {global.名字}（全局）。",
+    T("点击变量名即可复制；参数里写 {rule.名字}（当前指令）或 {global.名字}（全局）。",
         Type.Caption, color = C.Muted, lineHeight = 17.sp)
-}
-
-@Composable
-private fun VariableHeaderRow() {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        T("变量名", Type.Caption, color = C.Muted, modifier = Modifier.weight(0.45f))
-        T("初始值", Type.Caption, color = C.Muted, modifier = Modifier.weight(0.55f))
-        Spacer(Modifier.width(44.dp))
-    }
 }
 
 @Composable
 private fun VariableRow(
     name: String,
+    scope: com.flowglass.engine.VariableScope,
     value: String,
     onRename: (String) -> String?,
     onValue: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var editing by remember(name) { mutableStateOf(false) }
     var draftName by remember(name) { mutableStateOf(name) }
     var error by remember(name) { mutableStateOf<String?>(null) }
-    val trimmed = draftName.trim()
-    val dirty = trimmed != name
+    val fullToken = when (scope) {
+        com.flowglass.engine.VariableScope.LOCAL -> "{rule.$name}"
+        com.flowglass.engine.VariableScope.GLOBAL -> "{global.$name}"
+        else -> "{$name}"
+    }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (editing) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                VariableField(
+                    value = draftName,
+                    placeholder = "变量名",
+                    tag = "variable-name-$name",
+                    modifier = Modifier.weight(1f),
+                ) {
+                    draftName = it
+                    error = null
+                }
+                VariableRowIconButton(Ic.Check, "保存变量名$name") {
+                    val trimmed = draftName.trim()
+                    if (trimmed == name) {
+                        editing = false
+                        error = null
+                    } else {
+                        val issue = onRename(trimmed)
+                        if (issue != null) error = issue else {
+                            error = null
+                            editing = false
+                        }
+                    }
+                }
+                VariableRowIconButton(Ic.Close, "取消修改变量名$name", tint = C.Muted) {
+                    draftName = name
+                    error = null
+                    editing = false
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                VariableTokenCopyBar(
+                    token = fullToken,
+                    tag = "variable-token-$name",
+                    modifier = Modifier.weight(1f),
+                ) { copyVariableToken(context, fullToken) }
+                VariableRowIconButton(
+                    ic = Ic.Edit,
+                    label = "修改变量名$name",
+                    modifier = Modifier.testTag("variable-edit-$name"),
+                ) {
+                    draftName = name
+                    error = null
+                    editing = true
+                }
+                VariableRowIconButton(
+                    ic = Ic.TrashMin,
+                    label = "删除变量$name",
+                    tint = C.Muted,
+                ) { onDelete() }
+            }
+        }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            VariableField(
-                value = draftName,
-                placeholder = "变量名",
-                tag = "variable-name-$name",
-                modifier = Modifier.weight(0.45f),
-            ) {
-                draftName = it
-                error = null
-            }
+            T("初始值", Type.Caption, color = C.Muted)
             VariableField(
                 value = value,
                 placeholder = "值",
                 tag = "variable-value-$name",
-                modifier = Modifier.weight(0.55f),
+                modifier = Modifier.weight(1f),
                 onValue = onValue,
             )
-            if (dirty) {
-                EditorIconButton(Ic.Check, "保存变量名$name") {
-                    error = onRename(trimmed)
-                }
-            }
-            EditorIconButton(Ic.Close, "删除变量$name") { onDelete() }
         }
         error?.let { T(it, Type.Caption, color = C.Bad) }
     }
@@ -2197,6 +2239,98 @@ private fun ActionTreeRow(
 }
 
 /**
+ * 折叠式进阶选项卡片：默认收起并在副标题汇总当前策略，展开后展示执行位置、触发器匹配与重复触发策略。
+ * Miuix 模式下使用原生 `BasicComponent` + `WindowSpinnerPreference` / `WindowDropdownPreference`
+ * 列表行布局；液态玻璃模式保持卡片与分段控件。
+ */
+@Composable
+private fun AdvancedOptionsCard(state: AppState, cmd: Cmd, staggerIndex: Int) {
+    var expanded by remember(cmd.id) { mutableStateOf(false) }
+    val chevronAngle by animateFloatAsState(if (expanded) 0f else 180f, effect(), label = "advancedChevron")
+    val sideLabel = when (cmd.executionSide) {
+        "app" -> "应用"
+        "system" -> "系统"
+        else -> "自动"
+    }
+    val matchLabel = if (cmd.triggerMatch.mode == com.flowglass.engine.MatchMode.ALL) "全部满足" else "任一满足"
+    val runModeLabel = when (cmd.runMode) {
+        com.flowglass.engine.RunMode.DROP -> "丢弃"
+        com.flowglass.engine.RunMode.QUEUE -> "排队"
+        com.flowglass.engine.RunMode.RESTART -> "重启"
+        com.flowglass.engine.RunMode.PARALLEL -> "并行"
+    }
+    val collapsedSummary = "$sideLabel · $matchLabel · $runModeLabel"
+    val toggleLabel = if (expanded) "收起进阶选项" else "展开进阶选项"
+
+    Column(
+        Modifier.fillMaxWidth().testTag("section-advanced")
+            .staggerIn(staggerIndex)
+            .clip(RoundedRectangle(Corners.Card))
+            .background(C.Card),
+    ) {
+        if (AppStyle.current == UiStyle.MIUIX) {
+            BasicComponent(
+                modifier = Modifier.fillMaxWidth().testTag("advanced-toggle")
+                    .semantics { contentDescription = toggleLabel },
+                title = "进阶选项",
+                summary = if (expanded) null else collapsedSummary,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                endActions = {
+                    LineIcon(Ic.ChevronUp, C.OnSurfaceVar, 20.dp, modifier = Modifier.rotate(chevronAngle))
+                },
+                onClick = { expanded = !expanded },
+            )
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(spatial()) + fadeIn(effect()),
+                exit = shrinkVertically(spatial()) + fadeOut(effect()),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    AdvancedRowDivider()
+                    ExecutionSideControls(state, cmd)
+                    AdvancedRowDivider()
+                    TriggerPolicyControls(state, cmd)
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().testTag("advanced-toggle")
+                    .editorAction(toggleLabel) { expanded = !expanded }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    T("进阶选项", Type.Title, FontWeight.Bold)
+                    if (!expanded) {
+                        T(collapsedSummary, Type.Caption, color = C.Muted, maxLines = 1)
+                    }
+                }
+                LineIcon(Ic.ChevronUp, C.OnSurfaceVar, 20.dp, modifier = Modifier.rotate(chevronAngle))
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(spatial()) + fadeIn(effect()),
+                exit = shrinkVertically(spatial()) + fadeOut(effect()),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
+                    ExecutionSideControls(state, cmd)
+                    TriggerPolicyControls(state, cmd)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdvancedRowDivider() {
+    Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(C.Divider))
+}
+
+/**
  * 执行位置：按键规则默认在系统侧跑，其他规则留在应用侧。选「系统」但动作不在白名单时先弹二次确认，
  * 选完仍然保留红字——发布时整条规则会回退到应用侧，用户需要知道。
  */
@@ -2218,35 +2352,58 @@ private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
         }.getOrDefault("app")
     }
     var confirmSystem by remember(cmd.id) { mutableStateOf(false) }
-    T("执行位置", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
     val sides = listOf("auto", "app", "system")
-    PolicySegmented(
-        options = listOf("自动", "应用", "系统"),
-        selected = sides.indexOf(cmd.executionSide).coerceAtLeast(0),
-    ) { index ->
+    val selected = sides.indexOf(cmd.executionSide).coerceAtLeast(0)
+    val isWarning = cmd.executionSide == "system" && blocked.isNotEmpty()
+    val summaryText = when {
+        !state.running -> "引擎已暂停，恢复监听后生效"
+        cmd.executionSide == "system" && blocked.isEmpty() ->
+            "划掉流光后仍会在系统进程执行"
+        cmd.executionSide == "app" -> "仅在流光进程内执行，划掉后不会触发"
+        isWarning ->
+            "含应用侧动作，实际回退到应用侧：${blocked.joinToString("、")}"
+        autoSide == "system" -> "按键触发器与系统动作，当前在系统侧执行"
+        blocked.isNotEmpty() ->
+            "含应用侧动作（${blocked.joinToString("、")}），当前在应用侧执行"
+        else -> "非按键触发器，当前在应用侧执行"
+    }
+    val onSelectSide: (Int) -> Unit = { index ->
         when (sides[index]) {
             "system" -> if (blocked.isEmpty()) state.setExecutionSide(cmd.id, "system") else confirmSystem = true
             else -> state.setExecutionSide(cmd.id, sides[index])
         }
     }
-    T(
-        when {
-            !state.running -> "引擎已暂停：所有规则都不会执行，恢复监听后此处设置才生效。"
-            cmd.executionSide == "system" && blocked.isEmpty() ->
-                "即使流光被划掉，这条规则也会在系统进程执行。"
-            cmd.executionSide == "app" -> "只在流光进程内执行；应用被划掉时不会触发。"
-            cmd.executionSide == "system" && blocked.isNotEmpty() ->
-                "包含只能在应用侧执行的动作，实际会整条回退到应用侧：${blocked.joinToString("、")}"
-            autoSide == "system" -> "自动：按键触发器 + 系统可用动作，当前在系统侧执行。"
-            blocked.isNotEmpty() ->
-                "自动：包含只能在应用侧执行的动作（${blocked.joinToString("、")}），当前在应用侧执行；" +
-                    "划掉流光后不会触发。"
-            else -> "自动：触发器不是按键类，当前在应用侧执行。"
-        },
-        Type.Caption,
-        color = if (cmd.executionSide == "system" && blocked.isNotEmpty()) C.Bad else C.Muted,
-        lineHeight = 16.sp,
-    )
+
+    if (AppStyle.current == UiStyle.MIUIX) {
+        val items = remember {
+            listOf(
+                DropdownItem(text = "自动", summary = "按触发器与动作自动选择"),
+                DropdownItem(text = "应用", summary = "仅在流光进程内执行"),
+                DropdownItem(text = "系统", summary = "划掉流光后仍可在系统进程执行"),
+            )
+        }
+        WindowSpinnerPreference(
+            items = items,
+            selectedIndex = selected,
+            title = "执行位置",
+            summary = summaryText,
+            summaryColor = if (isWarning) BasicComponentDefaults.summaryColor(color = C.Bad) else BasicComponentDefaults.summaryColor(),
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            onSelectedIndexChange = onSelectSide,
+        )
+    } else {
+        T("执行位置", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
+        PolicySegmented(
+            options = listOf("自动", "应用", "系统"),
+            selected = selected,
+            onSelect = onSelectSide,
+        )
+        T(
+            summaryText,
+            Type.Caption,
+            color = if (isWarning) C.Bad else C.Muted,
+        )
+    }
     if (confirmSystem) {
         SystemSideWarningDialog(
             blocked = blocked,
@@ -2314,15 +2471,34 @@ private fun ConditionPolicyControls(state: AppState, cmd: Cmd) {
         com.flowglass.engine.MatchMode.NONE,
     )
     val selected = modes.indexOf(cmd.conditionMatch.mode).coerceAtLeast(0)
+    val hint = when (cmd.conditionMatch.mode) {
+        com.flowglass.engine.MatchMode.ANY -> "任一条件满足就会执行"
+        com.flowglass.engine.MatchMode.NONE -> "所有条件都不满足才会执行"
+        com.flowglass.engine.MatchMode.ALL -> "多个条件全部满足才会执行"
+        com.flowglass.engine.MatchMode.CUSTOM -> "当前使用未支持的自定义组合，请重新选择"
+    }
+    if (AppStyle.current == UiStyle.MIUIX) {
+        val items = remember {
+            listOf(
+                DropdownItem(text = "全部满足", summary = "多个条件全部满足才会执行"),
+                DropdownItem(text = "任一满足", summary = "任一条件满足就会执行"),
+                DropdownItem(text = "都不满足", summary = "所有条件都不满足才会执行"),
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
+        WindowSpinnerPreference(
+            items = items,
+            selectedIndex = selected,
+            title = "条件匹配",
+            summary = hint,
+            insideMargin = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+            onSelectedIndexChange = { index -> state.setConditionMatch(cmd.id, modes[index]) },
+        )
+        return
+    }
     T("条件匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
     PolicySegmented(listOf("全部满足", "任一满足", "都不满足"), selected) { index ->
         state.setConditionMatch(cmd.id, modes[index])
-    }
-    val hint = when (cmd.conditionMatch.mode) {
-        com.flowglass.engine.MatchMode.ANY -> "任一条件满足就会执行。"
-        com.flowglass.engine.MatchMode.NONE -> "所有条件都不满足才会执行。"
-        com.flowglass.engine.MatchMode.ALL -> "多个条件需要全部满足才会执行。"
-        com.flowglass.engine.MatchMode.CUSTOM -> "当前使用未支持的自定义组合，请重新选择。"
     }
     T(hint, Type.Caption, color = C.Muted)
 }
@@ -2331,6 +2507,80 @@ private fun ConditionPolicyControls(state: AppState, cmd: Cmd) {
 @Composable
 private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
     val all = cmd.triggerMatch.mode == com.flowglass.engine.MatchMode.ALL
+    val windows = listOf(30, 60, 300)
+    val windowIndex = windows.indexOf(cmd.triggerMatch.windowSeconds).coerceAtLeast(0)
+    val matchSummary = if (all) {
+        "状态按当前判断，事件需在窗口内发生"
+    } else {
+        "任一触发器命中即可执行"
+    }
+    val runModeSummary = when (cmd.runMode) {
+        com.flowglass.engine.RunMode.DROP -> "正在执行时忽略新的触发"
+        com.flowglass.engine.RunMode.QUEUE ->
+            "最多排队 ${com.flowglass.engine.trigger.MAX_QUEUED_RUNS} 次，结束后依次执行"
+        com.flowglass.engine.RunMode.RESTART -> "停止当前运行并重新开始"
+        com.flowglass.engine.RunMode.PARALLEL ->
+            "最多同时运行 ${com.flowglass.engine.trigger.MAX_PARALLEL_RUNS} 个实例，超出后丢弃"
+    }
+
+    if (AppStyle.current == UiStyle.MIUIX) {
+        val matchItems = remember {
+            listOf(
+                DropdownItem(text = "任一满足", summary = "任一触发器命中即可执行"),
+                DropdownItem(text = "全部满足", summary = "所有触发器均满足时才执行"),
+            )
+        }
+        val windowLabels = remember { listOf("30 秒", "60 秒", "5 分钟") }
+        val runModeItems = remember {
+            listOf(
+                DropdownItem(text = "丢弃", summary = "正在执行时忽略新的触发"),
+                DropdownItem(text = "排队", summary = "结束后依次执行，最多 ${com.flowglass.engine.trigger.MAX_QUEUED_RUNS} 次"),
+                DropdownItem(text = "重启", summary = "停止当前运行并重新开始"),
+                DropdownItem(text = "并行", summary = "最多同时运行 ${com.flowglass.engine.trigger.MAX_PARALLEL_RUNS} 个实例"),
+            )
+        }
+        WindowSpinnerPreference(
+            items = matchItems,
+            selectedIndex = if (all) 1 else 0,
+            title = "触发器匹配",
+            summary = matchSummary,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            onSelectedIndexChange = { index ->
+                state.setTriggerMatch(
+                    cmd.id,
+                    if (index == 1) com.flowglass.engine.MatchMode.ALL else com.flowglass.engine.MatchMode.ANY,
+                )
+            },
+        )
+        AnimatedVisibility(
+            visible = all,
+            enter = expandVertically(spatial()) + fadeIn(effect()),
+            exit = shrinkVertically(spatial()) + fadeOut(effect()),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                AdvancedRowDivider()
+                WindowDropdownPreference(
+                    items = windowLabels,
+                    selectedIndex = windowIndex,
+                    title = "有效时间窗口",
+                    summary = "事件型触发器需在该窗口内都发生过",
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    onSelectedIndexChange = { index -> state.setTriggerWindow(cmd.id, windows[index]) },
+                )
+            }
+        }
+        AdvancedRowDivider()
+        WindowSpinnerPreference(
+            items = runModeItems,
+            selectedIndex = cmd.runMode.ordinal,
+            title = "重复触发策略",
+            summary = runModeSummary,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            onSelectedIndexChange = { index -> state.setRunMode(cmd.id, com.flowglass.engine.RunMode.entries[index]) },
+        )
+        return
+    }
+
     T("触发器匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
     PolicySegmented(listOf("任一满足", "全部满足"), if (all) 1 else 0) { index ->
         state.setTriggerMatch(
@@ -2340,8 +2590,7 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
     }
     if (all) {
         T("事件触发器的有效窗口", Type.Caption, color = C.Muted)
-        val windows = listOf(30, 60, 300)
-        PolicySegmented(listOf("30 秒", "60 秒", "5 分钟"), windows.indexOf(cmd.triggerMatch.windowSeconds).coerceAtLeast(0)) {
+        PolicySegmented(listOf("30 秒", "60 秒", "5 分钟"), windowIndex) {
             state.setTriggerWindow(cmd.id, windows[it])
         }
     }
@@ -2357,22 +2606,8 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
         },
         cmd.runMode.ordinal,
     ) { state.setRunMode(cmd.id, com.flowglass.engine.RunMode.entries[it]) }
-    T(
-        if (all) "全部满足：状态型触发器按当前状态判断，事件型触发器需在窗口内都发生过。"
-        else "任一满足：任一触发器命中即可执行。",
-        Type.Caption, color = C.Muted, lineHeight = 16.sp,
-    )
-    T(
-        when (cmd.runMode) {
-            com.flowglass.engine.RunMode.DROP -> "正在执行时新的触发会被丢弃。"
-            com.flowglass.engine.RunMode.QUEUE ->
-                "最多排队 ${com.flowglass.engine.trigger.MAX_QUEUED_RUNS} 次，当前运行结束后依次执行。"
-            com.flowglass.engine.RunMode.RESTART -> "新的触发会停止当前运行并重新开始。"
-            com.flowglass.engine.RunMode.PARALLEL ->
-                "最多同时运行 ${com.flowglass.engine.trigger.MAX_PARALLEL_RUNS} 个实例，超出后丢弃。"
-        },
-        Type.Caption, color = C.Muted, lineHeight = 16.sp,
-    )
+    T(matchSummary, Type.Caption, color = C.Muted)
+    T(runModeSummary, Type.Caption, color = C.Muted)
 }
 
 /** Glass segmented control when a backdrop is available, plain chips otherwise (previews/tests). */

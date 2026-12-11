@@ -27,6 +27,7 @@ class MiuixEditorSmokeTest {
             CommandSection.CONDITIONS,
             CommandCatalog.options(CommandSection.CONDITIONS).single { it.typeId == "condition.charging" },
         )
+        state.setConditionMatch(cmd.id, com.flowglass.engine.MatchMode.NONE)
         state.openEditor(cmd.id)
         try {
             AppStyle.current = UiStyle.MIUIX
@@ -39,6 +40,7 @@ class MiuixEditorSmokeTest {
                 assertTrue("编辑器必须渲染启用开关", ui.hasTag("editor-toggle"))
                 assertTrue("关闭状态不得再重复显示未启用标签", ui.hasLabel("自动监听已关闭"))
                 assertFalse("关闭状态不得同时出现未启用徽标", ui.hasLabel("未启用"))
+                assertTrue("条件匹配必须渲染为 Miuix 选择行", ui.hasLabel("条件匹配"))
                 assertTrue("条件匹配第三项必须使用不截断的四字文案", ui.hasLabel("都不满足"))
                 assertFalse("旧的五字文案不应再出现在界面", ui.hasLabel("全部不满足"))
 

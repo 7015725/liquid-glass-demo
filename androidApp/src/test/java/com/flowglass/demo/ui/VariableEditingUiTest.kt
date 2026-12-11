@@ -46,6 +46,22 @@ class VariableEditingUiTest {
         assertInlineRename(UiStyle.MIUIX)
     }
 
+    @Test fun globalVariableShowsFullBracedNameAndCopiesOnTap() {
+        val state = AppState()
+        val command = state.create(auto = false)
+        state.createVariable(VariableScope.GLOBAL, null, "城市", "text", "", "上海")
+
+        ScreenHarness {
+            Column { VariablePanel(state, command) }
+        }.use { ui ->
+            assertTrue("全局变量应展示完整 {global.名字}", ui.texts().contains("{global.城市}"))
+            ui.click("复制变量{global.城市}")
+            val clipboard = org.robolectric.RuntimeEnvironment.getApplication()
+                .getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            assertEquals("{global.城市}", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        }
+    }
+
     @Test fun addVariableRejectsDuplicateNameWithoutOverwritingExisting() {
         val state = AppState()
         val command = state.create(auto = false)
@@ -89,6 +105,16 @@ class VariableEditingUiTest {
                     Column { VariablePanel(state, command) }
                 }
             }.use { ui ->
+                assertTrue("应展示带花括号和作用域前缀的完整变量名", ui.texts().contains("{rule.旧名}"))
+                ui.click("复制变量{rule.旧名}")
+                val clipboard = org.robolectric.RuntimeEnvironment.getApplication()
+                    .getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                assertEquals(
+                    "点击变量名应复制含花括号的完整变量",
+                    "{rule.旧名}",
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString(),
+                )
+                ui.click("修改变量名旧名")
                 ui.type("variable-name-旧名", "新名")
                 ui.click("保存变量名旧名")
             }

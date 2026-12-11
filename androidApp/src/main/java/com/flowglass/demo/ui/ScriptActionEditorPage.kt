@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
@@ -42,8 +43,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.system.RootInfo
 import com.flowglass.demo.system.exec.JavaCodeGate
 import com.flowglass.demo.system.exec.JavaCodeTask
@@ -58,7 +57,6 @@ import com.flowglass.demo.ui.editor.SoraEditorController
 import com.flowglass.demo.ui.editor.rememberSoraEditorController
 import com.flowglass.engine.ComponentMeta
 import com.flowglass.engine.ParamExpansion
-import com.flowglass.engine.ParamSpec
 import com.flowglass.engine.ParamTemplate
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -76,6 +74,7 @@ internal val CodeActionIds = setOf("action.script", "action.root_shell", "action
  * scoped variables), two-finger pinch zoom, bracket matching, sticky scroll, undo/redo, find &
  * replace, word-wrap toggle, and language-tailored quick symbol bar.
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun ScriptActionEditorPage(
     item: CommandItem,
@@ -92,14 +91,12 @@ internal fun ScriptActionEditorPage(
 ) {
     var fields by remember(item.id) { mutableStateOf(ParameterForm.fields(meta, item.parameter)) }
     var variableMenu by remember { mutableStateOf(false) }
-    var timeoutOpen by remember { mutableStateOf(false) }
     var searchOpen by remember(item.id) { mutableStateOf(false) }
     var replaceOpen by remember(item.id) { mutableStateOf(false) }
     var searchQuery by remember(item.id) { mutableStateOf("") }
     var replaceQuery by remember(item.id) { mutableStateOf("") }
     var searchCaseSensitive by remember(item.id) { mutableStateOf(false) }
     var searchRegex by remember(item.id) { mutableStateOf(false) }
-    val timeoutSpec: ParamSpec? = meta.params.firstOrNull { it.key == "timeout" }
 
     fun update(key: String, value: String) {
         val next = fields + (key to value)
@@ -111,7 +108,6 @@ internal fun ScriptActionEditorPage(
     val codeKey = languageKind.parameterKey
     val script = fields[codeKey].orEmpty()
     val hint = meta.params.firstOrNull { it.key == codeKey }?.hint.orEmpty()
-    val timeout = fields["timeout"].orEmpty()
     val controller = rememberSoraEditorController(item.id, script)
 
     LaunchedEffect(script) {
@@ -179,14 +175,11 @@ internal fun ScriptActionEditorPage(
         }
     }
 
-    val headerSubtitle = if (hint.isNotBlank()) {
-        "${languageKind.displayName} · $hint"
-    } else {
-        languageKind.displayName
-    }
+    val headerSubtitle = hint.ifBlank { languageKind.displayName }
 
     Column(
-        Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding().imePadding(),
+        Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding()
+            .imePadding().padding(bottom = 12.dp),
     ) {
         DetailTopBar(
             onBack = onBack,
@@ -265,6 +258,8 @@ internal fun ScriptActionEditorPage(
             EditorSurfaceDivider()
             QuickSymbolStrip(
                 symbols = languageKind.quickSymbols,
+                showVariables = variables.isNotEmpty(),
+                onInsertVariable = { variableMenu = true },
                 onCommit = controller::commitSymbol,
             )
         }
@@ -344,41 +339,6 @@ internal fun ScriptActionEditorPage(
                 }
             }
         }
-        if (variables.isNotEmpty() || hasOutputs || timeoutSpec != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (variables.isNotEmpty()) {
-                    CompactDockChip(
-                        ic = Ic.Variable,
-                        text = "插入变量",
-                        label = "插入变量",
-                        onClick = { variableMenu = true },
-                    )
-                }
-                if (hasOutputs) {
-                    CompactDockChip(
-                        ic = Ic.Output,
-                        text = "输出",
-                        label = "配置输出变量",
-                        onClick = onOutputs,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (timeoutSpec != null) {
-                    CompactDockChip(
-                        ic = Ic.Timer,
-                        text = if (timeout.isBlank()) "超时" else "超时 ${timeout}s",
-                        label = "设置超时",
-                        onClick = { timeoutOpen = true },
-                    )
-                }
-            }
-        } else {
-            Spacer(Modifier.height(8.dp))
-        }
     }
 
     LaunchedEffect(copied) {
@@ -397,37 +357,6 @@ internal fun ScriptActionEditorPage(
             }
             controller.insertAtCursor(snippet)
             variableMenu = false
-        }
-    }
-
-    if (timeoutOpen && timeoutSpec != null) {
-        Dialog(
-            onDismissRequest = { timeoutOpen = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Md))
-                    .background(C.Card).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                T("超时", Type.CardTitle, FontWeight.SemiBold)
-                T(
-                    if (meta.typeId == "action.java_code") {
-                        "代码超过这个时间会被判失败；死循环无法强制终止，必要时请结束应用。"
-                    } else {
-                        "脚本超过这个时间会被中断，并把这个动作标记为失败。"
-                    },
-                    Type.Caption,
-                    color = C.OnSurfaceVar,
-                )
-                ParamField(
-                    spec = timeoutSpec,
-                    current = fields["timeout"].orEmpty(),
-                    tag = "script-timeout",
-                    onValue = { value -> update("timeout", value) },
-                )
-                EditorPill("完成", "关闭超时设置") { timeoutOpen = false }
-            }
         }
     }
 }
@@ -526,27 +455,6 @@ private fun ToolbarIconChip(
         contentAlignment = Alignment.Center,
     ) {
         LineIcon(ic, if (selected) C.OnSurface else C.OnSurfaceVar, 16.dp)
-    }
-}
-
-@Composable
-private fun CompactDockChip(
-    ic: Ic,
-    text: String,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.heightIn(min = 36.dp)
-            .clip(Capsule())
-            .background(C.Card)
-            .editorAction(label, onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LineIcon(ic, C.OnSurfaceVar, 16.dp)
-        T(text, Type.Caption, FontWeight.SemiBold, C.OnSurface, maxLines = 1)
     }
 }
 
@@ -661,35 +569,60 @@ private fun SearchFieldBox(
 @Composable
 private fun QuickSymbolStrip(
     symbols: List<com.flowglass.demo.ui.editor.QuickSymbol>,
+    showVariables: Boolean,
+    onInsertVariable: () -> Unit,
     onCommit: (String) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for (symbol in symbols) {
-            Box(
+        if (showVariables) {
+            Row(
                 Modifier.heightIn(min = 28.dp)
-                    .widthIn(min = 32.dp)
                     .clip(Capsule())
-                    .background(C.Tonal)
-                    .editorAction("输入符号 ${symbol.label}") { onCommit(symbol.commitText) }
+                    .background(C.TonalStrong)
+                    .editorAction("插入变量", onInsertVariable)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                BasicText(
-                    text = symbol.label,
-                    style = TextStyle(
-                        color = C.OnSurface,
-                        fontSize = Type.Caption,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                    maxLines = 1,
-                )
+                LineIcon(Ic.Variable, C.OnSurfaceVar, 16.dp)
+                T("变量", Type.Caption, FontWeight.SemiBold, C.OnSurface, maxLines = 1)
+            }
+            Box(
+                Modifier.padding(horizontal = 8.dp)
+                    .width(1.dp)
+                    .height(16.dp)
+                    .background(C.Divider),
+            )
+        }
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (symbol in symbols) {
+                Box(
+                    Modifier.heightIn(min = 28.dp)
+                        .widthIn(min = 32.dp)
+                        .clip(Capsule())
+                        .background(C.Tonal)
+                        .editorAction("输入符号 ${symbol.label}") { onCommit(symbol.commitText) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        text = symbol.label,
+                        style = TextStyle(
+                            color = C.OnSurface,
+                            fontSize = Type.Caption,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
