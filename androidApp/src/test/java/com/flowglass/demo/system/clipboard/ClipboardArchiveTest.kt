@@ -55,4 +55,28 @@ class ClipboardArchiveTest {
         assertTrue(store.query(ClipboardQuery(limit = 10)).rows.isEmpty())
         store.close()
     }
+
+    @Test
+    fun ignoredPackageIsSkippedByArchive() {
+        val settings = ClipboardSettings(context)
+        settings.ignoredPackages = setOf("com.vault.password")
+        ClipboardArchive.sync(context)
+        val store = ClipboardHistoryStore(context, "ignored-${System.nanoTime()}.db")
+        try {
+            val payload = ClipboardPayload(
+                content = "secret-token", originalLength = 12,
+                packageName = "com.vault.password", userId = 0,
+                mimeType = "text/plain", label = "",
+                source = ClipboardCaptureSource.SYSTEM_HOOK,
+                atEpochMs = System.currentTimeMillis(), truncated = false,
+            )
+            assertFalse(runBlocking { ClipboardArchive.recordForTest(payload, store) })
+            assertEquals(0, store.count())
+        } finally {
+            store.close()
+            settings.ignoredPackages = emptySet()
+            settings.enabled = false
+            ClipboardArchive.sync(context)
+        }
+    }
 }

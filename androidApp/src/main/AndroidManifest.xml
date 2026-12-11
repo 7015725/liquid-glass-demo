@@ -210,11 +210,6 @@
             </intent-filter>
         </receiver>
 
-        <service
-            android:name=".system.KeepAliveJob"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
-
         <receiver
             android:name=".system.BootReceiver"
             android:exported="false">

@@ -108,7 +108,7 @@ class LiquidSwitchBehaviorTest {
             val matches = nodes().filter { it.role() == Role.Switch &&
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("前台服务常驻") == true }
             assertEquals("设置中的命名开关必须是唯一的可执行 Switch 节点", 1, matches.size)
-            assertEquals("常驻页只有三个开关，不应另暴露拇指角色", 3, nodes().count { it.role() == Role.Switch })
+            assertEquals("常驻页只有一个开关，不应另暴露拇指角色", 1, nodes().count { it.role() == Role.Switch })
             return matches.single()
         }
         val off = named()

@@ -395,9 +395,13 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
     val modes = listOf("省电", "均衡", "极速")
 
     var k = 0
-    // Grouped sections: runtime readiness, gesture geometry, permissions/data, appearance,
-    // then about. Status rows stay in 运行环境 so the page reads as "what is ready, what needs
-    // setup", then data, then appearance.
+    // Grouped sections:
+    // 1. 运行环境 — all runtime readiness & capability activation items ordered from overview/basic
+    //    permissions up to privileged layers (A11y / Root / LSPosed).
+    // 2. 功能设置 — standalone feature configuration (gestures, global clipboard).
+    // 3. 数据与日志 — variables, logs, backup & restore.
+    // 4. 外观 — UI style & theme.
+    // 5. 关于 — version & open-source licenses.
     GroupTitle("运行环境", k++)
     GroupCard(k++) {
         val layersHeadline = LayerHeadline.of(layers)
@@ -407,48 +411,48 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
         ListRow(Row1(Ic.Layers, "执行层级", layersHeadline.big,
             sub = layersDetail,
             valueColor = if (layersHeadline.ok) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Layers }, true)
-        ListRow(Row1(Ic.Shield, "App 保活", "$keepReady/5 项就绪", sub = "前台服务、自启动、电池",
-            valueColor = if (keepReady >= 4) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.KeepAlive }, true)
+        ListRow(Row1(Ic.Lock, "权限声明管理", "$granted/${Perms.all.size} 已授权", sub = "查看每项权限的用途",
+            valueColor = if (granted == Perms.all.size) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Permissions }, true)
+        ListRow(Row1(Ic.Shield, "App 保活", "$keepReady/3 项就绪", sub = "前台服务、电池优化、通知",
+            valueColor = if (keepReady >= 3) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.KeepAlive }, true)
+        ListRow(Row1(Ic.Accessibility, "无障碍管理",
+            if (masterA11y) "系统已开启" else "系统未开启",
+            sub = "选择要保活的无障碍服务",
+            valueColor = if (masterA11y) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.A11yManager }, true)
         ListRow(Row1(Ic.Key, "Root 激活",
             when { root?.granted == true -> "已授权"; root?.suFound == true -> "待授权"; else -> "未检测到" },
             sub = "执行 Shell 类指令",
             valueColor = if (root?.granted == true) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Root }, true)
         ListRow(Row1(Ic.Puzzle, "LSPosed 激活", if (lsposed) "已激活" else "未激活", sub = "Xposed 模块增强",
-            valueColor = if (lsposed) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.LSPosed }, true)
-        ListRow(Row1(Ic.Accessibility, "无障碍管理",
-            if (masterA11y) "系统已开启" else "系统未开启",
-            sub = "选择要保活的无障碍服务",
-            valueColor = if (masterA11y) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.A11yManager }, false)
+            valueColor = if (lsposed) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.LSPosed }, false)
     }
-    GroupTitle("手势", k++)
+    GroupTitle("功能设置", k++)
     GroupCard(k++) {
         val thickness = remember(t) { (SystemHookSettings.gestureThickness(ctx) * 100).roundToInt() }
         val length = remember(t) { (SystemHookSettings.gestureActiveLength(ctx) * 100).roundToInt() }
         ListRow(Row1(Ic.Tap, "边缘手势", "$thickness% · $length%",
-            sub = "触发厚度与活跃长度") { state.settingsPage = SettingsPage.Gesture }, false)
-    }
-    GroupTitle("权限与数据", k++)
-    GroupCard(k++) {
-        ListRow(Row1(Ic.Lock, "权限声明管理", "$granted/${Perms.all.size} 已授权", sub = "查看每项权限的用途",
-            valueColor = if (granted == Perms.all.size) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Permissions }, true)
+            sub = "触发厚度与活跃长度") { state.settingsPage = SettingsPage.Gesture }, true)
         ListRow(Row1(Ic.Copy, "全局剪贴板", sub = "历史记录与全局浮窗") {
             state.settingsPage = SettingsPage.Clipboard
-        }, true)
+        }, false)
+    }
+    GroupTitle("数据与日志", k++)
+    GroupCard(k++) {
         ListRow(Row1(Ic.Variable, "变量", sub = "内置、局部与全局变量") { state.settingsPage = SettingsPage.Variables }, true)
         ListRow(Row1(Ic.Timer, "日志记录", sub = "查看、筛选与导出") { state.settingsPage = SettingsPage.Logs }, true)
         ListRow(Row1(Ic.Archive, "备份与恢复", sub = "导入导出与整体备份") { state.settingsPage = SettingsPage.Backup }, false)
     }
     GroupTitle(if (UiFeatures.SHOW_RUN_MODE) "外观与行为" else "外观", k++)
     GroupCard(k++) {
-        ListRow(Row1(themeMode.icon(), "主题", themeMode.label, sub = themeMode.description) {
-            state.settingsPage = SettingsPage.Appearance
-        }, true)
         ListRow(
             Row1(Ic.Layers, "界面风格", AppStyle.current.label, sub = AppStyle.current.description) {
                 state.settingsPage = SettingsPage.UiStyle
             },
-            UiFeatures.SHOW_RUN_MODE,
+            true,
         )
+        ListRow(Row1(themeMode.icon(), "主题", themeMode.label, sub = themeMode.description) {
+            state.settingsPage = SettingsPage.Appearance
+        }, UiFeatures.SHOW_RUN_MODE)
         if (UiFeatures.SHOW_RUN_MODE) {
             ListRow(Row1(Ic.Gauge, "运行模式", modes[state.mode], upDown = true) { state.mode = (state.mode + 1) % 3 }, false)
         }
@@ -682,8 +686,6 @@ internal fun appVersionName(ctx: Context): String = runCatching {
 private fun keepAliveReady(ctx: Context): Int {
     var n = 0
     if (KeepAlive.isOn(ctx, KeepAlive.KEY_FGS)) n++
-    if (KeepAlive.isOn(ctx, KeepAlive.KEY_BOOT)) n++
-    if (KeepAlive.isOn(ctx, KeepAlive.KEY_JOB)) n++
     if (KeepAlive.isIgnoringBattery(ctx)) n++
     if (Perms.all.first { it.key == "notify" }.check(ctx)) n++
     return n
@@ -696,29 +698,21 @@ private fun KeepAlivePage() {
     val ctx = LocalContext.current
     val t = tick()
     var fgs by remember(t) { mutableStateOf(KeepAlive.isOn(ctx, KeepAlive.KEY_FGS)) }
-    var boot by remember(t) { mutableStateOf(KeepAlive.isOn(ctx, KeepAlive.KEY_BOOT)) }
-    var job by remember(t) { mutableStateOf(KeepAlive.isOn(ctx, KeepAlive.KEY_JOB)) }
     val battery = remember(t) { KeepAlive.isIgnoringBattery(ctx) }
     val notify = remember(t) { Perms.all.first { it.key == "notify" }.check(ctx) }
-    val ready = listOf(fgs, boot, job, battery, notify).count { it }
+    val ready = listOf(fgs, battery, notify).count { it }
 
     var k = 0
     StatusCard(
         k++, Ic.Shield, "保活状态",
         if (fgs) "常驻中" else "未常驻", fgs,
-        "$ready/5", "项已就绪",
+        "$ready/3", "项已就绪",
         listOf(KeepAlive.vendorName(), "Android ${Build.VERSION.RELEASE}")
     )
     GroupTitle("常驻策略", k++)
     GroupCard(k++) { bd ->
-        ListRow(Row1(Ic.Bell, "前台服务常驻", sub = "显示常驻通知，提升进程优先级"), true) {
+        ListRow(Row1(Ic.Bell, "前台服务常驻", sub = "显示常驻通知，提升进程优先级"), false) {
             LiquidToggle({ fgs }, { fgs = it; KeepAlive.set(ctx, KeepAlive.KEY_FGS, it) }, bd, label = "前台服务常驻")
-        }
-        ListRow(Row1(Ic.Refresh, "开机自启", sub = "设备重启后自动恢复常驻服务"), true) {
-            LiquidToggle({ boot }, { boot = it; KeepAlive.set(ctx, KeepAlive.KEY_BOOT, it) }, bd, label = "开机自启")
-        }
-        ListRow(Row1(Ic.Timer, "定时巡检", sub = "每 15 分钟检查一次，服务被杀后重新拉起"), false) {
-            LiquidToggle({ job }, { job = it; KeepAlive.set(ctx, KeepAlive.KEY_JOB, it) }, bd, label = "定时巡检")
         }
     }
     GroupTitle("系统白名单", k++)

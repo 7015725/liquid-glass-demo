@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal object ClipboardOverlay {
     private var window: OverlayWindow? = null
@@ -160,6 +161,8 @@ private class OverlayWindow(
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+        com.flowglass.demo.ui.AppStyle.current =
+            com.flowglass.demo.ui.AppearanceSettings.readUiStyle(context)
         com.flowglass.demo.ui.C.dark = com.flowglass.demo.ui.AppearanceSettings.read(context)
             .resolveDark(
                 (context.resources.configuration.uiMode and
@@ -174,20 +177,38 @@ private class OverlayWindow(
                 val store = androidx.compose.runtime.remember {
                     ClipboardHistoryStore(context)
                 }
-                ClipboardOverlayScreen(
-                    store = store,
-                    refreshTick = refreshTick.value,
-                    canInsert = canInsert,
-                    onClose = { ClipboardOverlay.hide() },
-                    onCopy = { entry ->
-                        ClipboardArchive.suppressNext(entry.content)
-                        context.getSystemService(android.content.ClipboardManager::class.java)
-                            ?.setPrimaryClip(
-                                android.content.ClipData.newPlainText("流光剪贴板", entry.content),
-                            )
-                    },
-                    onInsert = { entry -> ClipboardOverlay.insertText(context, entry.content) },
-                )
+                androidx.compose.runtime.DisposableEffect(store) {
+                    onDispose { store.close() }
+                }
+                val content = @androidx.compose.runtime.Composable {
+                    ClipboardOverlayScreen(
+                        store = store,
+                        refreshTick = refreshTick.value,
+                        canInsert = canInsert,
+                        onClose = { ClipboardOverlay.hide() },
+                        onCopy = { entry ->
+                            ClipboardArchive.suppressNext(entry.content)
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("流光剪贴板", entry.content),
+                                )
+                        },
+                        onInsert = { entry -> ClipboardOverlay.insertText(context, entry.content) },
+                    )
+                }
+                if (com.flowglass.demo.ui.AppStyle.current == com.flowglass.demo.ui.UiStyle.MIUIX) {
+                    MiuixTheme(
+                        colors = com.flowglass.demo.ui.miuixColorScheme(
+                            com.flowglass.demo.ui.C.palette,
+                            com.flowglass.demo.ui.C.dark,
+                        ),
+                        textStyles = com.flowglass.demo.ui.MiuixTextStyles,
+                    ) {
+                        content()
+                    }
+                } else {
+                    content()
+                }
             }
         }
         return try {
