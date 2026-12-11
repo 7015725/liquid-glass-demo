@@ -163,18 +163,36 @@ internal object SystemControlActions {
             SwitchMode.ON -> true
             SwitchMode.OFF -> false
             SwitchMode.TOGGLE -> {
-                val st = RootSessions.run(root, "cmd wifi status", timeoutMs = 5_000)
-                !st.output.contains("SoftApState: enabled", ignoreCase = true) &&
-                    !st.output.contains("AP enabled", ignoreCase = true)
+                val tether = RootSessions.run(root, "dumpsys tethering", timeoutMs = 5_000, outputLimit = 4_000)
+                val activeByTether = tether.output.contains("TetheredState", ignoreCase = true)
+                if (activeByTether) {
+                    false
+                } else {
+                    val st = RootSessions.run(root, "cmd wifi status", timeoutMs = 5_000)
+                    !st.output.contains("SoftApState: enabled", ignoreCase = true) &&
+                        !st.output.contains("AP enabled", ignoreCase = true)
+                }
             }
         }
-        val cmd = if (enable) {
-            "cmd connectivity start-tethering wifi || cmd wifi start-softap"
-        } else {
-            "cmd connectivity stop-tethering wifi || cmd wifi stop-softap"
+        if (!enable) {
+            val res = RootSessions.run(
+                root,
+                "cmd connectivity stop-tethering wifi 2>/dev/null || cmd wifi stop-softap",
+                timeoutMs = 10_000,
+            )
+            return rootResult(res, "已关闭个人热点（Root）", "关闭个人热点失败")
         }
-        val res = RootSessions.run(root, cmd, timeoutMs = 10_000)
-        return rootResult(res, if (enable) "已开启个人热点（Root）" else "已关闭个人热点（Root）", "切换个人热点失败")
+        val res = RootSessions.run(root, "cmd connectivity start-tethering wifi", timeoutMs = 10_000)
+        if (!res.timedOut && res.exitCode == 0) {
+            return TaskOutcome(StepStatus.SUCCESS, "已开启个人热点（Root）")
+        }
+        if (res.combinedOutput.contains("Unknown command", ignoreCase = true)) {
+            return TaskOutcome(
+                StepStatus.FAILURE,
+                "当前系统不支持命令行静默开启个人热点（Android 11+ 限制），可改用普通层打开热点设置页",
+            )
+        }
+        return rootResult(res, "已开启个人热点（Root）", "开启个人热点失败")
     }
 
     // ── Master Sync ───────────────────────────────────────────────────────

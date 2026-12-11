@@ -301,63 +301,51 @@ internal class SuRootShell(private val root: RootInfo) : RootShell {
     }
 
     private companion object {
-        val SUPERVISOR = suSupervisorScript("/system/bin/sh", "/data/local/tmp")
+        val SUPERVISOR = suSupervisorScript("/system/bin/sh")
     }
 }
 
 /**
- * Supervisor loop fed to the privileged shell. [shell] is the shell used for each command and
- * [tempDir] holds the per-request stderr FIFO; both are parameters so the framing can be tested
- * on a host JVM, not only on a rooted device.
+ * Supervisor loop fed to the privileged shell. [shell] is the shell used for each command.
+ *
+ * Uses anonymous pipes created by the privileged shell (instead of a named FIFO under
+ * `/data/local/tmp` or inherited app pipes) and redirects stdin from `/dev/null`, so
+ * `system_server` accepts FD 0/1/2 passed over Binder by `cmd` (`settings`, `input`, `svc`,
+ * `am`, `pm`, etc.) under enforcing SELinux.
  */
-internal fun suSupervisorScript(shell: String, tempDir: String): String = """
+internal fun suSupervisorScript(shell: String): String = """
     PS1=
     export PS1
+    exec 4>&1
     while IFS= read -r line; do
       id=${'$'}{line%%:*}
       payload=${'$'}{line#*:}
       cmd=${'$'}(printf '%s' "${'$'}payload" | base64 -d 2>/dev/null)
-      printf '__FLOWGLASS_BEGIN__:%s\n' "${'$'}id"
-
-      errfifo="$tempDir/.flowglass-${'$'}id.err"
-      errpid=
-      rm -f "${'$'}errfifo"
-      if ( umask 077; mkfifo "${'$'}errfifo" ) 2>/dev/null; then
-        (
-          while IFS= read -r errline || [ -n "${'$'}errline" ]; do
-            printf '__FLOWGLASS_ERR__:%s:%s\n' "${'$'}id" "${'$'}errline"
-          done < "${'$'}errfifo"
-        ) &
-        errpid=${'$'}!
-        if command -v setsid >/dev/null 2>&1; then
-          setsid $shell -c "${'$'}cmd" 2>"${'$'}errfifo" &
-          grouped=1
-        else
-          $shell -c "${'$'}cmd" 2>"${'$'}errfifo" &
-          grouped=0
-        fi
-      else
-        errfifo=
-        if command -v setsid >/dev/null 2>&1; then
-          setsid $shell -c "${'$'}cmd" 2>&1 &
-          grouped=1
-        else
-          $shell -c "${'$'}cmd" 2>&1 &
-          grouped=0
-        fi
-      fi
-      pid=${'$'}!
-      printf '\n__FLOWGLASS_PID__:%s:%s:%s\n' "${'$'}id" "${'$'}pid" "${'$'}grouped"
-      wait "${'$'}pid"
-      code=${'$'}?
-      if [ -n "${'$'}errfifo" ]; then
-        ( sleep 1; kill "${'$'}errpid" 2>/dev/null ) &
-        killer=${'$'}!
-        wait "${'$'}errpid" 2>/dev/null
-        kill "${'$'}killer" 2>/dev/null
-        rm -f "${'$'}errfifo"
-      fi
-      printf '\n__FLOWGLASS_EXIT__:%s:%s\n' "${'$'}id" "${'$'}code"
+      printf '__FLOWGLASS_BEGIN__:%s\n' "${'$'}id" >&4
+      code=${'$'}(
+        {
+          {
+            {
+              if command -v setsid >/dev/null 2>&1; then
+                setsid $shell -c "${'$'}cmd" </dev/null 4>&- 5>&- &
+                grouped=1
+              else
+                $shell -c "${'$'}cmd" </dev/null 4>&- 5>&- &
+                grouped=0
+              fi
+              pid=${'$'}!
+              printf '__FLOWGLASS_PID__:%s:%s:%s\n' "${'$'}id" "${'$'}pid" "${'$'}grouped" >&4
+              wait "${'$'}pid"
+              printf '%s\n' "${'$'}?" >&5
+            } 2>&1 1>&3 3>&- | while IFS= read -r errline || [ -n "${'$'}errline" ]; do
+              printf '__FLOWGLASS_ERR__:%s:%s\n' "${'$'}id" "${'$'}errline" >&4
+            done 1>/dev/null 3>&- 5>&-
+          } 3>&1 | while IFS= read -r outline || [ -n "${'$'}outline" ]; do
+            printf '%s\n' "${'$'}outline" >&4
+          done 1>/dev/null 5>&-
+        } 5>&1
+      )
+      printf '__FLOWGLASS_EXIT__:%s:%s\n' "${'$'}id" "${'$'}code" >&4
     done
 """.trimIndent()
 
