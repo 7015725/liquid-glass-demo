@@ -101,6 +101,61 @@ internal object ScriptTask {
         }
     }
 
+    /**
+     * Read-only JavaScript evaluation for `condition.js_expression`. Exposes `context`, `get(name)`,
+     * and read-only variable bindings without mutating side-effect APIs.
+     */
+    fun evaluateBooleanExpression(
+        context: Context,
+        rawScript: String,
+        timeoutSeconds: Int,
+        variables: Map<String, Any?>,
+    ): com.flowglass.engine.ConditionEvaluation {
+        val script = scriptOf(rawScript).trim()
+        if (script.isEmpty()) return com.flowglass.engine.ConditionEvaluation(false, "脚本表达式不能为空")
+        if (script.length > MAX_SCRIPT_CHARS) {
+            return com.flowglass.engine.ConditionEvaluation(false, "脚本过长（最多 ${MAX_SCRIPT_CHARS / 1024} KiB）")
+        }
+        val boundedTimeout = timeoutSeconds.coerceIn(1, 10).toLong()
+        val deadline = System.nanoTime() + boundedTimeout * 1_000_000_000L
+        val bindings = variables.keys.sorted().map { name -> LanguageBinding(name, variables[name]) }
+        val prepared = JavaScriptLanguage.prepare(script, bindings)
+        return try {
+            val truthy = DeadlineFactory(deadline).call { cx ->
+                val scope = cx.initStandardObjects()
+                val scriptable = scope as? ScriptableObject
+                ScriptableObject.putProperty(scope, "context", RhinoContext.javaToJS(context, scope))
+                for ((name, value) in prepared.bindings) {
+                    ScriptableObject.putProperty(scope, name, jsValue(cx, scope, value))
+                    scriptable?.setAttributes(name, ScriptableObject.READONLY)
+                }
+                ScriptableObject.putProperty(scope, "get", object : BaseFunction() {
+                    override fun getFunctionName(): String = "get"
+                    override fun call(
+                        cx: RhinoContext,
+                        scope: Scriptable,
+                        thisObj: Scriptable,
+                        args: Array<Any?>,
+                    ): Any? = jsValue(cx, scope, variables[RhinoContext.toString(args.firstOrNull())])
+                })
+                val result = cx.evaluateString(scope, prepared.source, "condition.js", 1, null)
+                RhinoContext.toBoolean(result)
+            }
+            com.flowglass.engine.ConditionEvaluation(truthy)
+        } catch (timeout: ScriptTimeoutException) {
+            com.flowglass.engine.ConditionEvaluation(false, "${timeout.message}（上限 ${boundedTimeout} 秒）")
+        } catch (memory: ScriptMemoryException) {
+            com.flowglass.engine.ConditionEvaluation(false, memory.message ?: "脚本资源超过保护上限")
+        } catch (error: EvaluatorException) {
+            com.flowglass.engine.ConditionEvaluation(false, "脚本第 ${error.lineNumber} 行：${error.details()}")
+        } catch (error: Throwable) {
+            com.flowglass.engine.ConditionEvaluation(
+                false,
+                "脚本条件执行失败：${error.message?.take(300) ?: error.javaClass.simpleName}",
+            )
+        }
+    }
+
     /** The timeout parameter is parsed by ParameterCodec before execution; this keeps the
      * action usable from direct tests and hand-edited documents. */
     private fun parseTimeout(parameter: String): Long {

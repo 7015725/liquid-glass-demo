@@ -257,6 +257,10 @@ class RuleComponent(
     val id: Long? = null,
     /** Instance-level output names this component publishes after it runs / fires. */
     val outputs: List<OutputBinding> = emptyList(),
+    /** Condition-only: invert the evaluated boolean result when true. */
+    val invert: Boolean = false,
+    /** Condition-only: disabled conditions are skipped during evaluation. */
+    val enabled: Boolean = true,
 ) {
     fun copy(
         type: String = this.type,
@@ -267,13 +271,17 @@ class RuleComponent(
         conditions: List<RuleComponent> = this.conditions,
         id: Long? = this.id,
         outputs: List<OutputBinding> = this.outputs,
-    ): RuleComponent = RuleComponent(type, params, onError, children, branches, conditions, id, outputs)
+        invert: Boolean = this.invert,
+        enabled: Boolean = this.enabled,
+    ): RuleComponent = RuleComponent(
+        type, params, onError, children, branches, conditions, id, outputs, invert, enabled,
+    )
 
     // UI ids must not make two semantically identical rules compare unequal.
     override fun equals(other: Any?): Boolean = other is RuleComponent &&
         type == other.type && params == other.params && onError == other.onError &&
         children == other.children && branches == other.branches && conditions == other.conditions &&
-        outputs == other.outputs
+        outputs == other.outputs && invert == other.invert && enabled == other.enabled
 
     override fun hashCode(): Int {
         var result = type.hashCode()
@@ -283,12 +291,15 @@ class RuleComponent(
         result = 31 * result + branches.hashCode()
         result = 31 * result + conditions.hashCode()
         result = 31 * result + outputs.hashCode()
+        result = 31 * result + invert.hashCode()
+        result = 31 * result + enabled.hashCode()
         return result
     }
 
     override fun toString(): String =
         "RuleComponent(type=$type, params=$params, onError=$onError, children=$children, " +
-            "branches=$branches, conditions=$conditions, id=$id, outputs=$outputs)"
+            "branches=$branches, conditions=$conditions, id=$id, outputs=$outputs, " +
+            "invert=$invert, enabled=$enabled)"
 }
 
 @Serializable

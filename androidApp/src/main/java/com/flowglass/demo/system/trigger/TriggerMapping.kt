@@ -47,6 +47,8 @@ internal fun CommandItem.toTriggerComponent(): TriggerComponent {
         itemId = id,
         params = parsed.orEmpty(),
         outputs = outputs,
+        invert = invert,
+        enabled = enabled,
     )
 }
 

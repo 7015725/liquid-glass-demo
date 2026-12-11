@@ -44,11 +44,26 @@ internal object ActionSummary {
 
     /** A condition in the form used by trigger/condition cards: name plus readable value. */
     fun conditionText(item: CommandItem): String = when (item.typeId) {
-        "condition.charging", "condition.screen_state", "condition.dnd_state" ->
+        "condition.charging", "condition.screen_state", "condition.dnd_state",
+        "condition.keyguard_locked", "condition.airplane_mode", "condition.call_state",
+        "condition.flashlight_state", "condition.mobile_data", "condition.vpn_connected",
+        "condition.ime_visible", "condition.notification_panel" ->
             field(item, "state") ?: item.parameter.ifBlank { item.name }
+        "condition.charge_type" ->
+            field(item, "plug") ?: item.parameter.ifBlank { item.name }
+        "condition.screen_orientation" ->
+            field(item, "orientation") ?: item.parameter.ifBlank { item.name }
+        "condition.ringer_mode" ->
+            field(item, "mode") ?: item.parameter.ifBlank { item.name }
         "condition.network_type" ->
             field(item, "network") ?: item.parameter.ifBlank { item.name }
         "condition.battery_range" -> "电量 " + (field(item, "range") ?: item.parameter).ifBlank { "未设置" }
+        "condition.js_expression" -> runCatching {
+            val script = kotlinx.serialization.json.Json.parseToJsonElement(item.parameter)
+                .let { it as? kotlinx.serialization.json.JsonObject }
+                ?.get("script")?.jsonPrimitive?.content ?: item.parameter
+            "JS 表达式 · ${script.lineSequence().count()} 行"
+        }.getOrDefault("JS 表达式")
         "condition.variable" -> {
             val left = field(item, "left")?.takeIf { it.isNotBlank() }
             if (left == null) "请选择变量"
@@ -61,7 +76,9 @@ internal object ActionSummary {
     /** Name plus readable value, without repeating the name when the value already starts with it. */
     fun conditionRowText(item: CommandItem): String {
         val value = conditionText(item)
-        return if (value.startsWith(item.name)) value else "${item.name}：$value"
+        val base = if (value.startsWith(item.name)) value else "${item.name}：$value"
+        val inverted = if (item.invert) "非 · $base" else base
+        return if (!item.enabled) "$inverted（已停用）" else inverted
     }
 
     fun summarize(item: CommandItem, nested: Int, open: Boolean): String {

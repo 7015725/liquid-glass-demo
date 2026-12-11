@@ -1128,8 +1128,24 @@ private fun ConfigItemRow(
             ComponentIconBadge(item.ic)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).testTag("item-text-${item.id}")) {
-                T(item.name, Type.Body, FontWeight.SemiBold, maxLines = 1)
-                T(itemParameterLabel(section, item), Type.Label, color = C.OnSurfaceVar, maxLines = parameterSummaryMaxLines(item.typeId))
+                val titleText = buildString {
+                    if (section == CommandSection.CONDITIONS && item.invert) append("非 · ")
+                    append(item.name)
+                    if (section == CommandSection.CONDITIONS && !item.enabled) append("（已停用）")
+                }
+                T(
+                    titleText,
+                    Type.Body,
+                    FontWeight.SemiBold,
+                    color = if (section == CommandSection.CONDITIONS && !item.enabled) C.Muted else C.OnSurface,
+                    maxLines = 1,
+                )
+                T(
+                    itemParameterLabel(section, item),
+                    Type.Label,
+                    color = if (section == CommandSection.CONDITIONS && !item.enabled) C.Muted else C.OnSurfaceVar,
+                    maxLines = parameterSummaryMaxLines(item.typeId),
+                )
             }
             val rowHasOutputs = itemMeta != null &&
                 itemMeta.kind != com.flowglass.engine.ComponentKind.CONDITION &&

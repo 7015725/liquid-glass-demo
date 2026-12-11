@@ -183,6 +183,10 @@ data class TriggerComponent(
     val outputs: List<OutputBinding> = emptyList(),
     /** 持久化组件 id；方法钩子用它拼出 hook id，保证事件只落到同一个触发器。 */
     val itemId: Long = 0,
+    /** Condition-only: invert the evaluated boolean result when true. */
+    val invert: Boolean = false,
+    /** Condition-only: disabled conditions are skipped during evaluation. */
+    val enabled: Boolean = true,
 )
 
 /**

@@ -28,6 +28,10 @@ data class CommandItem(
     val collapsed: Boolean = false,
     /** 该组件实例启用的输出绑定；触发器/动作至少一个。 */
     val outputs: List<com.flowglass.engine.OutputBinding> = emptyList(),
+    /** 仅条件使用：结果取反（不满足时通过）。 */
+    val invert: Boolean = false,
+    /** 仅条件使用：临时停用时跳过判断。 */
+    val enabled: Boolean = true,
 ) {
     val display: String get() {
         val text = when (typeId) {
@@ -75,8 +79,16 @@ data class CommandItem(
                 parameter.split('|').filter { it.isNotEmpty() }.joinToString(" · ")
             "trigger.key_event", "trigger.key_advanced", "trigger.key_combine" -> keySummary(parameter)
             "condition.app_process_state" -> parameter.split('|').joinToString(" · ")
+            "condition.js_expression" -> runCatching {
+                val script = kotlinx.serialization.json.Json.parseToJsonElement(parameter)
+                    .let { (it as? kotlinx.serialization.json.JsonObject) }
+                    ?.get("script")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                    ?: parameter
+                "JavaScript · ${script.lineSequence().count()} 行"
+            }.getOrDefault("JavaScript")
+            "condition.battery_range" -> parameter
             "condition.variable" -> ActionSummary.conditionText(this)
-            else -> parameter
+            else -> if (typeId?.startsWith("condition.") == true) ActionSummary.conditionText(this) else parameter
         }.let { compact ->
             if (typeId?.startsWith("trigger.") == true && parameter.trimStart().startsWith("{")) {
                 triggerStructuredDisplay(typeId, parameter) ?: compact
@@ -251,16 +263,20 @@ object CommandCatalog {
 
     /** Precise icons for the ids this build knows; unknown ids fall back to the category. */
     private fun icon(typeId: String): Ic? = when (typeId) {
-        "trigger.time", "condition.time_range", "condition.weekday" -> Ic.Clock
+        "trigger.time", "condition.time_range", "condition.weekday", "condition.screen_on_duration" -> Ic.Clock
         "trigger.location_enter", "trigger.location_exit" -> Ic.Location
-        "trigger.notification_received", "trigger.notification", "action.post_notification" -> Ic.Bell
+        "trigger.notification_received", "trigger.notification", "action.post_notification",
+        "condition.app_has_notification", "condition.notification_panel" -> Ic.Bell
         "trigger.battery_low", "trigger.battery_level", "condition.battery_range",
-        "condition.charging", "trigger.power_connected", "trigger.power_disconnected" -> Ic.Battery
+        "condition.charging", "condition.charge_type",
+        "trigger.power_connected", "trigger.power_disconnected" -> Ic.Battery
         "trigger.screen_on", "trigger.screen_off", "trigger.user_present", "trigger.boot_completed",
-        "condition.screen_state" -> Ic.Phone
+        "condition.screen_state", "condition.keyguard_locked", "condition.screen_orientation",
+        "condition.call_state" -> Ic.Phone
         "trigger.charging", "action.wifi_switch", "trigger.wifi", "trigger.wifi_changed",
-        "condition.network_type" -> Ic.Wifi
-        "trigger.bluetooth_connected", "trigger.bluetooth", "trigger.headset", "action.bluetooth_switch" -> Ic.Bluetooth
+        "condition.network_type", "condition.wifi_connected", "condition.wifi_signal" -> Ic.Wifi
+        "trigger.bluetooth_connected", "trigger.bluetooth", "trigger.headset", "action.bluetooth_switch",
+        "condition.bluetooth_connected", "condition.headset_connected" -> Ic.Bluetooth
         "trigger.http_request" -> Ic.Link
         "trigger.intent_received", "trigger.share_received" -> Ic.Share
         "trigger.quick_setting" -> Ic.Tap
@@ -272,30 +288,36 @@ object CommandCatalog {
         "trigger.calendar_changed" -> Ic.Clock
         "trigger.application_started", "trigger.app_foreground", "trigger.app_foreground_any",
         "trigger.activity", "trigger.task_removed", "trigger.window_focus",
-        "action.launch_app", "action.force_stop", "trigger.app_method_call" -> Ic.Grid
-        "trigger.audio_focus" -> Ic.Play
-        "trigger.ime_visibility", "trigger.screen_node" -> Ic.Search
-        "trigger.logcat" -> Ic.Terminal
+        "action.launch_app", "action.force_stop", "trigger.app_method_call",
+        "condition.foreground_app", "condition.current_activity",
+        "condition.app_process_state", "condition.app_window_focus" -> Ic.Grid
+        "trigger.audio_focus", "condition.app_audio_focus" -> Ic.Play
+        "trigger.ime_visibility", "trigger.screen_node",
+        "condition.ime_visible", "condition.screen_node_exists",
+        "condition.screen_node_text", "condition.screen_color_match" -> Ic.Search
+        "trigger.logcat", "condition.js_expression" -> Ic.Terminal
         "trigger.edge_gesture", "trigger.screen_gesture", "trigger.corner_swipe",
         "trigger.back_nav", "trigger.qs_tile", "trigger.menu_action",
-        "trigger.back_nav_start", "trigger.back_nav_done" -> Ic.Tap
-        "trigger.browser_url", "trigger.browser_intercept" -> Ic.Globe
+        "trigger.back_nav_start", "trigger.back_nav_done",
+        "condition.qs_tile_state" -> Ic.Tap
+        "trigger.browser_url", "trigger.browser_intercept", "condition.vpn_connected" -> Ic.Globe
         "trigger.shortcut", "trigger.dynamic_shortcut" -> Ic.Grid
-        "condition.dnd_state", "action.dnd_switch", "action.ringer_mode" -> Ic.Moon
-        "action.set_brightness", "action.set_volume" -> Ic.Gauge
+        "condition.dnd_state", "action.dnd_switch", "action.ringer_mode",
+        "condition.ringer_mode" -> Ic.Moon
+        "action.set_brightness", "action.set_volume", "condition.available_memory" -> Ic.Gauge
         "action.copy_clipboard" -> Ic.Copy
         "action.input_text" -> Ic.Edit
-        "action.delay" -> Ic.Timer
+        "action.delay", "condition.trigger_count", "condition.rule_enabled" -> Ic.Timer
         "action.root_shell" -> Ic.Terminal
         "action.http_request" -> Ic.Link
         "action.open_url" -> Ic.Globe
-        "action.vibrate", "action.flashlight" -> Ic.Bolt
+        "action.vibrate", "action.flashlight", "condition.flashlight_state" -> Ic.Bolt
         "action.media_control" -> Ic.Play
         "action.speak", "action.toast" -> Ic.Message
         "action.screen_timeout", "action.auto_rotate" -> Ic.Phone
         "action.global_action" -> Ic.Tap
-        "action.airplane_mode" -> Ic.Plane
-        "action.mobile_data" -> Ic.Signal
+        "action.airplane_mode", "condition.airplane_mode" -> Ic.Plane
+        "action.mobile_data", "condition.mobile_data" -> Ic.Signal
         else -> null
     }
 
@@ -306,6 +328,7 @@ object CommandCatalog {
         "位置" -> Ic.Location
         "网络" -> Ic.Wifi
         "应用" -> Ic.Grid
+        "屏幕" -> Ic.Search
         "脚本" -> Ic.Terminal
         "文本" -> Ic.Copy
         "流程控制" -> Ic.Timer

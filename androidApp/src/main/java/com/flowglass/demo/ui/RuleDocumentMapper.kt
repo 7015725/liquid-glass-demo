@@ -342,6 +342,8 @@ private fun CommandItem.toRuleComponent(
         branches = branches,
         conditions = conditions,
         outputs = if (outputs.isNotEmpty()) outputs else if (meta.kind == ComponentKind.CONDITION) emptyList() else OutputCatalog.defaultBindings(meta),
+        invert = if (meta.kind == ComponentKind.CONDITION) invert else false,
+        enabled = if (meta.kind == ComponentKind.CONDITION) enabled else true,
     )
 }
 
@@ -414,6 +416,8 @@ private fun RuleComponent.toCommandItem(
         conditions = conditions.map { it.toCommandItem(null, sidecar, allocateId, claimId) },
         collapsed = id in sidecar.collapsed,
         outputs = outputs,
+        invert = invert,
+        enabled = enabled,
     )
 }
 

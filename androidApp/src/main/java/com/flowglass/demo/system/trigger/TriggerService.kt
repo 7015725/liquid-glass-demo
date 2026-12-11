@@ -82,6 +82,8 @@ class TriggerService : Service() {
         super.onCreate()
         current = this
         com.flowglass.demo.system.EngineDiagnostics.recordServiceStart(this)
+        com.flowglass.demo.system.exec.FlashlightStateTracker.ensureStarted(this)
+        com.flowglass.demo.system.exec.ScreenOnTimeTracker.ensureStarted(this)
         startedAtElapsed = SystemClock.elapsedRealtime()
         handledEvents.set(0)
         // A healthy engine starts and stops this service around every system event. INFO is

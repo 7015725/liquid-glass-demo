@@ -25,24 +25,36 @@ class ComponentLayerDeclarationTest {
 
     @Test
     fun engineInternalComponentsOnlyDeclareNormal() {
+        val multiLayerConditions = mapOf(
+            "condition.variable" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
+            "condition.foreground_app" to listOf(ExecutionLayer.XPOSED, ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
+            "condition.current_activity" to listOf(ExecutionLayer.XPOSED, ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
+            "condition.app_audio_focus" to listOf(ExecutionLayer.XPOSED),
+            "condition.ime_visible" to listOf(ExecutionLayer.XPOSED, ExecutionLayer.NORMAL),
+            "condition.notification_panel" to listOf(ExecutionLayer.XPOSED),
+            "condition.qs_tile_state" to listOf(ExecutionLayer.XPOSED),
+            "condition.screen_color_match" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
+        )
         BuiltInComponents.all
             .filter {
-                (it.kind == ComponentKind.CONDITION && it.typeId != "condition.variable") ||
-                    (it.block != null && it.typeId != "condition.variable")
+                (it.kind == ComponentKind.CONDITION && it.typeId !in multiLayerConditions) ||
+                    it.block != null
             }
             .forEach { meta ->
                 assertEquals(
                     listOf(ExecutionLayer.NORMAL),
                     meta.supports.map { it.layer },
-                    "${meta.typeId} 是 engine 内部组件，只能声明普通层",
+                    "${meta.typeId} 是普通层组件，只能声明普通层",
                 )
             }
-        val variable = BuiltInComponents.registry().find("condition.variable")!!
-        assertEquals(
-            listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
-            variable.supports.map { it.layer },
-            "变量判断的文件检查必须声明 Root -> 普通两层",
-        )
+        multiLayerConditions.forEach { (typeId, expectedLayers) ->
+            val meta = BuiltInComponents.registry().find(typeId)!!
+            assertEquals(
+                expectedLayers,
+                meta.supports.map { it.layer },
+                "$typeId 的执行层声明与预期不符",
+            )
+        }
     }
 
     @Test

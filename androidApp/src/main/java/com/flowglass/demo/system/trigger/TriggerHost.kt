@@ -99,98 +99,18 @@ private fun AppState.triggerInput(): TriggerInput {
 internal class AndroidTriggerEnvironment(
     private val context: Context,
     private val persisted: (String) -> Map<String, Any?> = { emptyMap() },
-) : TriggerEnvironment {
-    override fun zoneOffsetMinutes(atEpochMs: Long): Int =
-        java.util.TimeZone.getDefault().getOffset(atEpochMs) / 60_000
+    ruleEnabledLookup: ((String) -> Boolean?)? = null,
+    private val provider: com.flowglass.demo.system.exec.AndroidConditionProvider =
+        com.flowglass.demo.system.exec.AndroidConditionProvider(context, ruleEnabledLookup),
+) : TriggerEnvironment, com.flowglass.engine.ConditionEnvironment by provider {
+    override fun fileExists(path: String): Boolean? = provider.fileExists(path, null)
 
-    override fun batteryPercent(): Int? {
-        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
-        val level = intent.getIntExtra("level", -1)
-        val scale = intent.getIntExtra("scale", -1)
-        if (level < 0 || scale <= 0) return null
-        return (level * 100 / scale).coerceIn(0, 100)
-    }
-
-    override fun isCharging(): Boolean {
-        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val status = intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
-        return status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == android.os.BatteryManager.BATTERY_STATUS_FULL
-    }
-
-    override fun isScreenOn(): Boolean =
-        context.getSystemService(PowerManager::class.java)?.isInteractive == true
-
-    override fun appProcessRunning(packageName: String, userId: Int): Boolean? =
-        SystemEventCache.isProcessRunning(packageName, userId)
-
-    override fun fileExists(path: String): Boolean? = ConditionFileAccess.exists(path)
+    override fun fileExists(path: String, layer: com.flowglass.engine.ExecutionLayer?): Boolean? =
+        provider.fileExists(path, layer)
 
     override fun persistedVariables(ruleId: String): Map<String, Any?> = persisted(ruleId)
 
     override fun clockEpoch(): Long = com.flowglass.demo.system.ClockEpoch.observe(context)
-
-    override fun isDndOn(): Boolean? {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return null
-        val filter = manager.currentInterruptionFilter
-        if (filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) return null
-        return filter != NotificationManager.INTERRUPTION_FILTER_ALL
-    }
-
-    @Suppress("DEPRECATION")
-    override fun wifiSsid(): String? {
-        val wifi = context.applicationContext.getSystemService(WifiManager::class.java) ?: return null
-        val raw = runCatching { wifi.connectionInfo?.ssid }.getOrNull() ?: return null
-        val ssid = raw.trim().removeSurrounding("\"")
-        return ssid.takeIf { it.isNotEmpty() && !it.equals("<unknown ssid>", ignoreCase = true) }
-    }
-
-    override fun wifiEnabled(): Boolean? =
-        runCatching { context.getSystemService(WifiManager::class.java)?.isWifiEnabled }.getOrNull()
-
-    override fun bluetoothEnabled(): Boolean? =
-        runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled }.getOrNull()
-
-    override fun mobileDataEnabled(): Boolean? = readMobileDataState(context)
-
-    override fun locationEnabled(): Boolean? = runCatching {
-        val manager = context.getSystemService(LocationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            manager?.isLocationEnabled
-        } else {
-            val mode = Settings.Secure.getInt(
-                context.contentResolver,
-                Settings.Secure.LOCATION_MODE,
-                Settings.Secure.LOCATION_MODE_OFF,
-            )
-            mode != Settings.Secure.LOCATION_MODE_OFF
-        }
-    }.getOrNull()
-
-    override fun darkModeEnabled(): Boolean? = runCatching {
-        val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        mode == Configuration.UI_MODE_NIGHT_YES
-    }.getOrNull()
-
-    override fun powerSaveEnabled(): Boolean? =
-        runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode }.getOrNull()
-
-    override fun vpnConnected(): Boolean? = runCatching {
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching false
-        val network = manager.activeNetwork ?: return@runCatching false
-        manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-    }.getOrNull()
-
-    override fun networkType(): NetworkType {
-        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return NetworkType.NONE
-        val network = connectivity.activeNetwork ?: return NetworkType.NONE
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: return NetworkType.NONE
-        return when {
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkType.WIFI
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkType.MOBILE
-            else -> NetworkType.NONE
-        }
-    }
 }
 
 internal fun canScheduleExactAlarms(context: Context): Boolean =
@@ -209,7 +129,16 @@ internal class TriggerHost(
     private val onShouldStop: () -> Unit,
     alarmClock: () -> Long = System::currentTimeMillis,
 ) {
-    private val environment = AndroidTriggerEnvironment(context) { ruleId -> state.persistedVariablesFor(ruleId) }
+    private val environment = AndroidTriggerEnvironment(
+        context = context,
+        persisted = { ruleId -> state.persistedVariablesFor(ruleId) },
+        ruleEnabledLookup = { name ->
+            state.autoCmds.firstOrNull {
+                it.title == name ||
+                    com.flowglass.engine.LegacyCommandMigration.uuidForLegacyId(it.id) == name
+            }?.enabled
+        },
+    )
 
     /**
      * Producers on binder, broadcast and sensor threads append to one bounded queue; a single

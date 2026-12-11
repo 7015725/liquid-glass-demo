@@ -167,10 +167,12 @@ class SystemHookReceiver : BroadcastReceiver() {
             }
             if (SystemUiSettings.families(context) and family.mask == 0) return
             val occurredAt = intent.occurredAt()
+            val payload = intent.getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)
+            SystemEventCache.recordSystemUi(event, payload, occurredAt)
             startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
                 putExtra(SystemHookProtocol.EXTRA_EVENT, event)
                 putExtra(SystemHookProtocol.EXTRA_TIME, occurredAt)
-                intent.getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)?.let {
+                payload?.let {
                     putExtra(SystemHookProtocol.EXTRA_PAYLOAD, it)
                 }
                 putExtra(SystemHookProtocol.EXTRA_EVENT_SOURCE, SystemHookProtocol.EVENT_SOURCE_SYSTEM_UI)
@@ -249,11 +251,12 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (userId !in 0..999_999) return
         val family = familyOf(event) ?: return
         val occurredAt = intent.occurredAt()
-        // The cache feeds "is running" conditions later; the broadcast already woke this process,
-        // so keep it accurate even when no rule starts the foreground service.
-        SystemEventCache.record(event, packageName, userId, occurredAt)
-        if (!hasRuleConsumer(context, family)) return
         val activityClass = intent.getStringExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS)
+        val payload = intent.getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)
+        // The cache feeds hook-backed conditions later; the broadcast already woke this process,
+        // so keep it accurate even when no rule starts the foreground service.
+        SystemEventCache.record(event, packageName, userId, occurredAt, activityClass, payload)
+        if (!hasRuleConsumer(context, family)) return
         startOrQueue(context, TriggerService.ACTION_SYSTEM_EVENT, occurredAt) {
             putExtra(SystemHookProtocol.EXTRA_EVENT, event)
             putExtra(SystemHookProtocol.EXTRA_PACKAGE, packageName)
@@ -262,7 +265,7 @@ class SystemHookReceiver : BroadcastReceiver() {
             if (!activityClass.isNullOrBlank()) {
                 putExtra(SystemHookProtocol.EXTRA_ACTIVITY_CLASS, activityClass)
             }
-            intent.getStringExtra(SystemHookProtocol.EXTRA_PAYLOAD)?.let {
+            payload?.let {
                 putExtra(SystemHookProtocol.EXTRA_PAYLOAD, it)
             }
         }
@@ -273,8 +276,9 @@ class SystemHookReceiver : BroadcastReceiver() {
         if (!PACKAGE_PATTERN.matches(packageName)) return
         val userId = intent.getIntExtra(SystemHookProtocol.EXTRA_USER, 0)
         if (userId !in 0..999_999) return
-        if (!hasRuleConsumer(context, SystemHookFamily.FOREGROUND)) return
         val occurredAt = intent.occurredAt()
+        SystemEventCache.recordForeground(packageName, userId, occurredAt)
+        if (!hasRuleConsumer(context, SystemHookFamily.FOREGROUND)) return
         startOrQueue(context, TriggerService.ACTION_SYSTEM_FOREGROUND, occurredAt) {
             putExtra(SystemHookProtocol.EXTRA_PACKAGE, packageName)
             putExtra(SystemHookProtocol.EXTRA_USER, userId)

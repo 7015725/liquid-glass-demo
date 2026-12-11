@@ -26,25 +26,11 @@ import kotlinx.serialization.json.jsonPrimitive
 /** Read-only state queried at the moment a trigger fires; nothing here is cached by the rule. */
 enum class NetworkType { WIFI, MOBILE, NONE }
 
-interface TriggerEnvironment {
-    fun zoneOffsetMinutes(atEpochMs: Long): Int
-    fun batteryPercent(): Int?
-    fun isCharging(): Boolean
-    fun isScreenOn(): Boolean
-    fun isDndOn(): Boolean? = null
-    fun networkType(): NetworkType = NetworkType.NONE
-
-    /** SSID of the current Wi-Fi connection, or null when unknown/not connected. */
-    fun wifiSsid(): String? = null
-    fun wifiEnabled(): Boolean? = null
-    fun bluetoothEnabled(): Boolean? = null
-    fun mobileDataEnabled(): Boolean? = null
-    fun locationEnabled(): Boolean? = null
-    fun darkModeEnabled(): Boolean? = null
-    fun powerSaveEnabled(): Boolean? = null
-    fun vpnConnected(): Boolean? = null
-    fun appProcessRunning(packageName: String, userId: Int): Boolean? = null
+interface TriggerEnvironment : com.flowglass.engine.ConditionEnvironment {
+    /** Single-argument overload kept for source compatibility with existing host fakes. */
     fun fileExists(path: String): Boolean? = null
+
+    override fun fileExists(path: String, layer: ExecutionLayer?): Boolean? = fileExists(path)
 
     /**
      * Persisted rule-local and global values keyed by name. Trigger conditions are evaluated outside
@@ -143,35 +129,32 @@ object TriggerConditions {
         zoneOffsetMinutes: Int,
         variables: Map<String, Any?> = emptyMap(),
         match: MatchSpec = MatchSpec(mode = MatchMode.ALL),
+        ruleId: String = "",
     ): ConditionOutcome {
         val mode = match.mode
         val unsupported = match.unsupportedReason(condition = true)
         if (unsupported != null) return ConditionOutcome(false, reason = unsupported)
-        if (conditions.isEmpty()) {
+        val active = conditions.filter { it.enabled }
+        if (active.isEmpty()) {
             return when (mode) {
                 MatchMode.ANY -> ConditionOutcome(false, reason = "没有可判断的条件")
                 MatchMode.NONE -> ConditionOutcome(true)
                 else -> ConditionOutcome(true)
             }
         }
-        val conditionEnvironment = object : com.flowglass.engine.ConditionEnvironment {
-            override fun zoneOffsetMinutes(atEpochMs: Long): Int = environment.zoneOffsetMinutes(atEpochMs)
-            override fun batteryPercent(): Int? = environment.batteryPercent()
-            override fun isCharging(): Boolean = environment.isCharging()
-            override fun isScreenOn(): Boolean = environment.isScreenOn()
-            override fun isDndOn(): Boolean? = environment.isDndOn()
-            override fun networkType(): NetworkType = environment.networkType()
-            override fun appProcessRunning(packageName: String, userId: Int): Boolean? =
-                environment.appProcessRunning(packageName, userId)
-            override fun fileExists(path: String, layer: ExecutionLayer?): Boolean? =
-                environment.fileExists(path)
-        }
-        val evaluations = conditions.map { condition ->
+        val evaluations = active.map { condition ->
             val result = com.flowglass.engine.Conditions.evaluateDetailed(
-                com.flowglass.engine.RuleComponent(condition.typeId, condition.params),
+                com.flowglass.engine.RuleComponent(
+                    type = condition.typeId,
+                    params = condition.params,
+                    id = condition.itemId.takeIf { it != 0L },
+                    invert = condition.invert,
+                    enabled = condition.enabled,
+                ),
                 variables,
-                conditionEnvironment,
+                environment,
                 nowEpochMs,
+                ruleId = ruleId,
             )
             TriggerConditionEvaluation(condition, result.passed, result.detail)
         }
@@ -407,6 +390,7 @@ class TriggerDispatcher(
             val conditionVariables = persisted + triggerVariables.values
             val conditions = TriggerConditions.evaluate(
                 rule.conditions, environment, eventAt, offset, conditionVariables, rule.conditionMatch,
+                ruleId = rule.id,
             )
             for (evaluation in conditions.evaluations) {
                 trace.record(

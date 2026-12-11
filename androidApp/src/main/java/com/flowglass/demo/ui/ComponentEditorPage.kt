@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -236,6 +237,14 @@ private fun ComponentEditorPage(
             onValidity = { parameterInvalid = it },
             multiParameterDraft = rawParameters,
         )
+        if (draft.section == CommandSection.CONDITIONS) {
+            ConditionOptionsCard(
+                enabled = item.enabled,
+                invert = item.invert,
+                onEnabled = { checked -> state.updateComponentDraft(item.copy(enabled = checked)) },
+                onInvert = { checked -> state.updateComponentDraft(item.copy(invert = checked)) },
+            )
+        }
         if (draft.section == CommandSection.ACTIONS && !draft.isNew) {
             EditorPill("移动到…", "移动到其他位置") { moveOpen = true }
         }
@@ -337,6 +346,80 @@ private fun AppMethodCallStatus(cmd: Cmd, item: CommandItem) {
             } else {
                 T("请在 LSPosed 里为本模块勾选『$pkg』，然后重启该应用", 12.sp,
                     color = C.OnSurfaceVar, lineHeight = 18.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConditionOptionsCard(
+    enabled: Boolean,
+    invert: Boolean,
+    onEnabled: (Boolean) -> Unit,
+    onInvert: (Boolean) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().testTag("condition-options-card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        T("条件选项", Type.Caption, FontWeight.SemiBold, C.Muted)
+        if (AppStyle.current == UiStyle.MIUIX) {
+            top.yukonga.miuix.kmp.basic.Card(
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                top.yukonga.miuix.kmp.preference.SwitchPreference(
+                    title = "启用此条件",
+                    summary = "关闭后将临时跳过该条件，不参与判断",
+                    checked = enabled,
+                    onCheckedChange = onEnabled,
+                )
+                top.yukonga.miuix.kmp.preference.SwitchPreference(
+                    title = "结果取反",
+                    summary = "条件不满足时视为通过，满足时视为不通过",
+                    checked = invert,
+                    onCheckedChange = onInvert,
+                )
+            }
+            return
+        }
+        val backdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Card)).background(C.Card)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    T("启用此条件", Type.Body, FontWeight.Medium)
+                    T("关闭后将临时跳过该条件，不参与判断", Type.Caption, color = C.Muted)
+                }
+                com.flowglass.demo.liquid.LiquidToggle(
+                    selected = { enabled },
+                    onSelect = onEnabled,
+                    backdrop = backdrop,
+                    label = "启用此条件",
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    T("结果取反", Type.Body, FontWeight.Medium)
+                    T("条件不满足时视为通过，满足时视为不通过", Type.Caption, color = C.Muted)
+                }
+                com.flowglass.demo.liquid.LiquidToggle(
+                    selected = { invert },
+                    onSelect = onInvert,
+                    backdrop = backdrop,
+                    label = "结果取反",
+                )
             }
         }
     }

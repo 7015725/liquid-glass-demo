@@ -35,7 +35,11 @@ private data class ConditionGroup(val label: String, val operators: List<Pair<St
 private val conditionGroups = listOf(
     ConditionGroup("数字比较", listOf("gt" to "大于", "ge" to "大于等于", "lt" to "小于", "le" to "小于等于")),
     ConditionGroup("相等", listOf("eq" to "等于", "ne" to "不等于")),
-    ConditionGroup("文本", listOf("contains" to "包含", "not_contains" to "不包含")),
+    ConditionGroup("文本", listOf(
+        "contains" to "包含", "not_contains" to "不包含",
+        "starts_with" to "前缀为", "ends_with" to "后缀为",
+        "regex" to "正则匹配", "not_regex" to "正则不匹配",
+    )),
     ConditionGroup("状态", listOf("unset" to "未设置", "set" to "已设置", "empty" to "为空", "not_empty" to "不为空")),
     ConditionGroup("文件", listOf("file_exists" to "文件存在", "file_not_exists" to "文件不存在")),
 )
@@ -48,7 +52,8 @@ private fun operatorId(raw: String): String =
         ?: raw.takeIf { it in operatorLabels } ?: "eq"
 
 private fun needsRight(op: String): Boolean = op in setOf(
-    "gt", "ge", "lt", "le", "eq", "ne", "contains", "not_contains",
+    "gt", "ge", "lt", "le", "eq", "ne",
+    "contains", "not_contains", "starts_with", "ends_with", "regex", "not_regex",
 )
 
 @Composable
@@ -96,10 +101,19 @@ internal fun VariableConditionEditor(
         ConditionOperatorPicker(op) { update("op", it) }
 
         if (needsValue) {
-            T(if (op in setOf("gt", "ge", "lt", "le")) "比较值（整数）" else "比较值", 14.sp, FontWeight.SemiBold)
+            val rightLabel = when (op) {
+                "gt", "ge", "lt", "le" -> "比较值（数字，支持小数）"
+                "regex", "not_regex" -> "正则表达式"
+                else -> "比较值"
+            }
+            T(rightLabel, 14.sp, FontWeight.SemiBold)
             VariableTextField(fields["right"].orEmpty(), "condition-right", variables, multiline = false,
                 onValue = { update("right", it) })
-            T("文本比较不需要加引号。", 12.sp, color = C.OnSurfaceVar)
+            T(
+                if (op == "regex" || op == "not_regex") "最多 512 个字符，无需加斜杠分隔符。"
+                else "文本比较不需要加引号。",
+                12.sp, color = C.OnSurfaceVar,
+            )
         }
 
         error?.let { T("参数无效：$it", 12.sp, color = C.Bad) }
