@@ -58,6 +58,7 @@ import com.flowglass.demo.ui.Type
 import com.flowglass.demo.ui.UiStyle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -128,7 +129,7 @@ internal object ScreenPickerOverlay {
         return try {
             deferred.await()
         } finally {
-            withContext(Dispatchers.Main.immediate) { host.hide() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { host.hide() }
         }
     }
 
@@ -164,7 +165,7 @@ internal object ScreenPickerOverlay {
         return try {
             deferred.await()
         } finally {
-            withContext(Dispatchers.Main.immediate) { host.hide() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { host.hide() }
         }
     }
 
@@ -200,7 +201,7 @@ internal object ScreenPickerOverlay {
         return try {
             deferred.await()
         } finally {
-            withContext(Dispatchers.Main.immediate) { host.hide() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { host.hide() }
         }
     }
 
@@ -239,7 +240,7 @@ internal object ScreenPickerOverlay {
         return try {
             deferred.await()
         } finally {
-            withContext(Dispatchers.Main.immediate) { host.hide() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { host.hide() }
         }
     }
 
@@ -274,7 +275,7 @@ internal object ScreenPickerOverlay {
         return try {
             deferred.await()
         } finally {
-            withContext(Dispatchers.Main.immediate) { host.hide() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { host.hide() }
             runCatching { bitmap.recycle() }
         }
     }

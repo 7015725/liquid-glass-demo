@@ -242,10 +242,11 @@ internal object ScreenColorSampler {
         val file = File(context.cacheDir, "fg_cond_cap_${System.nanoTime()}.png")
         return try {
             val path = file.absolutePath.replace("'", "'\\''")
+            val cacheDir = context.cacheDir.absolutePath.replace("'", "'\\''")
             val result = kotlinx.coroutines.runBlocking {
                 RootSessions.run(
                     root,
-                    "screencap -p '$path' && chmod 644 '$path'",
+                    "screencap -p '$path' && (chown $(stat -c %u:%g '$cacheDir') '$path' 2>/dev/null && chmod 600 '$path' || chmod 644 '$path')",
                     timeoutMs = 5_000,
                     outputLimit = 4 * 1024,
                 )

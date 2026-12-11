@@ -21,6 +21,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.util.ArrayDeque
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,7 +48,8 @@ internal class HttpTriggerServer(
         val job: Job,
     )
 
-    private val servers = linkedMapOf<Int, Running>()
+    private val servers = ConcurrentHashMap<Int, Running>()
+    private val concurrency = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     private val rate = mutableMapOf<String, ArrayDeque<Long>>()
 
     fun sync() {
@@ -78,7 +81,7 @@ internal class HttpTriggerServer(
             }
         }
         for ((port, config) in configs) {
-            if (port !in servers) start(config)
+            if (!servers.containsKey(port)) start(config)
         }
     }
 
@@ -133,10 +136,19 @@ internal class HttpTriggerServer(
             } catch (_: IOException) {
                 continue
             }
-            try {
-                client.use { serve(it, port) }
-            } catch (error: Throwable) {
-                Log.w(TAG, "HTTP request failed: ${error.message}")
+            if (!concurrency.tryAcquire()) {
+                Log.w(TAG, "HTTP connection rejected: concurrency limit reached on port $port")
+                runCatching { client.close() }
+                continue
+            }
+            scope.launch(Dispatchers.IO) {
+                try {
+                    client.use { serve(it, port) }
+                } catch (error: Throwable) {
+                    Log.w(TAG, "HTTP request failed: ${error.message}")
+                } finally {
+                    concurrency.release()
+                }
             }
         }
     }
@@ -169,6 +181,17 @@ internal class HttpTriggerServer(
     private fun allowClient(key: String): Boolean {
         val now = System.currentTimeMillis()
         synchronized(rate) {
+            if (rate.size >= MAX_RATE_KEYS && key !in rate) {
+                val iter = rate.entries.iterator()
+                while (iter.hasNext()) {
+                    val window = iter.next().value
+                    while (window.isNotEmpty() && now - window.first() >= RATE_WINDOW_MS) window.removeFirst()
+                    if (window.isEmpty()) iter.remove()
+                }
+                if (rate.size >= MAX_RATE_KEYS) {
+                    rate.entries.minByOrNull { it.value.lastOrNull() ?: 0L }?.key?.let { rate.remove(it) }
+                }
+            }
             val window = rate.getOrPut(key) { ArrayDeque() }
             while (window.isNotEmpty() && now - window.first() >= RATE_WINDOW_MS) window.removeFirst()
             if (window.size >= RATE_MAX) return false
@@ -276,6 +299,8 @@ internal class HttpTriggerServer(
         const val MAX_BODY_BYTES = 64 * 1024
         const val RATE_MAX = 60
         const val RATE_WINDOW_MS = 60_000L
+        const val MAX_CONCURRENT_CONNECTIONS = 8
+        const val MAX_RATE_KEYS = 256
         val ALLOWED_METHODS = setOf("GET", "POST", "PUT")
     }
 }

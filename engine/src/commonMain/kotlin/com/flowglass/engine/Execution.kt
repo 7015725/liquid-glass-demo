@@ -778,6 +778,30 @@ class RuleExecutor(
         try {
             result = attempt()
             if (result.status == StepStatus.FAILURE && node.onError == OnError.RETRY) result = attempt()
+        } catch (cancelled: CancellationException) {
+            trace.record(
+                TraceEvent(
+                    traceId = traceId,
+                    spanId = spanId,
+                    parentSpanId = parentSpanId,
+                    runId = context.runId,
+                    atEpochMs = clock.nowEpochMs(),
+                    kind = TraceKind.ACTION,
+                    status = TraceStatus.CANCELLED,
+                    level = TraceLevel.INFO,
+                    ruleId = context.rule.id,
+                    ruleName = context.rule.name,
+                    componentTypeId = node.type,
+                    componentPath = path,
+                    message = meta.name,
+                    detail = cancelled.message.orEmpty().ifBlank { "执行已取消" },
+                    durationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                        started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0),
+                    ),
+                    params = TraceRedaction.params(meta, resolved.params),
+                ),
+            )
+            throw cancelled
         } catch (failure: Throwable) {
             trace.record(
                 TraceEvent(

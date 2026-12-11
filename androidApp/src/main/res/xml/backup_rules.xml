@@ -5,6 +5,8 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="method_hook_secrets.xml" />
+    <exclude domain="sharedpref" path="shortcut_pin_tokens.xml" />
+    <exclude domain="sharedpref" path="java_code_run.xml" />
     <exclude domain="database" path="flowglass-clipboard.db" />
     <exclude domain="database" path="flowglass-clipboard.db-wal" />
     <exclude domain="database" path="flowglass-clipboard.db-shm" />

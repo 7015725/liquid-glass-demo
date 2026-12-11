@@ -18,4 +18,14 @@ class JavaCodeCrashMarkerTest {
         assertTrue(JavaCodeCrashMarker.consumeCrash(context))
         assertFalse(JavaCodeCrashMarker.consumeCrash(context))
     }
+
+    @Test
+    fun concurrentRunsKeepMarkerUntilLastRunClears() {
+        val context = RuntimeEnvironment.getApplication()
+        JavaCodeCrashMarker.markRunning(context)
+        JavaCodeCrashMarker.markRunning(context)
+        JavaCodeCrashMarker.clear(context)
+        assertTrue(JavaCodeCrashMarker.consumeCrash(context))
+        assertFalse(JavaCodeCrashMarker.consumeCrash(context))
+    }
 }

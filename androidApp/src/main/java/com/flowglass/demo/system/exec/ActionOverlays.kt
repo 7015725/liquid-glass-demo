@@ -2,7 +2,6 @@ package com.flowglass.demo.system.exec
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.os.Build
 import android.provider.Settings
@@ -65,11 +64,14 @@ import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.AppearanceSettings
 import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.Corners
+import com.flowglass.demo.ui.MiuixTextStyles
 import com.flowglass.demo.ui.Type
 import com.flowglass.demo.ui.UiStyle
+import com.flowglass.demo.ui.miuixColorScheme
 import com.flowglass.demo.ui.resolveDark
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -78,8 +80,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme
 import java.io.File
 
 /**
@@ -140,7 +140,7 @@ internal object ActionOverlays {
             withTimeoutOrNull(timeoutMs) { deferred.await() }
                 ?: DialogResult(false, "", -1L)
         } finally {
-            withContext(Dispatchers.Main.immediate) { host.hide() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { host.hide() }
         }
 
         val detail = if (result.confirmed) {
@@ -187,7 +187,7 @@ internal object ActionOverlays {
         try {
             delay(durationMs)
         } finally {
-            withContext(Dispatchers.Main.immediate) { host.hide() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { host.hide() }
         }
         return TaskOutcome(StepStatus.SUCCESS, "已显示悬浮弹幕：${text.take(40)}")
     }
@@ -222,7 +222,7 @@ internal object ActionOverlays {
         try {
             delay(totalMs)
         } finally {
-            withContext(Dispatchers.Main.immediate) { host.hide() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { host.hide() }
         }
         return TaskOutcome(StepStatus.SUCCESS, "已完成屏幕闪光提醒（$times 次）")
     }
@@ -241,7 +241,7 @@ internal object ActionOverlays {
         if (!file.exists() || !file.isFile) {
             return TaskOutcome(StepStatus.FAILURE, "找不到图片文件：$path")
         }
-        val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
+        val bitmap = withContext(Dispatchers.IO) { decodeSampledBitmap(file, maxDim = 2048) }
             ?: return TaskOutcome(StepStatus.FAILURE, "无法解码图片：$path")
 
         val closed = CompletableDeferred<Unit>()
@@ -268,7 +268,7 @@ internal object ActionOverlays {
                 withTimeoutOrNull(120_000L) { closed.await() }
             }
         } finally {
-            withContext(Dispatchers.Main.immediate) { host.hide() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { host.hide() }
             bitmap.recycle()
         }
         return TaskOutcome(StepStatus.SUCCESS, "已预览图片：${file.name}")
@@ -277,8 +277,7 @@ internal object ActionOverlays {
 
 @Composable
 private fun OverlayThemeWrapper(content: @Composable () -> Unit) {
-    val colors = if (C.dark) darkColorScheme() else lightColorScheme()
-    MiuixTheme(colors = colors) {
+    MiuixTheme(colors = miuixColorScheme(C.palette, C.dark), textStyles = MiuixTextStyles) {
         content()
     }
 }

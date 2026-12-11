@@ -338,6 +338,48 @@ class EngineCoreTest {
         assertEquals("\"15\"", seen)
     }
 
+    @Test
+    fun ruleValidatorAcceptsUnicodeLocalVariableNamesMatchingVariableName() {
+        val registry = BuiltInComponents.registry()
+        val valid = RuleFactory.create(RuleType.MANUAL, "中文变量测试").copy(
+            locals = listOf(LocalVariable(name = "电池温度", type = "text", initial = JsonPrimitive("36"))),
+        )
+        assertEquals(emptyList(), RuleValidator.validate(valid, registry))
+        val invalid = RuleFactory.create(RuleType.MANUAL, "非法变量测试").copy(
+            locals = listOf(LocalVariable(name = "bad{name}", type = "text", initial = JsonPrimitive("36"))),
+        )
+        assertTrue(RuleValidator.validate(invalid, registry).any { it.path.startsWith("locals") })
+    }
+
+    @Test
+    fun cancelledActionRecordsCancelledTraceStatusInsteadOfFailure() {
+        val registry = ComponentRegistry()
+        registry.register(ComponentMeta(
+            "action.cancel", "取消测试", "测试", ComponentKind.ACTION,
+            supports = listOf(LayerSupport(ExecutionLayer.NORMAL)),
+        ))
+        val events = mutableListOf<com.flowglass.engine.log.TraceEvent>()
+        val executor = RuleExecutor(
+            registry,
+            mapOf("action.cancel" to Action { _, _ -> throw kotlin.coroutines.cancellation.CancellationException("stopped") }),
+            CancellationCheckpoint { },
+            trace = com.flowglass.engine.log.TraceSink { events += it },
+        )
+        val rule = RuleFactory.create(RuleType.MANUAL, "取消规则").copy(
+            actions = listOf(RuleComponent("action.cancel")),
+        )
+
+        var caught = false
+        try {
+            runSuspend { executor.run(rule, "手动执行") }
+        } catch (_: kotlin.coroutines.cancellation.CancellationException) {
+            caught = true
+        }
+        assertTrue(caught)
+        assertTrue(events.any { it.componentTypeId == "action.cancel" && it.status == com.flowglass.engine.log.TraceStatus.CANCELLED })
+        assertTrue(events.none { it.componentTypeId == "action.cancel" && it.status == com.flowglass.engine.log.TraceStatus.FAILURE })
+    }
+
     private fun <T> runSuspend(block: suspend () -> T): T {
         var result: Result<T>? = null
         block.startCoroutine(object : Continuation<T> {

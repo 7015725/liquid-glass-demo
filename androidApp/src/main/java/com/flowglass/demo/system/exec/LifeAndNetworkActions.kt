@@ -79,24 +79,58 @@ internal object LifeAndNetworkActions {
         }.getOrNull()
         val cleanName = (fileNameArg.ifEmpty { inferredName.orEmpty() })
             .replace(Regex("[^A-Za-z0-9._\\-\\u4e00-\\u9fa5]"), "_")
-            .trim('_')
+            .trim('_', '.')
             .take(80)
-            .ifEmpty { "download_${System.currentTimeMillis()}.bin" }
+            .takeIf { it.isNotEmpty() && it != "." && it != ".." }
+            ?: "download_${System.currentTimeMillis()}.bin"
         val outFile = File(dir, cleanName)
+        val canonicalDir = runCatching { dir.canonicalFile }.getOrDefault(dir)
+        val canonicalOut = runCatching { outFile.canonicalFile }.getOrDefault(outFile)
+        if (canonicalOut.parentFile != canonicalDir) {
+            return@withContext TaskOutcome(StepStatus.FAILURE, "下载文件名不合法")
+        }
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(urlText).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                requestMethod = "GET"
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：HTTP $code")
+            var currentUrl = URL(urlText)
+            var redirects = 0
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                conn?.disconnect()
+                conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    instanceFollowRedirects = false
+                    requestMethod = "GET"
+                }
+                val code = conn.responseCode
+                if (code in setOf(301, 302, 303, 307, 308)) {
+                    if (redirects >= MAX_DOWNLOAD_REDIRECTS) {
+                        return@withContext TaskOutcome(StepStatus.FAILURE, "下载重定向次数过多")
+                    }
+                    val location = conn.getHeaderField("Location")?.trim().orEmpty()
+                    if (location.isEmpty()) {
+                        return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：重定向缺少目标地址")
+                    }
+                    val nextUrl = runCatching { URL(currentUrl, location) }.getOrNull()
+                        ?: return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：重定向地址无效")
+                    val nextProto = nextUrl.protocol.lowercase()
+                    if (nextProto != "http" && nextProto != "https") {
+                        return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：不支持重定向协议 $nextProto")
+                    }
+                    if (currentUrl.protocol.equals("https", ignoreCase = true) && nextProto != "https") {
+                        return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：禁止从 HTTPS 降级重定向至 HTTP")
+                    }
+                    currentUrl = nextUrl
+                    redirects++
+                    continue
+                }
+                if (code !in 200..299) {
+                    return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：HTTP $code")
+                }
+                break
             }
             var total = 0L
-            conn.inputStream.use { input ->
+            checkNotNull(conn).inputStream.use { input ->
                 FileOutputStream(outFile).use { output ->
                     val buffer = ByteArray(16 * 1024)
                     while (true) {
@@ -132,31 +166,42 @@ internal object LifeAndNetworkActions {
     }
 
     // ── Share Content ─────────────────────────────────────────────────────
-    suspend fun shareContent(context: Context, raw: String): TaskOutcome =
-        withContext(Dispatchers.Main.immediate) {
-            val params = parseActionParams("action.share_content", raw)
-            val kind = params.str("kind", "text")
-            val content = params.str("content")
-            val title = params.str("title", "分享").ifBlank { "分享" }
-            if (content.isBlank()) return@withContext TaskOutcome(StepStatus.FAILURE, "分享内容不能为空")
-            val intent = if (kind == "file") {
+    suspend fun shareContent(context: Context, raw: String): TaskOutcome {
+        val params = parseActionParams("action.share_content", raw)
+        val kind = params.str("kind", "text")
+        val content = params.str("content")
+        val title = params.str("title", "分享").ifBlank { "分享" }
+        if (content.isBlank()) return TaskOutcome(StepStatus.FAILURE, "分享内容不能为空")
+        val intent = if (kind == "file") {
+            val prepared = withContext(Dispatchers.IO) {
                 val src = File(content.trim())
                 if (!src.exists() || !src.isFile) {
-                    return@withContext TaskOutcome(StepStatus.FAILURE, "找不到待分享文件：${src.absolutePath}")
+                    return@withContext null to "找不到待分享文件：${src.absolutePath}"
                 }
-                val shareFile = ensureShareableFile(context, src)
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.logfiles", shareFile)
-                Intent(Intent.ACTION_SEND).apply {
-                    type = guessMimeType(shareFile.name)
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (isBlockedPrivateFile(context, src)) {
+                    return@withContext null to "出于安全策略，不允许分享应用内部隐私数据文件"
                 }
-            } else {
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, content)
+                if (src.length() > MAX_DOWNLOAD_BYTES) {
+                    return@withContext null to "待分享文件超过 64 MB 大小上限"
                 }
+                runCatching { ensureShareableFile(context, src) to null }
+                    .getOrElse { null to "准备分享文件失败：${it.message.orEmpty()}" }
             }
+            val shareFile = prepared.first
+                ?: return TaskOutcome(StepStatus.FAILURE, prepared.second ?: "准备分享文件失败")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.logfiles", shareFile)
+            Intent(Intent.ACTION_SEND).apply {
+                type = guessMimeType(shareFile.name)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, content)
+            }
+        }
+        return withContext(Dispatchers.Main.immediate) {
             val chooser = Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching {
                 context.startActivity(chooser)
@@ -165,24 +210,64 @@ internal object LifeAndNetworkActions {
                 TaskOutcome(StepStatus.FAILURE, "拉起系统分享失败：${it.message.orEmpty()}")
             }
         }
+    }
+
+    private fun isPathInside(file: File, dir: File): Boolean {
+        val canonicalFile = runCatching { file.canonicalFile }.getOrDefault(file.absoluteFile)
+        val canonicalDir = runCatching { dir.canonicalFile }.getOrDefault(dir.absoluteFile)
+        val dirPath = canonicalDir.path
+        val filePath = canonicalFile.path
+        return filePath == dirPath || filePath.startsWith(dirPath + File.separator)
+    }
+
+    private fun isBlockedPrivateFile(context: Context, src: File): Boolean {
+        val app = context.applicationContext
+        val dataRoot = app.filesDir.parentFile ?: return false
+        if (!isPathInside(src, dataRoot)) return false
+        val allowedPrivateSubdirs = listOf(
+            File(app.cacheDir, "shared"),
+            File(app.cacheDir, "log-exports"),
+            File(app.filesDir, "qrcodes"),
+            File(app.filesDir, "recordings"),
+            File(app.filesDir, "Flowglass"),
+        )
+        return allowedPrivateSubdirs.none { isPathInside(src, it) }
+    }
 
     private fun ensureShareableFile(context: Context, src: File): File {
+        val app = context.applicationContext
         val allowedRoots = listOfNotNull(
-            context.filesDir,
-            context.getExternalFilesDir(null),
-            File(context.cacheDir, "shared"),
+            File(app.cacheDir, "shared"),
+            File(app.cacheDir, "log-exports"),
+            File(app.filesDir, "qrcodes"),
+            File(app.filesDir, "recordings"),
+            File(app.filesDir, "Flowglass"),
+            app.getExternalFilesDir(null),
         )
-        val canonicalSrc = runCatching { src.canonicalPath }.getOrDefault(src.absolutePath)
-        if (allowedRoots.any { root ->
-                canonicalSrc.startsWith(runCatching { root.canonicalPath }.getOrDefault(root.absolutePath))
-            }
-        ) {
+        if (allowedRoots.any { root -> isPathInside(src, root) }) {
             return src
         }
-        val stagingDir = File(context.cacheDir, "shared").apply { mkdirs() }
-        val copy = File(stagingDir, src.name)
+        val stagingDir = File(app.cacheDir, "shared").apply { mkdirs() }
+        pruneStagingDir(stagingDir)
+        val safeName = src.name
+            .replace(Regex("[^A-Za-z0-9._\\-\\u4e00-\\u9fa5]"), "_")
+            .trim('_', '.')
+            .take(80)
+            .ifEmpty { "shared_${System.currentTimeMillis()}.bin" }
+        val copy = File(stagingDir, safeName)
         src.copyTo(copy, overwrite = true)
         return copy
+    }
+
+    private fun pruneStagingDir(stagingDir: File) {
+        val cutoff = System.currentTimeMillis() - 60 * 60_000L
+        val files = stagingDir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }
+            ?: return
+        files.forEachIndexed { index, file ->
+            if (index >= 8 || file.lastModified() < cutoff) {
+                runCatching { file.delete() }
+            }
+        }
     }
 
     private fun guessMimeType(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
@@ -332,7 +417,7 @@ internal object LifeAndNetworkActions {
         if (!file.exists() || !file.isFile) {
             return@withContext TaskOutcome(StepStatus.FAILURE, "找不到图片文件：$path")
         }
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+        val bitmap = decodeSampledBitmap(file, maxDim = 2560)
             ?: return@withContext TaskOutcome(StepStatus.FAILURE, "无法解码图片：$path")
         try {
             val wm = WallpaperManager.getInstance(context)
@@ -343,6 +428,8 @@ internal object LifeAndNetworkActions {
             }
             wm.setBitmap(bitmap, null, true, flags)
             TaskOutcome(StepStatus.SUCCESS, "壁纸已设置（${file.name}）")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
             TaskOutcome(StepStatus.FAILURE, "设置壁纸失败：${error.message.orEmpty()}")
         } finally {
@@ -595,7 +682,7 @@ internal object LifeAndNetworkActions {
         if (!file.exists() || !file.isFile) {
             return TaskOutcome(StepStatus.FAILURE, "找不到图片文件：$path")
         }
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+        val bitmap = decodeSampledBitmap(file, maxDim = 2048)
             ?: return TaskOutcome(StepStatus.FAILURE, "无法解码图片：$path")
         return try {
             val w = bitmap.width
@@ -619,6 +706,23 @@ internal object LifeAndNetworkActions {
             bitmap.recycle()
         }
     }
+
+    private const val MAX_DOWNLOAD_REDIRECTS = 5
+}
+
+internal fun decodeSampledBitmap(file: File, maxDim: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    val width = bounds.outWidth
+    val height = bounds.outHeight
+    var sampleSize = 1
+    if (width > 0 && height > 0 && maxDim > 0) {
+        while ((width / sampleSize) > maxDim || (height / sampleSize) > maxDim) {
+            sampleSize *= 2
+        }
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    return BitmapFactory.decodeFile(file.absolutePath, opts)
 }
 
 internal object BiometricBridge {

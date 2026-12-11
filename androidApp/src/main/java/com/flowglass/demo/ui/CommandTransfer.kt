@@ -730,17 +730,38 @@ private fun sensitiveActions(cmd: Cmd): List<String> {
         .filter { it.typeId == AppMethodCall.TYPE_ID }
         .map { "应用方法调用（敏感：会在其他应用内监听方法）" }
     val registry = com.flowglass.engine.BuiltInComponents.registry()
-    return methodCall + cmd.actions.allItems().mapNotNull { item ->
+    val allConditions = buildList {
+        addAll(cmd.conditions)
+        fun collectConditions(items: List<CommandItem>) {
+            for (item in items) {
+                addAll(item.conditions)
+                collectConditions(item.children)
+                item.branches.forEach { branch ->
+                    addAll(branch.conditions)
+                    collectConditions(branch.children)
+                }
+            }
+        }
+        collectConditions(cmd.actions)
+    }
+    val sensitiveConditions = allConditions.mapNotNull { item ->
+        if (item.typeId == "condition.js_expression") {
+            registry.find(item.typeId)?.name ?: "JavaScript 表达式"
+        } else null
+    }.distinct()
+    val sensitiveOps = cmd.actions.allItems().mapNotNull { item ->
         val meta = item.typeId?.let(registry::find) ?: return@mapNotNull null
         val rootOnly = meta.supports.any {
             it.layer == com.flowglass.engine.ExecutionLayer.ROOT
         } && meta.supports.none { it.layer == com.flowglass.engine.ExecutionLayer.NORMAL }
         val dangerous = item.typeId in setOf(
             "action.root_shell", "action.http_request", "action.run_rule", "action.script",
-            "action.java_code",
+            "action.java_code", "action.send_sms", "action.make_call", "action.share_content",
+            "action.download_file",
         ) || rootOnly
         if (dangerous) meta.name else null
     }.distinct()
+    return (methodCall + sensitiveConditions + sensitiveOps).distinct()
 }
 
 /** Root-only means there is no NORMAL implementation declared by the new layer framework. */

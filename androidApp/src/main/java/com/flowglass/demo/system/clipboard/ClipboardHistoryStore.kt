@@ -322,8 +322,12 @@ internal class ClipboardHistoryStore(
         val argList = mutableListOf<String>()
         val term = query.search.trim()
         if (term.isNotEmpty()) {
-            clauses += "(content LIKE ? OR package_name LIKE ? OR label LIKE ?)"
-            val like = "%$term%"
+            clauses += "(content LIKE ? ESCAPE '\\' OR package_name LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\')"
+            val escaped = term
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            val like = "%$escaped%"
             argList += like
             argList += like
             argList += like

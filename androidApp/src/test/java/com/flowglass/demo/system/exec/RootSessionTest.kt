@@ -1,8 +1,12 @@
 package com.flowglass.demo.system.exec
 
 import com.flowglass.demo.system.RootInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -75,6 +79,27 @@ class RootSessionTest {
         assertTrue(result.truncated)
         assertTrue(result.output.length <= 20)
         assertEquals(42L to true, shell.killed)
+        assertTrue(shell.destroyed)
+    }
+
+    @Test fun closeAbortsInFlightCommandWithoutWaitingForTimeout() = runBlocking {
+        val shell = FakeShell().apply { emitExit = false }
+        val session = RootSession { shell }
+        val job = launch(Dispatchers.IO) {
+            runCatching { session.execute(root, "sleep 60", timeoutMs = 30_000) }
+        }
+        val deadline = System.currentTimeMillis() + 3_000
+        while (shell.commands.isEmpty() && System.currentTimeMillis() < deadline) {
+            delay(10L)
+        }
+        assertTrue(shell.commands.isNotEmpty())
+
+        val closed = withTimeoutOrNull(3_000L) {
+            session.close()
+            job.join()
+            true
+        }
+        assertTrue("close() must abort in-flight command promptly", closed == true)
         assertTrue(shell.destroyed)
     }
 

@@ -78,8 +78,11 @@ internal class ScreenNodeWatcher(
         val viewId: String,
         val packageName: String,
         val mode: String,
+        val textRegex: Regex? = null,
+        val viewIdRegex: Regex? = null,
     )
 
+    @Volatile
     private var specs: List<NodeSpec> = emptyList()
     private val recent = LinkedHashMap<String, Long>()
     private var lastScanAt = 0L
@@ -115,15 +118,28 @@ internal class ScreenNodeWatcher(
                 if (text.isEmpty() && viewId.isEmpty()) {
                     null
                 } else {
-                    NodeSpec(text, viewId, value("package"), value("matchMode").ifEmpty { "contains" })
+                    val mode = value("matchMode").ifEmpty { "contains" }
+                    val textRegex = if (mode == "regex" && text.isNotEmpty()) compileRegex(text) else null
+                    val viewIdRegex = if (mode == "regex" && viewId.isNotEmpty()) compileRegex(viewId) else null
+                    if (mode == "regex" && ((text.isNotEmpty() && textRegex == null) || (viewId.isNotEmpty() && viewIdRegex == null))) {
+                        null
+                    } else {
+                        NodeSpec(text, viewId, value("package"), mode, textRegex, viewIdRegex)
+                    }
                 }
             }
             .take(MAX_SPECS)
             .toList()
     }
 
+    private fun compileRegex(pattern: String): Regex? {
+        if (pattern.length > MAX_REGEX_LENGTH) return null
+        return runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull()
+    }
+
     private fun scan(root: AccessibilityNodeInfo) {
-        if (specs.isEmpty()) return
+        val currentSpecs = specs
+        if (currentSpecs.isEmpty()) return
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastScanAt < MIN_SCAN_INTERVAL_MS) return
         lastScanAt = now
@@ -134,7 +150,7 @@ internal class ScreenNodeWatcher(
         while (queue.isNotEmpty() && visited < MAX_NODES) {
             val (node, depth) = queue.removeFirst()
             visited++
-            inspect(node)
+            inspect(node, currentSpecs)
             if (depth < MAX_DEPTH) {
                 for (index in 0 until node.childCount) {
                     runCatching { node.getChild(index) }.getOrNull()?.let { child ->
@@ -146,14 +162,14 @@ internal class ScreenNodeWatcher(
         pruneRecent(now)
     }
 
-    private fun inspect(node: AccessibilityNodeInfo) {
+    private fun inspect(node: AccessibilityNodeInfo, currentSpecs: List<NodeSpec>) {
         val text = node.text?.toString()?.trim().orEmpty()
             .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
         val viewId = node.viewIdResourceName.orEmpty()
         if (text.isEmpty() && viewId.isEmpty()) return
         val packageName = node.packageName?.toString().orEmpty()
         val className = node.className?.toString().orEmpty()
-        val spec = specs.firstOrNull { it.matches(text, viewId, packageName) } ?: return
+        val spec = currentSpecs.firstOrNull { it.matches(text, viewId, packageName) } ?: return
 
         val fingerprint = "$packageName|$viewId|$className|$text"
         val now = android.os.SystemClock.uptimeMillis()
@@ -181,15 +197,13 @@ internal class ScreenNodeWatcher(
 
     private fun NodeSpec.matches(text: String, viewId: String, packageName: String): Boolean {
         if (this.packageName.isNotEmpty() && this.packageName != packageName) return false
-        if (this.text.isNotEmpty() && !match(this.text, text, mode)) return false
-        if (this.viewId.isNotEmpty() && !match(this.viewId, viewId, mode)) return false
+        if (this.text.isNotEmpty() && !match(this.text, this.textRegex, text, mode)) return false
+        if (this.viewId.isNotEmpty() && !match(this.viewId, this.viewIdRegex, viewId, mode)) return false
         return true
     }
 
-    private fun match(pattern: String, value: String, mode: String): Boolean = when (mode) {
-        "regex" -> runCatching {
-            Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(value)
-        }.getOrDefault(false)
+    private fun match(pattern: String, compiled: Regex?, value: String, mode: String): Boolean = when (mode) {
+        "regex" -> compiled?.containsMatchIn(value) == true
         "exact" -> value.equals(pattern, ignoreCase = true)
         else -> value.contains(pattern, ignoreCase = true)
     }
@@ -199,6 +213,7 @@ internal class ScreenNodeWatcher(
         const val MAX_DEPTH = 12
         const val MAX_SPECS = 16
         const val MAX_RECENT = 64
+        const val MAX_REGEX_LENGTH = 512
         const val MIN_SCAN_INTERVAL_MS = 400L
         const val DEDUPE_MS = 5_000L
     }
@@ -220,6 +235,7 @@ internal class UiClickWatcher(
                 ?.activityInfo?.packageName
         }.getOrNull().orEmpty()
     }
+    @Volatile
     private var scopes: Set<String> = emptySet()
 
     /** Only observes scopes used by an enabled rule; avoids dispatching every app click. */
@@ -305,6 +321,7 @@ internal class BrowserUrlWatcher(
 ) {
     private data class Spec(val packageName: String)
 
+    @Volatile
     private var specs: List<Spec> = emptyList()
     private var lastScanAt = 0L
     private val lastUrlByPackage = mutableMapOf<String, String>()

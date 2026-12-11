@@ -3,7 +3,10 @@ package com.flowglass.demo.system.exec
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Environment
+import android.util.DisplayMetrics
+import android.view.WindowManager
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.RootInfo
 import com.flowglass.engine.ColorPointSpec
@@ -43,7 +46,24 @@ internal object ScreenInputActions {
     }
 
     internal fun screenMetrics(context: Context?): Pair<Int, Int> {
-        val dm = context?.resources?.displayMetrics ?: return 0 to 0
+        if (context == null) return 0 to 0
+        val wm = runCatching { context.getSystemService(WindowManager::class.java) }.getOrNull()
+        if (wm != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = runCatching { wm.maximumWindowMetrics.bounds }.getOrNull()
+                if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                    return bounds.width() to bounds.height()
+                }
+            } else {
+                val real = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                val ok = runCatching { wm.defaultDisplay?.getRealMetrics(real) }.isSuccess
+                if (ok && real.widthPixels > 0 && real.heightPixels > 0) {
+                    return real.widthPixels to real.heightPixels
+                }
+            }
+        }
+        val dm = context.resources?.displayMetrics ?: return 0 to 0
         return dm.widthPixels to dm.heightPixels
     }
 

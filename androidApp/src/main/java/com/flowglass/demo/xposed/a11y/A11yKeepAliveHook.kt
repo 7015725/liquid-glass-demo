@@ -225,10 +225,10 @@ internal object A11yKeepAliveHook {
     }
 
     /**
-     * Re-adds checked components that were removed from the system list. Deliberately does nothing
-     * while the accessibility master switch is off, and never touches a force-stopped package.
-     * The 60 s per-component throttle mirrors the app watchdog so a ROM that keeps dropping the
-     * entry does not turn this into a write loop.
+     * Re-adds checked components that were removed from `enabled_accessibility_services`.
+     * Never touches an uninstalled or force-stopped (`FLAG_STOPPED`) package, and enforces the
+     * 60 s per-component throttle via [A11yEnforcePolicy] so a ROM that keeps dropping the entry
+     * does not turn this into a write loop.
      */
     private fun reconcile() {
         reconcileQueued = false

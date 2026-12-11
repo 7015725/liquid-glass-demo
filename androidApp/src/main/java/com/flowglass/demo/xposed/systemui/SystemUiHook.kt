@@ -100,9 +100,15 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
         runCatching {
             val filter = IntentFilter(SystemUiProtocol.ACTION_CONFIG)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ctx.registerReceiver(configReceiver, filter, Context.RECEIVER_EXPORTED)
+                ctx.registerReceiver(
+                    configReceiver,
+                    filter,
+                    SystemHookProtocol.PERMISSION,
+                    null,
+                    Context.RECEIVER_EXPORTED,
+                )
             } else {
-                ctx.registerReceiver(configReceiver, filter)
+                ctx.registerReceiver(configReceiver, filter, SystemHookProtocol.PERMISSION, null)
             }
             receiverRegistered = true
         }.onFailure { log("config receiver failed: ${it.javaClass.simpleName}") }

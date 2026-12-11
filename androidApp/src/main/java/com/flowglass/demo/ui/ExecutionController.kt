@@ -30,6 +30,7 @@ internal class ExecutionController(
     private val variables: VariableStoreController,
 ) {
     private var executionEngine: ExecutionEngine? = null
+    private val jobsLock = Any()
     private val executionTokens = mutableMapOf<Long, MutableSet<Any>>()
     private val executionJobs = mutableMapOf<Long, MutableList<Job>>()
 
@@ -60,10 +61,10 @@ internal class ExecutionController(
             val cmd = doc.allCommands().firstOrNull { it.title.trim() == target.trim() }
             if (cmd == null) ActionOutcome(
                 com.flowglass.engine.StepStatus.FAILURE, "找不到指令：$target",
-            ) else if (executing.containsKey(cmd.id)) ActionOutcome(
+            ) else if (activeExecutionCount(cmd.id) > 0) ActionOutcome(
                 com.flowglass.engine.StepStatus.FAILURE, "「$target」正在运行，已跳过本次调用",
             ) else {
-                ExecutionRuntime.scope.launch {
+                ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
                     execute(cmd, ExecutionRuntime.scope, reason, vars)
                 }
                 ActionOutcome(com.flowglass.engine.StepStatus.SUCCESS, "已发起「$target」")
@@ -109,8 +110,11 @@ internal class ExecutionController(
         }
         engine.stopAllRuns = {
             withContext(Dispatchers.Main.immediate) {
-                val jobs = executionJobs.values.flatten()
-                executionJobs.clear()
+                val jobs = synchronized(jobsLock) {
+                    val all = executionJobs.values.flatten()
+                    executionJobs.clear()
+                    all
+                }
                 executionTokens.clear()
                 executing.clear()
                 executionMessages.clear()
@@ -138,7 +142,7 @@ internal class ExecutionController(
 
     /** Cancels every active run without adding a manual-stop log row (used by RESTART). */
     fun cancelExecution(cmdId: Long) {
-        executionJobs.remove(cmdId)?.forEach { it.cancel() }
+        synchronized(jobsLock) { executionJobs.remove(cmdId) }?.forEach { it.cancel() }
         executionTokens.remove(cmdId)
         executing.remove(cmdId)
         executionMessages.remove(cmdId)
@@ -147,15 +151,19 @@ internal class ExecutionController(
     /** Restore barrier: invalidates the previous document epoch and cancels all in-flight runs. */
     fun cancelAllForRestore() {
         doc.documentEpoch++
-        executionJobs.values.flatten().forEach { it.cancel() }
-        executionJobs.clear()
+        val jobs = synchronized(jobsLock) {
+            val all = executionJobs.values.flatten()
+            executionJobs.clear()
+            all
+        }
+        jobs.forEach { it.cancel() }
         executionTokens.clear()
         executing.clear()
         executionMessages.clear()
         lastRunSteps.clear()
     }
 
-    fun activeExecutionCount(cmdId: Long): Int = executionJobs[cmdId]?.size ?: 0
+    fun activeExecutionCount(cmdId: Long): Int = synchronized(jobsLock) { executionJobs[cmdId]?.size ?: 0 }
 
     fun execute(
         cmd: Cmd,
@@ -268,10 +276,14 @@ internal class ExecutionController(
                 }
             }
         }
-        executionJobs.getOrPut(cmd.id) { mutableListOf() }.add(job)
+        synchronized(jobsLock) {
+            executionJobs.getOrPut(cmd.id) { mutableListOf() }.add(job)
+        }
         job.invokeOnCompletion {
-            executionJobs[cmd.id]?.remove(job)
-            if (executionJobs[cmd.id]?.isEmpty() == true) executionJobs.remove(cmd.id)
+            synchronized(jobsLock) {
+                executionJobs[cmd.id]?.remove(job)
+                if (executionJobs[cmd.id]?.isEmpty() == true) executionJobs.remove(cmd.id)
+            }
         }
         return job
     }
