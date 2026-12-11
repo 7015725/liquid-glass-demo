@@ -111,6 +111,9 @@ fun interface VariableSink {
     /** Metadata for variables created or type-changed by this run. */
     fun persistDefinitions(rule: List<VariableDefinition>, global: List<VariableDefinition>) {}
 
+    /** Names of local / global variables deleted during this run. */
+    fun persistDeletions(rule: Set<String>, global: Set<String>) {}
+
     companion object {
         val Noop = VariableSink { _, _ -> }
     }
@@ -161,6 +164,8 @@ internal class RunScopes(
     val global: MutableMap<String, Any?> = LinkedHashMap(globals)
     private val ruleDirty = linkedSetOf<String>()
     private val globalDirty = linkedSetOf<String>()
+    private val ruleDeleted = linkedSetOf<String>()
+    private val globalDeleted = linkedSetOf<String>()
     private val localMeta = rule.locals.associateBy { it.name }.toMutableMap()
     private val globalMeta = globalVariableMeta.toMutableMap()
     private val createdLocals = linkedMapOf<String, VariableDefinition>()
@@ -212,6 +217,9 @@ internal class RunScopes(
 
     fun definitions(): Pair<List<VariableDefinition>, List<VariableDefinition>> =
         createdLocals.values.toList() to createdGlobals.values.toList()
+
+    fun deletedVariables(): Pair<Set<String>, Set<String>> =
+        ruleDeleted.toSet() to globalDeleted.toSet()
 
     /** Replaces one instance's whole output set, dropping names this completion did not produce. */
     fun replacePublishedOutputs(instance: List<Int>, names: Set<String>) {
@@ -283,6 +291,7 @@ internal class RunScopes(
         target[key] = next
         if (isLocal) {
             ruleDirty += key
+            ruleDeleted.remove(key)
             val previous = localMeta[key]
             if (!existing || previous?.type != nextType.storageKey) {
                 val reset = if (existing) previous?.resetEachRun ?: false else !retain
@@ -297,12 +306,66 @@ internal class RunScopes(
             }
         } else {
             globalDirty += key
+            globalDeleted.remove(key)
             // A script later in this same run must convert with the definition just created or
             // type-changed here, not with the startup snapshot.
             globalMeta[key] = GlobalVariableMeta(nextType.storageKey, globalMeta[key]?.note.orEmpty())
             createdGlobals[key] = VariableDefinition(key, VariableScope.GLOBAL, nextType, false, next)
         }
         return VariableValues.text(next)
+    }
+
+    fun deleteNamed(rawName: String, scopeHint: String): String {
+        val trimmed = clean(rawName)
+        require(trimmed.isNotEmpty()) { "变量名不能为空" }
+        val prefix = when {
+            trimmed.startsWith("global.") -> "global"
+            trimmed.startsWith("rule.") -> "local"
+            trimmed.startsWith("run.") -> "run"
+            trimmed.startsWith("event.") -> throw IllegalArgumentException("事件变量「$trimmed」只读，不能删除")
+            else -> null
+        }
+        val key = when (prefix) {
+            "global" -> trimmed.removePrefix("global.")
+            "local" -> trimmed.removePrefix("rule.")
+            "run" -> trimmed.removePrefix("run.")
+            else -> trimmed
+        }
+        require(key.isNotEmpty()) { "变量名不能为空" }
+        if (key in outputNames) throw IllegalArgumentException("输出变量「$key」只读，不能删除")
+        if (prefix == null && (key in builtins || BuiltInVariables.byName.containsKey(key))) {
+            throw IllegalArgumentException("内置变量「$key」只读，不能删除")
+        }
+        fun removeLocal(): Boolean {
+            val existed = ruleVars.containsKey(key) || localMeta.containsKey(key)
+            ruleVars.remove(key)
+            localMeta.remove(key)
+            ruleDirty.remove(key)
+            createdLocals.remove(key)
+            if (existed) ruleDeleted += key
+            return existed
+        }
+        fun removeGlobal(): Boolean {
+            val existed = global.containsKey(key) || globalMeta.containsKey(key)
+            global.remove(key)
+            globalMeta.remove(key)
+            globalDirty.remove(key)
+            createdGlobals.remove(key)
+            if (existed) globalDeleted += key
+            return existed
+        }
+        val deleted = when (prefix ?: scopeHint) {
+            "local" -> removeLocal()
+            "global" -> removeGlobal()
+            "run" -> run.remove(key) != null
+            else -> when {
+                ruleVars.containsKey(key) || localMeta.containsKey(key) -> removeLocal()
+                global.containsKey(key) || globalMeta.containsKey(key) -> removeGlobal()
+                run.containsKey(key) -> run.remove(key) != null
+                else -> false
+            }
+        }
+        return if (deleted) "已删除变量 $key" else "变量 $key 不存在，已忽略"
     }
 
     /** Script `set(name, value)`: an existing variable keeps its declared type. */
@@ -319,6 +382,7 @@ internal class RunScopes(
             val converted = VariableValues.fromScript(value, type)
             global[key] = converted
             globalDirty += key
+            globalDeleted.remove(key)
             globalMeta[key] = GlobalVariableMeta(type.storageKey, globalMeta[key]?.note.orEmpty())
             createdGlobals[key] = VariableDefinition(key, VariableScope.GLOBAL, type, false, converted)
             return converted
@@ -345,6 +409,7 @@ internal class RunScopes(
             val converted = VariableValues.fromScript(value, type)
             global[trimmed] = converted
             globalDirty += trimmed
+            globalDeleted.remove(trimmed)
             globalMeta[trimmed] = GlobalVariableMeta(type.storageKey, globalMeta[trimmed]?.note.orEmpty())
             createdGlobals[trimmed] = VariableDefinition(trimmed, VariableScope.GLOBAL, type, false, converted)
             return converted
@@ -357,6 +422,7 @@ internal class RunScopes(
         val converted = VariableValues.fromScript(value, type)
         ruleVars[key] = converted
         ruleDirty += key
+        ruleDeleted.remove(key)
         if (create && !localMeta.containsKey(key)) {
             localMeta[key] = LocalVariable(
                 name = key,
@@ -550,6 +616,10 @@ class RuleExecutor(
         sink.persist(scopes.ruleWrites(), scopes.globalWrites())
         val (ruleDefinitions, globalDefinitions) = scopes.definitions()
         sink.persistDefinitions(ruleDefinitions, globalDefinitions)
+        val (deletedRule, deletedGlobal) = scopes.deletedVariables()
+        if (deletedRule.isNotEmpty() || deletedGlobal.isNotEmpty()) {
+            sink.persistDeletions(deletedRule, deletedGlobal)
+        }
         return RunLog(
             id = runId,
             ruleId = rule.id,
@@ -575,6 +645,10 @@ class RuleExecutor(
         for ((index, node) in nodes.withIndex()) {
             budget.consume()
             cancellationCheckpoint.ensureActive()
+            if (!node.enabled) {
+                steps += StepResult(node.type, StepStatus.SKIPPED, "动作已停用，已跳过", 0, path + index)
+                continue
+            }
             val outcome = execNode(node, path + index, depth, context, scopes, budget, steps)
             if (outcome.status == StepStatus.FAILURE && node.onError != OnError.CONTINUE) {
                 for (rest in index + 1 until nodes.size) {
@@ -609,7 +683,7 @@ class RuleExecutor(
         }
         context.currentPath = path
         val started = kotlin.time.TimeSource.Monotonic.markNow()
-        fun record(status: StepStatus, detail: String) {
+        fun record(status: StepStatus, detail: String, extraOutputs: Map<String, Any?> = emptyMap()) {
             val ms = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0))
             // A growing variable (e.g. 10k appends) must not turn one step detail into megabytes.
             val text = if (detail.length <= 200) detail else detail.take(200) + "…"
@@ -618,14 +692,14 @@ class RuleExecutor(
             // pair as a plain action so a following step sees this block's summary.
             scopes.run[LAST_DETAIL] = detail
             scopes.builtins["上一步结果"] = detail
-            publishOutputs(node, meta, text, emptyMap(), scopes, path)
+            publishOutputs(node, meta, text, extraOutputs, scopes, path)
         }
         val block = meta.block ?: return runPlainStep(node, meta, path, context, scopes, steps)
 
         return when (block) {
-            BlockKind.IF -> runIf(node, path, depth, context, scopes, budget, steps, ::record)
-            BlockKind.LOOP -> runLoop(node, path, depth, context, scopes, budget, steps, ::record)
-            BlockKind.WAIT -> runWait(node, context, scopes, ::record)
+            BlockKind.IF -> runIf(node, path, depth, context, scopes, budget, steps) { s, d -> record(s, d) }
+            BlockKind.LOOP -> runLoop(node, path, depth, context, scopes, budget, steps) { s, d -> record(s, d) }
+            BlockKind.WAIT -> runWait(node, context, scopes) { s, d -> record(s, d) }
             BlockKind.BREAK -> throw BreakSignal()
             BlockKind.STOP -> {
                 val success = node.params["status"]?.stringValue() != "failure"
@@ -634,8 +708,17 @@ class RuleExecutor(
                 record(if (success) StepStatus.SUCCESS else StepStatus.FAILURE, message)
                 throw StopSignal(success, message)
             }
-            BlockKind.SET_VAR -> runSetVar(node, context, scopes, ::record)
-            BlockKind.RUN_RULE -> runChain(node, depth, budget, scopes, ::record)
+            BlockKind.SET_VAR -> runSetVar(node, context, scopes) { s, d -> record(s, d) }
+            BlockKind.RUN_RULE -> runChain(node, depth, budget, scopes) { s, d -> record(s, d) }
+            BlockKind.DELETE_VAR -> runDeleteVar(node, scopes) { s, d -> record(s, d) }
+            BlockKind.FOREACH -> runForEach(node, meta, path, depth, context, scopes, budget, steps, ::record)
+            BlockKind.SWITCH -> runSwitch(node, path, depth, context, scopes, budget, steps) { s, d -> record(s, d) }
+            BlockKind.NOOP -> {
+                val note = ParamTemplate.expand(node.params["note"]?.stringValue().orEmpty(), scopes.flattened()).trim()
+                val detail = note.ifEmpty { "空动作" }
+                record(StepStatus.SUCCESS, detail)
+                SequenceOutcome(StepStatus.SUCCESS, detail)
+            }
         }
     }
 
@@ -1008,6 +1091,188 @@ class RuleExecutor(
         }
         record(outcome.status, outcome.detail)
         return SequenceOutcome(outcome.status, outcome.detail)
+    }
+
+    private fun runDeleteVar(
+        node: RuleComponent,
+        scopes: RunScopes,
+        record: (StepStatus, String) -> Unit,
+    ): SequenceOutcome {
+        val name = node.params["name"]?.stringValue().orEmpty()
+        val scope = node.params["scope"]?.stringValue() ?: "auto"
+        return try {
+            val detail = scopes.deleteNamed(name, scope)
+            record(StepStatus.SUCCESS, detail)
+            SequenceOutcome(StepStatus.SUCCESS, detail)
+        } catch (invalid: IllegalArgumentException) {
+            val detail = invalid.message ?: "删除变量失败"
+            record(StepStatus.FAILURE, detail)
+            SequenceOutcome(StepStatus.FAILURE, detail)
+        }
+    }
+
+    private suspend fun runForEach(
+        node: RuleComponent,
+        meta: ComponentMeta,
+        path: List<Int>,
+        depth: Int,
+        context: RunContext,
+        scopes: RunScopes,
+        budget: RunBudget,
+        steps: MutableList<StepResult>,
+        record: (StepStatus, String, Map<String, Any?>) -> Unit,
+    ): SequenceOutcome {
+        val rawSource = node.params["source"]?.stringValue().orEmpty()
+        val separator = node.params["separator"]?.stringValue() ?: "auto"
+        val customSep = ParamTemplate.expand(
+            node.params["customSeparator"]?.stringValue().orEmpty(),
+            scopes.flattened(),
+        )
+        val items = resolveForEachItems(rawSource, separator, customSep, scopes).take(MAX_LOOP)
+        if (items.isEmpty()) {
+            record(StepStatus.SKIPPED, "列表为空，遍历体未执行", emptyMap())
+            return SequenceOutcome(StepStatus.SKIPPED, "列表为空，遍历体未执行")
+        }
+        var iterations = 0
+        var lastOutputs: Map<String, Any?> = emptyMap()
+        var failure: SequenceOutcome? = null
+        try {
+            for ((idx, item) in items.withIndex()) {
+                iterations++
+                lastOutputs = mapOf("foreach.item" to item, "foreach.index" to idx.toLong())
+                publishOutputs(node, meta, item, lastOutputs, scopes, path)
+                val outcome = execSequence(node.children, path, depth, context, scopes, budget, steps)
+                if (outcome.status == StepStatus.FAILURE && node.onError != OnError.CONTINUE) {
+                    failure = outcome
+                    break
+                }
+            }
+        } catch (broken: BreakSignal) {
+            record(StepStatus.SUCCESS, "已跳出遍历（第 $iterations 项）", lastOutputs)
+            return SequenceOutcome(StepStatus.SUCCESS, "已跳出遍历（第 $iterations 项）")
+        }
+        failure?.let {
+            record(StepStatus.FAILURE, it.detail, lastOutputs)
+            return it
+        }
+        val detail = "遍历完成（共 $iterations 项）"
+        record(StepStatus.SUCCESS, detail, lastOutputs)
+        return SequenceOutcome(StepStatus.SUCCESS, detail)
+    }
+
+    private fun resolveForEachItems(
+        rawSource: String,
+        separator: String,
+        customSeparator: String,
+        scopes: RunScopes,
+    ): List<String> {
+        val trimmed = rawSource.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val directVarName = if (trimmed.startsWith("{") && trimmed.endsWith("}") && trimmed.count { it == '{' } == 1) {
+            trimmed.substring(1, trimmed.length - 1).trim()
+        } else if ('{' !in trimmed && '}' !in trimmed) {
+            trimmed
+        } else null
+        if (directVarName != null) {
+            val directVal = scopes.read(directVarName)
+            if (directVal is List<*>) {
+                return directVal.map { VariableValues.text(it) }
+            }
+        }
+        val expanded = ParamTemplate.expand(rawSource, scopes.flattened())
+        if (expanded.isEmpty()) return emptyList()
+        val rawParts = when (separator) {
+            "newline" -> expanded.split(Regex("\\r?\\n"))
+            "comma" -> expanded.split(',', '，')
+            "pipe" -> expanded.split('|')
+            "space" -> expanded.trim().split(Regex("\\s+"))
+            "custom" -> if (customSeparator.isEmpty()) expanded.map { it.toString() } else expanded.split(customSeparator)
+            else -> if ('\n' in expanded) expanded.split(Regex("\\r?\\n")) else expanded.split(',', '，')
+        }
+        return rawParts.map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    private suspend fun runSwitch(
+        node: RuleComponent,
+        path: List<Int>,
+        depth: Int,
+        context: RunContext,
+        scopes: RunScopes,
+        budget: RunBudget,
+        steps: MutableList<StepResult>,
+        record: (StepStatus, String) -> Unit,
+    ): SequenceOutcome {
+        val variables = scopes.flattened()
+        val subject = ParamTemplate.expand(node.params["subject"]?.stringValue().orEmpty(), variables)
+        val matchMode = node.params["matchMode"]?.stringValue() ?: "exact"
+
+        var matchedBranchIndex = -1
+        var matchedLabel = ""
+        var defaultBranchIndex = -1
+
+        for ((index, branch) in node.branches.withIndex()) {
+            val rawCase = branch.caseValue
+            if (rawCase.isEmpty() && branch.conditions.isEmpty()) {
+                if (defaultBranchIndex < 0) defaultBranchIndex = index
+                continue
+            }
+            val caseMatched = if (rawCase.isNotEmpty()) {
+                val expandedCase = ParamTemplate.expand(rawCase, variables)
+                matchesSwitchCase(subject, expandedCase, matchMode)
+            } else {
+                val active = branch.conditions.filter { it.enabled }
+                active.isNotEmpty() && active.all { evaluate(it, variables, context).passed }
+            }
+            if (caseMatched) {
+                matchedBranchIndex = index
+                matchedLabel = rawCase.ifEmpty { "条件分支 ${index + 1}" }
+                break
+            }
+        }
+
+        val chosenIndex: Int
+        val children: List<RuleComponent>
+        val picked: String
+        when {
+            matchedBranchIndex >= 0 -> {
+                chosenIndex = matchedBranchIndex
+                children = node.branches[matchedBranchIndex].children
+                picked = "命中分支：$matchedLabel"
+            }
+            defaultBranchIndex >= 0 -> {
+                chosenIndex = defaultBranchIndex
+                children = node.branches[defaultBranchIndex].children
+                picked = "进入默认分支"
+            }
+            node.children.isNotEmpty() -> {
+                chosenIndex = -1
+                children = node.children
+                picked = "进入默认步骤"
+            }
+            else -> {
+                val detail = "未命中任何分支（对象：$subject）"
+                record(StepStatus.SKIPPED, detail)
+                return SequenceOutcome(StepStatus.SKIPPED, detail)
+            }
+        }
+        val childPath = if (chosenIndex < 0) path else path + (-(chosenIndex + 1))
+        val outcome = execSequence(children, childPath, depth, context, scopes, budget, steps)
+        record(outcome.status, if (outcome.status == StepStatus.FAILURE) outcome.detail else picked)
+        return outcome
+    }
+
+    private fun matchesSwitchCase(subject: String, caseSpec: String, matchMode: String): Boolean {
+        if (matchMode == "regex") {
+            return runCatching { Regex(caseSpec).containsMatchIn(subject) }.getOrDefault(false)
+        }
+        val candidates = caseSpec.split('|').map { it.trim() }
+        return candidates.any { candidate ->
+            when (matchMode) {
+                "ignore_case" -> subject.equals(candidate, ignoreCase = true)
+                "contains" -> candidate.isNotEmpty() && subject.contains(candidate)
+                else -> subject == candidate
+            }
+        }
     }
 
     private fun evaluate(

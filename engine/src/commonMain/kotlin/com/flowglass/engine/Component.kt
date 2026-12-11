@@ -205,10 +205,14 @@ enum class BlockKind {
     STOP,
     SET_VAR,
     RUN_RULE,
+    DELETE_VAR,
+    FOREACH,
+    SWITCH,
+    NOOP,
     ;
 
     /** Blocks that own a nested sequence and therefore indent in the editor. */
-    val container: Boolean get() = this == IF || this == LOOP
+    val container: Boolean get() = this == IF || this == LOOP || this == FOREACH || this == SWITCH
 }
 
 @Serializable
@@ -240,6 +244,9 @@ data class ComponentMeta(
 data class RuleBranch(
     val conditions: List<RuleComponent> = emptyList(),
     val children: List<RuleComponent> = emptyList(),
+    /** Switch-block case match value; empty for if-else branches or switch default branch. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val caseValue: String = "",
 )
 
 @Serializable
@@ -249,7 +256,7 @@ class RuleComponent(
     val onError: OnError = OnError.STOP,
     /** v3: if 的 then、loop 的循环体；普通步骤为空。 */
     val children: List<RuleComponent> = emptyList(),
-    /** v3: if 的 else-if / else；最后一项 conditions 为空表示 else。 */
+    /** v3: if 的 else-if / else、switch 的 case / default；最后一项无条件与无匹配值表示 else/default。 */
     val branches: List<RuleBranch> = emptyList(),
     /** v3: if 的分支条件、while 循环条件、wait_until 条件。 */
     val conditions: List<RuleComponent> = emptyList(),
@@ -259,7 +266,7 @@ class RuleComponent(
     val outputs: List<OutputBinding> = emptyList(),
     /** Condition-only: invert the evaluated boolean result when true. */
     val invert: Boolean = false,
-    /** Condition-only: disabled conditions are skipped during evaluation. */
+    /** Disabled conditions are skipped during evaluation; disabled actions are skipped during execution. */
     val enabled: Boolean = true,
 ) {
     fun copy(

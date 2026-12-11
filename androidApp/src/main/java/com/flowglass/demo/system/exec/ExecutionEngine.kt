@@ -106,6 +106,15 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
     var variableDefinitionWriter:
         ((String, List<com.flowglass.engine.VariableDefinition>, List<com.flowglass.engine.VariableDefinition>, Int) -> Unit)? = null
 
+    /** Variable deletions triggered by `action.delete_var` for rule locals and globals. */
+    var variableDeleter: ((String, Set<String>, Set<String>, Int) -> Unit)? = null
+
+    /** Enables/disables/toggles another auto rule by title (`action.set_rule_enabled`). */
+    var ruleToggler: (suspend (String, String) -> TaskOutcome)? = null
+
+    /** Cancels all active runs and returns the number of stopped runs (`action.stop_all_runs`). */
+    var stopAllRuns: (suspend () -> Int)? = null
+
     private val caller = object : RuleCaller {
         override suspend fun call(
             ruleId: String,
@@ -272,6 +281,12 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
                 variableDefinitionWriter?.invoke(targetRule.id, rule, global, epoch)
             }
         }
+
+        override fun persistDeletions(rule: Set<String>, global: Set<String>) {
+            if (rule.isNotEmpty() || global.isNotEmpty()) {
+                variableDeleter?.invoke(targetRule.id, rule, global, epoch)
+            }
+        }
     }
 
     private fun handlersFor(cmd: Cmd): Map<String, Action> = BuiltInActions.metadata.associate { meta ->
@@ -305,7 +320,15 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
                         TaskOutcome(StepStatus.FAILURE, "缺少执行层：${layerResolver.unavailableReason(meta)}")
                     } else {
                         selectedLayer = selection.layer
-                        ActionLayers.run(context, cmd, item, selection, runContext.scriptVariables)
+                        ActionLayers.run(
+                            context = context,
+                            cmd = cmd,
+                            task = item,
+                            selection = selection,
+                            scriptVariables = runContext.scriptVariables,
+                            ruleToggler = ruleToggler,
+                            stopAllRuns = stopAllRuns,
+                        )
                     }
                 } else {
                     // Test seam: injected executors retain their previous normal-layer behavior.

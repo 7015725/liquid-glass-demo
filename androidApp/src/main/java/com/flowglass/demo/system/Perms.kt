@@ -144,6 +144,18 @@ object Perms {
                 listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
             )
         ))
+        add(PermItem(
+            "record_audio", Ic.Bell, "麦克风录音",
+            "仅在用户执行「录音控制」动作时采集音频", false,
+            { c -> c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            Grant.Runtime(Manifest.permission.RECORD_AUDIO)
+        ))
+        add(PermItem(
+            "send_sms", Ic.Message, "发送短信",
+            "「发送短信」动作选择后台直发模式时需要；草稿模式无需此权限", false,
+            { c -> c.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED },
+            Grant.Runtime(Manifest.permission.SEND_SMS)
+        ))
     }
 
     fun isA11yEnabled(ctx: Context): Boolean {
@@ -191,6 +203,8 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
     @Volatile private var lastActivity: Pair<String, String>? = null
     @Volatile private var lastFocusKey: String? = null
     @Volatile private var lastFocusInfo: AccessibilityFocus? = null
+    @Volatile var lastUiEventEpochMs: Long = 0L
+        private set
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -199,6 +213,7 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         lastActivity = null
         lastFocusKey = null
         lastFocusInfo = null
+        lastUiEventEpochMs = System.currentTimeMillis()
     }
 
     override fun onDestroy() {
@@ -210,6 +225,7 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         val change = event ?: return
         when (change.eventType) {
             android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                lastUiEventEpochMs = System.currentTimeMillis()
                 val packageName = change.packageName?.toString()
                 val className = change.className?.toString().orEmpty()
                 if (!packageName.isNullOrBlank() && className.isNotBlank() &&
@@ -226,10 +242,14 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
                 notifyWindowFocus(change)
                 notifyNodes(change)
             }
-            android.view.accessibility.AccessibilityEvent.TYPE_WINDOWS_CHANGED ->
+            android.view.accessibility.AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                lastUiEventEpochMs = System.currentTimeMillis()
                 notifyWindowFocus(change)
-            android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ->
+            }
+            android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                lastUiEventEpochMs = System.currentTimeMillis()
                 notifyNodes(change)
+            }
             android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED ->
                 notifyClick(change)
         }
@@ -358,10 +378,10 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         }
     }
 
-    fun capturePixelRgb(points: List<com.flowglass.engine.ColorPointSpec>): IntArray? {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
+    fun captureFullBitmap(): android.graphics.Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val latch = java.util.concurrent.CountDownLatch(1)
-        var pixels: IntArray? = null
+        var bitmap: android.graphics.Bitmap? = null
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
         try {
             takeScreenshot(
@@ -374,20 +394,8 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
                             val hwBitmap = android.graphics.Bitmap.wrapHardwareBuffer(
                                 buffer, screenshot.colorSpace,
                             ) ?: return
-                            val swBitmap = hwBitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                            bitmap = hwBitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
                             hwBitmap.recycle()
-                            if (swBitmap != null) {
-                                try {
-                                    pixels = IntArray(points.size) { index ->
-                                        val p = points[index]
-                                        if (p.x in 0 until swBitmap.width && p.y in 0 until swBitmap.height) {
-                                            swBitmap.getPixel(p.x, p.y) and 0x00FFFFFF
-                                        } else -1
-                                    }
-                                } finally {
-                                    swBitmap.recycle()
-                                }
-                            }
                         } catch (_: Throwable) {
                         } finally {
                             buffer.close()
@@ -400,12 +408,237 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
                     }
                 },
             )
-            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-            return pixels
+            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+            return bitmap
         } catch (_: Throwable) {
             return null
         } finally {
             executor.shutdownNow()
+        }
+    }
+
+    fun dispatchTap(x: Float, y: Float, durationMs: Long = 50L): Boolean {
+        val safeDuration = durationMs.coerceIn(10L, 10_000L)
+        val path = android.graphics.Path().apply { moveTo(x, y) }
+        val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, safeDuration)
+        val gesture = android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGestureBlocking(gesture, safeDuration + 1_500L)
+    }
+
+    fun dispatchSwipe(
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float,
+        durationMs: Long = 300L,
+    ): Boolean {
+        val safeDuration = durationMs.coerceIn(50L, 10_000L)
+        val path = android.graphics.Path().apply {
+            moveTo(startX, startY)
+            lineTo(endX, endY)
+        }
+        val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, safeDuration)
+        val gesture = android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGestureBlocking(gesture, safeDuration + 1_500L)
+    }
+
+    private fun dispatchGestureBlocking(
+        gesture: android.accessibilityservice.GestureDescription,
+        waitMs: Long,
+    ): Boolean {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var completed = false
+        val accepted = runCatching {
+            dispatchGesture(
+                gesture,
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                        completed = true
+                        latch.countDown()
+                    }
+
+                    override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                        latch.countDown()
+                    }
+                },
+                null,
+            )
+        }.getOrDefault(false)
+        if (!accepted) return false
+        latch.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return completed
+    }
+
+    fun findMatchingNode(
+        query: String,
+        by: String,
+        matchMode: String,
+    ): android.view.accessibility.AccessibilityNodeInfo? {
+        if (query.isBlank()) return null
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return null
+        val compiled = if (matchMode == "regex") {
+            runCatching { Regex(query, RegexOption.IGNORE_CASE) }.getOrNull() ?: return null
+        } else null
+
+        fun matches(candidate: String): Boolean = when (matchMode) {
+            "regex" -> compiled?.containsMatchIn(candidate) == true
+            "exact" -> candidate.equals(query, ignoreCase = true)
+            else -> candidate.contains(query, ignoreCase = true)
+        }
+
+        val queue = ArrayDeque<Pair<android.view.accessibility.AccessibilityNodeInfo, Int>>()
+        queue.addLast(root to 0)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 400) {
+            val (node, depth) = queue.removeFirst()
+            visited++
+            val candidate = when (by) {
+                "view_id" -> node.viewIdResourceName.orEmpty()
+                "desc" -> node.contentDescription?.toString()?.trim().orEmpty()
+                else -> node.text?.toString()?.trim().orEmpty()
+                    .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
+            }
+            if (candidate.isNotEmpty() && matches(candidate)) return node
+            if (depth < 16) {
+                for (i in 0 until node.childCount) {
+                    runCatching { node.getChild(i) }.getOrNull()?.let { child ->
+                        queue.addLast(child to depth + 1)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    fun clickMatchingNode(query: String, by: String, matchMode: String): Boolean {
+        val target = findMatchingNode(query, by, matchMode) ?: return false
+        var current: android.view.accessibility.AccessibilityNodeInfo? = target
+        var hops = 0
+        while (current != null && hops < 6) {
+            if (current.isClickable && current.isEnabled) {
+                if (current.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true
+                }
+            }
+            current = current.parent
+            hops++
+        }
+        val bounds = android.graphics.Rect()
+        target.getBoundsInScreen(bounds)
+        if (bounds.width() > 0 && bounds.height() > 0) {
+            return dispatchTap(bounds.exactCenterX(), bounds.exactCenterY(), 50L)
+        }
+        return false
+    }
+
+    fun readMatchingNodeText(query: String, by: String, matchMode: String): String? {
+        val node = findMatchingNode(query, by, matchMode) ?: return null
+        return node.text?.toString()?.takeIf { it.isNotEmpty() }
+            ?: node.contentDescription?.toString().orEmpty()
+    }
+
+    fun scrollActivePage(direction: String): Boolean {
+        val root = runCatching { rootInActiveWindow }.getOrNull()
+        val scrollable = root?.let { findFirstScrollable(it) }
+        val metrics = resources.displayMetrics
+        val w = metrics.widthPixels.toFloat().coerceAtLeast(360f)
+        val h = metrics.heightPixels.toFloat().coerceAtLeast(640f)
+
+        if (direction == "top" || direction == "bottom") {
+            val action = if (direction == "bottom") {
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            } else {
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            }
+            var moved = false
+            repeat(6) {
+                val ok = scrollable?.performAction(action) == true
+                if (!ok) return@repeat
+                moved = true
+                Thread.sleep(120)
+            }
+            if (moved) return true
+            val fromY = if (direction == "bottom") h * 0.8f else h * 0.25f
+            val toY = if (direction == "bottom") h * 0.2f else h * 0.82f
+            var gestureOk = false
+            repeat(3) {
+                if (dispatchSwipe(w * 0.5f, fromY, w * 0.5f, toY, 220L)) gestureOk = true
+            }
+            return gestureOk
+        }
+
+        val nodeAction = when (direction) {
+            "down" -> android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            "up" -> android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            else -> null
+        }
+        if (nodeAction != null && scrollable?.performAction(nodeAction) == true) return true
+
+        return when (direction) {
+            "down" -> dispatchSwipe(w * 0.5f, h * 0.75f, w * 0.5f, h * 0.25f, 300L)
+            "up" -> dispatchSwipe(w * 0.5f, h * 0.25f, w * 0.5f, h * 0.75f, 300L)
+            "left" -> dispatchSwipe(w * 0.8f, h * 0.5f, w * 0.2f, h * 0.5f, 300L)
+            "right" -> dispatchSwipe(w * 0.2f, h * 0.5f, w * 0.8f, h * 0.5f, 300L)
+            else -> false
+        }
+    }
+
+    private fun findFirstScrollable(
+        root: android.view.accessibility.AccessibilityNodeInfo,
+    ): android.view.accessibility.AccessibilityNodeInfo? {
+        val queue = ArrayDeque<Pair<android.view.accessibility.AccessibilityNodeInfo, Int>>()
+        queue.addLast(root to 0)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 200) {
+            val (node, depth) = queue.removeFirst()
+            visited++
+            if (node.isScrollable) return node
+            if (depth < 12) {
+                for (i in 0 until node.childCount) {
+                    runCatching { node.getChild(i) }.getOrNull()?.let { queue.addLast(it to depth + 1) }
+                }
+            }
+        }
+        return null
+    }
+
+    fun performFocusTextEdit(operation: String): Boolean {
+        val focused = runCatching {
+            findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+        }.getOrNull() ?: return false
+        return when (operation) {
+            "select_all" -> {
+                val len = focused.text?.length ?: 0
+                val args = android.os.Bundle().apply {
+                    putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                    putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
+                }
+                focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION, args)
+            }
+            "copy" -> focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_COPY)
+            "cut" -> focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CUT)
+            "paste" -> focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_PASTE)
+            "clear" -> {
+                val args = android.os.Bundle().apply {
+                    putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                }
+                focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            }
+            else -> false
+        }
+    }
+
+    fun capturePixelRgb(points: List<com.flowglass.engine.ColorPointSpec>): IntArray? {
+        val swBitmap = captureFullBitmap() ?: return null
+        return try {
+            IntArray(points.size) { index ->
+                val p = points[index]
+                if (p.x in 0 until swBitmap.width && p.y in 0 until swBitmap.height) {
+                    swBitmap.getPixel(p.x, p.y) and 0x00FFFFFF
+                } else -1
+            }
+        } finally {
+            swBitmap.recycle()
         }
     }
 

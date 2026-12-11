@@ -104,6 +104,20 @@ internal object ActionSummary {
                 val head = if (condition == null) "等待（未设置条件）" else "等待 ${conditionText(condition)}"
                 "$head，最长 $timeout"
             }
+            "block.foreach" -> {
+                val source = field(item, "source")?.ifBlank { null } ?: "未设置来源"
+                "遍历 $source · 内含 ${item.children.size} 步"
+            }
+            "block.switch" -> {
+                val subject = field(item, "subject")?.ifBlank { null } ?: "未设置匹配值"
+                "分流 $subject · ${item.branches.size} 个分支"
+            }
+            "action.delete_var" -> {
+                val name = field(item, "name")?.ifBlank { null } ?: "未设置变量"
+                val scope = field(item, "scope") ?: "本指令"
+                "删除${scope}变量 $name"
+            }
+            "action.noop" -> "空操作"
             "action.run_rule" -> {
                 val target = field(item, "rule")?.ifBlank { null } ?: "未选择指令"
                 val wait = field(item, "wait") ?: "等它执行完再继续"

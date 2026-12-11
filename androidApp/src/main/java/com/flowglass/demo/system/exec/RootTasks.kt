@@ -37,6 +37,30 @@ internal object RootTasks {
                 TaskOutcome(StepStatus.SUCCESS, "已启动应用：${task.parameter}（Root）")
             }
             "action.force_stop" -> forceStop(context, task.parameter, root)
+            // Phase 1
+            "action.auto_brightness" -> SystemControlActions.autoBrightnessRoot(task.parameter, root)
+            "action.dark_mode" -> SystemControlActions.darkModeRoot(task.parameter, root)
+            "action.location_switch" -> SystemControlActions.locationSwitchRoot(task.parameter, root)
+            "action.nfc_switch" -> SystemControlActions.nfcSwitchRoot(context, task.parameter, root)
+            "action.hotspot_switch" -> SystemControlActions.hotspotSwitchRoot(task.parameter, root)
+            "action.master_sync" -> SystemControlActions.masterSyncRoot(task.parameter, root)
+            "action.screen_power" -> SystemControlActions.screenPowerRoot(task.parameter, root)
+            "action.stay_awake" -> SystemControlActions.stayAwakeRoot(task.parameter, root)
+            "action.screen_rotation" -> SystemControlActions.screenRotationRoot(task.parameter, root)
+            "action.sensors_off" -> SystemControlActions.sensorsOffRoot(task.parameter, root)
+            "action.wifi_connect" -> SystemControlActions.wifiConnectRoot(task.parameter, root)
+            "action.sim_network" -> SystemControlActions.simNetworkRoot(task.parameter, root)
+            "action.start_activity" -> AppControlActions.startActivityRoot(task.parameter, root)
+            "action.app_state" -> AppControlActions.appStateRoot(context, task.parameter, root)
+            "action.service_control" -> AppControlActions.serviceControlRoot(context, task.parameter, root)
+            "action.switch_last_app" -> AppControlActions.switchLastAppRoot(root)
+            "action.expand_panel" -> AppControlActions.expandPanelRoot(task.parameter, root)
+            // Phase 2
+            "action.tap" -> ScreenInputActions.tapRoot(task.parameter, root)
+            "action.swipe" -> ScreenInputActions.swipeRoot(task.parameter, root)
+            "action.inject_key" -> ScreenInputActions.injectKeyRoot(task.parameter, root)
+            "action.take_screenshot" -> ScreenInputActions.takeScreenshotRoot(context, task.parameter, root)
+            "action.find_color" -> ScreenInputActions.findColorRoot(context, task.parameter, root)
             else -> TaskOutcome(StepStatus.FAILURE, "该动作没有 Root 实现")
         }
     }

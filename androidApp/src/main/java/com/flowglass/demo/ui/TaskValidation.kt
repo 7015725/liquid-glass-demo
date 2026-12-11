@@ -82,6 +82,23 @@ internal fun AppState.validationItems(cmd: Cmd): List<ValidationIssue> {
                     if (item.children.isEmpty()) issue(item.id, "「${item.name}」循环体为空")
                 }
                 BlockKind.WAIT -> if (item.conditions.isEmpty()) issue(item.id, "「${item.name}」缺少等待条件")
+                BlockKind.FOREACH -> {
+                    val source = item.parameter.substringBefore('|').trim()
+                    if (source.isEmpty()) issue(item.id, "「${item.name}」未设置列表来源")
+                    if (item.children.isEmpty()) issue(item.id, "「${item.name}」循环体为空")
+                }
+                BlockKind.SWITCH -> {
+                    val subject = item.parameter.substringBefore('|').trim()
+                    if (subject.isEmpty()) issue(item.id, "「${item.name}」未设置匹配值")
+                    if (item.branches.isEmpty() || item.branches.all { it.children.isEmpty() }) {
+                        issue(item.id, "「${item.name}」还没有任何分支步骤")
+                    }
+                }
+                BlockKind.DELETE_VAR -> {
+                    val varName = item.parameter.substringBefore('|').trim()
+                    if (varName.isEmpty()) issue(item.id, "「${item.name}」未设置变量名")
+                }
+                BlockKind.NOOP -> Unit
                 BlockKind.BREAK -> if (loopDepth == 0) issue(item.id, "「${item.name}」不在循环内")
                 BlockKind.RUN_RULE -> {
                     val target = RunRuleParameter.fromDisplay(item.parameter).target.trim()
@@ -92,7 +109,8 @@ internal fun AppState.validationItems(cmd: Cmd): List<ValidationIssue> {
                 }
                 else -> Unit
             }
-            walk(item.children, loopDepth + if (block == BlockKind.LOOP) 1 else 0)
+            val nextLoopDepth = loopDepth + if (block == BlockKind.LOOP || block == BlockKind.FOREACH) 1 else 0
+            walk(item.children, nextLoopDepth)
             item.branches.forEach { walk(it.children, loopDepth) }
         }
     }

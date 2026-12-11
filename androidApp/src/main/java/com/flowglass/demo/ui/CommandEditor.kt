@@ -374,7 +374,9 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 when {
                     // Blocks keep their parameters on the block page; add and jump there.
                     block == com.flowglass.engine.BlockKind.LOOP ||
-                        block == com.flowglass.engine.BlockKind.WAIT -> {
+                        block == com.flowglass.engine.BlockKind.WAIT ||
+                        block == com.flowglass.engine.BlockKind.FOREACH ||
+                        block == com.flowglass.engine.BlockKind.SWITCH -> {
                         val id = state.addComponentDirect(
                             cmd.id, addPanel.section, option, addPanel.parentId, addPanel.branch,
                         )
@@ -563,8 +565,14 @@ private fun BlockPage(
             com.flowglass.engine.BlockKind.IF -> IfBlockSections(state, cmd, block, onPanel, blockAutoScroll)
             com.flowglass.engine.BlockKind.LOOP -> LoopBlockSections(state, cmd, block, onPanel, blockAutoScroll)
             com.flowglass.engine.BlockKind.WAIT -> WaitBlockSections(state, cmd, block, onPanel)
+            com.flowglass.engine.BlockKind.FOREACH -> ForeachBlockSections(state, cmd, block, onPanel, blockAutoScroll)
+            com.flowglass.engine.BlockKind.SWITCH -> SwitchBlockSections(state, cmd, block, onPanel, blockAutoScroll)
             else -> Unit
         }
+        BlockEnabledSection(
+            enabled = block.enabled,
+            onEnabled = { checked -> state.setItemEnabled(cmd.id, block.id, checked) },
+        )
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -743,6 +751,243 @@ private fun ModeChip(label: String, selected: Boolean, description: String, onCl
         Modifier.clip(Capsule()).background(if (selected) C.PrimarySoft else C.Tonal)
             .editorAction(description, onClick).padding(horizontal = 14.dp, vertical = 8.dp),
     ) { T(label, Type.Label, FontWeight.SemiBold, if (selected) C.Primary else C.OnSurfaceVar, maxLines = 1) }
+}
+
+@Composable
+private fun BlockEnabledSection(
+    enabled: Boolean,
+    onEnabled: (Boolean) -> Unit,
+) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        top.yukonga.miuix.kmp.basic.Card(
+            modifier = Modifier.fillMaxWidth().testTag("block-enabled-card"),
+        ) {
+            top.yukonga.miuix.kmp.preference.SwitchPreference(
+                title = "启用此流程块",
+                summary = "关闭后执行流程将临时跳过该块及其内部步骤",
+                checked = enabled,
+                onCheckedChange = onEnabled,
+            )
+        }
+        return
+    }
+    val backdrop = rememberLayerBackdrop()
+    Row(
+        Modifier.fillMaxWidth().testTag("block-enabled-card")
+            .clip(RoundedRectangle(Corners.Card)).background(C.Card)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            T("启用此流程块", Type.Body, FontWeight.Medium)
+            T("关闭后执行流程将临时跳过该块及其内部步骤", Type.Caption, color = C.Muted)
+        }
+        com.flowglass.demo.liquid.LiquidToggle(
+            selected = { enabled },
+            onSelect = onEnabled,
+            backdrop = backdrop,
+            label = "启用此流程块",
+        )
+    }
+}
+
+@Composable
+private fun BlockTextInput(
+    value: String,
+    placeholder: String,
+    tag: String,
+    onValueChange: (String) -> Unit,
+) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),
+            placeholder = placeholder,
+            singleLine = true,
+        )
+    } else {
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            if (value.isEmpty()) T(placeholder, Type.Body, color = C.Muted, maxLines = 1)
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
+                singleLine = true,
+                cursorBrush = SolidColor(C.Primary),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ForeachBlockSections(
+    state: AppState,
+    cmd: Cmd,
+    block: CommandItem,
+    onPanel: (EditorPanel) -> Unit,
+    onDragPointer: (Float) -> Unit = {},
+) {
+    val meta = remember { com.flowglass.engine.BuiltInComponents.registry().find("block.foreach") }
+    val parsed = remember(block.parameter) {
+        meta?.let { runCatching { com.flowglass.engine.ParameterCodec.parseComponent(it, block.parameter) }.getOrNull() }
+            .orEmpty()
+    }
+    var sourceText by remember(block.id) {
+        mutableStateOf((parsed["source"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty())
+    }
+    val currentSeparator = (parsed["separator"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "auto"
+    var customSepText by remember(block.id) {
+        mutableStateOf((parsed["customSeparator"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ",")
+    }
+    fun commit(nextSource: String, nextSeparator: String, nextCustom: String) {
+        val m = meta ?: return
+        val formatted = com.flowglass.engine.ParameterCodec.formatComponent(
+            m,
+            mapOf(
+                "source" to kotlinx.serialization.json.JsonPrimitive(nextSource),
+                "separator" to kotlinx.serialization.json.JsonPrimitive(nextSeparator),
+                "customSeparator" to kotlinx.serialization.json.JsonPrimitive(nextCustom),
+            ),
+        )
+        state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, formatted)
+    }
+    PageSection("遍历设置", "block-page-section-foreach") {
+        T("数据源（列表变量 {列表} 或分隔文本）", Type.Caption, color = C.OnSurfaceVar)
+        BlockTextInput(sourceText, "例如：{items} 或 苹果,香蕉,橙子", "foreach-source-field") { next ->
+            sourceText = next
+            commit(next, currentSeparator, customSepText)
+        }
+        T("分隔符", Type.Caption, color = C.OnSurfaceVar)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                "auto" to "自动",
+                "newline" to "换行",
+                "comma" to "逗号",
+                "pipe" to "竖线",
+                "space" to "空格",
+                "custom" to "自定义",
+            ).forEach { (key, label) ->
+                ModeChip(label, currentSeparator == key, "分隔符：$label") {
+                    commit(sourceText, key, customSepText)
+                }
+            }
+        }
+        if (currentSeparator == "custom") {
+            T("自定义分隔符", Type.Caption, color = C.OnSurfaceVar)
+            BlockTextInput(customSepText, "输入自定义分隔符", "foreach-custom-sep-field") { next ->
+                customSepText = next
+                commit(sourceText, currentSeparator, next)
+            }
+        }
+    }
+    PageSection("循环体", "block-page-section-body") {
+        StepSection(
+            state = state, cmd = cmd, items = block.children, parentId = block.id, branch = null,
+            addTag = "block-page-add-${block.id}",
+            addLabel = "向循环体添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
+        )
+    }
+}
+
+@Composable
+private fun SwitchBlockSections(
+    state: AppState,
+    cmd: Cmd,
+    block: CommandItem,
+    onPanel: (EditorPanel) -> Unit,
+    onDragPointer: (Float) -> Unit = {},
+) {
+    val meta = remember { com.flowglass.engine.BuiltInComponents.registry().find("block.switch") }
+    val parsed = remember(block.parameter) {
+        meta?.let { runCatching { com.flowglass.engine.ParameterCodec.parseComponent(it, block.parameter) }.getOrNull() }
+            .orEmpty()
+    }
+    var subjectText by remember(block.id) {
+        mutableStateOf((parsed["subject"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty())
+    }
+    val currentMatchMode = (parsed["matchMode"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "exact"
+    fun commit(nextSubject: String, nextMode: String) {
+        val m = meta ?: return
+        val formatted = com.flowglass.engine.ParameterCodec.formatComponent(
+            m,
+            mapOf(
+                "subject" to kotlinx.serialization.json.JsonPrimitive(nextSubject),
+                "matchMode" to kotlinx.serialization.json.JsonPrimitive(nextMode),
+            ),
+        )
+        state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, formatted)
+    }
+    PageSection("分流设置", "block-page-section-switch") {
+        T("待匹配值（支持变量，如 {status}）", Type.Caption, color = C.OnSurfaceVar)
+        BlockTextInput(subjectText, "输入变量或文本", "switch-subject-field") { next ->
+            subjectText = next
+            commit(next, currentMatchMode)
+        }
+        T("匹配方式", Type.Caption, color = C.OnSurfaceVar)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                "exact" to "精确匹配",
+                "ignore_case" to "忽略大小写",
+                "contains" to "包含",
+                "regex" to "正则",
+            ).forEach { (key, label) ->
+                ModeChip(label, currentMatchMode == key, "匹配方式：$label") {
+                    commit(subjectText, key)
+                }
+            }
+        }
+    }
+    PageSection("分支", "block-page-section-cases") {
+        if (block.branches.isEmpty()) T("还没有分支，请点击下方添加", Type.Label, color = C.Muted)
+        block.branches.forEachIndexed { branchIndex, branch ->
+            val isDefault = branch.caseValue.isBlank() && branch.conditions.isEmpty()
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(
+                        if (isDefault) "默认分支（兜底）" else "分支 ${branchIndex + 1}",
+                        Type.BodySm,
+                        FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    EditorIconButton(Ic.Close, "删除分支${branchIndex + 1}") {
+                        state.removeBranch(cmd.id, block.id, branchIndex)
+                    }
+                }
+                BlockTextInput(
+                    value = branch.caseValue,
+                    placeholder = "留空则作为默认分支（其他情况）",
+                    tag = "switch-case-field-${block.id}-$branchIndex",
+                ) { next ->
+                    state.setBranchCaseValue(cmd.id, block.id, branchIndex, next)
+                }
+                StepSection(
+                    state = state, cmd = cmd, items = branch.children,
+                    parentId = block.id, branch = branchIndex,
+                    addTag = "switch-branch-add-${block.id}-$branchIndex",
+                    addLabel = "向该分支添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            EditorPill("＋ 添加匹配分支", "添加匹配分支", Modifier.testTag("switch-add-case-${block.id}")) {
+                state.addCaseBranch(cmd.id, block.id, "分支${block.branches.size + 1}")
+            }
+            if (block.branches.none { it.caseValue.isBlank() && it.conditions.isEmpty() }) {
+                EditorPill("＋ 添加默认分支", "添加默认分支", Modifier.testTag("switch-add-default-${block.id}")) {
+                    state.addCaseBranch(cmd.id, block.id, "")
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -2003,15 +2248,16 @@ private fun BlockCardRow(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LineIcon(item.ic, C.OnSurfaceVar, if (compact) 20.dp else 24.dp)
+            LineIcon(item.ic, if (item.enabled) C.OnSurfaceVar else C.Muted, if (compact) 20.dp else 24.dp)
             Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
             Column(Modifier.weight(1f).testTag("action-text-${item.id}"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(item.name, Type.CardTitle, FontWeight.SemiBold, maxLines = 1)
+                    val titleText = if (item.enabled) item.name else "${item.name}（已停用）"
+                    T(titleText, Type.CardTitle, FontWeight.SemiBold, color = if (item.enabled) C.OnSurface else C.Muted, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
                     T("块", Type.Caption, FontWeight.SemiBold, C.Muted)
                 }
-                T(summary, Type.Label, color = C.OnSurfaceVar, maxLines = 2)
+                T(summary, Type.Label, color = if (item.enabled) C.OnSurfaceVar else C.Muted, maxLines = 2)
                 T(preview, Type.Caption, color = C.Muted, maxLines = 1)
                 if (issueCount > 0) T("块内有 $issueCount 个问题", Type.Caption, color = C.Bad, maxLines = 1)
             }
@@ -2058,7 +2304,9 @@ private fun ActionTreeRow(
         com.flowglass.engine.OutputCatalog.allOutputs(meta).isNotEmpty()
     val container = block == com.flowglass.engine.BlockKind.IF ||
         block == com.flowglass.engine.BlockKind.LOOP ||
-        block == com.flowglass.engine.BlockKind.WAIT
+        block == com.flowglass.engine.BlockKind.WAIT ||
+        block == com.flowglass.engine.BlockKind.FOREACH ||
+        block == com.flowglass.engine.BlockKind.SWITCH
     val nested = item.conditions.size + item.children.size +
         item.branches.sumOf { it.children.size + it.conditions.size }
     val open = !item.collapsed
@@ -2138,16 +2386,17 @@ private fun ActionTreeRow(
                 }
                 Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
             }
-            if (flat) ComponentIconBadge(item.ic) else LineIcon(item.ic, C.OnSurfaceVar, if (compact) 18.dp else 22.dp)
+            if (flat) ComponentIconBadge(item.ic) else LineIcon(item.ic, if (item.enabled) C.OnSurfaceVar else C.Muted, if (compact) 18.dp else 22.dp)
             Spacer(Modifier.width(if (compact) 6.dp else 10.dp))
             Column(
                 Modifier.weight(1f).then(if (compact) Modifier else Modifier.widthIn(min = 120.dp))
                     .testTag("action-text-${item.id}"),
             ) {
                 if (depth >= MaxIndentLevels) T("第 ${depth + 1} 级", Type.Caption, color = C.Muted, maxLines = 1)
-                T(item.name, Type.Body, FontWeight.SemiBold, maxLines = 1)
+                val titleText = if (item.enabled) item.name else "${item.name}（已停用）"
+                T(titleText, Type.Body, FontWeight.SemiBold, color = if (item.enabled) C.OnSurface else C.Muted, maxLines = 1)
                 val summary = ActionSummary.summarize(item, nested, open)
-                T(summary, Type.Label, color = C.OnSurfaceVar, maxLines = 2)
+                T(summary, Type.Label, color = if (item.enabled) C.OnSurfaceVar else C.Muted, maxLines = 2)
                 hint?.let { T(it, Type.Caption, color = C.Bad, maxLines = 1) }
             }
             Spacer(Modifier.width(if (compact) 2.dp else 4.dp))
@@ -2195,10 +2444,13 @@ private fun ActionTreeRow(
                 }
             }
             item.branches.forEachIndexed { branchIndex, branch ->
-                if (branch.conditions.isNotEmpty()) return@forEachIndexed
+                if (block == com.flowglass.engine.BlockKind.IF && branch.conditions.isNotEmpty()) return@forEachIndexed
                 Column(Modifier.fillMaxWidth().padding(start = childIndent(depth)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        T("否则", Type.Caption, color = C.Mid, modifier = Modifier.weight(1f))
+                        val branchTitle = if (block == com.flowglass.engine.BlockKind.SWITCH) {
+                            branch.caseValue.ifBlank { "默认分支" }
+                        } else "否则"
+                        T(branchTitle, Type.Caption, color = C.Mid, modifier = Modifier.weight(1f))
                         EditorIconButton(Ic.Close, "删除分支${branchIndex + 1}") {
                             state.removeBranch(cmd.id, item.id, branchIndex)
                         }
@@ -2233,7 +2485,11 @@ private fun ActionTreeRow(
                 }
             }
             when (block) {
-                com.flowglass.engine.BlockKind.IF, com.flowglass.engine.BlockKind.LOOP, com.flowglass.engine.BlockKind.WAIT -> {
+                com.flowglass.engine.BlockKind.IF,
+                com.flowglass.engine.BlockKind.LOOP,
+                com.flowglass.engine.BlockKind.WAIT,
+                com.flowglass.engine.BlockKind.FOREACH,
+                com.flowglass.engine.BlockKind.SWITCH -> {
                     BlockAddButton(
                         label = "向${item.name}添加内容",
                         tag = "block-add-${item.id}",
@@ -2242,7 +2498,11 @@ private fun ActionTreeRow(
                                 when (add.kind) {
                                     AddActionKind.STEP -> onPanel(EditorPanel.Add(CommandSection.ACTIONS, item.id))
                                     AddActionKind.CONDITION -> onPanel(EditorPanel.Add(CommandSection.CONDITIONS, item.id))
-                                    AddActionKind.ELSE -> state.addBranch(cmd.id, item.id, withCondition = false)
+                                    AddActionKind.ELSE -> if (block == com.flowglass.engine.BlockKind.SWITCH) {
+                                        state.addCaseBranch(cmd.id, item.id, "")
+                                    } else {
+                                        state.addBranch(cmd.id, item.id, withCondition = false)
+                                    }
                                 }
                             }
                         },

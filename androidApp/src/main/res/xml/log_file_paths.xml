@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="log_exports" path="log-exports/" />
+    <cache-path name="shared_cache" path="shared/" />
+    <files-path name="shared_files" path="." />
+    <external-files-path name="ext_shared_files" path="." />
 </paths>

@@ -100,6 +100,25 @@ internal class CommandTreeEditor(
         }
     }
 
+    /** Appends a switch case branch with an optional match value (blank = default branch). */
+    fun addCaseBranch(cmdId: Long, parentId: Long, caseValue: String = "") = editActions(cmdId) { items ->
+        items.updateItem(parentId) { parent ->
+            parent.copy(branches = parent.branches + CommandBranch(caseValue = caseValue))
+        }
+    }
+
+    fun setBranchCaseValue(cmdId: Long, parentId: Long, branch: Int, caseValue: String) =
+        editActions(cmdId) { items ->
+            items.updateItem(parentId) { parent ->
+                parent.copy(branches = parent.branches.mapIndexed { index, b ->
+                    if (index == branch) b.copy(caseValue = caseValue) else b
+                })
+            }
+        }
+
+    fun setItemEnabled(cmdId: Long, itemId: Long, enabled: Boolean) =
+        editActions(cmdId) { items -> items.updateItem(itemId) { it.copy(enabled = enabled) } }
+
     fun removeBranch(cmdId: Long, parentId: Long, branch: Int) = editActions(cmdId) { items ->
         items.updateItem(parentId) { parent ->
             parent.copy(branches = parent.branches.filterIndexed { index, _ -> index != branch })
@@ -154,7 +173,10 @@ internal class CommandTreeEditor(
 
     private fun canHost(item: CommandItem): Boolean {
         val block = item.typeId?.let { BuiltInComponents.registry().find(it)?.block }
-        return block == BlockKind.IF || block == BlockKind.LOOP
+        return block == BlockKind.IF ||
+            block == BlockKind.LOOP ||
+            block == BlockKind.FOREACH ||
+            block == BlockKind.SWITCH
     }
 
     fun moveIntoPreviousBlock(cmdId: Long, itemId: Long) =

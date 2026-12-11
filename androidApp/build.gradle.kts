@@ -157,6 +157,8 @@ dependencies {
     implementation("org.mozilla:rhino:1.9.2")
     // Java 代码解释器：BeanShell 2.0b6（纯解释，不生成 dex）
     implementation("org.apache-extras.beanshell:bsh:2.0b6")
+    // 二维码生成与解析：ZXing Core 纯逻辑库
+    implementation("com.google.zxing:core:3.5.3")
     implementation(platform(libs.sora.editor.bom))
     implementation(libs.sora.editor)
     implementation(libs.sora.language.textmate)

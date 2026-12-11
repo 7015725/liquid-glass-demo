@@ -123,6 +123,20 @@ internal class VariableStoreController(
         }
     }
 
+    fun applyVariableDeletions(ruleId: String, deletedLocals: Set<String>, deletedGlobals: Set<String>) {
+        if (deletedLocals.isNotEmpty()) {
+            doc.engineRules = doc.engineRules.map { rule ->
+                if (rule.id != ruleId) rule else rule.copy(
+                    locals = rule.locals.filterNot { it.name in deletedLocals },
+                )
+            }
+        }
+        if (deletedGlobals.isNotEmpty()) {
+            doc.engineGlobals = doc.engineGlobals - deletedGlobals
+            doc.engineGlobalMeta = doc.engineGlobalMeta - deletedGlobals
+        }
+    }
+
     fun localsOf(cmdId: Long): List<LocalVariable> =
         doc.engineRules.firstOrNull { it.id == doc.ruleIdFor(cmdId) }?.locals.orEmpty()
 

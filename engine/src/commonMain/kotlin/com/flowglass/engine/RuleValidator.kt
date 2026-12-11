@@ -118,7 +118,8 @@ object RuleValidator {
         }
         val meta = registry?.find(component.type)
         val block = meta?.block
-        val isContainer = block == BlockKind.IF || block == BlockKind.LOOP
+        val isContainer = block == BlockKind.IF || block == BlockKind.LOOP ||
+            block == BlockKind.FOREACH || block == BlockKind.SWITCH
         if (!isContainer && (component.children.isNotEmpty() || component.branches.isNotEmpty())) {
             addIssue(ValidationIssue(path, "「${meta?.name ?: component.type}」不能包含子步骤"))
         }
@@ -148,6 +149,18 @@ object RuleValidator {
                 }
                 if (component.children.isEmpty()) addIssue(ValidationIssue("$path.children", "循环体为空"))
             }
+            BlockKind.FOREACH -> {
+                val source = (component.params["source"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                if (source.isEmpty()) addIssue(ValidationIssue("$path.params.source", "遍历列表缺少数据源"))
+                if (component.children.isEmpty()) addIssue(ValidationIssue("$path.children", "遍历循环体为空"))
+            }
+            BlockKind.SWITCH -> {
+                val subject = (component.params["subject"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                if (subject.isEmpty()) addIssue(ValidationIssue("$path.params.subject", "多分支匹配缺少待匹配值"))
+                if (component.children.isEmpty() && component.branches.all { it.children.isEmpty() }) {
+                    addIssue(ValidationIssue("$path.branches", "多分支匹配没有任何步骤"))
+                }
+            }
             BlockKind.WAIT -> {
                 if (component.conditions.isEmpty()) addIssue(ValidationIssue("$path.conditions", "等待块缺少条件"))
                 val timeout = (component.params["timeout"] as? JsonPrimitive)?.content?.toLongOrNull()
@@ -169,9 +182,10 @@ object RuleValidator {
         if (component.conditions.isNotEmpty() && block !in setOf(BlockKind.IF, BlockKind.LOOP, BlockKind.WAIT)) {
             if (block != null) addIssue(ValidationIssue("$path.conditions", "该块不支持条件"))
         }
+        val childInsideLoop = insideLoop || block == BlockKind.LOOP || block == BlockKind.FOREACH
         component.children.forEachIndexed { index, child ->
             validateComponent("$path.children[$index]", child, ComponentKind.ACTION, registry, addIssue)
-            validateNested("$path.children[$index]", child, registry, insideLoop || block == BlockKind.LOOP, depth + 1, addIssue)
+            validateNested("$path.children[$index]", child, registry, childInsideLoop, depth + 1, addIssue)
         }
         component.branches.forEachIndexed { branchIndex, branch ->
             branch.conditions.forEachIndexed { index, condition ->
