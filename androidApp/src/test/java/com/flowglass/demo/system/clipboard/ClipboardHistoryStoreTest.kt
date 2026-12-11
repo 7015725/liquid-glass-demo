@@ -115,4 +115,102 @@ class ClipboardHistoryStoreTest {
         assertEquals(listOf("v4", "v3", "v2"), page.rows.map { it.content })
         store.close()
     }
+
+    @Test
+    fun mergesDuplicateContentAndBumpsTimestampWhenEnabled() {
+        val store = store("merge-dups")
+        try {
+            val firstId = store.record(entry(content = "repeat", at = 1_000L, packageName = "com.a"), mergeDuplicates = true)
+            assertNotNull(firstId)
+            store.setPinned(firstId!!, true)
+            store.record(entry(content = "other", at = 2_000L, packageName = "com.b"), mergeDuplicates = true)
+
+            val mergedId = store.record(entry(content = "repeat", at = 5_000L, packageName = ""), mergeDuplicates = true)
+            assertEquals("合并重复记录应复用原行 ID", firstId, mergedId)
+
+            val page = store.query(ClipboardQuery(limit = 10))
+            assertEquals(2, page.total)
+            val top = page.rows.first()
+            assertEquals("repeat", top.content)
+            assertEquals(5_000L, top.changedAt)
+            assertEquals("com.a", top.packageName)
+            assertEquals(true, top.pinned)
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun deduplicateExistingCollapsesLegacyDuplicateRows() {
+        val store = store("dedupe-existing")
+        try {
+            val first = store.record(entry(content = "dup", at = 1_000L, packageName = "com.source"))!!
+            store.setPinned(first, true)
+            store.record(entry(content = "dup", at = 5_000L, packageName = ""))
+            store.record(entry(content = "dup", at = 9_000L, packageName = ""))
+            assertEquals(3, store.count())
+
+            val removed = store.deduplicateExisting()
+            assertEquals(2, removed)
+            assertEquals(1, store.count())
+            val remaining = store.query(ClipboardQuery(limit = 10)).rows.single()
+            assertEquals(9_000L, remaining.changedAt)
+            assertEquals("com.source", remaining.packageName)
+            assertEquals(true, remaining.pinned)
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun pinnedEntriesStayOnTopAndSurviveTrimAndClear() {
+        val store = store("pin")
+        try {
+            val oldPinned = store.record(entry(content = "pinned-old", at = 1_000L))!!
+            store.setPinned(oldPinned, true)
+            store.record(entry(content = "normal-1", at = 10_000L))
+            store.record(entry(content = "normal-2", at = 20_000L))
+            store.record(entry(content = "normal-3", at = 30_000L))
+
+            val before = store.query(ClipboardQuery(limit = 10))
+            assertEquals(1, before.pinnedCount)
+            assertEquals("pinned-old", before.rows.first().content)
+
+            // Both retention cutoff (2 days later) and maxEntries (2) must spare the pinned row.
+            store.trim(now = 3L * 86_400_000L, retentionDays = 1, maxEntries = 2)
+            val afterTrim = store.query(ClipboardQuery(limit = 10))
+            assertEquals(listOf("pinned-old"), afterTrim.rows.map { it.content })
+
+            store.record(entry(content = "fresh", at = 3L * 86_400_000L))
+            store.clear(includePinned = false)
+            assertEquals(listOf("pinned-old"), store.query(ClipboardQuery(limit = 10)).rows.map { it.content })
+
+            store.clear(includePinned = true)
+            assertEquals(0, store.count())
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun filtersByPinnedAndLinks() {
+        val store = store("filters")
+        try {
+            val linkId = store.record(entry(content = "visit https://example.com/docs", at = 1_000L))!!
+            store.record(entry(content = "plain text note", at = 2_000L))
+            val pinnedPlain = store.record(entry(content = "my email", at = 3_000L))!!
+            store.setPinned(pinnedPlain, true)
+
+            val pinnedPage = store.query(ClipboardQuery(filter = ClipboardFilter.PINNED))
+            assertEquals(listOf("my email"), pinnedPage.rows.map { it.content })
+
+            val linkPage = store.query(ClipboardQuery(filter = ClipboardFilter.LINKS))
+            assertEquals(listOf(linkId), linkPage.rows.map { it.id })
+
+            val combined = store.query(ClipboardQuery(search = "docs", filter = ClipboardFilter.LINKS))
+            assertEquals(1, combined.total)
+        } finally {
+            store.close()
+        }
+    }
 }

@@ -32,22 +32,31 @@ internal class ClipboardDatabase(
                 content_length INTEGER NOT NULL DEFAULT 0,
                 source TEXT NOT NULL DEFAULT 'UNKNOWN',
                 content_hash TEXT NOT NULL,
-                truncated INTEGER NOT NULL DEFAULT 0
+                truncated INTEGER NOT NULL DEFAULT 0,
+                pinned INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_clipboard_changed ON clipboard_entries(changed_at DESC, id DESC)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_clipboard_pinned_changed ON clipboard_entries(pinned DESC, changed_at DESC, id DESC)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_clipboard_hash ON clipboard_entries(content_hash)")
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_clipboard_package ON clipboard_entries(package_name, changed_at DESC)",
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE clipboard_entries ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS idx_clipboard_pinned_changed ON clipboard_entries(pinned DESC, changed_at DESC, id DESC)",
+            )
+        }
+    }
 
     companion object {
         const val DB_NAME = "flowglass-clipboard.db"
-        const val VERSION = 1
+        const val VERSION = 2
     }
 }
 
@@ -58,12 +67,16 @@ internal class ClipboardHistoryStore(
 ) {
     private val database = ClipboardDatabase(context, databaseName)
 
-    fun record(entry: ClipboardEntry, dedupeWindowMs: Long = 1_200L): Long? {
+    fun record(
+        entry: ClipboardEntry,
+        dedupeWindowMs: Long = 1_200L,
+        mergeDuplicates: Boolean = false,
+    ): Long? {
         val db = database.writableDatabase
         // Both reports can arrive on different IO workers. Match, enrich and insert atomically.
         db.beginTransaction()
         try {
-            val id = db.recordEntry(entry, dedupeWindowMs)
+            val id = db.recordEntry(entry, dedupeWindowMs, mergeDuplicates)
             db.setTransactionSuccessful()
             return id
         } finally {
@@ -71,7 +84,11 @@ internal class ClipboardHistoryStore(
         }
     }
 
-    private fun SQLiteDatabase.recordEntry(entry: ClipboardEntry, dedupeWindowMs: Long): Long? {
+    private fun SQLiteDatabase.recordEntry(
+        entry: ClipboardEntry,
+        dedupeWindowMs: Long,
+        mergeDuplicates: Boolean,
+    ): Long? {
         val hash = sha256(entry.content)
         val state = when {
             entry.contentLength == UNKNOWN_CLIP_ORIGINAL_LENGTH -> LENGTH_UNKNOWN
@@ -110,6 +127,10 @@ internal class ClipboardHistoryStore(
                 return null
             }
         }
+        if (mergeDuplicates && state != LENGTH_UNKNOWN) {
+            val merged = mergeExistingByHash(hash, length, state, entry)
+            if (merged != null) return merged
+        }
         val values = ContentValues().apply {
             put("changed_at", entry.changedAt)
             put("changed_at_text", entry.changedAtText.ifBlank { formatTime(entry.changedAt) })
@@ -122,8 +143,134 @@ internal class ClipboardHistoryStore(
             put("source", entry.source.name)
             put("content_hash", hash)
             put("truncated", state)
+            put("pinned", if (entry.pinned) 1 else 0)
         }
         return insert("clipboard_entries", null, values).takeIf { it >= 0L }
+    }
+
+    private fun SQLiteDatabase.mergeExistingByHash(
+        hash: String,
+        length: Int,
+        state: Int,
+        entry: ClipboardEntry,
+    ): Long? {
+        val matches = rawQuery(
+            "SELECT id, changed_at, package_name, pinned FROM clipboard_entries " +
+                "WHERE content_hash = ? AND content_length = ? AND truncated = ? " +
+                "ORDER BY pinned DESC, changed_at DESC, id DESC",
+            arrayOf(hash, length.toString(), state.toString()),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        MergeCandidate(
+                            id = cursor.getLong(0),
+                            changedAt = cursor.getLong(1),
+                            packageName = cursor.getString(2),
+                            pinned = cursor.getInt(3) != 0,
+                        ),
+                    )
+                }
+            }
+        }
+        if (matches.isEmpty()) return null
+        val keeper = matches.first()
+        val anyPinned = entry.pinned || matches.any { it.pinned }
+        val newestAt = maxOf(entry.changedAt, matches.maxOf { it.changedAt })
+        val resolvedPkg = entry.packageName.ifBlank {
+            matches.firstOrNull { it.packageName.isNotBlank() }?.packageName.orEmpty()
+        }
+        val updates = ContentValues().apply {
+            put("changed_at", newestAt)
+            if (newestAt == entry.changedAt) {
+                put("changed_at_text", entry.changedAtText.ifBlank { formatTime(newestAt) })
+            }
+            if (resolvedPkg.isNotBlank()) {
+                put("package_name", resolvedPkg)
+                if (entry.packageName.isNotBlank()) put("user_id", entry.userId)
+            }
+            if (entry.source != ClipboardCaptureSource.UNKNOWN) {
+                put("source", entry.source.name)
+            }
+            if (entry.label.isNotBlank()) {
+                put("label", entry.label)
+            }
+            put("pinned", if (anyPinned) 1 else 0)
+        }
+        update("clipboard_entries", updates, "id = ?", arrayOf(keeper.id.toString()))
+        for (extra in matches.drop(1)) {
+            delete("clipboard_entries", "id = ?", arrayOf(extra.id.toString()))
+        }
+        return keeper.id
+    }
+
+    /**
+     * Collapses pre-existing duplicate rows (same content_hash, length, and known truncation state),
+     * preserving the newest timestamp, pinned flag, and non-blank source attribution.
+     */
+    fun deduplicateExisting(): Int {
+        val db = database.writableDatabase
+        var removed = 0
+        db.beginTransaction()
+        try {
+            val groups = db.rawQuery(
+                "SELECT content_hash, content_length, truncated FROM clipboard_entries " +
+                    "WHERE truncated != $LENGTH_UNKNOWN " +
+                    "GROUP BY content_hash, content_length, truncated HAVING COUNT(*) > 1",
+                null,
+            ).use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) {
+                        add(Triple(cursor.getString(0), cursor.getInt(1), cursor.getInt(2)))
+                    }
+                }
+            }
+            for ((hash, length, state) in groups) {
+                val rows = db.rawQuery(
+                    "SELECT id, changed_at, changed_at_text, package_name, user_id, pinned FROM clipboard_entries " +
+                        "WHERE content_hash = ? AND content_length = ? AND truncated = ? " +
+                        "ORDER BY pinned DESC, changed_at DESC, id DESC",
+                    arrayOf(hash, length.toString(), state.toString()),
+                ).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            add(
+                                ExistingRow(
+                                    id = cursor.getLong(0),
+                                    changedAt = cursor.getLong(1),
+                                    changedAtText = cursor.getString(2),
+                                    packageName = cursor.getString(3),
+                                    userId = cursor.getInt(4),
+                                    pinned = cursor.getInt(5) != 0,
+                                ),
+                            )
+                        }
+                    }
+                }
+                if (rows.size <= 1) continue
+                val keeper = rows.first()
+                val newest = rows.maxBy { it.changedAt }
+                val attributed = rows.firstOrNull { it.packageName.isNotBlank() }
+                val anyPinned = rows.any { it.pinned }
+                val updates = ContentValues().apply {
+                    put("changed_at", newest.changedAt)
+                    put("changed_at_text", newest.changedAtText)
+                    if (attributed != null && keeper.packageName.isBlank()) {
+                        put("package_name", attributed.packageName)
+                        put("user_id", attributed.userId)
+                    }
+                    put("pinned", if (anyPinned) 1 else 0)
+                }
+                db.update("clipboard_entries", updates, "id = ?", arrayOf(keeper.id.toString()))
+                for (extra in rows.drop(1)) {
+                    removed += db.delete("clipboard_entries", "id = ?", arrayOf(extra.id.toString()))
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return removed
     }
 
     private fun SQLiteDatabase.findLegacyTwin(
@@ -171,46 +318,78 @@ internal class ClipboardHistoryStore(
     }
 
     fun query(query: ClipboardQuery): ClipboardPage {
+        val clauses = mutableListOf<String>()
+        val argList = mutableListOf<String>()
         val term = query.search.trim()
-        val where = if (term.isEmpty()) "" else
-            " WHERE content LIKE ? OR package_name LIKE ? OR label LIKE ?"
-        val args = if (term.isEmpty()) emptyArray() else
-            arrayOf("%$term%", "%$term%", "%$term%")
-        val total = database.readableDatabase.rawQuery(
+        if (term.isNotEmpty()) {
+            clauses += "(content LIKE ? OR package_name LIKE ? OR label LIKE ?)"
+            val like = "%$term%"
+            argList += like
+            argList += like
+            argList += like
+        }
+        when (query.filter) {
+            ClipboardFilter.ALL -> Unit
+            ClipboardFilter.PINNED -> clauses += "pinned = 1"
+            ClipboardFilter.LINKS -> clauses += "(content LIKE '%http://%' OR content LIKE '%https://%' OR content LIKE '%www.%')"
+        }
+        val where = if (clauses.isEmpty()) "" else " WHERE " + clauses.joinToString(" AND ")
+        val args = argList.toTypedArray()
+        val db = database.readableDatabase
+        val total = db.rawQuery(
             "SELECT COUNT(*) FROM clipboard_entries$where",
             args,
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
-        val rows = database.readableDatabase.rawQuery(
+        val pinnedCount = db.rawQuery(
+            "SELECT COUNT(*) FROM clipboard_entries WHERE pinned = 1",
+            null,
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+        val rows = db.rawQuery(
             "SELECT * FROM clipboard_entries$where " +
-                "ORDER BY changed_at DESC, id DESC LIMIT ? OFFSET ?",
+                "ORDER BY pinned DESC, changed_at DESC, id DESC LIMIT ? OFFSET ?",
             args + arrayOf(query.limit.coerceIn(1, 500).toString(), query.offset.coerceAtLeast(0).toString()),
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(cursor.toEntry())
             }
         }
-        return ClipboardPage(rows, total)
+        return ClipboardPage(rows, total, pinnedCount)
     }
 
     fun count(): Int = database.readableDatabase.rawQuery(
         "SELECT COUNT(*) FROM clipboard_entries", null,
     ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
 
+    fun setPinned(id: Long, pinned: Boolean): Boolean {
+        val values = ContentValues().apply { put("pinned", if (pinned) 1 else 0) }
+        return database.writableDatabase.update(
+            "clipboard_entries", values, "id = ?", arrayOf(id.toString()),
+        ) > 0
+    }
+
     fun delete(id: Long): Int =
         database.writableDatabase.delete("clipboard_entries", "id = ?", arrayOf(id.toString()))
 
-    fun clear() {
-        database.writableDatabase.delete("clipboard_entries", null, null)
+    fun clear(includePinned: Boolean = false) {
+        if (includePinned) {
+            database.writableDatabase.delete("clipboard_entries", null, null)
+        } else {
+            database.writableDatabase.delete("clipboard_entries", "pinned = 0", null)
+        }
     }
 
     fun trim(now: Long = this.now(), retentionDays: Int, maxEntries: Int) {
         val db = database.writableDatabase
         val cutoff = now - retentionDays.coerceAtLeast(0).toLong() * 24L * 60L * 60L * 1_000L
-        db.delete("clipboard_entries", "changed_at < ?", arrayOf(cutoff.toString()))
+        db.delete("clipboard_entries", "pinned = 0 AND changed_at < ?", arrayOf(cutoff.toString()))
+        val pinnedCount = db.rawQuery(
+            "SELECT COUNT(*) FROM clipboard_entries WHERE pinned = 1", null,
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+        val unpinnedLimit = (maxEntries.coerceAtLeast(1) - pinnedCount).coerceAtLeast(0)
         db.execSQL(
-            "DELETE FROM clipboard_entries WHERE id NOT IN " +
-                "(SELECT id FROM clipboard_entries ORDER BY changed_at DESC, id DESC LIMIT ?)",
-            arrayOf(maxEntries.coerceAtLeast(1).toString()),
+            "DELETE FROM clipboard_entries WHERE pinned = 0 AND id NOT IN " +
+                "(SELECT id FROM clipboard_entries WHERE pinned = 0 ORDER BY changed_at DESC, id DESC LIMIT ?)",
+            arrayOf(unpinnedLimit.toString()),
         )
     }
 
@@ -230,6 +409,7 @@ internal class ClipboardHistoryStore(
             ClipboardCaptureSource.valueOf(getString(getColumnIndexOrThrow("source")))
         }.getOrDefault(ClipboardCaptureSource.UNKNOWN),
         truncated = getInt(getColumnIndexOrThrow("truncated")) == LENGTH_TRUNCATED,
+        pinned = getInt(getColumnIndexOrThrow("pinned")) != 0,
     )
 
     private fun sha256(text: String): String =
@@ -241,6 +421,15 @@ internal class ClipboardHistoryStore(
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(epochMs))
 
     private data class Duplicate(val id: Long, val packageName: String)
+    private data class MergeCandidate(val id: Long, val changedAt: Long, val packageName: String, val pinned: Boolean)
+    private data class ExistingRow(
+        val id: Long,
+        val changedAt: Long,
+        val changedAtText: String,
+        val packageName: String,
+        val userId: Int,
+        val pinned: Boolean,
+    )
 
     private companion object {
         // Tri-state in the existing INTEGER column; old 0/1 rows keep their original meaning.

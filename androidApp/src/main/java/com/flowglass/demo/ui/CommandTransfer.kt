@@ -731,9 +731,8 @@ private fun rootOnlyActions(cmd: Cmd): List<String> {
 internal fun readBackupAppSettings(context: Context): Map<String, String> {
     val out = linkedMapOf<String, String>()
     val keep = context.getSharedPreferences("keepalive", Context.MODE_PRIVATE)
-    for (key in listOf("fgs", "boot", "job")) {
-        if (keep.contains(key)) out["keepalive.$key"] = keep.getBoolean(key, false).toString()
-    }
+    val fgsKey = com.flowglass.demo.system.KeepAlive.KEY_FGS
+    if (keep.contains(fgsKey)) out["keepalive.$fgsKey"] = keep.getBoolean(fgsKey, false).toString()
     out["system_hook.enabled"] =
         com.flowglass.demo.system.SystemHookSettings.isEnabled(context).toString()
     return out
@@ -745,10 +744,9 @@ internal fun applyBackupAppSettings(
     includeBackground: Boolean = false,
 ) {
     if (!includeBackground) return
-    for (key in listOf("fgs", "boot", "job")) {
-        settings["keepalive.$key"]?.toBooleanStrictOrNull()?.let {
-            com.flowglass.demo.system.KeepAlive.set(context, key, it)
-        }
+    val fgsKey = com.flowglass.demo.system.KeepAlive.KEY_FGS
+    settings["keepalive.$fgsKey"]?.toBooleanStrictOrNull()?.let {
+        com.flowglass.demo.system.KeepAlive.set(context, fgsKey, it)
     }
     settings["system_hook.enabled"]?.toBooleanStrictOrNull()?.let {
         com.flowglass.demo.system.SystemHookSettings.setEnabled(context, it)

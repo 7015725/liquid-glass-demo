@@ -10,6 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -21,7 +23,13 @@ internal object ClipboardArchive {
     private val appContext = AtomicReference<Context?>(null)
     private val storeRef = AtomicReference<ClipboardHistoryStore?>(null)
     private val suppressed = AtomicReference<Pair<String, Long>?>(null)
+    private val _changes = MutableStateFlow(0L)
+    val changes: StateFlow<Long> = _changes
     @Volatile private var listenerRegistered = false
+
+    fun notifyChanged() {
+        _changes.value = _changes.value + 1L
+    }
 
     private val listener = ClipboardManager.OnPrimaryClipChangedListener {
         val context = appContext.get() ?: return@OnPrimaryClipChangedListener
@@ -79,7 +87,10 @@ internal object ClipboardArchive {
         val settings = ClipboardSettings(context)
         scope.launch {
             runCatching {
-                settings.trimHistory(store(context))
+                val history = store(context)
+                if (settings.mergeDuplicates) history.deduplicateExisting()
+                settings.trimHistory(history)
+                notifyChanged()
             }
         }
     }
@@ -117,6 +128,8 @@ internal object ClipboardArchive {
     }
 
     internal suspend fun recordForTest(payload: ClipboardPayload, store: ClipboardHistoryStore): Boolean {
+        val settings = appContext.get()?.let(::ClipboardSettings)
+        if (settings?.isPackageIgnored(payload.packageName) == true) return false
         val now = System.currentTimeMillis()
         val suppress = suppressed.get()
         if (suppress != null && suppress.first == payload.content && now - suppress.second < 1_000L) {
@@ -136,9 +149,12 @@ internal object ClipboardArchive {
             source = payload.source,
             truncated = payload.truncated,
         )
-        val id = store.record(entry) ?: return false
-        val settings = appContext.get()?.let(::ClipboardSettings)
+        val id = store.record(
+            entry = entry,
+            mergeDuplicates = settings?.mergeDuplicates ?: false,
+        ) ?: return false
         settings?.trimHistory(store)
+        notifyChanged()
         return id > 0
     }
 

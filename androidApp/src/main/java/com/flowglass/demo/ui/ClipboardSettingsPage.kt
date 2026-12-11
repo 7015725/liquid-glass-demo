@@ -1,15 +1,27 @@
 package com.flowglass.demo.ui
 
+import android.content.pm.ApplicationInfo
 import android.database.sqlite.SQLiteException
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -19,12 +31,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.Grant
@@ -40,7 +54,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,10 +69,13 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
     val settings = remember { ClipboardSettings(ctx) }
     val store = remember { ClipboardHistoryStore(ctx) }
     var enabled by remember { mutableStateOf(settings.enabled) }
+    var mergeDuplicates by remember { mutableStateOf(settings.mergeDuplicates) }
+    var ignoredPackages by remember { mutableStateOf(settings.ignoredPackages) }
     var retention by remember { mutableStateOf(settings.retentionDays) }
     var count by remember { mutableStateOf(0) }
     var clearArmed by remember { mutableStateOf(false) }
     var choosingRetention by remember { mutableStateOf(false) }
+    var editingIgnoredApps by remember { mutableStateOf(false) }
     var shorterRetention by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -85,7 +101,10 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                         history.close()
                     }
                 }
-                if (refreshed != null) count = refreshed
+                if (refreshed != null) {
+                    count = refreshed
+                    ClipboardArchive.notifyChanged()
+                }
             } catch (_: SQLiteException) {
                 Toast.makeText(ctx.applicationContext, "保留期限已更改，但本次清理未完成", Toast.LENGTH_SHORT).show()
             }
@@ -99,10 +118,9 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
         onDispose { store.close() }
     }
     LaunchedEffect(store) {
-        while (true) {
+        ClipboardArchive.changes.collect {
             val latestCount = withContext(Dispatchers.IO) { runCatching { store.count() }.getOrNull() }
             if (latestCount != null) count = latestCount
-            delay(2_000)
         }
     }
 
@@ -130,6 +148,43 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     ClipboardArchive.sync(ctx)
                 }, bd, label = "记录剪贴板变化")
             }
+            ListRow(
+                Row1(
+                    Ic.Refresh,
+                    "合并重复记录",
+                    sub = "重复复制相同内容时合并为一条并置顶到最新",
+                ),
+                true,
+            ) {
+                LiquidToggle({ mergeDuplicates }, { on ->
+                    mergeDuplicates = on
+                    settings.mergeDuplicates = on
+                    if (on) {
+                        scope.launch {
+                            val latest = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    store.deduplicateExisting()
+                                    store.count()
+                                }.getOrNull()
+                            }
+                            if (latest != null) {
+                                count = latest
+                                ClipboardArchive.notifyChanged()
+                            }
+                        }
+                    }
+                }, bd, label = "合并重复记录")
+            }
+            ListRow(
+                Row1(
+                    Ic.Shield,
+                    "忽略的应用",
+                    value = if (ignoredPackages.isEmpty()) "未设置" else "${ignoredPackages.size} 个",
+                    sub = "不记录指定应用的复制内容（如密码管理器）",
+                    onClick = { editingIgnoredApps = true },
+                ),
+                false,
+            )
         }
 
         GroupTitle("存储", 2)
@@ -139,7 +194,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     Ic.Timer,
                     "保留天数",
                     "$retention 天",
-                    sub = "超过保留期的记录会在启动和写入时清理",
+                    sub = "超过保留期的未置顶记录会在启动和写入时清理",
                     onClick = { choosingRetention = true },
                 ),
                 true,
@@ -149,7 +204,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     Ic.Archive,
                     "记录条数",
                     "$count / ${settings.maxEntries}",
-                    sub = "最多保留 ${settings.maxEntries} 条，旧的自动删除",
+                    sub = "最多保留 ${settings.maxEntries} 条，旧的未置顶记录自动删除",
                 ),
                 true,
             )
@@ -157,15 +212,21 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                 Row1(
                     Ic.Trash,
                     if (clearArmed) "再次确认清空" else "清空全部记录",
-                    sub = "不可恢复；不会影响指令和日志",
+                    sub = "置顶记录会保留；清空后不可恢复，不影响指令和日志",
                 ),
                 false,
             ) {
                 PrimaryButton(if (clearArmed) "确认" else "清空", Ic.Trash, {
                     if (clearArmed) {
-                        store.clear()
-                        count = 0
                         clearArmed = false
+                        scope.launch {
+                            val remaining = withContext(Dispatchers.IO) {
+                                store.clear(includePinned = false)
+                                store.count()
+                            }
+                            count = remaining
+                            ClipboardArchive.notifyChanged()
+                        }
                     } else {
                         clearArmed = true
                     }
@@ -191,10 +252,10 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                         Perms.all.firstOrNull { it.key == "overlay" }?.let { item ->
                             when (val grant = item.grant) {
                                 is Grant.Page -> Perms.open(ctx, grant.intent(ctx))
-                                is Grant.Runtime -> android.widget.Toast.makeText(
+                                is Grant.Runtime -> Toast.makeText(
                                     ctx,
                                     "请在系统设置中授予悬浮窗",
-                                    android.widget.Toast.LENGTH_SHORT,
+                                    Toast.LENGTH_SHORT,
                                 ).show()
                             }
                         }
@@ -214,10 +275,10 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                         val manager = ModuleStatus.managerPackage(ctx)
                         val intent = manager?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
                         if (intent != null) Perms.open(ctx, intent)
-                        else android.widget.Toast.makeText(
+                        else Toast.makeText(
                             ctx,
                             "未找到 LSPosed / Vector 管理器",
-                            android.widget.Toast.LENGTH_SHORT,
+                            Toast.LENGTH_SHORT,
                         ).show()
                     },
                 ),
@@ -233,10 +294,10 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
             ) {
                 PrimaryButton("打开浮窗", Ic.Copy, {
                     if (!ClipboardOverlay.show(ctx)) {
-                        android.widget.Toast.makeText(
+                        Toast.makeText(
                             ctx,
                             "请先授予悬浮窗权限",
-                            android.widget.Toast.LENGTH_SHORT,
+                            Toast.LENGTH_SHORT,
                         ).show()
                     }
                 })
@@ -244,7 +305,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
         }
         NoteCard(
             6,
-            "剪贴板历史是敏感数据：只保存在应用私有数据库，不导出、不参与云备份；日志中的剪贴板正文会被脱敏。",
+            "剪贴板历史是敏感数据：只保存在应用私有数据库，不导出、不参与云备份；系统标记为敏感的密码内容会自动跳过，日志中的正文会被脱敏。",
         )
     }
 
@@ -265,6 +326,174 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
             onDismiss = ::dismissRetention,
         )
     }
+
+    if (editingIgnoredApps) {
+        IgnoredPackagesDialog(
+            selected = ignoredPackages,
+            onToggle = { pkg ->
+                val updated = if (pkg in ignoredPackages) ignoredPackages - pkg else ignoredPackages + pkg
+                ignoredPackages = updated
+                settings.ignoredPackages = updated
+            },
+            onDismiss = { editingIgnoredApps = false },
+        )
+    }
+}
+
+private data class InstalledAppItem(val packageName: String, val label: String)
+
+@Composable
+private fun IgnoredPackagesDialog(
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var apps by remember { mutableStateOf<List<InstalledAppItem>?>(null) }
+
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            runCatching {
+                val pm = ctx.packageManager
+                pm.getInstalledApplications(0)
+                    .filter { info ->
+                        val isUserApp = (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0 ||
+                            (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                        isUserApp && info.packageName != ctx.packageName
+                    }
+                    .map { info ->
+                        InstalledAppItem(
+                            packageName = info.packageName,
+                            label = pm.getApplicationLabel(info).toString().ifBlank { info.packageName },
+                        )
+                    }
+                    .sortedBy { it.label.lowercase() }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    val filtered = remember(apps, query, selected) {
+        val term = query.trim().lowercase()
+        val list = apps.orEmpty()
+        val knownPkgs = list.mapTo(HashSet(list.size)) { it.packageName }
+        val extraSelected = selected.filter { it !in knownPkgs }.map { InstalledAppItem(it, it) }
+        (extraSelected + list)
+            .filter { item ->
+                term.isEmpty() ||
+                    item.label.lowercase().contains(term) ||
+                    item.packageName.lowercase().contains(term)
+            }
+            .sortedWith(compareByDescending<InstalledAppItem> { it.packageName in selected }.thenBy { it.label.lowercase() })
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedRectangle(Corners.Card))
+                .background(C.Card)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            T("忽略的应用", Type.Section, FontWeight.Bold)
+            T(
+                "开启 LSPosed 系统钩子时，已勾选应用的复制内容不会写入历史。",
+                Type.Caption,
+                color = C.Muted,
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clip(CircleShape)
+                    .background(C.Field)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LineIcon(Ic.Search, C.Muted, 16.dp)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm),
+                        cursorBrush = SolidColor(C.Primary),
+                    )
+                    if (query.isEmpty()) {
+                        T("搜索应用名或包名", Type.BodySm, color = C.Muted, maxLines = 1)
+                    }
+                }
+            }
+
+            if (apps == null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Spinner(C.Primary, 20.dp)
+                }
+            } else if (filtered.isEmpty()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(100.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T("没有匹配的应用", Type.BodySm, color = C.Muted)
+                }
+            } else {
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(filtered, key = { it.packageName }) { item ->
+                        val checked = item.packageName in selected
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedRectangle(Corners.Md))
+                                .background(if (checked) C.PrimarySoft else C.Tonal)
+                                .clickable { onToggle(item.packageName) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                T(
+                                    item.label,
+                                    Type.BodySm,
+                                    if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                                    if (checked) C.Primary else C.OnSurface,
+                                    maxLines = 1,
+                                )
+                                T(item.packageName, Type.Caption, color = C.Muted, maxLines = 1)
+                            }
+                            if (checked) {
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(C.Primary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LineIcon(Ic.Check, C.OnPrimary, 16.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            EditorPill("完成", "关闭忽略应用列表", Modifier.fillMaxWidth(), onDismiss)
+        }
+    }
 }
 
 @Composable
@@ -282,8 +511,8 @@ private fun ClipboardRetentionDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (shorter == null) {
-                T("选择保留天数", 18.sp, FontWeight.Bold)
-                T("当前保留 $current 天", 13.sp, color = C.OnSurfaceVar)
+                T("选择保留天数", Type.Section, FontWeight.Bold)
+                T("当前保留 $current 天", Type.Label, color = C.OnSurfaceVar)
                 RetentionOptions.chunked(2).forEach { options ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (days in options) {
@@ -293,10 +522,10 @@ private fun ClipboardRetentionDialog(
                 }
                 EditorPill("取消", "取消更改保留天数", Modifier.fillMaxWidth(), onDismiss)
             } else {
-                T("缩短保留期限？", 18.sp, FontWeight.Bold)
+                T("缩短保留期限？", Type.Section, FontWeight.Bold)
                 T(
-                    "保留期限将从 $current 天缩短到 $shorter 天。确认后会立即清理超过 $shorter 天的历史记录，且不可恢复。",
-                    13.sp, color = C.OnSurfaceVar, lineHeight = 19.sp,
+                    "保留期限将从 $current 天缩短到 $shorter 天。确认后会立即清理超过 $shorter 天的未置顶历史记录，且不可恢复。",
+                    Type.Label, color = C.OnSurfaceVar,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EditorPill("取消", "取消更改保留天数", Modifier.weight(1f), onDismiss)

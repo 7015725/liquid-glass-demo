@@ -2,10 +2,7 @@ package com.flowglass.demo.system
 
 import android.annotation.SuppressLint
 import android.app.Service
-import android.app.job.JobInfo
-import android.app.job.JobParameters
 import android.app.job.JobScheduler
-import android.app.job.JobService
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -25,16 +22,15 @@ object SysTick {
 }
 
 /**
- * Standard, policy-friendly keep-alive measures (inspired by the strategy list in
- * Pangu-Immortal/KeepLiveService): foreground service, boot start, periodic job,
+ * Standard, policy-friendly keep-alive measures: foreground service,
  * battery-optimization exemption and vendor auto-start settings.
  */
 object KeepAlive {
     private const val PREFS = "keepalive"
     const val KEY_FGS = "fgs"
-    const val KEY_BOOT = "boot"
-    const val KEY_JOB = "job"
-    private const val JOB_ID = 7015
+    private const val LEGACY_KEY_BOOT = "boot"
+    private const val LEGACY_KEY_JOB = "job"
+    private const val LEGACY_JOB_ID = 7015
 
     @Volatile var serviceRunning = false
 
@@ -43,9 +39,8 @@ object KeepAlive {
 
     fun set(ctx: Context, key: String, on: Boolean) {
         prefs(ctx).edit().putBoolean(key, on).apply()
-        when (key) {
-            KEY_FGS -> if (on) startService(ctx) else stopService(ctx)
-            KEY_JOB -> if (on) scheduleJob(ctx) else cancelJob(ctx)
+        if (key == KEY_FGS) {
+            if (on) startService(ctx) else stopService(ctx)
         }
     }
 
@@ -62,25 +57,17 @@ object KeepAlive {
     }
 
     fun ensure(ctx: Context) {
+        cancelLegacyJob(ctx)
         if (isOn(ctx, KEY_FGS) && !serviceRunning) startService(ctx)
-        if (isOn(ctx, KEY_JOB) && !isJobScheduled(ctx)) scheduleJob(ctx)
     }
 
-    fun scheduleJob(ctx: Context) {
-        val js = ctx.getSystemService(JobScheduler::class.java) ?: return
-        val job = JobInfo.Builder(JOB_ID, ComponentName(ctx, KeepAliveJob::class.java))
-            .setPeriodic(15 * 60 * 1000L)
-            .setPersisted(true)
-            .build()
-        try { js.schedule(job) } catch (_: Throwable) {}
+    private fun cancelLegacyJob(ctx: Context) {
+        runCatching { ctx.getSystemService(JobScheduler::class.java)?.cancel(LEGACY_JOB_ID) }
+        val p = prefs(ctx)
+        if (p.contains(LEGACY_KEY_BOOT) || p.contains(LEGACY_KEY_JOB)) {
+            p.edit().remove(LEGACY_KEY_BOOT).remove(LEGACY_KEY_JOB).apply()
+        }
     }
-
-    fun cancelJob(ctx: Context) {
-        ctx.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
-    }
-
-    fun isJobScheduled(ctx: Context): Boolean =
-        ctx.getSystemService(JobScheduler::class.java)?.allPendingJobs?.any { it.id == JOB_ID } == true
 
     fun isIgnoringBattery(ctx: Context): Boolean =
         ctx.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(ctx.packageName) == true
@@ -157,7 +144,6 @@ class KeepAliveService : Service() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (KeepAlive.isOn(context, KeepAlive.KEY_BOOT)) KeepAlive.ensure(context)
         // 无障碍保活勾选后不依赖「App 保活」开关：开机也拉起前台服务与巡查，尽量把勾选
         // 的服务在系统无障碍列表里重新打开；Root 模块则是没有进程时的兜底。
         if (com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(context).isNotEmpty()) {
@@ -166,14 +152,4 @@ class BootReceiver : BroadcastReceiver() {
             com.flowglass.demo.system.a11y.A11yWatchdog.enforceOnceAsync(context)
         }
     }
-}
-
-class KeepAliveJob : JobService() {
-    override fun onStartJob(params: JobParameters?): Boolean {
-        if (KeepAlive.isOn(this, KeepAlive.KEY_FGS) && !KeepAlive.serviceRunning) KeepAlive.startService(this)
-        com.flowglass.demo.system.trigger.TriggerService.ensureStarted(this)
-        return false
-    }
-
-    override fun onStopJob(params: JobParameters?): Boolean = true
 }

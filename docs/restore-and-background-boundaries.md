@@ -5,7 +5,7 @@
 从备份恢复会替换指令、变量与外观设置，但不会继承文件里的执行授权：
 
 - 引擎运行状态强制为关闭，所有自动指令的 `enabled` 强制为 `false`；恢复完成后由用户逐条开启。
-- 备份中的 `keepalive.fgs`、`keepalive.boot`、`keepalive.job` 与 `system_hook.enabled` 不再自动应用，
+- 备份中的 `keepalive.fgs` 与 `system_hook.enabled` 不再自动应用，
   需要在设置页手动打开。
 - 恢复前仍会写一份当前数据的安全副本；恢复失败不会发布新状态。
 
