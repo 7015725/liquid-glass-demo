@@ -253,7 +253,7 @@ interface ConditionEvaluator {
 | 全局 | `{x}` | `RuleDocument.globals: Map<String, JsonElement>` | 跨规则、跨运行；设置页可清空 | 100 个键、总计 16KB |
 | 内置/输出（只读） | `{x}` | 内置由运行时提供；输出名存在规则里 | 单次运行/当前事件 | — |
 
-- 所有用户可见变量统一写成 `{名字}`；`%{}`、`global.`、`rule.`、`run.`、`event.` 等前缀只用于旧文档和内部兼容，不再是编辑入口。
+- 所有用户可见变量统一写成 `{名字}`；需要显式区分作用域时使用 `{rule.名字}` / `{global.名字}`，不再兼容历史 `%{...}` 写法。
 - 解析顺序为局部 → 全局 → 内置 → 输出 → 运行。
 - 触发器和动作的上下文值是组件实例输出，不是全局内置变量。完整 schema、命名、只读规则和输出矩阵见
   [`docs/output-variables.md`](output-variables.md)。

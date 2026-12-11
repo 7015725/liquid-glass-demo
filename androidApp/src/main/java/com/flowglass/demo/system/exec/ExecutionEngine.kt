@@ -36,7 +36,7 @@ data class StepResult(
     val durationMs: Long,
     val layer: ExecutionLayer? = null,
 )
-/** [output] becomes `%{...}` in later steps when the action declares an output key. */
+/** [outputs] become `{名字}` in later steps when the action declares output bindings. */
 data class TaskOutcome(
     val status: StepStatus,
     val detail: String,

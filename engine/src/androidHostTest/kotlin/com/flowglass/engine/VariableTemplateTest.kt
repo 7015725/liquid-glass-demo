@@ -42,11 +42,11 @@ class VariableTemplateTest {
     }
 
     @Test
-    fun legacyAndNewSyntaxAreEquivalent() {
+    fun legacyPercentSyntaxStaysLiteral() {
         val values = mapOf("last" to "完成", "上一步结果" to "完成")
-        assertEquals(ParamTemplate.expand("%{last}", values), ParamTemplate.expand("{上一步结果}", values))
         assertEquals("完成", ParamTemplate.expand("{上一步结果}", values))
-        assertEquals("完成", ParamTemplate.expand("%{last}", values))
+        assertEquals("%{last}", ParamTemplate.expand("%{last}", values))
+        assertEquals("%{上一步结果}", ParamTemplate.expand("%{上一步结果}", values))
     }
 
     @Test
@@ -73,9 +73,7 @@ class VariableTemplateTest {
 
     @Test
     fun builtInCatalogKeepsOnlySystemValues() {
-        assertEquals("上一步结果", BuiltInVariables.byLegacyKey["last"]?.name)
         assertEquals(listOf("上一步结果"), BuiltInVariables.all.map { it.name })
-        assertEquals(null, BuiltInVariables.byLegacyKey["http.body"])
         assertEquals(null, BuiltInVariables.byName["通知标题"])
     }
 }

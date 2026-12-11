@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class ParamTemplateReferencesTest {
     @Test
     fun unscopedAndScopedTokensAreReferences() {
-        val refs = ParamTemplate.references("{城市} %{global.城市} {rule.城市} {run.城市} {event.城市}")
+        val refs = ParamTemplate.references("{城市} {global.城市} {rule.城市} {run.城市} {event.城市}")
 
         assertEquals(
             listOf(
@@ -25,8 +25,8 @@ class ParamTemplateReferencesTest {
     }
 
     @Test
-    fun escapedLiteralsUnknownPrefixesAndShellExpansionAreSkipped() {
-        val text = "{{城市}} {{global.城市}} {http.body} %{http.body} \${城市} echo hi"
+    fun escapedLiteralsLegacySyntaxUnknownPrefixesAndShellExpansionAreSkipped() {
+        val text = "{{城市}} {{global.城市}} %{城市} %{global.城市} {http.body} %{http.body} \${城市} echo hi"
 
         assertTrue(
             ParamTemplate.references(text).isEmpty(),

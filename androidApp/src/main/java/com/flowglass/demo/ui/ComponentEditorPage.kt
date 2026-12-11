@@ -373,15 +373,15 @@ private fun parameterSectionLabel(section: CommandSection): String = when (secti
 }
 
 /**
- * `eval %{x}` or `sh -c %{x}` deliberately executes the value a second time. That is the
+ * `eval {x}` or `sh -c {x}` deliberately executes the value a second time. That is the
  * user's explicit intent, not an escaping bug, so the editor only warns. The check is
  * intentionally textual: it is a hint, not a security boundary.
  */
 internal fun shellReexecutionWarning(command: String): String? {
-    if (!command.contains("%{")) return null
+    if (com.flowglass.engine.ParamTemplate.references(command).isEmpty()) return null
     val reexecution = Regex("""(?i)\b(?:eval|(?:sh|bash)\s+-c)\b""")
     if (!reexecution.containsMatchIn(command)) return null
-    return "提示：命令包含 eval 或 sh -c，并且引用了 %{变量}。变量值会被当作命令再次执行，请确认这是你的意图。"
+    return "提示：命令包含 eval 或 sh -c，并且引用了 {变量}。变量值会被当作命令再次执行，请确认这是你的意图。"
 }
 
 /** Names offered by the parameter-field variable inserter; new UI only inserts `{名字}`. */

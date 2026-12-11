@@ -7,13 +7,13 @@ package com.flowglass.engine
 data class VariableReference(val scope: String?, val name: String)
 
 /**
- * Recognition of one `{名字}` / `{global.名字}` / `%{...}` token.
+ * Recognition of one `{名字}` / `{global.名字}` token.
  *
  * Parameter expansion and the JavaScript binding pass used to carry separate copies of this
  * scanner; keeping one implementation is what stops the two languages from disagreeing about
  * which names are variables. Scoped prefixes are accepted with Chinese names (`{global.城市}`)
- * because the editor's variable picker inserts names in that alphabet; the legacy `%{...}`
- * spelling follows the same grammar, while an unknown prefix (`%{http.body}`) stays literal.
+ * because the editor's variable picker inserts names in that alphabet, while unknown prefixes
+ * (`{http.body}`) and legacy `%{...}` syntax stay literal.
  */
 internal object VariableToken {
     private val scopes = setOf("rule", "global", "run", "event")
@@ -21,21 +21,9 @@ internal object VariableToken {
     data class Token(val name: String, val end: Int)
 
     fun at(text: String, start: Int): Token? {
-        if (start + 2 < text.length && text[start] == '%' && text[start + 1] == '{') {
-            var index = start + 2
-            while (index < text.length && text[index] != '}') {
-                val char = text[index]
-                if (!char.isLetterOrDigit() && char != '_' && char != '-' && char != '.') return null
-                index++
-            }
-            if (index >= text.length || index == start + 2) return null
-            val name = text.substring(start + 2, index)
-            if (!isValidName(name)) return null
-            return Token(name, index)
-        }
         if (start + 1 < text.length && text[start] == '{' && text[start + 1] != '{') {
-            // `${VAR}` is shell parameter expansion, and `${...}` in JavaScript is an expression.
-            if (start > 0 && text[start - 1] == '$') return null
+            // `${VAR}` is shell/JS syntax; legacy `%{...}` is no longer supported and stays literal.
+            if (start > 0 && (text[start - 1] == '$' || text[start - 1] == '%')) return null
             var index = start + 1
             while (index < text.length && text[index] != '}') {
                 val char = text[index]

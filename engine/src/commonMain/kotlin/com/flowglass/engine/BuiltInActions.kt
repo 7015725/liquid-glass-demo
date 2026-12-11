@@ -169,7 +169,7 @@ object BuiltInActions {
                 ParamOption("previous", "上一首"), ParamOption("next", "下一首")))), supports = normalLayer),
         ComponentMeta("action.open_url", "打开网页", "网络", ComponentKind.ACTION,
             listOf(parameter("url", "网址", ParamType.TEXT, "https://example.com",
-                hint = "格式：以 http:// 或 https:// 开头的网址，支持 %{变量}。")), supports = normalLayer),
+                hint = "格式：以 http:// 或 https:// 开头的网址，支持 {变量}。")), supports = normalLayer),
         ComponentMeta("action.speak", "文字朗读", "设备", ComponentKind.ACTION,
             listOf(parameter("text", "内容", ParamType.MULTILINE_TEXT, "你好，流光", false,
                 hint = "使用系统 TTS 朗读；朗读完成或 30 秒超时后进入下一步。")), supports = normalLayer),

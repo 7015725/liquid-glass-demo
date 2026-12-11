@@ -282,11 +282,8 @@ internal fun rewriteVariableTokens(
                 continue
             }
         }
-        val start = when {
-            c == '%' && next == '{' -> index + 2
-            c == '{' && next != '{' && text.getOrNull(index - 1) != '$' -> index + 1
-            else -> null
-        }
+        val prev = text.getOrNull(index - 1)
+        val start = if (c == '{' && next != '{' && prev != '$' && prev != '%') index + 1 else null
         val end = start?.let { variableNameEnd(text, it) }
         if (start != null && end != null) {
             if (maskJavaScriptTokens) {

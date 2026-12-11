@@ -56,9 +56,9 @@ class VariableTokenScopeTest {
     }
 
     @Test
-    fun legacyPercentSyntaxAlsoAcceptsTheScopedName() {
-        assertEquals("北京", ParamTemplate.expand("%{global.城市}", values))
-        assertEquals("上海", ParamTemplate.expand("%{城市}", values))
+    fun legacyPercentSyntaxStaysLiteral() {
+        assertEquals("%{global.城市}", ParamTemplate.expand("%{global.城市}", values))
+        assertEquals("%{城市}", ParamTemplate.expand("%{城市}", values))
     }
 
     @Test

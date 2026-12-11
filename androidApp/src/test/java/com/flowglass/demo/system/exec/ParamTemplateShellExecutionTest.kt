@@ -14,31 +14,31 @@ import java.nio.file.Path
 /** Executes the expanded command on the real /bin/sh; safety is proven, not simulated. */
 class ParamTemplateShellExecutionTest {
     @Test
-    fun unquotedTokenIsOneLiteralArgument() = assertSafe("printf '%s' %{payload}") { it }
+    fun unquotedTokenIsOneLiteralArgument() = assertSafe("printf '%s' {payload}") { it }
 
     @Test
-    fun doubleQuotedTokenIsOneLiteralArgument() = assertSafe("printf '%s' \"%{payload}\"") { it }
+    fun doubleQuotedTokenIsOneLiteralArgument() = assertSafe("printf '%s' \"{payload}\"") { it }
 
     @Test
-    fun singleQuotedTokenIsOneLiteralArgument() = assertSafe("printf '%s' '%{payload}'") { it }
+    fun singleQuotedTokenIsOneLiteralArgument() = assertSafe("printf '%s' '{payload}'") { it }
 
     @Test
     fun commandSubstitutionInsideDoubleQuotesDoesNotExecute() =
-        assertSafe("echo \"\$(echo %{payload})\"") { "$it\n" }
+        assertSafe("echo \"\$(echo {payload})\"") { "$it\n" }
 
     @Test
     fun backtickCommandSubstitutionInsideDoubleQuotesDoesNotExecute() =
-        assertSafe("echo \"`echo %{payload}`\"") { "$it\n" }
+        assertSafe("echo \"`echo {payload}`\"") { "$it\n" }
 
     @Test
-    fun secondEchoWordDoesNotExecute() = assertSafe("echo echo %{payload}") { "echo $it\n" }
+    fun secondEchoWordDoesNotExecute() = assertSafe("echo echo {payload}") { "echo $it\n" }
 
     @Test
-    fun unquotedHeredocDoesNotExecute() = assertSafe("cat <<EOF\n%{payload}\nEOF") { "$it\n" }
+    fun unquotedHeredocDoesNotExecute() = assertSafe("cat <<EOF\n{payload}\nEOF") { "$it\n" }
 
     @Test
     fun parameterExpansionWordDoesNotExecute() =
-        assertSafe("echo \${UNSET_VAR:-%{payload}}") { "$it\n" }
+        assertSafe("echo \${UNSET_VAR:-{payload}}") { "$it\n" }
 
     private fun assertSafe(template: String, expected: (String) -> String) = runBlocking {
         val dir = Files.createTempDirectory("flowglass-shell-")

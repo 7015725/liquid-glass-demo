@@ -85,9 +85,9 @@ class CommandTransferPreviewTest {
 
     @Test
     fun onlyRecognisedScopesReachGlobals() {
-        val meta = exportedMeta("echo {http.body} %{global.x}")
+        val meta = exportedMeta("echo {http.body} %{global.x} {global.x}")
 
-        assertEquals("只有识别的前缀才引用变量", setOf("x"), meta.keys)
+        assertEquals("只有识别的 {作用域.名字} 才引用变量", setOf("x"), meta.keys)
     }
 
     @Test

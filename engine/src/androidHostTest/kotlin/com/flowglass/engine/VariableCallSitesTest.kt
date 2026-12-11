@@ -125,7 +125,7 @@ class VariableCallSitesTest {
 
         assertEquals(StepStatus.SUCCESS, log.status, log.detail)
         assertEquals(
-            "局部=局部值|全局=全局值|上一步=第一步完成|旧=第一步完成",
+            "局部=局部值|全局=全局值|上一步=第一步完成|旧=%{last}",
             (recorder.params.single()["content"] as JsonPrimitive).content,
         )
     }
@@ -137,7 +137,7 @@ class VariableCallSitesTest {
             rule(
                 component(
                     "action.copy_clipboard",
-                    "text" to "裸={shared}|全局=%{global.shared}|局部=%{rule.shared}",
+                    "text" to "裸={shared}|全局={global.shared}|局部={rule.shared}",
                 ),
                 locals = listOf(local("shared", "text", JsonPrimitive("局部值"))),
             ),
@@ -232,13 +232,13 @@ class VariableCallSitesTest {
     }
 
     @Test
-    fun shellAcceptsLegacyPrefixedNamesAndTypedValues() = runSuspend {
+    fun shellAcceptsScopedNamesAndTypedValues() = runSuspend {
         val shell = ShellRunner()
         val log = executor(mapOf("action.root_shell" to shell), meta = typedMeta()).run(
             rule(
                 component(
                     "action.root_shell",
-                    "command" to "printf '%s' \"{全局整数}|{全局列表}|%{global.sharedValue}|%{rule.localValue}\"",
+                    "command" to "printf '%s' \"{全局整数}|{全局列表}|{global.sharedValue}|{rule.localValue}\"",
                 ),
                 locals = listOf(local("localValue", "text", JsonPrimitive("局部值"))),
             ),
@@ -255,7 +255,7 @@ class VariableCallSitesTest {
         val shell = ShellRunner()
         val log = executor(mapOf("action.root_shell" to shell)).run(
             rule(
-                component("action.root_shell", "command" to "printf '%s' \"{shared}|%{global.shared}\""),
+                component("action.root_shell", "command" to "printf '%s' \"{shared}|{global.shared}\""),
                 locals = listOf(local("shared", "text", JsonPrimitive("局部值"))),
             ),
             "测试",

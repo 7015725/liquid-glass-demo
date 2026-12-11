@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 /**
  * Task flow v1: sequential steps, per-step onError, and a run context that carries
- * `%{var}` values from one step to the next.
+ * `{var}` values from one step to the next.
  */
 class TaskFlowTest {
     private fun meta(
@@ -156,7 +156,7 @@ class TaskFlowTest {
 
         executor.run(rule(
             RuleComponent("a.first"),
-            RuleComponent("a.second", params = mapOf("text" to JsonPrimitive("上一步：%{last}"))),
+            RuleComponent("a.second", params = mapOf("text" to JsonPrimitive("上一步：{上一步结果}"))),
         ), "测试")
 
         assertEquals("\"上一步：已连接公司 WiFi\"", seen)
@@ -174,10 +174,10 @@ class TaskFlowTest {
         ))
 
         executor.run(rule(RuleComponent("a.echo", params = mapOf(
-            "text" to JsonPrimitive("%{missing}"),
+            "text" to JsonPrimitive("{missing}"),
         ))), "测试")
 
-        assertEquals("\"%{missing}\"", seen)
+        assertEquals("\"{missing}\"", seen)
     }
 
     @Test
@@ -188,7 +188,7 @@ class TaskFlowTest {
         }
         var seen: String? = null
         val executor = executor(registry, mapOf(
-            "a.produce" to Action { _, _ -> ActionOutcome(StepStatus.SUCCESS, "完成", mapOf("v" to "%{v}")) },
+            "a.produce" to Action { _, _ -> ActionOutcome(StepStatus.SUCCESS, "完成", mapOf("v" to "{v}")) },
             "a.echo" to Action { _, component ->
                 seen = component.params["text"]?.toString()
                 ActionOutcome(StepStatus.SUCCESS, "好")
@@ -197,10 +197,10 @@ class TaskFlowTest {
 
         executor.run(rule(
             RuleComponent("a.produce"),
-            RuleComponent("a.echo", params = mapOf("text" to JsonPrimitive("%{v}"))),
+            RuleComponent("a.echo", params = mapOf("text" to JsonPrimitive("{v}"))),
         ), "测试")
 
-        assertEquals("\"%{v}\"", seen)
+        assertEquals("\"{v}\"", seen)
     }
 
     @Test
@@ -223,7 +223,7 @@ class TaskFlowTest {
         executor.run(rule(
             RuleComponent("a.produce"),
             RuleComponent("a.shell", params = mapOf(
-                "command" to JsonPrimitive("printf '%s' %{payload}"),
+                "command" to JsonPrimitive("printf '%s' {payload}"),
             )),
         ), "测试")
 
@@ -250,7 +250,7 @@ class TaskFlowTest {
         executor.run(rule(
             RuleComponent("a.produce"),
             RuleComponent("a.http", params = mapOf(
-                "request" to JsonPrimitive("GET https://e.test/?q=%{payload}"),
+                "request" to JsonPrimitive("GET https://e.test/?q={payload}"),
             )),
         ), "测试")
 
@@ -275,7 +275,7 @@ class TaskFlowTest {
         executor.run(rule(
             RuleComponent("a.produce"),
             RuleComponent("a.text", params = mapOf(
-                "text" to JsonPrimitive("通知：%{payload}"),
+                "text" to JsonPrimitive("通知：{payload}"),
             )),
         ), "测试")
 

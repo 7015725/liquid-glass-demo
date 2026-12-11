@@ -59,13 +59,14 @@ internal fun MiuixTextField(
     // A new key starts a fresh field session, for example when the rename dialog opens for
     // another command and must select that command's title again.
     val state = key(stateKey) { rememberTextFieldState(value, initialSelection) }
+    val currentValue by rememberUpdatedState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     LaunchedEffect(value) {
         if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
     }
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.collect { text ->
-            if (text != value) currentOnValueChange(text)
+            if (text != currentValue) currentOnValueChange(text)
         }
     }
     MiuixTextField(
