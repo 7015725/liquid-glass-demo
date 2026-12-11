@@ -1,9 +1,8 @@
 # LSPosed 钩子读写面（观察 / 拦截 / Binder）
 
-本文件说明系统侧方法钩子的读写边界。项目现在允许在受控前提下**观察、拦截和 Binder 调用**；
+本文件说明系统侧方法钩子的读写边界与入口契约。项目允许在受控前提下**观察、拦截和 Binder 调用**；
 所有拦截必须来自显式 `HookSpec`、`interceptAllowed` 和规则/配置来源，具体规范见
-`hook-write-policy.md`。只读事件族的基线见 `lsposed-readonly-events.md`；用户态方法 Hook 见
-`method-hooks-core.md`。
+`hook-write-policy.md`；用户态方法 Hook 见 `method-hooks.md`。
 
 ## 判定标准
 
@@ -23,6 +22,13 @@
 - `ObserveCallback` 只有 `after`，拿不到任何跳过能力；
 - `InterceptCallback` 继承观察能力，额外有 `before`；只有声明 `HookIntent.INTERCEPT` 且
   注册表标了 `interceptAllowed = true` 的 spec 才能拿到这个入口。
+
+## 入口与 `HookBridge` 适配层
+
+核心钩子逻辑不直接依赖特定 Xposed 框架 API，统一通过窄接口 `HookBridge`（仅暴露日志、类查找、钩子安装、只读字段/方法读取；参数数组防御性拷贝，回调异常双层 guard 不外泄）：
+
+- **Modern API 102（主路径）**：`META-INF/xposed/module.prop` 声明 `minApiVersion=101`、`targetApiVersion=102`、`staticScope=false`、`autoHotReload=false`；`java_init.list` 为 `Api102Entry`；`scope.list` 包含 `com.flowglass.demo`、`system`（modern 框架不再用 `android`）和 `com.android.systemui`。通过 `XposedServiceHelper` 判定激活状态。
+- **Classic 兼容入口**：`XposedEntry`（`assets/xposed_init`），供旧框架及 Android 8/9 兜底；不支持跳过原方法，`LegacyHookBridge` 对拦截点自动降级为观察。不生成 API 100 stub，不拆多 flavor。
 
 ## SystemUI 独立面
 
@@ -136,7 +142,6 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 ## 如何审计
 
 ```bash
-cd ~/projects/lgd-battery-var
 ./gradlew :androidApp:testDebugUnitTest --tests 'com.flowglass.demo.xposed.HookSurfaceAuditTest' --no-configuration-cache
 ./gradlew :androidApp:testDebugUnitTest --tests 'com.flowglass.demo.xposed.*' --no-configuration-cache
 ```
@@ -149,28 +154,14 @@ cd ~/projects/lgd-battery-var
 - `xposed/a11y/**` 不出现 `BeforeHookDecision`；
 - `Settings.Secure.putString` 只出现在应用内写入器与无障碍回写钩子两个文件。
 
-配套的行为测试：`HookSpecTest`（声明校验）、`HookCallbackSplitTest`（能力分级）、
-`HookWritePolicyTest`（中央闸门）、`HookRegistryTest`（两条 INTERCEPT 白名单）、
-`HookInventoryTest`（清单计数）、`SystemHookInstallerTest`（安装顺序与计数）、
-`KeyEventExtractorTest`（按键字段读取与可拦截判定）。
-
-现场审计看安装日志：
-
-```bash
-adb logcat -d | grep "hook inventory"
-```
-
-期望包含 `KEYS(obs=1,int=1)` 与 `observeOnly=false`。每条候选还会打印
-`candidate <label>: ... hooks=<n>`，`n = 0` 表示该 ROM 没有对应方法，属于预期降级。
+现场审计安装日志：`adb logcat -d | grep "hook inventory"`，期望包含 `KEYS(obs=1,int=1)` 与 `observeOnly=false`；单条候选 `hooks=0` 表示该 ROM 无对应方法，属于预期降级。
 
 ## 明确禁止
 
-以下三类做法不进入本仓库，审计测试与评审都应拦下：
+以下做法禁止进入本仓库，审计测试与评审须拦下：
 
-1. 伪造系统服务返回值（例如让权限检查、包可见性、电量统计返回假数据）；
+1. 伪造系统服务返回值（权限检查、包可见性、电量统计等）；
 2. 放宽系统权限判定或绕过系统签名校验；
-3. 消费非按键输入（触摸、手势、传感器等），或跳过按键以外的系统方法。
+3. 无规则依据地消费输入，或绕过 `HookSurfaceAuditTest` 白名单新增写钩子。
 
-用户态「方法 Hook」保持只读，不开放改参数 / 改返回值 / 跳过；无障碍保活只做连接重绑与
-`enabled_accessibility_services` 回写，同样不碰方法返回值。新增任何写钩子都必须先改
-`HookSurfaceAuditTest` 的白名单并在评审中说明理由——这份摩擦是有意保留的。
+用户态方法 Hook 保持只读；无障碍保活只做连接重绑与 `enabled_accessibility_services` 回写。新增任何写钩子必须先改 `HookSurfaceAuditTest` 白名单并在评审中说明理由。

@@ -26,7 +26,7 @@
 - 同一组件串行重试，退避 500ms / 1.5s / 3s，10 分钟内最多 3 次；绑定后 1.5 秒验证 `mService != null`，成功即清零计数。
 - 调用前持有连接对象的 `mLock`；框架仍认为 `mBound=true` 但 `mService==null` 时先 `unbindLocked()`。
 - 每个回调和任务都由 `HookFailureGuard` 包裹，异常只进 LSPosed 日志，不向 system_server 抛出。
-- 只观察连接生命周期，不进入只读事件总线（见 `lsposed-readonly-events.md`）。
+- 只观察连接生命周期，不进入只读事件总线（见 `lsposed-hook-surface.md`）。
 - 钩子在连接解绑与设置观察者 `onChange` 时，1.5 秒后核对勾选列表并把缺失的组件写回（每组件 60 秒节流）；这是模块里唯一的状态写入，边界见 `lsposed-hook-surface.md`。
 
 ## Root 模块（KernelSU / Magisk）
