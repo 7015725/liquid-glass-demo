@@ -49,8 +49,10 @@ class OutputSubpageRecreationTest {
         assertNotNull("夹具应进入组件输出子页", editor.tagged("component-output-page"))
 
         val binding = requireNotNull(state.componentDraft?.item?.outputs?.firstOrNull())
+        val editTag = "output-edit-${binding.key}-0"
         val field = "output-name-${binding.key}-0"
         val renamed = "重建后组件结果"
+        editor.click(tag = editTag, within = "component-output-page")
         editor.setText(field, renamed)
         assertEquals("重建前改名应进入编辑页状态", renamed, editor.text(field))
 
@@ -87,8 +89,10 @@ class OutputSubpageRecreationTest {
         assertNotNull("夹具应进入块输出子页", editor.tagged("component-output-page"))
 
         val binding = requireNotNull(block.outputs.firstOrNull())
+        val editTag = "output-edit-${binding.key}-0"
         val field = "output-name-${binding.key}-0"
         val renamed = "重建后块结果"
+        editor.click(tag = editTag, within = "component-output-page")
         editor.setText(field, renamed)
         assertEquals("重建前改名应进入编辑页状态", renamed, editor.text(field))
 

@@ -58,6 +58,7 @@ class BlockOutputCollisionTest {
             surface.click("保存输出变量")
             assertFalse("同一组件应豁免自己的输出", surface.showingOutput())
             surface.click(trigger)
+            surface.clickTag("output-edit-${current.key}-0")
             surface.setText("output-name-${current.key}-0", collision)
             surface.click("保存输出变量")
             assertTrue("$trigger 应显示本指令重名错误", surface.nodes().any { node ->
@@ -95,6 +96,11 @@ class BlockOutputCollisionTest {
 
         fun click(label: String) {
             val node = nodes().single { label in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+            assertTrue(requireNotNull(node.config[SemanticsActions.OnClick].action).invoke())
+        }
+
+        fun clickTag(tag: String) {
+            val node = nodes().single { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
             assertTrue(requireNotNull(node.config[SemanticsActions.OnClick].action).invoke())
         }
 
