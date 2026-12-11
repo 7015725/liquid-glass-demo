@@ -90,7 +90,7 @@ internal fun ComponentOutputPage(
     ) {
         DetailTopBar(
             onBack = onBack,
-            title = { T("输出变量", 20.sp, FontWeight.Bold, maxLines = 1) },
+            title = { T("输出变量", Type.Title, FontWeight.Bold, maxLines = 1) },
             subtitle = "${meta.name} · ${if (section == CommandSection.TRIGGERS) "触发器" else "动作"} · $cmdTitle",
             trailing = {
                 TopBarTextButton("保存", onClick = {

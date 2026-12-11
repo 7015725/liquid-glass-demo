@@ -195,12 +195,15 @@ internal fun ComponentPickerPage(
     ) {
         DetailTopBar(
             onBack = onBack,
+            modifier = Modifier.padding(
+                start = TopBarPageInset, end = TopBarPageInset, top = TopBarPageInset,
+            ),
             title = { T(title, Type.Title, FontWeight.Bold, maxLines = 1) },
         )
         ComponentPicker(
             section = section,
             modifier = Modifier.weight(1f).fillMaxWidth()
-                .padding(horizontal = 16.dp).padding(top = 4.dp),
+                .padding(horizontal = 16.dp).padding(top = 12.dp),
             headerColor = C.Bg,
             onLocked = onLocked,
             onPick = onPick,

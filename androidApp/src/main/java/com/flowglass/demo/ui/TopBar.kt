@@ -34,6 +34,12 @@ import top.yukonga.miuix.kmp.basic.IconButton
 internal val TopBarControlVisual: Dp = 44.dp
 internal val TopBarControlTouch: Dp = 48.dp
 
+/**
+ * Detail pages keep the header row inside the same 16dp page inset as their content.
+ * A page whose whole column already carries `padding(16.dp)` must not add it a second time.
+ */
+internal val TopBarPageInset: Dp = 16.dp
+
 @Composable
 internal fun TopBarIconButton(
     ic: Ic,
@@ -68,8 +74,15 @@ internal fun TopBarIconButton(
 }
 
 /**
- * The one compact header used by the command editor, block pages and parameter pages.
- * The title slot is vertically centered by construction; callers can supply an editable field.
+ * The one compact header used by every detail page (command editor, block pages, parameter
+ * pages, pickers, history and log pages).
+ *
+ * Canonical anatomy: a 48dp row with the back control on the leading edge, a left-aligned
+ * [Type.Title] title, an optional [Type.Caption] subtitle, and trailing controls built from
+ * [TopBarIconButton] / [TopBarTextButton]. Titles stay inside the bar; pages never draw a second
+ * title row below it. Keep the row inside [TopBarPageInset] (16dp) on all sides unless the page
+ * column already applies that padding. The title slot is vertically centered by construction;
+ * callers can supply an editable field.
  */
 @Composable
 internal fun DetailTopBar(
@@ -103,7 +116,12 @@ internal fun DetailTopBar(
                 T(subtitle, Type.Caption, color = C.Muted, maxLines = 1, modifier = Modifier.fillMaxWidth())
             }
         }
-        trailing()
+        // One uniform gap keeps trailing pills and icons at the same rhythm on every page.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = trailing,
+        )
     }
 }
 

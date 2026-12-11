@@ -211,7 +211,6 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     onClick = { state.execute(cmd, scope, if (cmd.auto) "手动测试" else "手动执行") },
                     onStop = if (exec == 1) ({ state.stopExecution(cmd.id) }) else null,
                 )
-                Spacer(Modifier.width(4.dp))
                 TopBarIconButton(
                     Ic.More, "更多",
                     modifier = Modifier.trackMenuAnchor(moreAnchor, moreOpen),

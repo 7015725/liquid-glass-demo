@@ -11,4 +11,9 @@ class TopBarLayoutTest {
         assertEquals(44.dp, TopBarControlVisual)
         assertEquals(48.dp, TopBarControlTouch)
     }
+
+    @Test
+    fun detailPageHeaderKeepsTheSameInsetAsPageContent() {
+        assertEquals("详情页页头与内容共用 16dp 页面内边距", 16.dp, TopBarPageInset)
+    }
 }
