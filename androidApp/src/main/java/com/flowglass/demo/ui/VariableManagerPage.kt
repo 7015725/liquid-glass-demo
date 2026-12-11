@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,17 +44,16 @@ fun VariableManagerPage(state: AppState) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                T("变量", 24.sp, FontWeight.Bold)
-                T("内置变量和输出变量由组件提供，只读；局部变量属于一条指令；全局变量所有指令共用。插入时统一写 {名字}。",
-                    12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp)
-            }
+            T(
+                "内置变量和输出变量由组件提供，只读；局部变量属于一条指令；全局变量所有指令共用。插入时统一写 {名字}。",
+                Type.Caption, color = C.OnSurfaceVar, modifier = Modifier.weight(1f),
+            )
             EditorPill("新建变量", "新建变量") { creating = true }
         }
         VariableScope.values().forEach { scope ->
             val rows = options.filter { it.scope == scope }
             if (rows.isNotEmpty()) {
-                T(VariableCatalog.scopeLabel(scope), 13.sp, FontWeight.SemiBold, color = C.Muted)
+                T(VariableCatalog.scopeLabel(scope), Type.Label, FontWeight.SemiBold, color = C.Muted)
                 rows.forEach { option ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
@@ -62,9 +62,18 @@ fun VariableManagerPage(state: AppState) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                T("{${option.name}}", 15.sp, FontWeight.SemiBold)
-                                T(VariableCatalog.typeLabel(option.type), 11.sp, color = C.Muted)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                T(
+                                    "{${option.name}}",
+                                    Type.Body,
+                                    FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                T(VariableCatalog.typeLabel(option.type), Type.Caption, color = C.Muted, maxLines = 1)
                             }
                             if (option.ownerTitle.isNotBlank()) {
                                 T("来自：${option.ownerTitle}", 11.sp, color = C.Muted)
@@ -105,23 +114,23 @@ private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
     val target = commands.getOrNull(commandIndex)
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(Corners.Md))
+                Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(Corners.Sheet))
                     .background(C.Card).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                T("新建变量", 18.sp, FontWeight.SemiBold)
-                T("保存范围", 12.sp, color = C.OnSurfaceVar)
+                T("新建变量", Type.Section, FontWeight.SemiBold)
+                T("保存范围", Type.Caption, color = C.OnSurfaceVar)
                 FilterChips(
                     listOf("本指令", "所有指令"),
                     if (scope == VariableScope.LOCAL) 0 else 1,
                     onSelect = { scope = if (it == 0) VariableScope.LOCAL else VariableScope.GLOBAL },
                 )
                 if (scope == VariableScope.LOCAL) {
-                    T("所属指令", 12.sp, color = C.OnSurfaceVar)
+                    T("所属指令", Type.Caption, color = C.OnSurfaceVar)
                     if (commands.isEmpty()) {
-                        T("还没有指令，请先创建一条指令。", 12.sp, color = C.Bad)
+                        T("还没有指令，请先创建一条指令。", Type.Caption, color = C.Bad)
                     } else {
                         FilterChips(
                             commands.map { it.title.ifBlank { "未命名指令" } },
@@ -130,17 +139,18 @@ private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
                         )
                     }
                 }
-                T("变量名", 12.sp, color = C.OnSurfaceVar)
+                T("变量名", Type.Caption, color = C.OnSurfaceVar)
                 ParameterTextField(name, "new-variable-name") { name = it }
-                T("备注", 12.sp, color = C.OnSurfaceVar)
+                T("备注", Type.Caption, color = C.OnSurfaceVar)
                 ParameterTextField(note, "new-variable-note") { note = it }
-                T("类型", 12.sp, color = C.OnSurfaceVar)
+                T("类型", Type.Caption, color = C.OnSurfaceVar)
                 VariableTypePicker(type, onSelect = { type = it })
-                T("初始值", 12.sp, color = C.OnSurfaceVar)
+                T("初始值", Type.Caption, color = C.OnSurfaceVar)
                 ParameterTextField(value, "new-variable-value") { value = it }
-                error?.let { T(it, 12.sp, color = C.Bad) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EditorPill("创建", "创建变量") {
+                error?.let { T(it, Type.Caption, color = C.Bad) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EditorPill("取消", "取消新建变量", modifier = Modifier.weight(1f), action = onDismiss)
+                    EditorPrimaryPill("创建", "创建变量", modifier = Modifier.weight(1f)) {
                         val parseError = runCatching {
                             com.flowglass.engine.VariableValues.parse(value, type)
                         }.exceptionOrNull()?.message
@@ -163,7 +173,6 @@ private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
                             onDismiss()
                         }
                     }
-                    EditorPill("取消", "取消新建变量", action = onDismiss)
                 }
             }
         }
@@ -181,10 +190,10 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
     val editable = option.scope == VariableScope.LOCAL || option.scope == VariableScope.GLOBAL
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedRectangle(Corners.Md))
-                    .background(C.Card).padding(16.dp),
+                Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedRectangle(Corners.Sheet))
+                    .background(C.Card).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 T(
@@ -193,45 +202,47 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
                         option.scope == VariableScope.OUTPUT -> "输出变量"
                         else -> "内置变量"
                     },
-                    18.sp, FontWeight.SemiBold,
+                    Type.Section, FontWeight.SemiBold,
                 )
                 if (editable) {
-                    T("变量名", 12.sp, color = C.OnSurfaceVar)
+                    T("变量名", Type.Caption, color = C.OnSurfaceVar)
                     ParameterTextField(name, "variable-name") { name = it }
                 } else {
-                    T("{${option.name}}", 15.sp, FontWeight.SemiBold)
+                    T("{${option.name}}", Type.Body, FontWeight.SemiBold)
                 }
-                T("备注", 12.sp, color = C.OnSurfaceVar)
+                T("备注", Type.Caption, color = C.OnSurfaceVar)
                 if (editable) {
                     ParameterTextField(note, "variable-note") { note = it }
                 } else {
-                    T(option.note, 13.sp, color = C.OnSurfaceVar)
+                    T(option.note, Type.Label, color = C.OnSurfaceVar)
                 }
                 if (option.scope == VariableScope.GLOBAL || option.scope == VariableScope.LOCAL) {
-                    T("类型", 12.sp, color = C.OnSurfaceVar)
+                    T("类型", Type.Caption, color = C.OnSurfaceVar)
                     VariableTypePicker(type, onSelect = { type = it }, tagPrefix = "variable-detail-type")
-                    T("当前值 / 初始值", 12.sp, color = C.OnSurfaceVar)
+                    T("当前值 / 初始值", Type.Caption, color = C.OnSurfaceVar)
                     ParameterTextField(value, "variable-value") { value = it }
                 }
                 T(
                     "被引用 ${option.references} 次" +
                         if (option.references > 0 && editable) "；改名会自动更新引用" else "",
-                    12.sp, color = if (option.references > 0) C.Primary else C.Muted,
+                    Type.Caption, color = if (option.references > 0) C.Primary else C.Muted,
                 )
-                error?.let { T(it, 12.sp, color = C.Bad) }
+                error?.let { T(it, Type.Caption, color = C.Bad) }
                 if (confirmDelete) {
-                    T("删除后，引用会保留原名字但不再解析。确定删除？", 12.sp, color = C.Bad)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        EditorPill("确定删除", "确认删除变量") {
+                    T("删除后，引用会保留原名字但不再解析。确定删除？", Type.Caption, color = C.Bad)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EditorPill("取消", "取消删除变量", modifier = Modifier.weight(1f)) { confirmDelete = false }
+                        EditorPill("确定删除", "确认删除变量", modifier = Modifier.weight(1f)) {
                             state.deleteVariable(option.ownerId, option.name, option.scope)
                             onDismiss()
                         }
-                        EditorPill("取消", "取消删除变量") { confirmDelete = false }
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (editable) {
-                            EditorPill("保存", "保存变量") {
+                            EditorPill("删除", "删除变量", modifier = Modifier.weight(1f)) { confirmDelete = true }
+                            EditorPill("关闭", "关闭变量详情", modifier = Modifier.weight(1f), action = onDismiss)
+                            EditorPrimaryPill("保存", "保存变量", modifier = Modifier.weight(1f)) {
                                 val nextName = name.trim()
                                 val invalid = com.flowglass.engine.VariableName.error(nextName)
                                     ?: if (nextName == option.name) null
@@ -252,9 +263,9 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
                                     if (saveError != null) error = saveError else onDismiss()
                                 }
                             }
-                            EditorPill("删除", "删除变量") { confirmDelete = true }
+                        } else {
+                            EditorPill("关闭", "关闭变量详情", modifier = Modifier.fillMaxWidth(), action = onDismiss)
                         }
-                        EditorPill("关闭", "关闭变量详情", action = onDismiss)
                     }
                 }
             }

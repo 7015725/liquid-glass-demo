@@ -160,11 +160,16 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 // BasicTextField cannot ellipsize when unfocused; show a one-line preview and
                 // swap in the editable field only while it has focus.
                 val titleText = state.editorTitleDraft ?: cmd.title
-                Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     if (!titleFocused) {
                         T(
                             cmd.title.ifEmpty { "指令名称" }, Type.Title, FontWeight.Bold,
                             if (cmd.title.isEmpty()) C.Muted else C.OnSurface,
+                            modifier = Modifier.fillMaxWidth(), maxLines = 1,
+                        )
+                    } else if (titleText.isEmpty()) {
+                        T(
+                            "指令名称", Type.Title, FontWeight.Bold, C.Muted,
                             modifier = Modifier.fillMaxWidth(), maxLines = 1,
                         )
                     }
@@ -176,19 +181,20 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                         }
                         .alpha(if (titleFocused) 1f else 0f)
                     if (AppStyle.current == UiStyle.MIUIX) {
-                        // Transparent and margin-free so the title stays bare text inside the header.
+                        // Transparent, borderless and margin-free so the title stays bare text inside the header.
                         MiuixTextField(
                             titleText,
                             { state.setTitle(cmd.id, it) },
                             field,
                             singleLine = true,
-                            placeholder = "指令名称",
+                            placeholder = null,
                             textStyle = TextStyle(
                                 color = C.OnSurface,
                                 fontSize = Type.Title,
                                 fontWeight = FontWeight.Bold,
                             ),
                             containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            focusBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                             insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 0.dp),
                         )
                     } else {
@@ -198,7 +204,6 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                             textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Title, fontWeight = FontWeight.Bold),
                             singleLine = true,
                             cursorBrush = SolidColor(C.Primary),
-                            decorationBox = { inner -> Box { if (titleText.isEmpty() && titleFocused) T("指令名称", Type.Title, color = C.Muted, maxLines = 1); inner() } },
                         )
                     }
                 }
@@ -957,19 +962,34 @@ private fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationI
 
 @Composable
 private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
-    var text by remember(cmd.id) { mutableStateOf(if (cmd.descriptionEdited) cmd.desc else "") }
+    val initial = if (cmd.descriptionEdited) cmd.desc else ""
+    var text by remember(cmd.id) { mutableStateOf(initial) }
+    val miuixState = key(cmd.id) {
+        androidx.compose.foundation.text.input.rememberTextFieldState(initial)
+    }
     T("只显示你手写的描述；留空则列表不显示说明。", Type.Caption, color = C.Muted, lineHeight = 17.sp)
     if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTextField(
-            text, { text = it.take(500) },
-            Modifier.fillMaxWidth().heightIn(min = 104.dp).testTag("description-editor").imeAutoScroll(),
-            singleLine = false,
-            placeholder = "写下这条指令的说明…",
-            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
-            containerColor = C.Tonal,
-            insideMargin = androidx.compose.ui.unit.DpSize(12.dp, 12.dp),
-            inputTransformation = truncated(500),
-        )
+        Box(Modifier.fillMaxWidth()) {
+            MiuixTextField(
+                state = miuixState,
+                modifier = Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll(),
+                singleLine = false,
+                minLines = 4,
+                maxLines = 5,
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
+                containerColor = C.Tonal,
+                insideMargin = androidx.compose.ui.unit.DpSize(12.dp, 12.dp),
+                inputTransformation = truncated(500),
+            )
+            if (miuixState.text.isEmpty()) {
+                T(
+                    "写下这条指令的说明…",
+                    Type.BodySm,
+                    color = C.Muted,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
     } else {
         BasicTextField(
             text, { text = it.take(500) },
@@ -992,7 +1012,8 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
             onDone()
         }
         EditorPrimaryPill("完成", "保存描述", Modifier.weight(1f)) {
-            state.setDescription(cmd.id, text.trim())
+            val value = if (AppStyle.current == UiStyle.MIUIX) miuixState.text.toString() else text
+            state.setDescription(cmd.id, value.trim())
             onDone()
         }
     }
@@ -1299,15 +1320,20 @@ private fun VariableRow(name: String, value: String, onName: (String) -> Unit, o
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         T(name, Type.Label, color = C.OnSurfaceVar, modifier = Modifier.weight(0.4f))
         if (AppStyle.current == UiStyle.MIUIX) {
-            MiuixTextField(
-                value, onValue,
-                Modifier.weight(0.6f).imeAutoScroll(),
-                singleLine = true,
-                placeholder = "值",
-                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label),
-                containerColor = C.Tonal,
-                insideMargin = androidx.compose.ui.unit.DpSize(10.dp, 8.dp),
-            )
+            Box(Modifier.weight(0.6f), contentAlignment = Alignment.CenterStart) {
+                MiuixTextField(
+                    value, onValue,
+                    Modifier.fillMaxWidth().imeAutoScroll(),
+                    singleLine = true,
+                    placeholder = null,
+                    textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label),
+                    containerColor = C.Tonal,
+                    insideMargin = androidx.compose.ui.unit.DpSize(10.dp, 8.dp),
+                )
+                if (value.isEmpty()) {
+                    T("值", Type.Label, color = C.Muted, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp))
+                }
+            }
         } else {
             BasicTextField(value, onValue, Modifier.weight(0.6f).imeAutoScroll().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(8.dp),
                 textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label), singleLine = true,

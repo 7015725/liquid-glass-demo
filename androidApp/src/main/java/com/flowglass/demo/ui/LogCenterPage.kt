@@ -536,9 +536,17 @@ private fun LogRow(event: TraceEvent, expanded: Boolean, onClick: (() -> Unit)?)
             Spacer(Modifier.width(8.dp))
             T(time, Type.Caption, color = C.Muted)
             Spacer(Modifier.width(8.dp))
-            T(event.ruleName ?: event.componentTypeId ?: "系统", Type.Label, FontWeight.Medium, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            if (onClick != null) LineIcon(Ic.ChevronRight, C.Muted, 16.dp)
+            T(
+                event.ruleName ?: event.componentTypeId ?: "系统",
+                Type.Label,
+                FontWeight.Medium,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            if (onClick != null) {
+                Spacer(Modifier.width(8.dp))
+                LineIcon(Ic.ChevronRight, C.Muted, 16.dp)
+            }
         }
         Spacer(Modifier.height(3.dp))
         T(

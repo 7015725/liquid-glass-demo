@@ -150,7 +150,7 @@ internal fun ComponentOutputPage(
         error?.let { T(it, 13.sp, color = C.Bad, lineHeight = 19.sp) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             EditorPill("取消", "取消", action = onBack, modifier = Modifier.weight(1f))
-            EditorPill("保存", "保存输出变量", action = {
+            EditorPrimaryPill("保存", "保存输出变量", action = {
                 val issues = validateOutputs(normalized(), meta, validateName)
                 if (issues != null) error = issues else onSave(normalized())
             }, modifier = Modifier.weight(1f))

@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,6 +26,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -68,10 +68,10 @@ internal fun CategoryCreateOverlay(state: AppState) {
             )
         } else {
             BasicTextField(text, { text = it; error = null },
-                Modifier.fillMaxWidth().testTag("category-name").clip(RoundedCornerShape(16.dp))
+                Modifier.fillMaxWidth().testTag("category-name").clip(RoundedRectangle(Corners.Md))
                     .background(C.Field).padding(16.dp),
                 enabled = !busy, singleLine = true,
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 17.sp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
                 cursorBrush = SolidColor(C.Primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { confirm() }),
@@ -131,10 +131,10 @@ private fun CategoryModal(title: String, close: () -> Unit, content: @Composable
     Box(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.fillMaxSize().background(C.Scrim).pointerInput(close) { detectTapGestures { close() } })
         Column(Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp)).background(C.Card).pointerInput(Unit) { detectTapGestures { } }
+            .clip(RoundedRectangle(Corners.Sheet)).background(C.Card).pointerInput(Unit) { detectTapGestures { } }
             .verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            T(title, 20.sp, FontWeight.Bold)
+            T(title, Type.Title, FontWeight.Bold)
             content()
         }
     }

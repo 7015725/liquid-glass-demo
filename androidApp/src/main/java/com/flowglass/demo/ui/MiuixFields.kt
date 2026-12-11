@@ -1,5 +1,7 @@
 package com.flowglass.demo.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -14,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
@@ -38,9 +41,12 @@ internal fun MiuixTextField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     singleLine: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = Int.MAX_VALUE,
     placeholder: String? = null,
     textStyle: TextStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
     containerColor: Color = C.Field,
+    focusBorderColor: Color = C.Primary,
     insideMargin: DpSize = DpSize(16.dp, 16.dp),
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onDone: (() -> Unit)? = null,
@@ -67,9 +73,12 @@ internal fun MiuixTextField(
         modifier = modifier,
         enabled = enabled,
         singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
         placeholder = placeholder,
         textStyle = textStyle,
         containerColor = containerColor,
+        focusBorderColor = focusBorderColor,
         insideMargin = insideMargin,
         keyboardOptions = keyboardOptions,
         onDone = onDone,
@@ -89,9 +98,12 @@ internal fun MiuixTextField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     singleLine: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = Int.MAX_VALUE,
     placeholder: String? = null,
     textStyle: TextStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
     containerColor: Color = C.Field,
+    focusBorderColor: Color = C.Primary,
     insideMargin: DpSize = DpSize(16.dp, 16.dp),
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onDone: (() -> Unit)? = null,
@@ -99,6 +111,24 @@ internal fun MiuixTextField(
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
+    // Miuix's TextFieldChrome drops insideMargin.width on whichever side has an icon slot and
+    // places the slot directly inside an unspaced Row, so wrap icon slots with outer + inner spacing.
+    val paddedLeading: (@Composable () -> Unit)? = leadingIcon?.let { icon ->
+        {
+            Box(
+                Modifier.padding(start = insideMargin.width, end = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { icon() }
+        }
+    }
+    val paddedTrailing: (@Composable () -> Unit)? = trailingIcon?.let { icon ->
+        @Composable {
+            Box(
+                Modifier.padding(start = 8.dp, end = (insideMargin.width - 4.dp).coerceAtLeast(0.dp)),
+                contentAlignment = Alignment.Center,
+            ) { icon() }
+        }
+    }
     TextField(
         state = state,
         modifier = modifier,
@@ -106,14 +136,14 @@ internal fun MiuixTextField(
         colors = TextFieldDefaults.textFieldColors(
             backgroundColor = containerColor,
             labelColor = C.Muted,
-            borderColor = C.Primary,
+            borderColor = focusBorderColor,
         ),
         cornerRadius = Corners.Md,
         label = placeholder.orEmpty(),
         useLabelAsPlaceholder = placeholder != null,
         enabled = enabled,
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
+        leadingIcon = paddedLeading,
+        trailingIcon = paddedTrailing,
         textStyle = textStyle,
         keyboardOptions = keyboardOptions,
         inputTransformation = inputTransformation,
@@ -125,7 +155,11 @@ internal fun MiuixTextField(
                 }
             }
         },
-        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
+        lineLimits = if (singleLine) {
+            TextFieldLineLimits.SingleLine
+        } else {
+            TextFieldLineLimits.MultiLine(minHeightInLines = minLines, maxHeightInLines = maxLines)
+        },
     )
 }
 

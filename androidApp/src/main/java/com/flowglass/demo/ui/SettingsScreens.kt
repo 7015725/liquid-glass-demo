@@ -197,7 +197,9 @@ internal fun GroupCard(index: Int, content: @Composable ColumnScope.(Backdrop) -
 
 @Composable
 private fun Divider() {
-    Box(Modifier.padding(start = 60.dp, end = 20.dp).fillMaxWidth().height(1.dp).background(C.Divider))
+    val start = if (AppStyle.current == UiStyle.MIUIX) 46.dp else 60.dp
+    val end = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    Box(Modifier.padding(start = start, end = end).fillMaxWidth().height(1.dp).background(C.Divider))
 }
 
 @Composable
@@ -212,9 +214,14 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                 if (trailing != null) {
                     trailing()
                 } else {
-                    if (row.value != null) T(row.value, Type.Body, color = row.valueColor)
-                    if (row.onClick != null || row.upDown) {
-                        LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.Muted, 20.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (row.value != null) T(row.value, Type.Body, color = row.valueColor)
+                        if (row.onClick != null || row.upDown) {
+                            LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.Muted, 20.dp)
+                        }
                     }
                 }
             },

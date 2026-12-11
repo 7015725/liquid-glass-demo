@@ -106,7 +106,7 @@ internal fun VariableTextField(
         Modifier.fillMaxWidth().heightIn(min = if (multiline) 120.dp else 64.dp)
             .clip(RoundedRectangle(Corners.Md)).background(C.Card)
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (AppStyle.current == UiStyle.MIUIX) {
@@ -114,6 +114,7 @@ internal fun VariableTextField(
                 miuixState,
                 Modifier.weight(1f).testTag(tag).imeAutoScroll().focusRequester(focus),
                 singleLine = !multiline,
+                minLines = if (multiline) 4 else 1,
                 containerColor = Color.Transparent,
                 insideMargin = androidx.compose.ui.unit.DpSize(4.dp, if (multiline) 8.dp else 12.dp),
             )
