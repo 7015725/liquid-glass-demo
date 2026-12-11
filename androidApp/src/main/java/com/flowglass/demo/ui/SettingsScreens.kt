@@ -584,6 +584,9 @@ private fun LicensesPage(state: AppState) {
         }, true)
         ListRow(Row1(Ic.Gauge, "graphics-shapes", "Apache-2.0", sub = "Material 形状") {
             open("https://developer.android.com/jetpack/androidx/releases/graphics")
+        }, true)
+        ListRow(Row1(Ic.Terminal, "sora-editor", "LGPL-2.1", sub = "脚本代码编辑器与 TextMate 高亮") {
+            open("https://github.com/Rosemoe/sora-editor")
         }, false)
     }
     NoteCard(k, "Tabler 与 Lucide 的完整许可证随应用分发，可点击条目在应用内查看；其余项目点击后在浏览器打开主页。")

@@ -97,6 +97,12 @@ android {
         }
     }
 
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
+    }
+
     buildFeatures {
         compose = true
         aidl = true
@@ -151,7 +157,11 @@ dependencies {
     implementation("org.mozilla:rhino:1.9.2")
     // Java 代码解释器：BeanShell 2.0b6（纯解释，不生成 dex）
     implementation("org.apache-extras.beanshell:bsh:2.0b6")
-    implementation("io.github.ma7moud3ly:nemo-editor:2.0.1")
+    implementation(platform(libs.sora.editor.bom))
+    implementation(libs.sora.editor)
+    implementation(libs.sora.language.textmate)
+    implementation(libs.sora.oniguruma.native)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.libxposed.service)
     compileOnly("de.robv.android.xposed:api:82")
     compileOnly(libs.libxposed.api)

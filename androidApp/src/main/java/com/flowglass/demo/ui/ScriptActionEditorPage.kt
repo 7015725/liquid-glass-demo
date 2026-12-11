@@ -1,12 +1,10 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +14,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,17 +32,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.system.RootInfo
@@ -48,17 +49,16 @@ import com.flowglass.demo.system.exec.ScriptTask
 import com.flowglass.demo.system.exec.StepStatus
 import com.flowglass.demo.system.exec.TaskOutcome
 import com.flowglass.demo.system.exec.TrialVariables
+import com.flowglass.demo.ui.editor.ScriptLanguageKind
+import com.flowglass.demo.ui.editor.SoraCodeEditor
+import com.flowglass.demo.ui.editor.SoraEditorController
+import com.flowglass.demo.ui.editor.rememberSoraEditorController
 import com.flowglass.engine.ComponentMeta
 import com.flowglass.engine.ParamExpansion
 import com.flowglass.engine.ParamSpec
 import com.flowglass.engine.ParamTemplate
+import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import io.ma7moud3ly.nemo.NemoCodeEditor
-import io.ma7moud3ly.nemo.model.CodeState
-import io.ma7moud3ly.nemo.model.EditorSettings
-import io.ma7moud3ly.nemo.model.EditorTheme
-import io.ma7moud3ly.nemo.model.EditorThemes
-import io.ma7moud3ly.nemo.model.Language
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,22 +66,12 @@ import kotlinx.coroutines.runInterruptible
 
 internal val CodeActionIds = setOf("action.script", "action.root_shell", "action.java_code")
 
-private fun codeKeyOf(typeId: String?): String = when (typeId) {
-    "action.root_shell" -> "command"
-    "action.java_code" -> "code"
-    else -> "script"
-}
-
-private fun codeLanguageOf(typeId: String?): Language = when (typeId) {
-    "action.root_shell" -> Language.SHELL
-    "action.java_code" -> Language.JAVA
-    else -> Language.JAVASCRIPT
-}
-
 /**
- * Dedicated, full-height editor for script actions. Scripts do not fit the shared parameter form:
- * they need the whole page, line numbers and a keyboard that never covers the cursor, while the
- * timeout stays one tap away.
+ * Dedicated, full-height Sora Editor page for Shell, JavaScript, and Java code actions.
+ *
+ * Preserves Sora Editor's TextMate syntax highlighting, auto-completion (with Flowglass APIs and
+ * scoped variables), two-finger pinch zoom, bracket matching, sticky scroll, undo/redo, find &
+ * replace, word-wrap toggle, and language-tailored quick symbol bar.
  */
 @Composable
 internal fun ScriptActionEditorPage(
@@ -100,6 +90,12 @@ internal fun ScriptActionEditorPage(
     var fields by remember(item.id) { mutableStateOf(ParameterForm.fields(meta, item.parameter)) }
     var variableMenu by remember { mutableStateOf(false) }
     var timeoutOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember(item.id) { mutableStateOf(false) }
+    var replaceOpen by remember(item.id) { mutableStateOf(false) }
+    var searchQuery by remember(item.id) { mutableStateOf("") }
+    var replaceQuery by remember(item.id) { mutableStateOf("") }
+    var searchCaseSensitive by remember(item.id) { mutableStateOf(false) }
+    var searchRegex by remember(item.id) { mutableStateOf(false) }
     val timeoutSpec: ParamSpec? = meta.params.firstOrNull { it.key == "timeout" }
 
     fun update(key: String, value: String) {
@@ -108,28 +104,23 @@ internal fun ScriptActionEditorPage(
         ParameterForm.compose(meta, next).onSuccess(onParameter)
     }
 
-    val codeKey = codeKeyOf(meta.typeId)
-    val language = codeLanguageOf(meta.typeId)
-    val languageLabel = when (language) {
-        Language.SHELL -> "Shell"
-        Language.JAVA -> "Java"
-        else -> "JavaScript"
-    }
+    val languageKind = ScriptLanguageKind.fromTypeId(meta.typeId)
+    val codeKey = languageKind.parameterKey
     val script = fields[codeKey].orEmpty()
     val hint = meta.params.firstOrNull { it.key == codeKey }?.hint.orEmpty()
     val timeout = fields["timeout"].orEmpty()
-    val code = remember(item.id) { CodeState(initialCode = script, language = language) }
+    val controller = rememberSoraEditorController(item.id, script)
+
     LaunchedEffect(script) {
-        if (code.code != script) code.updateText(script)
+        controller.syncExternalText(script)
     }
-    LaunchedEffect(code) {
-        snapshotFlow { code.code }.collect { text -> if (text != fields[codeKey]) update(codeKey, text) }
+    LaunchedEffect(searchOpen, searchQuery, searchCaseSensitive, searchRegex) {
+        if (searchOpen && searchQuery.isNotEmpty()) {
+            controller.search(searchQuery, searchCaseSensitive, searchRegex)
+        } else {
+            controller.stopSearch()
+        }
     }
-    var editable by remember(item.id) { mutableStateOf(false) }
-    // Nemo's editor requests focus as soon as it enters composition, which opens the IME even
-    // when the user only wanted to look at the code. Keep it read-only until the first tap;
-    // that tap is the user's explicit intent to edit, so only then does the IME appear.
-    val keyboard = LocalSoftwareKeyboardController.current
 
     // A trial run uses the text on screen, not the last saved parameter, so typing is never lost.
     val appContext = LocalContext.current.applicationContext
@@ -137,14 +128,15 @@ internal fun ScriptActionEditorPage(
     var running by remember { mutableStateOf(false) }
     var confirmed by remember(item.id) { mutableStateOf(false) }
     val needsConfirm = meta.typeId == "action.java_code" &&
-        !confirmed && JavaCodeGate.isPending(appContext, code.code.trim())
+        !confirmed && JavaCodeGate.isPending(appContext, controller.currentText.trim())
     var runResult by remember(item.id) { mutableStateOf<RunInfo?>(null) }
     var copied by remember(item.id) { mutableStateOf(false) }
     // Saved locals/globals are visible read-only-ish; writes stay in this map and are dropped.
     val trial = remember(item.id, variables) { TrialVariables.from(variables) }
+
     fun runNow() {
         if (running) return
-        val parameter = ParameterForm.compose(meta, fields + (codeKey to code.code)).getOrElse { error ->
+        val parameter = ParameterForm.compose(meta, fields + (codeKey to controller.currentText)).getOrElse { error ->
             runResult = RunInfo(false, "参数无效：${error.message?.take(200)}", 0)
             return
         }
@@ -184,19 +176,6 @@ internal fun ScriptActionEditorPage(
         }
     }
 
-    val theme = remember(C.dark) { scriptEditorTheme() }
-    val settings = remember(item.id, theme) {
-        EditorSettings(
-            theme = theme,
-            fontSize = 14,
-            showLineNumbers = true,
-            showIndentGuides = true,
-            enableAutocomplete = false,
-            readOnly = true,
-            contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
-        )
-    }
-
     Column(
         Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
@@ -206,7 +185,7 @@ internal fun ScriptActionEditorPage(
                 start = TopBarPageInset, end = TopBarPageInset, top = TopBarPageInset,
             ),
             title = { T(item.name, Type.Title, FontWeight.Bold, maxLines = 1) },
-            subtitle = "$languageLabel · ${code.code.lineSequence().count()} 行",
+            subtitle = "${languageKind.displayName} · ${controller.lineCount} 行",
             trailing = {
                 TopBarIconButton(Ic.Info, "代码帮助", onClick = onHelp)
                 TopBarTextButton(
@@ -216,41 +195,62 @@ internal fun ScriptActionEditorPage(
                 TopBarTextButton("完成", onClick = onDone)
             },
         )
-        Box(
-            Modifier.weight(1f).fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp)
-                .clip(RoundedRectangle(Corners.Md)).background(C.Card)
-                .pointerInput(item.id) {
-                    val slop = viewConfiguration.touchSlop
-                    awaitPointerEventScope {
-                        while (true) {
-                            val down = awaitPointerEvent(PointerEventPass.Initial)
-                            if (down.type != PointerEventType.Press) continue
-                            val first = down.changes.firstOrNull() ?: continue
-                            val pointerId = first.id
-                            val start = first.position
-                            var moved = false
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                if ((change.position - start).getDistance() > slop) moved = true
-                                if (!change.pressed) break
-                            }
-                            if (!moved) {
-                                editable = true
-                                settings.readOnlyState.value = false
-                                keyboard?.show()
-                            }
-                        }
-                    }
+        ScriptEditorToolbar(
+            controller = controller,
+            searchOpen = searchOpen,
+            onToggleWordWrap = { controller.toggleWordWrap(appContext) },
+            onToggleSearch = {
+                searchOpen = !searchOpen
+                if (!searchOpen) {
+                    replaceOpen = false
+                    controller.stopSearch()
+                }
+            },
+        )
+        if (searchOpen) {
+            ScriptSearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                replaceText = replaceQuery,
+                onReplaceChange = { replaceQuery = it },
+                replaceOpen = replaceOpen,
+                onToggleReplace = { replaceOpen = !replaceOpen },
+                caseSensitive = searchCaseSensitive,
+                onToggleCase = { searchCaseSensitive = !searchCaseSensitive },
+                regex = searchRegex,
+                onToggleRegex = { searchRegex = !searchRegex },
+                matchCount = controller.searchMatchCount,
+                currentIndex = controller.searchCurrentIndex,
+                onPrevious = controller::gotoPreviousMatch,
+                onNext = controller::gotoNextMatch,
+                onReplaceOne = { controller.replaceCurrent(replaceQuery) },
+                onReplaceAll = { controller.replaceAll(replaceQuery) },
+                onClose = {
+                    searchOpen = false
+                    replaceOpen = false
+                    controller.stopSearch()
                 },
-        ) {
-            NemoCodeEditor(
-                state = code,
-                modifier = Modifier.fillMaxSize().testTag("script-editor").imeAutoScroll(),
-                settings = settings,
             )
         }
+        Box(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)
+                .clip(RoundedRectangle(Corners.Md)).background(C.Card),
+        ) {
+            SoraCodeEditor(
+                text = script,
+                kind = languageKind,
+                variables = variables,
+                controller = controller,
+                onTextChange = { updated ->
+                    if (updated != fields[codeKey]) update(codeKey, updated)
+                },
+                modifier = Modifier.fillMaxSize().testTag("script-editor"),
+            )
+        }
+        QuickSymbolStrip(
+            symbols = languageKind.quickSymbols,
+            onCommit = controller::commitSymbol,
+        )
         runResult?.let { info ->
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp)
@@ -261,14 +261,14 @@ internal fun ScriptActionEditorPage(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T(
-                        if (info.ok) "运行成功" else "运行失败", 13.sp, FontWeight.SemiBold,
+                        if (info.ok) "运行成功" else "运行失败", Type.Label, FontWeight.SemiBold,
                         color = if (info.ok) C.GoodText else C.Bad,
                     )
                     Spacer(Modifier.weight(1f))
-                    T("${info.millis} ms", 11.sp, color = C.Muted)
+                    T("${info.millis} ms", Type.Caption, color = C.Muted, tabular = true)
                     Box(
                         Modifier.padding(start = 10.dp).heightIn(min = 28.dp)
-                            .clip(RoundedRectangle(9.dp))
+                            .clip(Capsule())
                             .background(C.Card.copy(alpha = 0.7f))
                             .editorAction("复制运行结果") {
                                 val text = info.detail.ifBlank { "没有输出" }
@@ -281,37 +281,37 @@ internal fun ScriptActionEditorPage(
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        T(if (copied) "已复制" else "复制", 11.sp, FontWeight.Medium, C.Primary)
+                        T(if (copied) "已复制" else "复制", Type.Caption, FontWeight.SemiBold, C.Primary)
                     }
                 }
                 T(
-                    info.detail.ifBlank { "没有输出" }, 12.sp, color = C.OnSurfaceVar, lineHeight = 17.sp,
+                    info.detail.ifBlank { "没有输出" }, Type.Caption, color = C.OnSurfaceVar,
                     modifier = Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()),
                 )
             }
         }
         if (hint.isNotBlank()) {
             T(
-                hint, 11.sp, color = C.Muted, maxLines = 1,
-                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 2.dp),
+                hint, Type.Caption, color = C.Muted, maxLines = 1,
+                modifier = Modifier.padding(horizontal = 20.dp).padding(top = 4.dp),
             )
         }
         if (needsConfirm) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp)
                     .clip(RoundedRectangle(Corners.Md)).background(C.BadSoft)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                T("该步骤来自导入，尚未在本机启用。", 11.sp, color = C.Bad, modifier = Modifier.weight(1f))
+                T("该步骤来自导入，尚未在本机启用。", Type.Caption, color = C.Bad, modifier = Modifier.weight(1f))
                 EditorPill("我了解风险，启用", "启用该 Java 代码步骤") {
-                    JavaCodeGate.confirm(appContext, code.code.trim())
+                    JavaCodeGate.confirm(appContext, controller.currentText.trim())
                     confirmed = true
                 }
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -340,14 +340,12 @@ internal fun ScriptActionEditorPage(
 
     if (variableMenu) {
         VariableListDialog(variables, onDismiss = { variableMenu = false }) { option ->
-            val text = code.code
-            val caret = code.cursorPosition.coerceIn(0, text.length)
             val snippet = if (meta.typeId == "action.java_code") {
                 "host.getVariable(\"${option.referenceName}\")"
             } else {
                 option.templateReference()
             }
-            code.updateText(text.substring(0, caret) + snippet + text.substring(caret), caret + snippet.length)
+            controller.insertAtCursor(snippet)
             variableMenu = false
         }
     }
@@ -362,8 +360,16 @@ internal fun ScriptActionEditorPage(
                     .background(C.Card).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                T("超时", 16.sp, FontWeight.SemiBold)
-                T(if (meta.typeId == "action.java_code") "代码超过这个时间会被判失败；死循环无法强制终止，必要时请结束应用。" else "脚本超过这个时间会被中断，并把这个动作标记为失败。", 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp)
+                T("超时", Type.CardTitle, FontWeight.SemiBold)
+                T(
+                    if (meta.typeId == "action.java_code") {
+                        "代码超过这个时间会被判失败；死循环无法强制终止，必要时请结束应用。"
+                    } else {
+                        "脚本超过这个时间会被中断，并把这个动作标记为失败。"
+                    },
+                    Type.Caption,
+                    color = C.OnSurfaceVar,
+                )
                 ParamField(
                     spec = timeoutSpec,
                     current = fields["timeout"].orEmpty(),
@@ -376,19 +382,242 @@ internal fun ScriptActionEditorPage(
     }
 }
 
-private data class RunInfo(val ok: Boolean, val detail: String, val millis: Long)
-
-/** Editor palette that follows the app theme; the container supplies the glass. */
-internal fun scriptEditorTheme(): EditorTheme {
-    val base = if (C.dark) EditorThemes.VS_CODE_DARK else EditorThemes.GITHUB_LIGHT
-    return base.copy(
-        background = 0x00000000,
-        gutter = 0x00000000,
-        lineNumber = C.Muted.toArgbLong(),
-        lineNumberActive = C.Primary.toArgbLong(),
-        currentLineBackground = if (C.dark) 0x12FFFFFF else 0x0A000000,
-        selection = C.Primary.copy(alpha = 0.32f).toArgbLong(),
-    )
+@Composable
+private fun ScriptEditorToolbar(
+    controller: SoraEditorController,
+    searchOpen: Boolean,
+    onToggleWordWrap: () -> Unit,
+    onToggleSearch: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T(
+            "行 ${controller.cursorLine} 列 ${controller.cursorColumn}",
+            Type.Caption,
+            color = C.Muted,
+            tabular = true,
+            maxLines = 1,
+            modifier = Modifier.weight(1f).padding(start = 4.dp),
+        )
+        ToolbarChip(
+            text = "撤销",
+            label = "撤销编辑",
+            enabled = controller.canUndo,
+            onClick = controller::undo,
+        )
+        ToolbarChip(
+            text = "重做",
+            label = "重做编辑",
+            enabled = controller.canRedo,
+            onClick = controller::redo,
+        )
+        ToolbarChip(
+            text = "换行",
+            label = "切换自动换行",
+            selected = controller.wordWrap,
+            onClick = onToggleWordWrap,
+        )
+        ToolbarIconChip(
+            ic = Ic.Search,
+            label = "查找与替换",
+            selected = searchOpen,
+            onClick = onToggleSearch,
+        )
+    }
 }
 
-private fun Color.toArgbLong(): Long = toArgb().toLong() and 0xFFFFFFFFL
+@Composable
+private fun ToolbarChip(
+    text: String,
+    label: String,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) C.PrimarySoft else C.Tonal
+    val fg = when {
+        !enabled -> C.Muted
+        selected -> C.Primary
+        else -> C.OnSurface
+    }
+    Box(
+        Modifier.heightIn(min = 32.dp)
+            .clip(Capsule())
+            .background(bg)
+            .then(if (enabled) Modifier.editorAction(label, onClick) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        T(text, Type.Caption, FontWeight.SemiBold, fg, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ToolbarIconChip(
+    ic: Ic,
+    label: String,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.heightIn(min = 32.dp)
+            .clip(Capsule())
+            .background(if (selected) C.PrimarySoft else C.Tonal)
+            .editorAction(label, onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        LineIcon(ic, C.OnSurfaceVar, 16.dp)
+    }
+}
+
+@Composable
+private fun ScriptSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    replaceText: String,
+    onReplaceChange: (String) -> Unit,
+    replaceOpen: Boolean,
+    onToggleReplace: () -> Unit,
+    caseSensitive: Boolean,
+    onToggleCase: () -> Unit,
+    regex: Boolean,
+    onToggleRegex: () -> Unit,
+    matchCount: Int,
+    currentIndex: Int,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onReplaceOne: () -> Unit,
+    onReplaceAll: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)
+            .clip(RoundedRectangle(Corners.Md))
+            .background(C.Card)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SearchFieldBox(
+                value = query,
+                placeholder = "查找内容",
+                onValueChange = onQueryChange,
+                modifier = Modifier.weight(1f).testTag("script-search-input"),
+            )
+            if (query.isNotEmpty()) {
+                val badge = if (matchCount > 0) "${(currentIndex + 1).coerceAtLeast(1)}/$matchCount" else "0"
+                T(badge, Type.Caption, color = C.Muted, tabular = true, maxLines = 1)
+            }
+            ToolbarIconChip(Ic.ArrowUp, "上一个匹配", onClick = onPrevious)
+            ToolbarIconChip(Ic.ArrowDown, "下一个匹配", onClick = onNext)
+            ToolbarChip("替换", "展开替换", selected = replaceOpen, onClick = onToggleReplace)
+            ToolbarIconChip(Ic.Close, "关闭查找", onClick = onClose)
+        }
+        if (replaceOpen) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SearchFieldBox(
+                    value = replaceText,
+                    placeholder = "替换为",
+                    onValueChange = onReplaceChange,
+                    modifier = Modifier.weight(1f).testTag("script-replace-input"),
+                )
+                ToolbarChip("Aa", "区分大小写", selected = caseSensitive, onClick = onToggleCase)
+                ToolbarChip(".*", "正则表达式", selected = regex, onClick = onToggleRegex)
+                ToolbarChip("替换", "替换当前", enabled = matchCount > 0, onClick = onReplaceOne)
+                ToolbarChip("全部", "全部替换", enabled = matchCount > 0, onClick = onReplaceAll)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchFieldBox(
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state = rememberTextFieldState(value)
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { current ->
+            if (current != value) onValueChange(current)
+        }
+    }
+    Box(
+        modifier
+            .heightIn(min = 34.dp)
+            .clip(RoundedRectangle(Corners.Md))
+            .background(C.Field)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (state.text.isEmpty()) {
+            T(placeholder, Type.Label, color = C.Muted, maxLines = 1)
+        }
+        BasicTextField(
+            state = state,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            textStyle = TextStyle(
+                color = C.OnSurface,
+                fontSize = Type.Label,
+                fontFamily = AppFont,
+            ),
+            cursorBrush = SolidColor(C.Primary),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun QuickSymbolStrip(
+    symbols: List<com.flowglass.demo.ui.editor.QuickSymbol>,
+    onCommit: (String) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(top = 8.dp)
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (symbol in symbols) {
+            Box(
+                Modifier.heightIn(min = 32.dp)
+                    .clip(Capsule())
+                    .background(C.Tonal)
+                    .editorAction("输入符号 ${symbol.label}") { onCommit(symbol.commitText) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    text = symbol.label,
+                    style = TextStyle(
+                        color = C.OnSurface,
+                        fontSize = Type.Label,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private data class RunInfo(val ok: Boolean, val detail: String, val millis: Long)
