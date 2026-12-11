@@ -144,6 +144,8 @@ fun FlowGlassApp() {
     var nav by rememberSaveable(stateSaver = NavSnapshotSaver) { mutableStateOf(NavSnapshot()) }
     val tab = nav.tab
     var createMenuTab by remember { mutableStateOf<Int?>(null) }
+    var templateGalleryAuto by remember { mutableStateOf<Boolean?>(null) }
+    var templateGalleryOpen by remember { mutableStateOf(false) }
     val createAnchor = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     fun setTab(value: Int) {
         createMenuTab = null
@@ -525,9 +527,31 @@ fun FlowGlassApp() {
         CategoryCreateOverlay(state)
         CategoryAssignmentOverlay(state)
         MenuTransitionHost(createMenuTab) { menuTab, progress ->
-            CommandCreateMenu(createAnchor.value, menuTab == 1, progress, backdrop, { createMenuTab = null },
+            CommandCreateMenu(
+                anchor = createAnchor.value,
+                auto = menuTab == 1,
+                progress = progress,
+                backdrop = backdrop,
+                onDismiss = { createMenuTab = null },
                 onCommand = { state.openEditor(state.create(auto = menuTab == 1).id) },
-                onCategory = { state.categoryCreatingAuto = menuTab == 1 })
+                onTemplate = {
+                    createMenuTab = null
+                    templateGalleryAuto = (menuTab == 1)
+                    templateGalleryOpen = true
+                },
+                onCategory = { state.categoryCreatingAuto = menuTab == 1 },
+            )
+        }
+        if (templateGalleryOpen) {
+            TemplateGalleryPage(
+                state = state,
+                initialAutoFilter = templateGalleryAuto,
+                onClose = { templateGalleryOpen = false },
+                onImported = { cmdId ->
+                    templateGalleryOpen = false
+                    state.openEditor(cmdId)
+                },
+            )
         }
 
     }

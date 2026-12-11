@@ -84,6 +84,14 @@ internal fun ComponentPicker(
     val context = LocalContext.current
     val all = remember(section) { CommandCatalog.options(section) }
     val categories = remember(all) { all.map { it.categoryName }.distinct() }
+    val recentOptions = remember(section, all) {
+        val ids = RecentComponentsStore.read(context, section)
+        ids.mapNotNull { id -> all.firstOrNull { it.typeId == id } }
+    }
+    val recordAndPick: (CommandOption) -> Unit = { option ->
+        option.typeId?.let { RecentComponentsStore.record(context, section, it) }
+        onPick(option)
+    }
     var query by remember(section) { mutableStateOf("") }
     var category by remember(section) { mutableStateOf<String?>(null) }
     var snapshot by remember { mutableStateOf(LayerStatus.current()) }
@@ -109,7 +117,9 @@ internal fun ComponentPicker(
     val visible = all.filter { option ->
         (category == null || option.categoryName == category) &&
             (needle.isEmpty() || option.name.contains(needle, true) ||
-                option.categoryName.contains(needle, true) || option.detail.contains(needle, true))
+                option.categoryName.contains(needle, true) || option.detail.contains(needle, true) ||
+                option.searchAliases.contains(needle, true) ||
+                (option.typeId?.contains(needle, true) == true))
     }
 
     val listScroll = rememberScrollState()
@@ -147,6 +157,18 @@ internal fun ComponentPicker(
             } else {
                 var row = 0
                 if (category == null && needle.isEmpty()) {
+                    if (recentOptions.isNotEmpty()) {
+                        CategoryHeader("最近使用", recentOptions.size, section)
+                        recentOptions.forEach { option ->
+                            ComponentRow(
+                                option = option,
+                                availability = availabilityFor(option, checking, snapshot),
+                                index = row++,
+                                onPick = recordAndPick,
+                                onLocked = onLocked,
+                            )
+                        }
+                    }
                     visible.groupBy { it.categoryName }.forEach { (name, options) ->
                         CategoryHeader(name, options.size, section)
                         options.forEach { option ->
@@ -154,7 +176,7 @@ internal fun ComponentPicker(
                                 option = option,
                                 availability = availabilityFor(option, checking, snapshot),
                                 index = row++,
-                                onPick = onPick,
+                                onPick = recordAndPick,
                                 onLocked = onLocked,
                             )
                         }
@@ -165,7 +187,7 @@ internal fun ComponentPicker(
                             option = option,
                             availability = availabilityFor(option, checking, snapshot),
                             index = row++,
-                            onPick = onPick,
+                            onPick = recordAndPick,
                             onLocked = onLocked,
                         )
                     }
@@ -463,5 +485,29 @@ private fun ComponentRow(
             option.minTier != Tier.NORMAL -> BadgePill(option.minTier.badgeLabel, C.Primary, C.PrimarySoft)
             else -> LineIcon(Ic.Plus, C.Primary, 20.dp)
         }
+    }
+}
+
+/** Remembers the last 6 picked component typeIds per section for quick reuse. */
+internal object RecentComponentsStore {
+    private const val PREFS = "flowglass_recent_components"
+    private const val MAX_ITEMS = 6
+
+    fun read(context: android.content.Context, section: CommandSection): List<String> {
+        val raw = context.applicationContext
+            .getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .getString(section.name, "")
+            .orEmpty()
+        return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(MAX_ITEMS)
+    }
+
+    fun record(context: android.content.Context, section: CommandSection, typeId: String) {
+        if (typeId.isBlank()) return
+        val next = (listOf(typeId) + read(context, section).filterNot { it == typeId }).take(MAX_ITEMS)
+        context.applicationContext
+            .getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString(section.name, next.joinToString(","))
+            .apply()
     }
 }

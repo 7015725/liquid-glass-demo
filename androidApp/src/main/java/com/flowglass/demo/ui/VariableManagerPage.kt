@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.engine.VariableScope
@@ -74,18 +73,24 @@ fun VariableManagerPage(state: AppState) {
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 T(VariableCatalog.typeLabel(option.type), Type.Caption, color = C.Muted, maxLines = 1)
+                                if (option.secret) {
+                                    T("密钥", Type.Caption, FontWeight.SemiBold, C.WarnText, maxLines = 1)
+                                }
                             }
                             if (option.ownerTitle.isNotBlank()) {
-                                T("来自：${option.ownerTitle}", 11.sp, color = C.Muted)
+                                T("来自：${option.ownerTitle}", Type.Caption, color = C.Muted)
                             }
                             T(
                                 option.note.ifBlank { if (scope == VariableScope.BUILTIN) "无说明" else "未填写备注" },
-                                12.sp, color = C.OnSurfaceVar, lineHeight = 17.sp,
+                                Type.Caption, color = C.OnSurfaceVar,
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            T(option.value.take(24), 11.sp, color = C.Muted, maxLines = 1)
-                            T("引用 ${option.references} 次", 11.sp, color = if (option.references > 0) C.Primary else C.Muted)
+                            T(
+                                if (option.secret) "••••••••" else option.value.take(24),
+                                Type.Caption, color = C.Muted, maxLines = 1,
+                            )
+                            T("引用 ${option.references} 次", Type.Caption, color = if (option.references > 0) C.Primary else C.Muted)
                         }
                     }
                 }
@@ -108,6 +113,7 @@ private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
     var note by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(com.flowglass.engine.VariableType.TEXT) }
+    var secret by remember { mutableStateOf(false) }
     var commandIndex by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     val commands = state.allCommands()
@@ -147,6 +153,7 @@ private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
                 VariableTypePicker(type, onSelect = { type = it })
                 T("初始值", Type.Caption, color = C.OnSurfaceVar)
                 ParameterTextField(value, "new-variable-value") { value = it }
+                SecretToggleRow(secret = secret, onToggle = { secret = it })
                 error?.let { T(it, Type.Caption, color = C.Bad) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EditorPill("取消", "取消新建变量", modifier = Modifier.weight(1f), action = onDismiss)
@@ -169,6 +176,7 @@ private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
                                 type = type.storageKey,
                                 note = note,
                                 value = value,
+                                secret = secret,
                             )
                             onDismiss()
                         }
@@ -185,6 +193,8 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
     var note by remember(option) { mutableStateOf(option.note) }
     var value by remember(option) { mutableStateOf(option.value) }
     var type by remember(option) { mutableStateOf(option.type) }
+    var secret by remember(option) { mutableStateOf(option.secret) }
+    var revealed by remember(option) { mutableStateOf(!option.secret) }
     var error by remember(option) { mutableStateOf<String?>(null) }
     var confirmDelete by remember(option) { mutableStateOf(false) }
     val editable = option.scope == VariableScope.LOCAL || option.scope == VariableScope.GLOBAL
@@ -219,8 +229,32 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
                 if (option.scope == VariableScope.GLOBAL || option.scope == VariableScope.LOCAL) {
                     T("类型", Type.Caption, color = C.OnSurfaceVar)
                     VariableTypePicker(type, onSelect = { type = it }, tagPrefix = "variable-detail-type")
-                    T("当前值 / 初始值", Type.Caption, color = C.OnSurfaceVar)
-                    ParameterTextField(value, "variable-value") { value = it }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        T("当前值 / 初始值", Type.Caption, color = C.OnSurfaceVar)
+                        if (secret) {
+                            EditorPill(if (revealed) "隐藏" else "显示", "切换密钥可见性") {
+                                revealed = !revealed
+                            }
+                        }
+                    }
+                    if (secret && !revealed) {
+                        Box(
+                            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md))
+                                .background(C.Tonal).padding(14.dp),
+                        ) {
+                            T("••••••••（点击上方「显示」查看或编辑）", Type.Caption, color = C.Muted)
+                        }
+                    } else {
+                        ParameterTextField(value, "variable-value") { value = it }
+                    }
+                    SecretToggleRow(secret = secret, onToggle = { next ->
+                        secret = next
+                        if (!next) revealed = true
+                    })
                 }
                 T(
                     "被引用 ${option.references} 次" +
@@ -259,7 +293,9 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
                                 } else if (parseError != null) {
                                     error = parseError
                                 } else {
-                                    val saveError = state.saveVariableEdits(option, nextName, type, note, value)
+                                    val saveError = state.saveVariableEdits(
+                                        option, nextName, type, note, value, secret = secret,
+                                    )
                                     if (saveError != null) error = saveError else onDismiss()
                                 }
                             }
@@ -269,6 +305,35 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SecretToggleRow(secret: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            T("密钥变量（敏感脱敏）", Type.BodySm, FontWeight.Medium)
+            T("列表与日志自动掩码，分享指令时自动清空初始值", Type.Caption, color = C.Muted)
+        }
+        if (AppStyle.current == UiStyle.MIUIX) {
+            top.yukonga.miuix.kmp.basic.Switch(
+                checked = secret,
+                onCheckedChange = onToggle,
+            )
+        } else {
+            val backdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+            com.flowglass.demo.liquid.LiquidToggle(
+                selected = { secret },
+                onSelect = onToggle,
+                backdrop = backdrop,
+                label = "密钥变量",
+            )
         }
     }
 }

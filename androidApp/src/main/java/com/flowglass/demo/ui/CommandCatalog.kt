@@ -241,6 +241,8 @@ data class CommandOption(
     /** Metadata description, or the parameter labels when it has none. */
     val detail: String = "",
     val permissions: List<String> = emptyList(),
+    /** Bilingual & acronym search keywords (e.g. "wifi", "bt", "qr", "tts", "js"). */
+    val searchAliases: String = "",
 )
 fun Cmd.items(section: CommandSection): List<CommandItem> = when (section) {
     CommandSection.TRIGGERS -> triggers
@@ -422,8 +424,71 @@ object CommandCatalog {
                 comingSoon = meta.comingSoon,
                 detail = meta.description.ifBlank { meta.params.joinToString(" · ") { it.label } },
                 permissions = meta.permissions,
+                searchAliases = aliasesFor(meta.typeId),
             )
         } }
+
+    /** Common English/acronym/synonym aliases for instant component search. */
+    internal fun aliasesFor(typeId: String): String = when (typeId) {
+        "action.wifi_switch", "action.wifi_connect", "trigger.wifi", "trigger.wifi_changed",
+        "condition.wifi_connected", "condition.wifi_signal" -> "wifi wlan 无线 局域网"
+        "action.bluetooth_switch", "trigger.bluetooth", "trigger.bluetooth_connected",
+        "condition.bluetooth_connected" -> "bt bluetooth 蓝牙 耳机"
+        "action.qr_code" -> "qr qrcode barcode 二维码 扫码 识别 生成"
+        "action.speak" -> "tts speech voice 朗读 语音 播报"
+        "action.root_shell" -> "shell sh bash cmd su root 命令行 终端 脚本"
+        "action.script", "condition.js_expression" -> "js javascript script 代码 脚本 表达式"
+        "action.java_code" -> "java code beanshell 代码 脚本"
+        "action.http_request", "trigger.http_request" -> "http https api webhook curl post get 请求 接口 网络"
+        "action.regex_match", "action.regex_replace" -> "regex regexp 正则 匹配 替换 提取"
+        "action.text_process" -> "text string split trim replace json 文本 处理 截取 拼接"
+        "action.send_sms", "trigger.sms_received" -> "sms message 短信 验证码 信息"
+        "action.nfc_switch" -> "nfc 近场 刷卡"
+        "action.biometric_verify" -> "biometric fingerprint face auth 指纹 面容 人脸 生物识别 验证 鉴权"
+        "action.copy_clipboard", "action.read_clipboard" -> "clipboard copy paste 剪贴板 复制 读取 粘贴"
+        "action.tap" -> "tap click touch coordinate 点击 触摸 坐标 屏幕"
+        "action.swipe" -> "swipe drag scroll gesture 滑动 拖拽 手势"
+        "action.click_node", "action.read_node_text", "trigger.screen_node",
+        "condition.screen_node_exists", "condition.screen_node_text" -> "node view ui a11y accessibility 节点 控件 元素 无障碍 查找 文本"
+        "action.scroll_page" -> "scroll list page 滚动 翻页 列表"
+        "action.take_screenshot" -> "screenshot capture snap 截图 截屏 屏幕"
+        "action.find_color", "condition.screen_color_match" -> "color pixel rgb hex 找色 取色 颜色 像素"
+        "action.toast" -> "toast tip 提示 吐司 弹窗"
+        "action.show_dialog" -> "dialog alert confirm input prompt 对话框 弹窗 输入 确认 选择"
+        "action.show_danmu" -> "danmu barrage overlay 弹幕 悬浮 滚动 字幕"
+        "action.post_notification", "trigger.notification", "trigger.notification_received",
+        "action.remove_notification", "action.click_notification" -> "notification notify push 通知 推送 状态栏 清除"
+        "action.set_volume", "action.adjust_volume" -> "volume audio sound mute 音量 声音 静音 媒体"
+        "action.set_brightness", "action.auto_brightness" -> "brightness light screen 亮度 屏幕 自动亮度"
+        "action.dark_mode" -> "dark night theme 深色 暗黑 夜间 模式"
+        "action.hotspot_switch" -> "hotspot tether ap 热点 共享"
+        "action.location_switch", "action.get_location", "action.map_navigate",
+        "trigger.location_enter", "trigger.location_exit" -> "gps location map geo 定位 位置 导航 地理围栏"
+        "action.dnd_switch", "condition.dnd_state" -> "dnd do not disturb 勿扰 静音"
+        "action.airplane_mode", "condition.airplane_mode" -> "airplane flight 飞行模式"
+        "action.mobile_data", "action.sim_network", "condition.mobile_data" -> "mobile data 4g 5g sim 流量 移动数据"
+        "action.flashlight", "condition.flashlight_state" -> "flash torch light 手电筒 闪光灯"
+        "action.vibrate" -> "vibrate haptic 震动 振动"
+        "action.delay" -> "delay sleep wait timer 延迟 等待 延时 倒计时"
+        "action.launch_app", "action.start_activity", "action.force_stop", "action.app_state" -> "app activity package launch kill stop 启动 打开 应用 页面 强行停止"
+        "action.set_wallpaper" -> "wallpaper background 壁纸 桌面 锁屏"
+        "action.audio_record" -> "record mic audio 录音 麦克风"
+        "action.download_file" -> "download file url 下载 文件"
+        "action.share_content" -> "share send 分享 发送"
+        "action.play_ringtone" -> "ringtone alarm sound 铃声 提示音 播放"
+        "action.open_url" -> "url link browser web 网页 链接 浏览器"
+        "block.if" -> "if else branch condition 如果 判断 分支"
+        "block.loop" -> "loop while for repeat 循环 重复"
+        "block.foreach" -> "foreach iterate list array 遍历 列表 循环"
+        "block.switch" -> "switch case match 分支 匹配 选择"
+        "action.set_var", "action.delete_var", "condition.variable" -> "var variable set delete 变量 赋值 删除"
+        "action.run_rule", "action.set_rule_enabled" -> "rule call sub 规则 指令 调用 启用 开关"
+        "trigger.time", "trigger.time_fixed", "trigger.time_random", "condition.time_range" -> "time clock schedule cron 定时 时间 闹钟"
+        "trigger.battery_level", "condition.battery_range", "condition.charging" -> "battery power charge 电量 电池 充电"
+        "trigger.quick_setting" -> "qs tile quick setting 快捷磁贴 下拉 控制中心"
+        "trigger.edge_gesture", "trigger.screen_gesture", "trigger.corner_swipe" -> "gesture swipe edge 手势 边缘 侧滑"
+        else -> ""
+    }
 
     fun options(section: CommandSection): List<CommandOption> = when (section) {
         CommandSection.TRIGGERS -> optionsByKind[ComponentKind.TRIGGER].orEmpty()

@@ -102,6 +102,9 @@ data class LocalVariable(
     val resetEachRun: Boolean = false,
     /** User note shown by the variable manager and the insertion dialog. */
     val note: String = "",
+    /** Masked in UI and trace logs, and stripped when sharing a single command. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val secret: Boolean = false,
 ) {
     init {
         require(VariableType.fromStorage(type) != null) {
@@ -114,6 +117,9 @@ data class LocalVariable(
 data class GlobalVariableMeta(
     val type: String = "text",
     val note: String = "",
+    /** Masked in UI and trace logs, and stripped when sharing a single command. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val secret: Boolean = false,
 ) {
     init {
         require(VariableType.fromStorage(type) != null) {

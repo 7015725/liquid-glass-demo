@@ -447,18 +447,25 @@ internal object LifeAndNetworkActions {
         val requestId = BiometricBridge.nextId()
         val deferred = CompletableDeferred<Pair<Boolean, String>>()
         BiometricBridge.pending[requestId] = deferred
+        val app = context.applicationContext
+        val notifId = (0x5B00_0000 or (requestId.toInt() and 0x00FF_FFFF))
+        val notifManager = app.getSystemService(android.app.NotificationManager::class.java)
         try {
+            val intent = Intent(app, BiometricPromptActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(BiometricPromptActivity.EXTRA_REQUEST_ID, requestId)
+                putExtra(BiometricPromptActivity.EXTRA_TITLE, title)
+                putExtra(BiometricPromptActivity.EXTRA_SUBTITLE, subtitle)
+            }
+            val inForeground = isProcessForeground(app)
+            if (!inForeground) {
+                postBiometricFallbackNotification(app, notifManager, notifId, title, subtitle, intent)
+            }
             withContext(Dispatchers.Main.immediate) {
-                val intent = Intent(context, BiometricPromptActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    putExtra(BiometricPromptActivity.EXTRA_REQUEST_ID, requestId)
-                    putExtra(BiometricPromptActivity.EXTRA_TITLE, title)
-                    putExtra(BiometricPromptActivity.EXTRA_SUBTITLE, subtitle)
-                }
-                context.startActivity(intent)
+                runCatching { app.startActivity(intent) }
             }
             val result = withTimeoutOrNull(60_000L) { deferred.await() }
-                ?: (false to "生物识别验证超时")
+                ?: (false to if (inForeground) "生物识别验证超时" else "生物识别验证超时（后台拉起可能被系统拦截，可点击通知完成验证）")
             return TaskOutcome(
                 status = if (result.first) StepStatus.SUCCESS else StepStatus.FAILURE,
                 detail = result.second,
@@ -473,7 +480,59 @@ internal object LifeAndNetworkActions {
             )
         } finally {
             BiometricBridge.pending.remove(requestId)
+            runCatching { notifManager?.cancel(notifId) }
         }
+    }
+
+    private fun isProcessForeground(context: Context): Boolean {
+        val am = context.getSystemService(android.app.ActivityManager::class.java) ?: return false
+        val processes = runCatching { am.runningAppProcesses }.getOrNull() ?: return false
+        val myPid = android.os.Process.myPid()
+        val mine = processes.firstOrNull { it.pid == myPid } ?: return false
+        return mine.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    private fun postBiometricFallbackNotification(
+        context: Context,
+        manager: android.app.NotificationManager?,
+        notifId: Int,
+        title: String,
+        subtitle: String,
+        intent: Intent,
+    ) {
+        if (manager == null) return
+        val channelId = "flowglass_biometric_prompt"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (manager.getNotificationChannel(channelId) == null) {
+                manager.createNotificationChannel(
+                    android.app.NotificationChannel(
+                        channelId,
+                        "身份验证请求",
+                        android.app.NotificationManager.IMPORTANCE_HIGH,
+                    ),
+                )
+            }
+        }
+        val pi = android.app.PendingIntent.getActivity(
+            context,
+            notifId,
+            intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            android.app.Notification.Builder(context, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            android.app.Notification.Builder(context)
+        }
+        val notification = builder
+            .setSmallIcon(com.flowglass.demo.R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(subtitle.ifBlank { "轻点此通知以完成生物识别验证" })
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        runCatching { manager.notify(notifId, notification) }
     }
 
     // ── QR Code Generate & Decode (ZXing Core) ────────────────────────────

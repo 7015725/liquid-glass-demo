@@ -2394,9 +2394,54 @@ private fun ActionTreeRow(
             ) {
                 if (depth >= MaxIndentLevels) T("第 ${depth + 1} 级", Type.Caption, color = C.Muted, maxLines = 1)
                 val titleText = if (item.enabled) item.name else "${item.name}（已停用）"
-                T(titleText, Type.Body, FontWeight.SemiBold, color = if (item.enabled) C.OnSurface else C.Muted, maxLines = 1)
+                val lastStep = state.lastRunSteps[cmd.id]?.get(item.id)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    T(
+                        titleText,
+                        Type.Body,
+                        FontWeight.SemiBold,
+                        color = if (item.enabled) C.OnSurface else C.Muted,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (item.onError != com.flowglass.engine.OnError.STOP) {
+                        val errLabel = when (item.onError) {
+                            com.flowglass.engine.OnError.CONTINUE -> "忽略错误"
+                            com.flowglass.engine.OnError.RETRY -> "重试1次"
+                            com.flowglass.engine.OnError.STOP -> ""
+                        }
+                        Box(
+                            Modifier.clip(Capsule()).background(C.Tonal)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            T(errLabel, Type.Caption, color = C.Muted, maxLines = 1)
+                        }
+                    }
+                    if (lastStep != null) {
+                        val (stepBg, stepFg, stepLabel) = when (lastStep.status) {
+                            com.flowglass.demo.system.exec.StepStatus.SUCCESS ->
+                                Triple(C.GoodSoft, C.GoodText, "✓ ${lastStep.durationMs}ms")
+                            com.flowglass.demo.system.exec.StepStatus.FAILURE ->
+                                Triple(C.BadSoft, C.Bad, "✗ 失败")
+                            com.flowglass.demo.system.exec.StepStatus.SKIPPED ->
+                                Triple(C.Tonal, C.Muted, "跳过")
+                        }
+                        Box(
+                            Modifier.clip(Capsule()).background(stepBg)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            T(stepLabel, Type.Caption, FontWeight.SemiBold, stepFg, maxLines = 1)
+                        }
+                    }
+                }
                 val summary = ActionSummary.summarize(item, nested, open)
                 T(summary, Type.Label, color = if (item.enabled) C.OnSurfaceVar else C.Muted, maxLines = 2)
+                if (lastStep?.status == com.flowglass.demo.system.exec.StepStatus.FAILURE && lastStep.detail.isNotBlank()) {
+                    T(lastStep.detail, Type.Caption, color = C.Bad, maxLines = 2)
+                }
                 hint?.let { T(it, Type.Caption, color = C.Bad, maxLines = 1) }
             }
             Spacer(Modifier.width(if (compact) 2.dp else 4.dp))

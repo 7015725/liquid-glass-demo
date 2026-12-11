@@ -248,7 +248,10 @@ private fun ComponentEditorPage(
         if (draft.section == CommandSection.ACTIONS) {
             ActionOptionsCard(
                 enabled = item.enabled,
+                onError = item.onError,
+                isBlock = meta?.block != null,
                 onEnabled = { checked -> state.updateComponentDraft(item.copy(enabled = checked)) },
+                onErrorChanged = { policy -> state.updateComponentDraft(item.copy(onError = policy)) },
             )
         }
         if (draft.section == CommandSection.ACTIONS && !draft.isNew) {
@@ -434,8 +437,25 @@ private fun ConditionOptionsCard(
 @Composable
 private fun ActionOptionsCard(
     enabled: Boolean,
+    onError: com.flowglass.engine.OnError,
+    isBlock: Boolean,
     onEnabled: (Boolean) -> Unit,
+    onErrorChanged: (com.flowglass.engine.OnError) -> Unit,
 ) {
+    val policies = if (isBlock) {
+        listOf(
+            com.flowglass.engine.OnError.STOP to "失败即停",
+            com.flowglass.engine.OnError.CONTINUE to "忽略继续",
+        )
+    } else {
+        listOf(
+            com.flowglass.engine.OnError.STOP to "失败即停",
+            com.flowglass.engine.OnError.CONTINUE to "忽略继续",
+            com.flowglass.engine.OnError.RETRY to "重试一次",
+        )
+    }
+    val selectedIndex = policies.indexOfFirst { it.first == onError }.coerceAtLeast(0)
+
     Column(
         Modifier.fillMaxWidth().testTag("action-options-card"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -451,26 +471,56 @@ private fun ActionOptionsCard(
                     checked = enabled,
                     onCheckedChange = onEnabled,
                 )
+                top.yukonga.miuix.kmp.preference.WindowDropdownPreference(
+                    title = "失败策略",
+                    summary = if (isBlock) "控制块失败后的后续行为" else "本动作执行失败时的处理方式",
+                    items = policies.map { it.second },
+                    selectedIndex = selectedIndex,
+                    onSelectedIndexChange = { idx ->
+                        policies.getOrNull(idx)?.first?.let(onErrorChanged)
+                    },
+                )
             }
             return
         }
         val backdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
-        Row(
+        Column(
             Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Card)).background(C.Card)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                T("启用此动作", Type.Body, FontWeight.Medium)
-                T("关闭后执行流程将临时跳过此动作", Type.Caption, color = C.Muted)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    T("启用此动作", Type.Body, FontWeight.Medium)
+                    T("关闭后执行流程将临时跳过此动作", Type.Caption, color = C.Muted)
+                }
+                com.flowglass.demo.liquid.LiquidToggle(
+                    selected = { enabled },
+                    onSelect = onEnabled,
+                    backdrop = backdrop,
+                    label = "启用此动作",
+                )
             }
-            com.flowglass.demo.liquid.LiquidToggle(
-                selected = { enabled },
-                onSelect = onEnabled,
-                backdrop = backdrop,
-                label = "启用此动作",
-            )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                T("失败策略", Type.Body, FontWeight.Medium)
+                T(
+                    if (isBlock) "控制块失败后的后续行为" else "本动作执行失败时的处理方式",
+                    Type.Caption,
+                    color = C.Muted,
+                )
+                GlassSegmented(
+                    options = policies.map { it.second },
+                    selected = selectedIndex,
+                    onSelect = { idx -> policies.getOrNull(idx)?.first?.let(onErrorChanged) },
+                    backdrop = backdrop,
+                    modifier = Modifier.fillMaxWidth().testTag("action-onerror-picker"),
+                )
+            }
         }
     }
 }

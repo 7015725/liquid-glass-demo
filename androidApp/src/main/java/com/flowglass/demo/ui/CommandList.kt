@@ -485,14 +485,15 @@ private fun CommandActionMenu(state: AppState, r: MenuReq, progress: MenuProgres
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val shareCmdId = state.sharingCmdId
-    val actions = listOf(
-        MenuAction(Ic.Pin, if (cmd.pinned) "取消置顶" else "置顶"),
-        MenuAction(Ic.Edit, "重命名"),
-        MenuAction(Ic.Grid, "设置分类"),
-        MenuAction(Ic.Share, "分享"),
-        MenuAction(Ic.Copy, "创建副本"),
-        MenuAction(Ic.Trash, "删除", danger = true),
-    )
+    val actions = buildList {
+        add(MenuAction(Ic.Pin, if (cmd.pinned) "取消置顶" else "置顶"))
+        add(MenuAction(Ic.Edit, "重命名"))
+        add(MenuAction(Ic.Grid, "设置分类"))
+        if (!cmd.auto) add(MenuAction(Ic.Tap, "添加到桌面"))
+        add(MenuAction(Ic.Share, "分享"))
+        add(MenuAction(Ic.Copy, "创建副本"))
+        add(MenuAction(Ic.Trash, "删除", danger = true))
+    }
     val items = actions.map { a -> MenuItemSpec(
         a.label, a.ic, danger = a.danger, dismissOnClick = a.label != "分享",
     ) {
@@ -506,6 +507,7 @@ private fun CommandActionMenu(state: AppState, r: MenuReq, progress: MenuProgres
                 "置顶", "取消置顶" -> state.togglePin(cmd.id)
                 "重命名" -> state.renaming = cmd
                 "设置分类" -> state.categoryAssigningId = cmd.id
+                "添加到桌面" -> com.flowglass.demo.system.ShortcutPins.pin(ctx, cmd)
                 "创建副本" -> state.duplicate(cmd.id)
                 "删除" -> state.delete(cmd.id)
             }

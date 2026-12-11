@@ -42,6 +42,7 @@ import com.flowglass.engine.ComponentMeta
 import com.flowglass.engine.ParameterCodec
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Raw form input and its error stay together, even when not representable by CommandItem.parameter. */
@@ -295,6 +296,22 @@ private fun MultiParameterEditor(
     }
     rawDraft.error?.let { T("参数无效：$it", 12.sp, color = C.Bad) }
 
+    ScreenPickerHelperBar(
+        typeId = meta.typeId,
+        currentFields = fields,
+        onBatchUpdate = { patch ->
+            val next = (rawDraft.fields ?: initialFields) + patch
+            rawDraft.fields = next
+            ParameterForm.compose(meta, next)
+                .onSuccess {
+                    rawDraft.error = ParameterForm.triggerProblem(meta, next)
+                    onParameter(it)
+                }
+                .onFailure { rawDraft.error = it.formError() }
+        },
+        onAuthorization = onAuthorization,
+    )
+
     val params = visibleParams(meta)
     if (meta.typeId == "trigger.http_request") {
         val byKey = params.associateBy { it.key }
@@ -444,3 +461,136 @@ internal fun PercentSlider(value: Float, tag: String = "parameter-percent-slider
         tag = tag,
     )
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ScreenPickerHelperBar(
+    typeId: String,
+    currentFields: Map<String, String>,
+    onBatchUpdate: (Map<String, String>) -> Unit,
+    onAuthorization: (Int) -> Unit,
+) {
+    val label = when (typeId) {
+        "action.tap" -> "屏幕取点"
+        "action.swipe" -> "录制滑动轨迹"
+        "action.click_node", "action.read_node_text", "condition.screen_node_text" -> "屏幕拾取控件"
+        "condition.screen_color_match", "action.find_color" -> "截屏吸管取色"
+        "action.start_activity" -> "捕获当前页面"
+        else -> return
+    }
+    val needsA11y = typeId in setOf(
+        "action.click_node",
+        "action.read_node_text",
+        "condition.screen_node_text",
+        "action.start_activity",
+    )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var status by remember(typeId) { mutableStateOf<String?>(null) }
+
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            EditorPill(label, label) {
+                if (!android.provider.Settings.canDrawOverlays(context)) {
+                    status = "需要「悬浮窗」权限才能在其他界面上拾取"
+                    return@EditorPill
+                }
+                if (needsA11y && com.flowglass.demo.system.FlowAccessibilityService.instance == null) {
+                    status = "需要启用「无障碍服务」才能读取屏幕控件或当前页面"
+                    return@EditorPill
+                }
+                status = null
+                scope.launch {
+                    when (typeId) {
+                        "action.tap" -> {
+                            val picked = com.flowglass.demo.system.exec.ScreenPickerOverlay.pickPoint(context)
+                            if (picked != null) {
+                                onBatchUpdate(mapOf("x" to picked.xText, "y" to picked.yText))
+                                status = "已填入坐标 (${picked.xText}, ${picked.yText})"
+                            }
+                        }
+                        "action.swipe" -> {
+                            val picked = com.flowglass.demo.system.exec.ScreenPickerOverlay.pickSwipe(context)
+                            if (picked != null) {
+                                onBatchUpdate(
+                                    mapOf(
+                                        "startX" to picked.startX,
+                                        "startY" to picked.startY,
+                                        "endX" to picked.endX,
+                                        "endY" to picked.endY,
+                                        "duration" to "${picked.durationMs} 毫秒",
+                                    ),
+                                )
+                                status = "已填入录制滑动轨迹（${picked.durationMs}ms）"
+                            }
+                        }
+                        "action.click_node", "action.read_node_text" -> {
+                            val node = com.flowglass.demo.system.exec.ScreenPickerOverlay.pickNode(context)
+                            if (node != null) {
+                                val (by, query) = when {
+                                    node.viewId.isNotEmpty() -> "view_id" to node.viewId
+                                    node.text.isNotEmpty() -> "text" to node.text
+                                    node.contentDesc.isNotEmpty() -> "desc" to node.contentDesc
+                                    else -> "text" to ""
+                                }
+                                if (query.isNotEmpty()) {
+                                    onBatchUpdate(mapOf("by" to by, "query" to query))
+                                    status = "已填入控件（$by：$query）"
+                                } else {
+                                    status = "所选控件无文本或资源 ID，请重新选择"
+                                }
+                            }
+                        }
+                        "condition.screen_node_text" -> {
+                            val node = com.flowglass.demo.system.exec.ScreenPickerOverlay.pickNode(context)
+                            if (node != null) {
+                                onBatchUpdate(
+                                    mapOf(
+                                        "package" to node.packageName,
+                                        "text" to node.text.ifEmpty { node.contentDesc },
+                                        "viewId" to node.viewId,
+                                    ),
+                                )
+                                status = "已填入控件特征"
+                            }
+                        }
+                        "condition.screen_color_match" -> {
+                            val picked = com.flowglass.demo.system.exec.ScreenPickerOverlay.pickColorPoint(context)
+                            if (picked != null) {
+                                val existing = currentFields["points"].orEmpty().trim()
+                                val combined = if (existing.isEmpty()) picked.pointSpec else "$existing\n${picked.pointSpec}"
+                                onBatchUpdate(mapOf("points" to combined))
+                                status = "已追加取色点：${picked.pointSpec}"
+                            }
+                        }
+                        "action.find_color" -> {
+                            val picked = com.flowglass.demo.system.exec.ScreenPickerOverlay.pickColorPoint(context)
+                            if (picked != null) {
+                                onBatchUpdate(mapOf("color" to picked.hex))
+                                status = "已填入颜色：${picked.hex}"
+                            }
+                        }
+                        "action.start_activity" -> {
+                            val snap = com.flowglass.demo.system.exec.ScreenPickerOverlay.pickActivity(context)
+                            if (snap != null) {
+                                onBatchUpdate(mapOf("package" to snap.first, "activity" to snap.second))
+                                status = "已捕获：${snap.first}${if (snap.second.isNotEmpty()) "/${snap.second}" else ""}"
+                            }
+                        }
+                    }
+                }
+            }
+            if (status?.contains("权限") == true || status?.contains("无障碍") == true) {
+                EditorPill("去授权", "去权限设置") { onAuthorization(SettingsPage.Permissions) }
+            }
+        }
+        status?.let { T(it, Type.Caption, color = C.OnSurfaceVar) }
+    }
+}
+

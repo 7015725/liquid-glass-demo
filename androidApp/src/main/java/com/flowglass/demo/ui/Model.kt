@@ -220,7 +220,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
         type: VariableType,
         note: String,
         value: String,
-    ): String? = variables.saveVariableEdits(original, name, type, note, value)
+        secret: Boolean = original.secret,
+    ): String? = variables.saveVariableEdits(original, name, type, note, value, secret)
     fun setLocal(cmdId: Long, name: String, value: String, type: String = "text") =
         variables.setLocal(cmdId, name, value, type)
     fun removeLocal(cmdId: Long, name: String) = variables.removeLocal(cmdId, name)
@@ -234,7 +235,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
         type: String,
         note: String,
         value: String,
-    ) = variables.createVariable(scope, commandId, name, type, note, value)
+        secret: Boolean = false,
+    ) = variables.createVariable(scope, commandId, name, type, note, value, secret)
     fun removeGlobal(name: String) = variables.removeGlobal(name)
 
     // --- Step move & delete with undo ---
@@ -301,6 +303,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
         get() = execution.executing
     val executionMessages: SnapshotStateMap<Long, String>
         get() = execution.executionMessages
+    val lastRunSteps: SnapshotStateMap<Long, Map<Long, com.flowglass.demo.system.exec.StepResult>>
+        get() = execution.lastRunSteps
     val logs: SnapshotStateList<RunLog>
         get() = doc.logs
 

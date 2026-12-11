@@ -16,16 +16,32 @@ import com.kyant.backdrop.Backdrop
 
 /** Root-owned dropdown: outside touch consumes once, so pressing + cannot dismiss/reopen a Popup. */
 @Composable
-internal fun CommandCreateMenu(anchor: Rect?, auto: Boolean, progress: MenuProgress, backdrop: Backdrop,
-    onDismiss: () -> Unit, onCommand: () -> Unit, onCategory: () -> Unit) {
+internal fun CommandCreateMenu(
+    anchor: Rect?,
+    auto: Boolean,
+    progress: MenuProgress,
+    backdrop: Backdrop,
+    onDismiss: () -> Unit,
+    onCommand: () -> Unit,
+    onCategory: () -> Unit,
+    onTemplate: (() -> Unit)? = null,
+) {
     if (anchor == null) return
     BackHandler(onBack = onDismiss)
     val density = LocalDensity.current
     var measured by remember { mutableStateOf(IntSize.Zero) }
+    val items = buildList {
+        add(MenuItemSpec(if (auto) "新建自动指令" else "新建一键指令", Ic.Plus, onClick = onCommand))
+        if (onTemplate != null) {
+            add(MenuItemSpec("从场景模板创建", Ic.Layers, onClick = onTemplate))
+        }
+        add(MenuItemSpec("新建分类", Ic.Grid, onClick = onCategory))
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
         val width = maxWidth.coerceAtMost(232.dp)
-        val popup = if (measured == IntSize.Zero) with(density) { IntSize(width.roundToPx(), 112.dp.roundToPx()) } else measured
+        val estimatedHeight = (items.size * 48 + 16).dp
+        val popup = if (measured == IntSize.Zero) with(density) { IntSize(width.roundToPx(), estimatedHeight.roundToPx()) } else measured
         val offset = menuOffset(
             IntRect(anchor.left.toInt(), anchor.top.toInt(), anchor.right.toInt(), anchor.bottom.toInt()),
             window, popup,
@@ -36,10 +52,7 @@ internal fun CommandCreateMenu(anchor: Rect?, auto: Boolean, progress: MenuProgr
         Box(Modifier.fillMaxSize().testTag("command-create-dismiss")
             .pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
         MenuSurface(
-            listOf(
-                MenuItemSpec(if (auto) "新建自动指令" else "新建一键指令", Ic.Plus, onClick = onCommand),
-                MenuItemSpec("新建分类", Ic.Grid, onClick = onCategory),
-            ), onDismiss,
+            items, onDismiss,
             Modifier.offset { offset }
                 .pressOriginTransition(progress, pivotX, pivotY)
                 .onSizeChanged { measured = it }.testTag("command-create-menu"),

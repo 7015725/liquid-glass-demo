@@ -270,12 +270,27 @@ internal class VariableStoreController(
      * value written by a running command. Returns an error message without writing anything when
      * the same field was changed on both sides, or when the variable no longer exists.
      */
+    fun setVariableSecret(ownerId: Long?, name: String, secret: Boolean, scope: VariableScope) {
+        if (scope == VariableScope.LOCAL) {
+            val id = ownerId?.let(doc::ruleIdFor) ?: return
+            doc.engineRules = doc.engineRules.map { rule ->
+                if (rule.id != id) rule else rule.copy(
+                    locals = rule.locals.map { if (it.name == name) it.copy(secret = secret) else it },
+                )
+            }
+        } else if (scope == VariableScope.GLOBAL) {
+            val prev = doc.engineGlobalMeta[name] ?: GlobalVariableMeta()
+            doc.engineGlobalMeta = doc.engineGlobalMeta + (name to prev.copy(secret = secret))
+        }
+    }
+
     fun saveVariableEdits(
         original: VariableOption,
         name: String,
         type: VariableType,
         note: String,
         value: String,
+        secret: Boolean = original.secret,
     ): String? {
         if (original.scope != VariableScope.LOCAL && original.scope != VariableScope.GLOBAL) {
             return "内置变量和输出变量不能在这里修改"
@@ -287,6 +302,7 @@ internal class VariableStoreController(
         val typeChanged = type != original.type
         val noteChanged = note != original.note
         val valueChanged = value != original.value
+        val secretChanged = secret != original.secret
         if (typeChanged && current.type != original.type && type != current.type) return conflict
         if (noteChanged && current.note != original.note && note != current.note) return conflict
         if (valueChanged && current.value != original.value && value != current.value) return conflict
@@ -304,6 +320,7 @@ internal class VariableStoreController(
         }
         if (typeChanged) setVariableType(original.ownerId, name, type, original.scope)
         if (noteChanged) setVariableNote(original.ownerId, name, note, original.scope)
+        if (secretChanged) setVariableSecret(original.ownerId, name, secret, original.scope)
         if (typeChanged || valueChanged) setVariableValue(original.ownerId, name, valueToWrite, original.scope)
         return null
     }
@@ -494,6 +511,7 @@ internal class VariableStoreController(
         type: String,
         note: String,
         value: String,
+        secret: Boolean = false,
     ) {
         val variableType = VariableType.fromStorage(type) ?: return
         val initial = VariableValues.toJson(
@@ -505,7 +523,7 @@ internal class VariableStoreController(
                 if (name in doc.engineGlobals) return
                 doc.engineGlobals = doc.engineGlobals + (name to initial)
                 doc.engineGlobalMeta = doc.engineGlobalMeta + (
-                    name to GlobalVariableMeta(type = variableType.storageKey, note = note)
+                    name to GlobalVariableMeta(type = variableType.storageKey, note = note, secret = secret)
                 )
             }
             VariableScope.LOCAL -> {
@@ -518,6 +536,7 @@ internal class VariableStoreController(
                             type = variableType.storageKey,
                             initial = initial,
                             note = note,
+                            secret = secret,
                         ),
                     )
                 }

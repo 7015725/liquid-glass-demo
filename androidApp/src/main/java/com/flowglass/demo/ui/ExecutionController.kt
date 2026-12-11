@@ -35,6 +35,8 @@ internal class ExecutionController(
 
     val executing: SnapshotStateMap<Long, Int> = mutableStateMapOf() // id -> 1 running, 2 done, 3 failed
     val executionMessages: SnapshotStateMap<Long, String> = mutableStateMapOf()
+    /** Most recent execution steps per command ID, keyed by CommandItem.id for inline editor badges. */
+    val lastRunSteps: SnapshotStateMap<Long, Map<Long, StepResult>> = mutableStateMapOf()
 
     fun bindExecutionContext(context: Context, traceSink: TraceSink? = null) {
         variables.bindContext(context)
@@ -150,6 +152,7 @@ internal class ExecutionController(
         executionTokens.clear()
         executing.clear()
         executionMessages.clear()
+        lastRunSteps.clear()
     }
 
     fun activeExecutionCount(cmdId: Long): Int = executionJobs[cmdId]?.size ?: 0
@@ -205,6 +208,7 @@ internal class ExecutionController(
         val epoch = doc.documentEpoch
         executionTokens.getOrPut(cmd.id) { mutableSetOf() }.add(token)
         executionMessages.remove(cmd.id)
+        lastRunSteps.remove(cmd.id)
         executing[cmd.id] = 1
         val job = ExecutionRuntime.scope.launch {
             try {
@@ -230,6 +234,7 @@ internal class ExecutionController(
                 withContext(Dispatchers.Main.immediate) {
                     if (epoch != doc.documentEpoch) return@withContext
                     executionMessages[cmd.id] = result.detail
+                    lastRunSteps[cmd.id] = result.steps.filter { it.itemId > 0L }.associateBy { it.itemId }
                     executing[cmd.id] = if (result.ok) 2 else 3
                     val t = now()
                     doc.update(cmd.id) { it.copy(lastRun = t) }

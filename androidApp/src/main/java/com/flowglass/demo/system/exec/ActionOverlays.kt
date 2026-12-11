@@ -516,7 +516,7 @@ private fun ImageOverlayContent(bitmap: android.graphics.Bitmap, onDismiss: () -
     }
 }
 
-private class OverlayHost(
+internal class OverlayHost(
     private val context: Context,
     private val width: Int,
     private val height: Int,
