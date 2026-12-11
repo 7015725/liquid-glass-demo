@@ -1,7 +1,7 @@
 # JavaScript 脚本动作（Rhino，无沙箱）
 
-`action.script` 使用 `org.mozilla:rhino:1.9.2`。脚本在后台线程执行，结果写入
-`%{script.result}`；执行成功、失败和取消都会写执行日志。
+`action.script` 使用 `org.mozilla:rhino:1.9.2`。脚本在后台线程执行，结果写入组件的
+「JS返回值」输出变量（如 `{JS返回值}`）；执行成功、失败和取消都会写执行日志。
 
 ## 编辑器
 

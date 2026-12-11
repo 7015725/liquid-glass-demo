@@ -24,7 +24,6 @@ data class VariableOption(
     val ownerId: Long? = null,
     val ownerItemId: Long? = null,
     val ownerTitle: String = "",
-    val legacyKey: String? = null,
 )
 
 object VariableCatalog {
@@ -212,7 +211,6 @@ object VariableCatalog {
                 note = spec.description,
                 value = "运行时提供",
                 references = references(state, spec.name, VariableScope.BUILTIN, null),
-                legacyKey = spec.legacyKey,
             )
         }
 

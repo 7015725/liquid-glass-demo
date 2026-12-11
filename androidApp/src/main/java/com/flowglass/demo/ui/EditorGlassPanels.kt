@@ -56,11 +56,12 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
                 contentDescription = "关闭面板"
                 onClick { onClose(); true }
             }.pointerInput(Unit) { detectTapGestures { close() } })
+        val shape = RoundedRectangle(Corners.Sheet)
         val base = Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.Center)
             .navigationBarsPadding().statusBarsPadding().padding(16.dp).fillMaxWidth()
             .heightIn(max = maxHeight * maxHeightFraction)
             .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
-            .pointerInput(Unit) { detectTapGestures { } }.padding(16.dp)
+            .testTag("editor-panel-surface")
         val body: @Composable ColumnScope.() -> Unit = {
             SheetTopBar(title, onClose)
             Spacer(Modifier.height(12.dp))
@@ -79,15 +80,21 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
         }
         if (AppStyle.current == UiStyle.MIUIX) {
             // Flat Miuix panel: opaque card surface, no backdrop recording or shader pass.
-            Column(base.clip(RoundedRectangle(Corners.Card)).background(C.Card)) { body() }
+            Column(
+                base.clip(shape).background(C.Card)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .padding(16.dp),
+            ) { body() }
         } else {
             Column(
-                base.drawBackdrop(backdrop, shape = { RoundedRectangle(Corners.Card) }, effects = {
+                base.drawBackdrop(backdrop, shape = { shape }, effects = {
                     glassEffects(GlassTokens.PanelBlur, GlassTokens.PanelLensHeight, GlassTokens.PanelLensAmount)
                 }, highlight = { GlassHighlight.Panel }, innerShadow = { glassInnerPanel() },
                     exportedBackdrop = panelSurface,
                     shadow = { sheetShadow(32.dp) }, onDrawSurface = { drawRect(glassFill(C.GlassStrong)) })
-                .glassFallbackRim(RoundedRectangle(Corners.Card))
+                .glassFallbackRim(shape)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .padding(16.dp),
             ) {
                 CompositionLocalProvider(LocalGlassBackdrop provides nestedBackdrop) { body() }
             }

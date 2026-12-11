@@ -10,7 +10,7 @@ class ParamTemplateExpansionTest {
         val payload = "a; b && c | d $(e) `f`\n'\""
 
         assertEquals("before $payload after", ParamTemplate.expand(
-            "before %{value} after",
+            "before {value} after",
             mapOf("value" to payload),
             ParamExpansion.PLAIN,
         ))
@@ -21,7 +21,7 @@ class ParamTemplateExpansionTest {
         assertEquals(
             "FG_V1='a'\"'\"'b; c'\necho \"\${FG_V1}\"",
             ParamTemplate.expand(
-                "echo %{value}",
+                "echo {value}",
                 mapOf("value" to "a'b; c"),
                 ParamExpansion.SHELL_QUOTED,
             ),
@@ -34,15 +34,15 @@ class ParamTemplateExpansionTest {
 
         assertEquals(
             "FG_V1='a'\"'\"'b'\necho \"\${FG_V1}\"",
-            ParamTemplate.expand("echo %{value}", variables, ParamExpansion.SHELL_QUOTED),
+            ParamTemplate.expand("echo {value}", variables, ParamExpansion.SHELL_QUOTED),
         )
         assertEquals(
             "FG_V1='a'\"'\"'b'\necho \"\${FG_V1}\"",
-            ParamTemplate.expand("echo \"%{value}\"", variables, ParamExpansion.SHELL_QUOTED),
+            ParamTemplate.expand("echo \"{value}\"", variables, ParamExpansion.SHELL_QUOTED),
         )
         assertEquals(
             "FG_V1='a'\"'\"'b'\necho ''\"\${FG_V1}\"''",
-            ParamTemplate.expand("echo '%{value}'", variables, ParamExpansion.SHELL_QUOTED),
+            ParamTemplate.expand("echo '{value}'", variables, ParamExpansion.SHELL_QUOTED),
         )
     }
 
@@ -51,7 +51,7 @@ class ParamTemplateExpansionTest {
         assertEquals(
             "FG_V1='one'\nFG_V2='two'\necho \"\${FG_V1}\" \"\${FG_V2}\" \"\${FG_V1}\"",
             ParamTemplate.expand(
-                "echo %{first} %{second} %{first}",
+                "echo {first} {second} {first}",
                 mapOf("first" to "one", "second" to "two"),
                 ParamExpansion.SHELL_QUOTED,
             ),
@@ -63,7 +63,7 @@ class ParamTemplateExpansionTest {
         assertEquals(
             "FG_V1='a; b'\ncat <<EOF\n\${FG_V1}\nEOF",
             ParamTemplate.expand(
-                "cat <<EOF\n%{value}\nEOF",
+                "cat <<EOF\n{value}\nEOF",
                 mapOf("value" to "a; b"),
                 ParamExpansion.SHELL_QUOTED,
             ),
@@ -75,7 +75,7 @@ class ParamTemplateExpansionTest {
         assertEquals(
             "FG_V1='a\nb'\necho \"\$(echo \"\${FG_V1}\")\"",
             ParamTemplate.expand(
-                "echo \"\$(echo %{value})\"",
+                "echo \"\$(echo {value})\"",
                 mapOf("value" to "a\nb"),
                 ParamExpansion.SHELL_QUOTED,
             ),
@@ -83,7 +83,7 @@ class ParamTemplateExpansionTest {
         assertEquals(
             "FG_V1='a'\necho \${UNSET_VAR:-\"\${FG_V1}\"}",
             ParamTemplate.expand(
-                "echo \${UNSET_VAR:-%{value}}",
+                "echo \${UNSET_VAR:-{value}}",
                 mapOf("value" to "a"),
                 ParamExpansion.SHELL_QUOTED,
             ),
@@ -93,7 +93,7 @@ class ParamTemplateExpansionTest {
     @Test
     fun urlEncodingPercentEncodesReservedCharacters() {
         assertEquals("a%26b%3Fc%23d%2Fe%20f%25", ParamTemplate.expand(
-            "%{value}",
+            "{value}",
             mapOf("value" to "a&b?c#d/e f%"),
             ParamExpansion.URL_ENCODED,
         ))
@@ -102,7 +102,7 @@ class ParamTemplateExpansionTest {
     @Test
     fun httpRequestEncodesTheUrlSegmentButNotTheBody() {
         val expanded = ParamTemplate.expand(
-            "POST https://e.test/p?q=%{value} x&y=%{value}\n第二行",
+            "POST https://e.test/p?q={value} x&y={value}\n第二行",
             mapOf("value" to "a&b?c#d/e f"),
             ParamExpansion.HTTP_REQUEST,
         )
@@ -116,11 +116,23 @@ class ParamTemplateExpansionTest {
     @Test
     fun unknownVariablesStayLiteralInEveryMode() {
         val variables = mapOf<String, Any?>("other" to "x")
-        assertEquals("%{missing}", ParamTemplate.expand("%{missing}", variables, ParamExpansion.SHELL_QUOTED))
-        assertEquals("%{missing}", ParamTemplate.expand("%{missing}", variables, ParamExpansion.URL_ENCODED))
+        assertEquals("{missing}", ParamTemplate.expand("{missing}", variables, ParamExpansion.SHELL_QUOTED))
+        assertEquals("{missing}", ParamTemplate.expand("{missing}", variables, ParamExpansion.URL_ENCODED))
         assertEquals(
-            "GET https://e.test/%{missing}",
-            ParamTemplate.expand("GET https://e.test/%{missing}", variables, ParamExpansion.HTTP_REQUEST),
+            "GET https://e.test/{missing}",
+            ParamTemplate.expand("GET https://e.test/{missing}", variables, ParamExpansion.HTTP_REQUEST),
+        )
+    }
+
+    @Test
+    fun legacyPercentSyntaxStaysLiteralInEveryMode() {
+        val variables = mapOf<String, Any?>("value" to "x")
+        assertEquals("%{value}", ParamTemplate.expand("%{value}", variables, ParamExpansion.PLAIN))
+        assertEquals("echo %{value}", ParamTemplate.expand("echo %{value}", variables, ParamExpansion.SHELL_QUOTED))
+        assertEquals("%{value}", ParamTemplate.expand("%{value}", variables, ParamExpansion.URL_ENCODED))
+        assertEquals(
+            "GET https://e.test/?q=%{value}",
+            ParamTemplate.expand("GET https://e.test/?q=%{value}", variables, ParamExpansion.HTTP_REQUEST),
         )
     }
 
@@ -128,8 +140,8 @@ class ParamTemplateExpansionTest {
     fun parameterMapUsesEachSpecsDeclaredExpansion() {
         val expanded = ParamTemplate.expand(
             params = mapOf(
-                "command" to JsonPrimitive("echo %{value}"),
-                "body" to JsonPrimitive("%{value}"),
+                "command" to JsonPrimitive("echo {value}"),
+                "body" to JsonPrimitive("{value}"),
             ),
             specs = listOf(
                 ParamSpec("command", "命令", expansion = ParamExpansion.SHELL_QUOTED),

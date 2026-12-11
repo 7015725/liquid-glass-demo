@@ -291,12 +291,16 @@ private fun ApplicationSearchField(value: String, onQueryChange: (String) -> Uni
         modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("application-search").imeAutoScroll()
             .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(horizontal = 16.dp, vertical = 14.dp),
         singleLine = true,
-        textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 22.sp),
+        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
         cursorBrush = SolidColor(C.Primary),
         decorationBox = { inner ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) T("搜索应用名称、包名或用户", 14.sp, color = C.Muted)
-                inner()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LineIcon(Ic.Search, C.Muted, 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) T("搜索应用名称、包名或用户", Type.BodySm, color = C.Muted)
+                    inner()
+                }
             }
         },
     )
@@ -386,19 +390,18 @@ private fun ManualApplicationDialog(
         ) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
+                    .clip(RoundedRectangle(Corners.Sheet)).background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                T("手动输入应用", 18.sp, FontWeight.Bold)
+                T("手动输入应用", Type.Section, FontWeight.Bold)
                 T(
                     if (scope == ApplicationScope.CURRENT_PROFILE) {
                         "输入当前资料的应用包名。"
                     } else {
                         "主应用输入包名；分身输入 package@userId。"
                     },
-                    12.sp,
+                    Type.Caption,
                     color = C.OnSurfaceVar,
-                    lineHeight = 18.sp,
                 )
                 if (AppStyle.current == UiStyle.MIUIX) {
                     MiuixTextField(
@@ -415,15 +418,15 @@ private fun ManualApplicationDialog(
                             .testTag("application-manual-field").imeAutoScroll()
                             .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(14.dp),
                         singleLine = true,
-                        textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
                         cursorBrush = SolidColor(C.Primary),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     )
                 }
-                error?.let { T(it, 12.sp, color = C.Bad) }
+                error?.let { T(it, Type.Caption, color = C.Bad) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     EditorPill("取消", "取消手动输入", modifier = Modifier.weight(1f), action = onDismiss)
-                    EditorPill("确定", "确定手动输入", modifier = Modifier.weight(1f), action = onConfirm)
+                    EditorPrimaryPill("确定", "确定手动输入", modifier = Modifier.weight(1f), action = onConfirm)
                 }
             }
         }

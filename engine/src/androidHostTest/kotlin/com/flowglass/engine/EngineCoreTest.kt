@@ -262,7 +262,7 @@ class EngineCoreTest {
             CancellationCheckpoint { /* This synchronous fixture has no cancellation source. */ },
         )
         val rule = RuleFactory.create(RuleType.MANUAL, "上下文").copy(
-            actions = listOf(RuleComponent("action.echo", mapOf("text" to JsonPrimitive("%{event.battery}")))),
+            actions = listOf(RuleComponent("action.echo", mapOf("text" to JsonPrimitive("{event.battery}")))),
         )
 
         runSuspend { executor.run(rule, "触发：电量", mapOf("event.battery" to 15)) }

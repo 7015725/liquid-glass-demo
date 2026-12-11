@@ -141,8 +141,8 @@ private const val MAX_DEPTH = 5
 /**
  * Scoped variable table.
  *
- * Bare `%{x}` keeps resolving to the run scope, so `%{last}` and action outputs behave exactly
- * as before. `event.` / `rule.` / `global.` prefixes opt into the other scopes.
+ * Bare `{名字}` resolves local -> global -> builtin -> output -> run.
+ * `event.` / `rule.` / `global.` / `run.` prefixes opt into the corresponding scope.
  */
 internal class RunScopes(
     rule: Rule,

@@ -4,7 +4,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.flowglass.engine.BuiltInComponents
+import com.flowglass.engine.ComponentMeta
 import com.flowglass.engine.OutputBinding
+
+/**
+ * Whether opening the shared component page gives the user anything to edit.
+ *
+ * Parameterless triggers and conditions only own output variables, and outputs have their own
+ * row-level entry, so their page would be empty. Parameterless actions keep the page because it
+ * still hosts 「移动到…」.
+ */
+internal fun hasParameterPage(meta: ComponentMeta, section: CommandSection): Boolean =
+    section == CommandSection.ACTIONS || meta.params.isNotEmpty()
 
 /**
  * Owns the open command editor session, component parameter draft lifecycle,
@@ -143,10 +154,13 @@ internal class EditorSessionController(
             blockNavigator.openBlock(item.id)
             return false
         }
-        if (meta == null || (meta.params.isEmpty() && !tree.hasOutputPage(meta))) {
-            doc.editorNotice = if (meta == null) "未知组件" else "该组件没有可编辑参数或输出"
+        if (meta == null) {
+            doc.editorNotice = "未知组件"
             return false
         }
+        // Parameterless triggers/conditions have no page of their own; opening one would only
+        // show an empty top bar. Outputs stay reachable from the row's output button.
+        if (!hasParameterPage(meta, section)) return false
         componentDraft = ComponentDraft(cmdId, section, item, item.copy(), parentId, branch)
         if (section == CommandSection.ACTIONS) {
             actionEditingCmd = cmdId

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -126,23 +128,28 @@ internal fun PermissionPromptHost(state: AppState) {
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp).testTag("permission-prompt"),
+            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp).testTag("permission-prompt"),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedRectangle(Corners.Card))
+                    .clip(RoundedRectangle(Corners.Sheet))
                     .background(C.Card)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                T("开启「${cmd.title}」前需要授权", 19.sp, FontWeight.Bold)
-                T("缺少权限时不会注册监听；授权后会自动开启。", 13.sp, color = C.OnSurfaceVar)
+                T("开启「${cmd.title}」前需要授权", Type.Section, FontWeight.Bold)
+                T("缺少权限时不会注册监听；授权后会自动开启。", Type.Label, color = C.OnSurfaceVar)
                 if (missing.isEmpty()) {
-                    T("正在刷新权限状态…", 13.sp, color = C.Muted)
+                    T("正在刷新权限状态…", Type.Label, color = C.Muted)
                 }
-                missing.forEach { permission ->
-                    PermissionRow(permission, launcher)
+                Column(
+                    Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    missing.forEach { permission ->
+                        PermissionRow(permission, launcher)
+                    }
                 }
                 Box(
                     Modifier.fillMaxWidth().padding(top = 4.dp)
@@ -152,7 +159,7 @@ internal fun PermissionPromptHost(state: AppState) {
                         .padding(vertical = 12.dp).testTag("permission-cancel"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    T("暂不开启", 14.sp, FontWeight.Medium, C.OnSurfaceVar)
+                    T("暂不开启", Type.BodySm, FontWeight.Medium, C.OnSurfaceVar)
                 }
             }
         }

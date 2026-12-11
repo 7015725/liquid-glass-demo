@@ -19,7 +19,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.engine.BuiltInActions
 import com.flowglass.engine.ParameterCodec
 import com.kyant.shapes.RoundedRectangle
@@ -58,21 +57,21 @@ internal fun NotificationParameterEditor(
         )))
     }
 
-    T("通知标题", 14.sp, FontWeight.Medium)
-    NotificationField(title, "notification-title", "通知标题", 56.dp) { value ->
+    T("通知标题", Type.BodySm, FontWeight.Medium)
+    NotificationField(title, "notification-title", "通知标题", multiline = false) { value ->
         title = value
         emit()
     }
-    T("留空使用指令标题：$commandTitle", 12.sp, color = C.Muted)
-    T("通知内容", 14.sp, FontWeight.Medium)
-    NotificationField(body, "notification-body", "通知正文", 100.dp) { value ->
+    T("留空使用指令标题：$commandTitle", Type.Caption, color = C.Muted)
+    T("通知内容", Type.BodySm, FontWeight.Medium)
+    NotificationField(body, "notification-body", "通知正文", multiline = true) { value ->
         body = value
         emit()
     }
-    T("标题不能含 |。内容支持换行和 |。", 12.sp, color = C.OnSurfaceVar)
+    T("标题不能含 |。内容支持换行和 |。", Type.Caption, color = C.OnSurfaceVar)
 
     val modes = meta.params.single { it.key == "mode" }.options
-    T("通知方式", 14.sp, FontWeight.Medium)
+    T("通知方式", Type.BodySm, FontWeight.Medium)
     SegmentedSelector(
         modes.map { modeOption ->
             (when (modeOption.value) {
@@ -89,7 +88,7 @@ internal fun NotificationParameterEditor(
 
     if (mode != "system") {
         val durations = meta.params.single { it.key == "toastDuration" }.options
-        T("Toast 显示时长", 14.sp, FontWeight.Medium)
+        T("Toast 显示时长", Type.BodySm, FontWeight.Medium)
         SegmentedSelector(
             durations.map { Ic.Timer to it.label },
             durations.indexOfFirst { it.value == duration }.coerceAtLeast(0),
@@ -97,13 +96,13 @@ internal fun NotificationParameterEditor(
             duration = durations[index].value
             emit()
         }
-        T("Toast 内容为「标题 · 内容」；标题为空时只显示内容。", 12.sp, color = C.Muted)
+        T("Toast 内容为「标题 · 内容」；标题为空时只显示内容。", Type.Caption, color = C.Muted)
     }
 
     if (invalidTitle) {
-        T("通知标题不能包含 |；已保留上一合法参数", 13.sp, color = C.Bad)
+        T("通知标题不能包含 |；已保留上一合法参数", Type.Label, color = C.Bad)
     }
-    if (showDone) EditorPill("完成", "完成", action = { if (!invalidTitle) onDone() })
+    if (showDone) EditorPrimaryPill("完成", "完成", action = { if (!invalidTitle) onDone() })
 }
 
 @Composable
@@ -111,21 +110,26 @@ private fun NotificationField(
     value: String,
     tag: String,
     label: String,
-    minHeight: androidx.compose.ui.unit.Dp,
+    multiline: Boolean,
     onValue: (String) -> Unit,
 ) {
     if (AppStyle.current == UiStyle.MIUIX) {
         MiuixTextField(
             value, onValue,
-            Modifier.fillMaxWidth().heightIn(min = minHeight).testTag(tag).imeAutoScroll()
+            Modifier.fillMaxWidth().testTag(tag).imeAutoScroll()
                 .semantics { contentDescription = label },
+            singleLine = !multiline,
+            minLines = if (multiline) 3 else 1,
         )
         return
     }
-    BasicTextField(value, onValue,
-        Modifier.fillMaxWidth().heightIn(min = minHeight).testTag(tag).imeAutoScroll()
+    BasicTextField(
+        value, onValue,
+        Modifier.fillMaxWidth().heightIn(min = if (multiline) 100.dp else 56.dp).testTag(tag).imeAutoScroll()
             .semantics { contentDescription = label }
             .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp),
-        textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
-        cursorBrush = SolidColor(C.Primary))
+        singleLine = !multiline,
+        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
+        cursorBrush = SolidColor(C.Primary),
+    )
 }

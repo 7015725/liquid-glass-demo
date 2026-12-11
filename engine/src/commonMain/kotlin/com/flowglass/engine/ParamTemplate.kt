@@ -3,14 +3,13 @@ package com.flowglass.engine
 import kotlinx.serialization.json.*
 
 /**
- * `%{name}` is expanded when a parameter is read, not when the task is saved, so the stored
- * value stays stable while one step can still feed the next. An explicit `%{name}` token is
- * used so ordinary text containing a bare `%` stays untouched.
+ * `{name}` is expanded when a parameter is read, not when the task is saved, so the stored
+ * value stays stable while one step can still feed the next.
  *
  * Expansion is context-sensitive: [ParamSpec.expansion] decides whether a substituted value is
  * inserted verbatim, assigned to a shell variable, or percent-encoded for a URL. Unknown names
  * stay literal (a typo should be visible, not silently empty), and expansion is single-pass:
- * a value that itself contains `%{x}` is not expanded again, so a variable can never expand
+ * a value that itself contains `{x}` is not expanded again, so a variable can never expand
  * into itself.
  *
  * Token recognition is a hand-written scan rather than a [Regex]: Android's ICU engine treats an
@@ -24,8 +23,7 @@ object ParamTemplate {
         variables: Map<String, Any?>,
         expansion: ParamExpansion = ParamExpansion.PLAIN,
     ): String {
-        // `{...}` is the new syntax; `%{...}` is kept for old documents. A doubled brace is
-        // collapsed to a literal brace even when no variables are present.
+        // A doubled brace (`{{name}}`) is collapsed to a literal brace even when no variables are present.
         if (!text.contains('{')) return text
         return when (expansion) {
             ParamExpansion.PLAIN -> replace(text, variables, ::identity)
@@ -54,8 +52,8 @@ object ParamTemplate {
 
     /**
      * Every live variable reference in [text], read with the same scanner as expansion.
-     * Escaped literals (`{{name}}`), shell/JS expansions (`${name}`) and unknown prefixes
-     * (`{http.body}`, `%{http.body}`) are not references.
+     * Escaped literals (`{{name}}`), shell/JS expansions (`${name}`), legacy `%{name}`
+     * and unknown prefixes (`{http.body}`) are not references.
      */
     fun references(text: String): List<VariableReference> {
         if (!text.contains('{')) return emptyList()
@@ -117,7 +115,7 @@ object ParamTemplate {
             .let { if (it < 0) text.length else it }
 
         // Only the URL segment is encoded. The prefix (method) and the body are plain text,
-        // so a POST body that contains `&`, `#`, newlines or `%{...}` is sent unchanged.
+        // so a POST body that contains `&`, `#`, newlines or `{...}` is sent unchanged.
         return expand(text.substring(0, urlStart), variables, ParamExpansion.PLAIN) +
             expand(text.substring(urlStart, urlEnd), variables, ParamExpansion.URL_ENCODED) +
             expand(text.substring(urlEnd), variables, ParamExpansion.PLAIN)

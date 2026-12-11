@@ -135,7 +135,7 @@ fun ParamSpec.resolvedEditor(): ParamEditor = when (editor) {
 }
 
 /**
- * How a `%{var}` inside this parameter is substituted.
+ * How a `{var}` inside this parameter is substituted.
  *
  * The executor never special-cases component ids: each [ParamSpec] declares the context its
  * value is used in, and [ParamTemplate] applies the matching escaping rule.
@@ -180,7 +180,7 @@ data class ParamSpec(
     val minValue: Long? = null,
     val maxValue: Long? = null,
     val suffix: String = "",
-    /** Context in which `%{var}` values are substituted; see [ParamExpansion]. */
+    /** Context in which `{var}` values are substituted; see [ParamExpansion]. */
     val expansion: ParamExpansion = ParamExpansion.PLAIN,
     /** Presentation control; [ParamEditor.AUTO] resolves from [type]. */
     val editor: ParamEditor = ParamEditor.AUTO,

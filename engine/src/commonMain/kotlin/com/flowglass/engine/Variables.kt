@@ -31,8 +31,6 @@ data class VariableSpec(
     val scope: VariableScope,
     val type: VariableType,
     val description: String,
-    /** Legacy `%{...}` key this built-in replaces, when there is one. */
-    val legacyKey: String? = null,
     /** Trigger kind that produces this event variable; empty for run/action built-ins. */
     val source: String = "",
 )
@@ -67,10 +65,7 @@ object VariableScopes {
     }
 }
 
-/**
- * Naming rules for user-defined variables. These are deliberately independent from the legacy
- * `%{...}` scanner so old names keep working while the new UI only offers `{名字}`.
- */
+/** Naming rules for user-defined `{名字}` variables. */
 object VariableName {
     const val MAX_LENGTH = 64
 
@@ -103,11 +98,10 @@ object VariableName {
 object BuiltInVariables {
     val all: List<VariableSpec> = listOf(
         VariableSpec("上一步结果", VariableScope.BUILTIN, VariableType.TEXT,
-            "上一步执行的结果摘要", legacyKey = "last"),
+            "上一步执行的结果摘要"),
     )
 
     val byName: Map<String, VariableSpec> = all.associateBy { it.name }
-    val byLegacyKey: Map<String, VariableSpec> = all.mapNotNull { spec -> spec.legacyKey?.let { it to spec } }.toMap()
 
     fun specsForSource(source: String): List<VariableSpec> = all.filter { it.source == source }
 }

@@ -74,8 +74,8 @@ class VariableRenameAssignmentTest {
 
         val actions = s.autoCmds.single().actions
         assertEquals(
-            "只改真实读取：双花括号与 ${'$'}{...} 必须原样保留",
-            "显示 {地点} / {{城市}} / \${城市} / %{地点} / {global.地点}",
+            "只改真实读取：双花括号、\${...} 与不再兼容的 %{...} 必须原样保留",
+            "显示 {地点} / {{城市}} / \${城市} / %{城市} / {global.地点}",
             actions[0].parameter,
         )
         assertEquals(

@@ -25,7 +25,7 @@ class ExecuteErrorTest {
         val state = AppState().apply { bindExecutionEngine(engine) }
         val command = Cmd(
             id = 90_001, auto = false, ic = Ic.Bell, title = "错误兜底", desc = "",
-            actions = listOf(CommandItem(90_002, "发送通知", "|%{last}", Ic.Bell, "action.post_notification")),
+            actions = listOf(CommandItem(90_002, "发送通知", "|{上一步结果}", Ic.Bell, "action.post_notification")),
         )
         state.oneTaps.add(command)
 

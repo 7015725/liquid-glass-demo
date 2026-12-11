@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -212,8 +214,9 @@ private fun DialogButton(
 ) {
     val background = if (primary) C.Primary else C.Tonal
     val foreground = if (primary) C.OnPrimary else C.OnSurface
-    Column(
-        modifier.clip(Capsule()).background(background).pressable { onClick() }
+    Box(
+        modifier.heightIn(min = 48.dp).clip(Capsule()).background(background).pressable { onClick() }
             .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) { T(title, 14.sp, FontWeight.SemiBold, foreground) }
+        contentAlignment = Alignment.Center,
+    ) { T(title, Type.BodySm, FontWeight.SemiBold, foreground, maxLines = 1) }
 }

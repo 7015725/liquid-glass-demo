@@ -160,11 +160,16 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 // BasicTextField cannot ellipsize when unfocused; show a one-line preview and
                 // swap in the editable field only while it has focus.
                 val titleText = state.editorTitleDraft ?: cmd.title
-                Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     if (!titleFocused) {
                         T(
                             cmd.title.ifEmpty { "指令名称" }, Type.Title, FontWeight.Bold,
                             if (cmd.title.isEmpty()) C.Muted else C.OnSurface,
+                            modifier = Modifier.fillMaxWidth(), maxLines = 1,
+                        )
+                    } else if (titleText.isEmpty()) {
+                        T(
+                            "指令名称", Type.Title, FontWeight.Bold, C.Muted,
                             modifier = Modifier.fillMaxWidth(), maxLines = 1,
                         )
                     }
@@ -176,19 +181,20 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                         }
                         .alpha(if (titleFocused) 1f else 0f)
                     if (AppStyle.current == UiStyle.MIUIX) {
-                        // Transparent and margin-free so the title stays bare text inside the header.
+                        // Transparent, borderless and margin-free so the title stays bare text inside the header.
                         MiuixTextField(
                             titleText,
                             { state.setTitle(cmd.id, it) },
                             field,
                             singleLine = true,
-                            placeholder = "指令名称",
+                            placeholder = null,
                             textStyle = TextStyle(
                                 color = C.OnSurface,
                                 fontSize = Type.Title,
                                 fontWeight = FontWeight.Bold,
                             ),
                             containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            focusBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                             insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 0.dp),
                         )
                     } else {
@@ -198,7 +204,6 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                             textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Title, fontWeight = FontWeight.Bold),
                             singleLine = true,
                             cursorBrush = SolidColor(C.Primary),
-                            decorationBox = { inner -> Box { if (titleText.isEmpty() && titleFocused) T("指令名称", Type.Title, color = C.Muted, maxLines = 1); inner() } },
                         )
                     }
                 }
@@ -956,19 +961,34 @@ private fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationI
 
 @Composable
 private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
-    var text by remember(cmd.id) { mutableStateOf(if (cmd.descriptionEdited) cmd.desc else "") }
+    val initial = if (cmd.descriptionEdited) cmd.desc else ""
+    var text by remember(cmd.id) { mutableStateOf(initial) }
+    val miuixState = key(cmd.id) {
+        androidx.compose.foundation.text.input.rememberTextFieldState(initial)
+    }
     T("只显示你手写的描述；留空则列表不显示说明。", Type.Caption, color = C.Muted, lineHeight = 17.sp)
     if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTextField(
-            text, { text = it.take(500) },
-            Modifier.fillMaxWidth().heightIn(min = 104.dp).testTag("description-editor").imeAutoScroll(),
-            singleLine = false,
-            placeholder = "写下这条指令的说明…",
-            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
-            containerColor = C.Tonal,
-            insideMargin = androidx.compose.ui.unit.DpSize(12.dp, 12.dp),
-            inputTransformation = truncated(500),
-        )
+        Box(Modifier.fillMaxWidth()) {
+            MiuixTextField(
+                state = miuixState,
+                modifier = Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll(),
+                singleLine = false,
+                minLines = 4,
+                maxLines = 5,
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
+                containerColor = C.Tonal,
+                insideMargin = androidx.compose.ui.unit.DpSize(12.dp, 12.dp),
+                inputTransformation = truncated(500),
+            )
+            if (miuixState.text.isEmpty()) {
+                T(
+                    "写下这条指令的说明…",
+                    Type.BodySm,
+                    color = C.Muted,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
     } else {
         BasicTextField(
             text, { text = it.take(500) },
@@ -991,7 +1011,8 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
             onDone()
         }
         EditorPrimaryPill("完成", "保存描述", Modifier.weight(1f)) {
-            state.setDescription(cmd.id, text.trim())
+            val value = if (AppStyle.current == UiStyle.MIUIX) miuixState.text.toString() else text
+            state.setDescription(cmd.id, value.trim())
             onDone()
         }
     }
@@ -1050,6 +1071,8 @@ private fun ConfigItemRow(
     onDragPointer: (Float) -> Unit = {},
 ) {
     val itemMeta = item.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
+    // Parameterless triggers/conditions have no parameter page; the row must not advertise one.
+    val editable = itemMeta != null && hasParameterPage(itemMeta, section)
     val dragStart = rememberUpdatedState(onDragStart)
     val dragMove = rememberUpdatedState(onDrag)
     val dragEnd = rememberUpdatedState(onDragEnd)
@@ -1067,11 +1090,15 @@ private fun ConfigItemRow(
                 topInRoot = it.positionInRoot().y
                 onMeasuredHeight(it.size.height)
             }
-            .pointerInput(item.id) {
-                detectTapGestures(onTap = {
-                    state.openComponentEditor(cmd.id, section, item)
-                })
-            }
+            .then(
+                if (editable) {
+                    Modifier.pointerInput(item.id) {
+                        detectTapGestures(onTap = {
+                            state.openComponentEditor(cmd.id, section, item)
+                        })
+                    }
+                } else Modifier,
+            )
             .pointerInput(item.id) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { dragStart.value() },
@@ -1084,13 +1111,17 @@ private fun ConfigItemRow(
                     },
                 )
             }
-            .semantics {
-                contentDescription = "编辑${item.name}"
-                onClick(label = "编辑") {
-                    state.openComponentEditor(cmd.id, section, item)
-                    true
-                }
-            }
+            .then(
+                if (editable) {
+                    Modifier.semantics {
+                        contentDescription = "编辑${item.name}"
+                        onClick(label = "编辑") {
+                            state.openComponentEditor(cmd.id, section, item)
+                            true
+                        }
+                    }
+                } else Modifier,
+            )
             .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1259,61 +1290,252 @@ private fun NoticeCard(text: String, color: androidx.compose.ui.graphics.Color, 
 @Composable
 internal fun VariablePanel(state: AppState, cmd: Cmd) {
     val locals = state.localsOf(cmd.id)
+    val globals = state.engineGlobals.toSortedMap()
+    var addingLocal by remember(cmd.id) { mutableStateOf(false) }
+    var addingGlobal by remember(cmd.id) { mutableStateOf(false) }
+
     T("指令变量", Type.Body, FontWeight.SemiBold)
     T("只在这条指令里有效，运行结束后写回初始值。", Type.Caption, color = C.Muted)
-    locals.forEach { variable ->
-        VariableRow(
-            name = variable.name,
-            value = variable.initial.toString().trim('"'),
-            onName = {},
-            onValue = { state.setLocal(cmd.id, variable.name, it, variable.type) },
-            onDelete = { state.removeLocal(cmd.id, variable.name) },
-        )
+    if (locals.isNotEmpty() || addingLocal) {
+        VariableHeaderRow()
     }
-    EditorPill("＋指令变量", "添加指令变量") {
-        state.addEditorVariable(cmd.id, com.flowglass.engine.VariableScope.LOCAL)
+    locals.forEach { variable ->
+        key(variable.name) {
+            VariableRow(
+                name = variable.name,
+                value = variable.initial.toString().trim('"'),
+                onRename = { nextName ->
+                    val invalid = VariableCatalog.validateName(
+                        state, nextName, cmd.id, com.flowglass.engine.VariableScope.LOCAL,
+                        ignoreOwner = cmd.id,
+                        ignoreName = variable.name,
+                    )
+                    if (invalid != null) invalid
+                    else if (!state.renameVariable(cmd.id, variable.name, nextName, com.flowglass.engine.VariableScope.LOCAL)) {
+                        "改名未执行：存在无法安全判定的引用，请先手动消歧后重试"
+                    } else null
+                },
+                onValue = { state.setLocal(cmd.id, variable.name, it, variable.type) },
+                onDelete = { state.removeLocal(cmd.id, variable.name) },
+            )
+        }
+    }
+    if (addingLocal) {
+        AddVariableRow(
+            nameTag = "new-local-var-name",
+            valueTag = "new-local-var-value",
+            cancelLabel = "取消添加指令变量",
+            confirmLabel = "确认添加指令变量",
+            onCancel = { addingLocal = false },
+            onConfirm = { name, value ->
+                val invalid = VariableCatalog.validateName(
+                    state, name, cmd.id, com.flowglass.engine.VariableScope.LOCAL,
+                )
+                if (invalid != null) {
+                    invalid
+                } else {
+                    state.createVariable(com.flowglass.engine.VariableScope.LOCAL, cmd.id, name, "text", "", value)
+                    addingLocal = false
+                    null
+                }
+            },
+        )
+    } else {
+        EditorPill("＋指令变量", "添加指令变量") { addingLocal = true }
     }
     Spacer(Modifier.height(6.dp))
     T("全局变量", Type.Body, FontWeight.SemiBold)
     T("所有指令共用；运行成功或失败都会写回，手动停止不写。", Type.Caption, color = C.Muted)
-    state.engineGlobals.toSortedMap().forEach { (name, json) ->
-        VariableRow(
-            name = name,
-            value = json.toString().trim('"'),
-            onName = {},
-            onValue = { state.setGlobal(name, it) },
-            onDelete = { state.removeGlobal(name) },
-        )
+    if (globals.isNotEmpty() || addingGlobal) {
+        VariableHeaderRow()
     }
-    EditorPill("＋全局变量", "添加全局变量") {
-        state.addEditorVariable(cmd.id, com.flowglass.engine.VariableScope.GLOBAL)
+    globals.forEach { (name, json) ->
+        key(name) {
+            VariableRow(
+                name = name,
+                value = json.toString().trim('"'),
+                onRename = { nextName ->
+                    val invalid = VariableCatalog.validateName(
+                        state, nextName, null, com.flowglass.engine.VariableScope.GLOBAL,
+                        ignoreName = name,
+                    )
+                    if (invalid != null) invalid
+                    else if (!state.renameVariable(null, name, nextName, com.flowglass.engine.VariableScope.GLOBAL)) {
+                        "改名未执行：存在无法安全判定的引用，请先手动消歧后重试"
+                    } else null
+                },
+                onValue = { state.setGlobal(name, it) },
+                onDelete = { state.removeGlobal(name) },
+            )
+        }
+    }
+    if (addingGlobal) {
+        AddVariableRow(
+            nameTag = "new-global-var-name",
+            valueTag = "new-global-var-value",
+            cancelLabel = "取消添加全局变量",
+            confirmLabel = "确认添加全局变量",
+            onCancel = { addingGlobal = false },
+            onConfirm = { name, value ->
+                val invalid = VariableCatalog.validateName(
+                    state, name, null, com.flowglass.engine.VariableScope.GLOBAL,
+                )
+                if (invalid != null) {
+                    invalid
+                } else {
+                    state.createVariable(com.flowglass.engine.VariableScope.GLOBAL, null, name, "text", "", value)
+                    addingGlobal = false
+                    null
+                }
+            },
+        )
+    } else {
+        EditorPill("＋全局变量", "添加全局变量") { addingGlobal = true }
     }
     Spacer(Modifier.height(6.dp))
-    T("参数里写 {名字}；需要区分作用域时用 {rule.名字}（当前指令）或 {global.名字}（全局）。旧写法 %{...} 仅作兼容。",
+    T("参数里写 {名字}；需要区分作用域时用 {rule.名字}（当前指令）或 {global.名字}（全局）。",
         Type.Caption, color = C.Muted, lineHeight = 17.sp)
 }
 
 @Composable
-private fun VariableRow(name: String, value: String, onName: (String) -> Unit, onValue: (String) -> Unit, onDelete: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        T(name, Type.Label, color = C.OnSurfaceVar, modifier = Modifier.weight(0.4f))
-        if (AppStyle.current == UiStyle.MIUIX) {
+private fun VariableHeaderRow() {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        T("变量名", Type.Caption, color = C.Muted, modifier = Modifier.weight(0.45f))
+        T("初始值", Type.Caption, color = C.Muted, modifier = Modifier.weight(0.55f))
+        Spacer(Modifier.width(44.dp))
+    }
+}
+
+@Composable
+private fun VariableRow(
+    name: String,
+    value: String,
+    onRename: (String) -> String?,
+    onValue: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    var draftName by remember(name) { mutableStateOf(name) }
+    var error by remember(name) { mutableStateOf<String?>(null) }
+    val trimmed = draftName.trim()
+    val dirty = trimmed != name
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            VariableField(
+                value = draftName,
+                placeholder = "变量名",
+                tag = "variable-name-$name",
+                modifier = Modifier.weight(0.45f),
+            ) {
+                draftName = it
+                error = null
+            }
+            VariableField(
+                value = value,
+                placeholder = "值",
+                tag = "variable-value-$name",
+                modifier = Modifier.weight(0.55f),
+                onValue = onValue,
+            )
+            if (dirty) {
+                EditorIconButton(Ic.Check, "保存变量名$name") {
+                    error = onRename(trimmed)
+                }
+            }
+            EditorIconButton(Ic.Close, "删除变量$name") { onDelete() }
+        }
+        error?.let { T(it, Type.Caption, color = C.Bad) }
+    }
+}
+
+@Composable
+private fun AddVariableRow(
+    nameTag: String,
+    valueTag: String,
+    cancelLabel: String,
+    confirmLabel: String,
+    onCancel: () -> Unit,
+    onConfirm: (String, String) -> String?,
+) {
+    var name by remember { mutableStateOf("") }
+    var value by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            VariableField(
+                value = name,
+                placeholder = "输入变量名",
+                tag = nameTag,
+                modifier = Modifier.weight(0.45f),
+            ) {
+                name = it
+                error = null
+            }
+            VariableField(
+                value = value,
+                placeholder = "初始值",
+                tag = valueTag,
+                modifier = Modifier.weight(0.55f),
+            ) {
+                value = it
+            }
+        }
+        error?.let { T(it, Type.Caption, color = C.Bad) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EditorPill("取消", cancelLabel, Modifier.weight(1f), action = onCancel)
+            EditorPrimaryPill("添加", confirmLabel, Modifier.weight(1f)) {
+                error = onConfirm(name.trim(), value)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VariableField(
+    value: String,
+    placeholder: String,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onValue: (String) -> Unit,
+) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        Box(modifier, contentAlignment = Alignment.CenterStart) {
             MiuixTextField(
                 value, onValue,
-                Modifier.weight(0.6f).imeAutoScroll(),
+                Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),
                 singleLine = true,
-                placeholder = "值",
+                placeholder = null,
                 textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label),
                 containerColor = C.Tonal,
                 insideMargin = androidx.compose.ui.unit.DpSize(10.dp, 8.dp),
             )
-        } else {
-            BasicTextField(value, onValue, Modifier.weight(0.6f).imeAutoScroll().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(8.dp),
-                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label), singleLine = true,
-                cursorBrush = SolidColor(C.Primary),
-                decorationBox = { inner -> Box { if (value.isEmpty()) T("值", Type.Label, color = C.Muted); inner() } })
+            if (value.isEmpty()) {
+                T(placeholder, Type.Label, color = C.Muted, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp))
+            }
         }
-        EditorIconButton(Ic.Close, "删除变量$name") { onDelete() }
+    } else {
+        BasicTextField(
+            value, onValue,
+            modifier.testTag(tag).imeAutoScroll().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(8.dp),
+            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label),
+            singleLine = true,
+            cursorBrush = SolidColor(C.Primary),
+            decorationBox = { inner ->
+                Box {
+                    if (value.isEmpty()) T(placeholder, Type.Label, color = C.Muted, maxLines = 1)
+                    inner()
+                }
+            },
+        )
     }
 }
 
