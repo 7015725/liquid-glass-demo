@@ -67,6 +67,7 @@ class ActionExpansionAndroidTest {
         assertTrue(Manifest.permission.RECORD_AUDIO in requested)
         assertTrue(Manifest.permission.SET_WALLPAPER in requested)
         assertTrue(Manifest.permission.WAKE_LOCK in requested)
+        assertTrue(Manifest.permission.USE_BIOMETRIC in requested)
     }
 
     @Test
