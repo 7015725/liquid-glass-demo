@@ -160,6 +160,7 @@ Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此�
 | `rawGlassEffect` | 玻璃参数只能出现在 `GlassTheme.kt` | 强制 |
 | 明度阶梯 / 文本对比 | 第 1 节的所有比值 | 强制（数值断言） |
 | 玻璃白名单 | 只有浮动层可以 `drawBackdrop` | 强制 |
+| 页头 | 详情页统一 `DetailTopBar`；页头行与内容同为 16dp 内边距；标题只用 `Type.Title` | 强制（`TopBarLayoutTest` + 评审） |
 
 历史债冻结在 `.github/ui-design-baseline.json`：只允许持平或减少。
 确实要调整时：
@@ -177,3 +178,20 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 ```
 
 基线数字变大必须在 PR 里说明理由；`rawColor`、`rawRadius` 和玻璃白名单应当保持为零/不扩张。
+
+## 9. 页头
+
+页头只有两类，不得混用：
+
+| 页面 | 组件 | 结构 |
+| --- | --- | --- |
+| 根页面（底部导航的四个主页） | `LargePageHeader` | 无返回；大标题 `Type.PageTitle` 28sp（Miuix 用 `Type.MiuixPageTitle` 32sp）；左右 16dp，顶部 statusTop + 8dp（与右上浮动胶囊同一条中线） |
+| 详情页（任何带返回的页面：指令编辑、块页、参数页、输出页、选择器、执行记录、执行日志、代码帮助、脚本编辑、设置子页） | `DetailTopBar` | 48dp 行高；左侧返回按钮（44dp 可视 / 48dp 触摸）；标题左对齐 `Type.Title` 20sp Bold；可选副标题 `Type.Caption`；尾部操作使用 `TopBarIconButton` / `TopBarTextButton` |
+
+- 详情页页头整行左右与顶部内边距统一为 `TopBarPageInset`（16dp）。页面的 Column 已经 `padding(16.dp)` 时，页头不要再重复加内边距。
+- 标题必须留在页头行内并垂直居中。禁止在页头下方再画第二行标题，也禁止把标题改成居中或移到按钮行之外。
+- 标题字号只允许 `Type.Title`；根页面只允许 `Type.PageTitle` / `Type.MiuixPageTitle`。页头里不允许写死 `sp`。
+- 页头背景跟随页面 `C.Bg`；详情页页头不使用玻璃。玻璃只出现在根页面滚动折叠后的顶栏，或面板/弹层自己的 `SheetTopBar`。
+- 面板与弹层用 `SheetTopBar`（标题在左、关闭在右、`Ic.Close` + 「关闭」），不属于页面页头，也不要求返回按钮。
+- 尾部可以有多个操作（例如脚本页的帮助、运行、完成），统一 48dp 触摸高度，按从左到右的重要性排列。
+- `TopBar.kt` 的 `TopBarControlVisual`（44dp）、`TopBarControlTouch`（48dp）、`TopBarPageInset`（16dp）是唯一来源，由 `TopBarLayoutTest` 断言，不得在页面里另写一套尺寸。

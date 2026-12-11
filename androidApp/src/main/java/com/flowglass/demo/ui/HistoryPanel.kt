@@ -65,6 +65,9 @@ internal fun HistoryPanel(state: AppState, onClose: () -> Unit) {
     ) {
         DetailTopBar(
             onBack = onClose,
+            modifier = Modifier.padding(
+                start = TopBarPageInset, end = TopBarPageInset, top = TopBarPageInset,
+            ),
             title = { T("执行记录", Type.Title, FontWeight.Bold, maxLines = 1) },
         )
         Column(

@@ -583,8 +583,13 @@ private fun PageColumn(
             Modifier
                 .fillMaxWidth()
                 .widthIn(max = 680.dp)
-                // Same top as the floating top-right capsule, so title and actions share one centerline.
-                .padding(start = 16.dp, end = 16.dp, top = statusTop + 8.dp),
+                // Root pages share the top of the floating actions (8dp). Detail pages use the
+                // same 16dp inset as every other detail page, so back headers line up.
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = statusTop + (if (onBack == null) 8.dp else TopBarPageInset),
+                ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (onBack == null) {

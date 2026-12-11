@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
@@ -38,18 +37,16 @@ internal fun CodeHelpPage(typeId: String, onBack: () -> Unit) {
     Column(
         Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().height(TopBarControlTouch).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TopBarIconButton(Ic.Back, "返回", onClick = onBack)
-            Spacer(Modifier.weight(1f))
-            T(title, 18.sp, FontWeight.Bold, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-        }
+        DetailTopBar(
+            onBack = onBack,
+            modifier = Modifier.padding(
+                start = TopBarPageInset, end = TopBarPageInset, top = TopBarPageInset,
+            ),
+            title = { T(title, Type.Title, FontWeight.Bold, maxLines = 1) },
+        )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             when (typeId) {

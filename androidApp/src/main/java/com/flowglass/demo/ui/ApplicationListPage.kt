@@ -153,12 +153,13 @@ internal fun ApplicationListPage(
 
     Column(
         Modifier.fillMaxSize().background(C.Bg).testTag("application-list-page")
-            .statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 16.dp),
+            .statusBarsPadding().navigationBarsPadding().imePadding()
+            .padding(start = TopBarPageInset, end = TopBarPageInset, top = TopBarPageInset),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         DetailTopBar(
             onBack = onDismiss,
-            title = { T("选择应用", 20.sp, FontWeight.Bold, maxLines = 1) },
+            title = { T("选择应用", Type.Title, FontWeight.Bold, maxLines = 1) },
             subtitle = "主应用和分身分别显示",
         )
 

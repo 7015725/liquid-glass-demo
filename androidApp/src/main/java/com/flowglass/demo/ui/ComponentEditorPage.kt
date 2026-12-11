@@ -149,7 +149,7 @@ private fun ComponentEditorPage(
         ) {
             DetailTopBar(
                 onBack = { moveOpen = false },
-                title = { T("移动到…", 20.sp, FontWeight.Bold, maxLines = 1) },
+                title = { T("移动到…", Type.Title, FontWeight.Bold, maxLines = 1) },
                 subtitle = "选择动作要放入的位置",
             )
             MoveToPanel(state, cmd, item.id) { moveOpen = false }
@@ -215,7 +215,7 @@ private fun ComponentEditorPage(
     ) {
         DetailTopBar(
             onBack = { requestClose() },
-            title = { T(item.name, 20.sp, FontWeight.Bold, maxLines = 1) },
+            title = { T(item.name, Type.Title, FontWeight.Bold, maxLines = 1) },
             subtitle = "${parameterSectionLabel(draft.section)}参数 · ${cmd.title}",
             trailing = {
                 TopBarTextButton("完成", onClick = ::save)

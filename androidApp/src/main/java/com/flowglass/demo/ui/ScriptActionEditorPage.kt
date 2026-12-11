@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -111,6 +110,11 @@ internal fun ScriptActionEditorPage(
 
     val codeKey = codeKeyOf(meta.typeId)
     val language = codeLanguageOf(meta.typeId)
+    val languageLabel = when (language) {
+        Language.SHELL -> "Shell"
+        Language.JAVA -> "Java"
+        else -> "JavaScript"
+    }
     val script = fields[codeKey].orEmpty()
     val hint = meta.params.firstOrNull { it.key == codeKey }?.hint.orEmpty()
     val timeout = fields["timeout"].orEmpty()
@@ -196,41 +200,25 @@ internal fun ScriptActionEditorPage(
     Column(
         Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        // The title lives in the page flow rather than inside DetailTopBar: on the Android 10
-        // test device anything except the buttons inside that Row is dropped while drawing.
-        Row(
-            Modifier.fillMaxWidth().height(TopBarControlTouch).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TopBarIconButton(Ic.Back, "返回", onClick = onBack)
-            Spacer(Modifier.weight(1f))
-            TopBarIconButton(Ic.Info, "代码帮助", onClick = onHelp)
-            TopBarTextButton(
-                if (running) "运行中…" else "运行",
-                onClick = { if (!running && !needsConfirm) runNow() },
-            )
-            TopBarTextButton("完成", onClick = onDone)
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-            T(item.name, 18.sp, FontWeight.Bold, maxLines = 1)
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            T(
-                when (language) {
-                    Language.SHELL -> "Shell"
-                    Language.JAVA -> "Java"
-                    else -> "JavaScript"
-                },
-                12.sp, color = C.Muted,
-            )
-            Spacer(Modifier.weight(1f))
-            T("${code.code.lineSequence().count()} 行", 12.sp, color = C.Muted)
-        }
+        DetailTopBar(
+            onBack = onBack,
+            modifier = Modifier.padding(
+                start = TopBarPageInset, end = TopBarPageInset, top = TopBarPageInset,
+            ),
+            title = { T(item.name, Type.Title, FontWeight.Bold, maxLines = 1) },
+            subtitle = "$languageLabel · ${code.code.lineSequence().count()} 行",
+            trailing = {
+                TopBarIconButton(Ic.Info, "代码帮助", onClick = onHelp)
+                TopBarTextButton(
+                    if (running) "运行中…" else "运行",
+                    onClick = { if (!running && !needsConfirm) runNow() },
+                )
+                TopBarTextButton("完成", onClick = onDone)
+            },
+        )
         Box(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)
+            Modifier.weight(1f).fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp)
                 .clip(RoundedRectangle(Corners.Md)).background(C.Card)
                 .pointerInput(item.id) {
                     val slop = viewConfiguration.touchSlop

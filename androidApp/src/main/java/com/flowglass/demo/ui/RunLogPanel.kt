@@ -37,6 +37,9 @@ internal fun RunLogPanel(log: RunLog, onClose: () -> Unit) {
     ) {
         DetailTopBar(
             onBack = onClose,
+            modifier = Modifier.padding(
+                start = TopBarPageInset, end = TopBarPageInset, top = TopBarPageInset,
+            ),
             title = { T("执行日志", Type.Title, FontWeight.Bold, maxLines = 1) },
         )
         Column(
