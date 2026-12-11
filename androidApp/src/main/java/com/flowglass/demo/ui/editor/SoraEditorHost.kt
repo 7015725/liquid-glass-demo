@@ -369,6 +369,7 @@ internal fun SoraCodeEditor(
                 SoraThemeBridge.applyPalette(it, palette)
             }
             val language = FlowglassScriptLanguage.create(viewContext, kind, variables)
+            val density = metrics.density
             CodeEditor(viewContext).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -380,12 +381,15 @@ internal fun SoraCodeEditor(
                 isScalable = true
                 setScaleTextSizes(minPx, maxPx)
                 isLineNumberEnabled = true
+                setLineNumberMarginLeft(10f * density)
+                setDividerWidth(1f * density)
+                setDividerMargin(8f * density, 10f * density)
                 isHighlightBracketPair = true
                 isBlockLineEnabled = true
                 isWordwrap = controller.wordWrap
                 isUndoEnabled = true
                 tabWidth = kind.tabWidth
-                setLineSpacing(2f, 1.15f)
+                setLineSpacing(2f, 1.25f)
                 props.stickyScroll = true
                 props.autoIndent = true
                 props.symbolPairAutoCompletion = true
