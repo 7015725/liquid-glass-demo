@@ -791,7 +791,11 @@ private fun cloneCommand(
             conditions = items(item.conditions),
             children = items(item.children),
             branches = item.branches.map { branch ->
-                CommandBranch(children = items(branch.children), conditions = items(branch.conditions))
+                CommandBranch(
+                    children = items(branch.children),
+                    conditions = items(branch.conditions),
+                    caseValue = branch.caseValue,
+                )
             },
         )
     }
@@ -823,6 +827,7 @@ private fun cloneRule(
                 RuleBranch(
                     conditions = components(branch.conditions),
                     children = components(branch.children),
+                    caseValue = branch.caseValue,
                 )
             },
         )

@@ -18,6 +18,8 @@ internal fun blockAddActions(
     branches: List<CommandBranch>,
 ): List<AddAction> {
     if (block == BlockKind.WAIT) return listOf(AddAction("条件", AddActionKind.CONDITION))
+    if (block == BlockKind.FOREACH) return listOf(AddAction("步骤", AddActionKind.STEP))
+    if (block == BlockKind.SWITCH) return listOf(AddAction("分支", AddActionKind.ELSE))
     return buildList {
         add(AddAction("步骤", AddActionKind.STEP))
         if (!timesLoop) add(AddAction("条件", AddActionKind.CONDITION))

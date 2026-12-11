@@ -30,7 +30,7 @@ data class CommandItem(
     val outputs: List<com.flowglass.engine.OutputBinding> = emptyList(),
     /** 仅条件使用：结果取反（不满足时通过）。 */
     val invert: Boolean = false,
-    /** 仅条件使用：临时停用时跳过判断。 */
+    /** 条件或动作临时停用时跳过执行。 */
     val enabled: Boolean = true,
 ) {
     val display: String get() {
@@ -90,8 +90,12 @@ data class CommandItem(
             "condition.variable" -> ActionSummary.conditionText(this)
             else -> if (typeId?.startsWith("condition.") == true) ActionSummary.conditionText(this) else parameter
         }.let { compact ->
-            if (typeId?.startsWith("trigger.") == true && parameter.trimStart().startsWith("{")) {
-                triggerStructuredDisplay(typeId, parameter) ?: compact
+            val skipStructured = typeId in setOf(
+                "action.script", "action.java_code", "action.post_notification",
+                "action.toast", "condition.js_expression",
+            )
+            if (typeId != null && !skipStructured && parameter.trimStart().startsWith("{")) {
+                structuredDisplay(typeId, parameter) ?: compact
             } else compact
         }
         return if (text.isEmpty()) name else "$name：$text"
@@ -102,6 +106,7 @@ data class CommandItem(
 data class CommandBranch(
     val children: List<CommandItem> = emptyList(),
     val conditions: List<CommandItem> = emptyList(),
+    val caseValue: String = "",
 )
 
 /** Depth-first walk: the node itself first, then conditions, body and branches. */
@@ -206,8 +211,8 @@ private fun structuredOrNull(parameter: String, key: String): JsonObject? {
         .getOrNull()?.takeIf { it[key] is JsonPrimitive }
 }
 
-/** Structured trigger parameters are used when a field contains the legacy `|` separator. */
-private fun triggerStructuredDisplay(typeId: String, parameter: String): String? {
+/** Structured parameters are used when a field contains the legacy `|` separator. */
+private fun structuredDisplay(typeId: String, parameter: String): String? {
     val meta = runCatching {
         com.flowglass.engine.BuiltInComponents.registry().find(typeId)
     }.getOrNull() ?: return null
@@ -317,7 +322,39 @@ object CommandCatalog {
         "action.screen_timeout", "action.auto_rotate" -> Ic.Phone
         "action.global_action" -> Ic.Tap
         "action.airplane_mode", "condition.airplane_mode" -> Ic.Plane
-        "action.mobile_data", "condition.mobile_data" -> Ic.Signal
+        "action.mobile_data", "condition.mobile_data", "action.sim_network" -> Ic.Signal
+        // Phase 1-4 new actions & blocks
+        "action.auto_brightness" -> Ic.Sun
+        "action.dark_mode" -> Ic.Moon
+        "action.location_switch", "action.get_location", "action.map_navigate" -> Ic.Location
+        "action.nfc_switch", "action.hotspot_switch", "action.wifi_connect" -> Ic.Wifi
+        "action.master_sync" -> Ic.Refresh
+        "action.screen_power", "action.stay_awake", "action.screen_rotation",
+        "action.get_screen_on_time" -> Ic.Phone
+        "action.adjust_volume", "action.play_ringtone", "action.audio_focus",
+        "action.audio_record" -> Ic.Bell
+        "action.sensors_off", "action.biometric_verify" -> Ic.Shield
+        "action.start_activity", "action.app_state", "action.service_control",
+        "action.switch_last_app", "action.get_app_info" -> Ic.Grid
+        "action.expand_panel", "action.remove_notification", "action.click_notification" -> Ic.Bell
+        "action.read_clipboard" -> Ic.Copy
+        "action.regex_match", "action.regex_replace", "action.text_process" -> Ic.Edit
+        "action.set_rule_enabled" -> Ic.Bolt
+        "action.stop_all_runs" -> Ic.Stop
+        "action.tap", "action.swipe", "action.inject_key", "action.click_node",
+        "action.scroll_page" -> Ic.Tap
+        "action.read_node_text", "action.find_color", "action.qr_code" -> Ic.Search
+        "action.text_edit_action" -> Ic.Edit
+        "action.wait_ui_idle" -> Ic.Timer
+        "action.take_screenshot", "action.display_image", "action.set_wallpaper" -> Ic.Image
+        "action.show_dialog", "action.show_danmu", "action.send_sms" -> Ic.Message
+        "action.screen_flash" -> Ic.Sun
+        "action.download_file" -> Ic.ArrowDown
+        "action.share_content" -> Ic.Share
+        "action.delete_var" -> Ic.Trash
+        "block.foreach" -> Ic.Refresh
+        "block.switch" -> Ic.Layers
+        "action.noop" -> Ic.More
         else -> null
     }
 
@@ -464,7 +501,10 @@ fun List<CommandItem>.canMoveIntoPreviousBlock(id: Long, canHost: (CommandItem) 
 /** Registry-backed container check shared by the editor and the move-target panel. */
 fun CommandItem.canHostSteps(): Boolean {
     val block = typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it)?.block }
-    return block == com.flowglass.engine.BlockKind.IF || block == com.flowglass.engine.BlockKind.LOOP
+    return block == com.flowglass.engine.BlockKind.IF ||
+        block == com.flowglass.engine.BlockKind.LOOP ||
+        block == com.flowglass.engine.BlockKind.FOREACH ||
+        block == com.flowglass.engine.BlockKind.SWITCH
 }
 
 /** Walks only steps and their bodies/branches; conditions are not movable steps. */

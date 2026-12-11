@@ -88,6 +88,8 @@ internal class EditorBlockNavigator(
             BlockKind.IF,
             BlockKind.LOOP,
             BlockKind.WAIT,
+            BlockKind.FOREACH,
+            BlockKind.SWITCH,
         )
     }
 }

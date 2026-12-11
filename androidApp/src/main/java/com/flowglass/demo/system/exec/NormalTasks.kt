@@ -22,6 +22,8 @@ internal object NormalTasks {
         cmd: Cmd,
         task: CommandItem,
         scriptVariables: ScriptVariableAccess? = null,
+        ruleToggler: (suspend (String, String) -> TaskOutcome)? = null,
+        stopAllRuns: (suspend () -> Int)? = null,
     ): TaskOutcome {
         val typeId = task.typeId ?: com.flowglass.engine.BuiltInActions.metadata
             .firstOrNull { it.name == task.name }?.typeId
@@ -135,8 +137,97 @@ internal object NormalTasks {
             "action.global_action" -> SystemActions.globalAction(context, task.parameter)
             "action.wifi_switch" -> RadioTask.openPanel(context, "开关 WiFi")
             "action.bluetooth_switch" -> RadioTask.openPanel(context, "开关蓝牙")
+            // Phase 1: System & Hardware
+            "action.auto_brightness" -> SystemControlActions.autoBrightnessNormal(context, task.parameter)
+            "action.location_switch" -> SystemControlActions.locationSwitchNormal(context)
+            "action.nfc_switch" -> SystemControlActions.nfcSwitchNormal(context)
+            "action.hotspot_switch" -> SystemControlActions.hotspotSwitchNormal(context)
+            "action.master_sync" -> SystemControlActions.masterSyncNormal(task.parameter)
+            "action.screen_power" -> SystemControlActions.screenPowerNormal(context, task.parameter)
+            "action.stay_awake" -> SystemControlActions.stayAwakeNormal(context, task.parameter)
+            "action.adjust_volume" -> SystemControlActions.adjustVolume(context, task.parameter)
+            "action.screen_rotation" -> SystemControlActions.screenRotationNormal(context, task.parameter)
+            "action.play_ringtone" -> SystemControlActions.playRingtone(context, task.parameter)
+            "action.audio_focus" -> SystemControlActions.audioFocus(context, task.parameter)
+            // Phase 1: App, Notification & Text
+            "action.start_activity" -> AppControlActions.startActivityNormal(context, task.parameter)
+            "action.switch_last_app" -> AppControlActions.switchLastAppNormal()
+            "action.get_app_info" -> AppControlActions.getAppInfo(context, task.parameter)
+            "action.expand_panel" -> AppControlActions.expandPanelNormal(task.parameter)
+            "action.remove_notification" -> AppControlActions.removeNotification(task.parameter)
+            "action.click_notification" -> AppControlActions.clickNotification(task.parameter)
+            "action.read_clipboard" -> AppControlActions.readClipboard(context)
+            "action.regex_match" -> runTextAction("action.regex_match", task.parameter) {
+                com.flowglass.engine.TextActions.regexMatch(it)
+            }
+            "action.regex_replace" -> runTextAction("action.regex_replace", task.parameter) {
+                com.flowglass.engine.TextActions.regexReplace(it)
+            }
+            "action.text_process" -> runTextAction("action.text_process", task.parameter) {
+                com.flowglass.engine.TextActions.textProcess(it)
+            }
+            "action.set_rule_enabled" -> {
+                val params = parseActionParams("action.set_rule_enabled", task.parameter)
+                val targetRule = params.str("rule").trim()
+                val mode = params.str("mode", "on")
+                if (targetRule.isEmpty()) {
+                    TaskOutcome(StepStatus.FAILURE, "请指定目标自动指令")
+                } else {
+                    ruleToggler?.invoke(targetRule, mode)
+                        ?: TaskOutcome(StepStatus.FAILURE, "当前环境不支持启停指令")
+                }
+            }
+            "action.stop_all_runs" -> {
+                val stop = stopAllRuns
+                    ?: return TaskOutcome(StepStatus.FAILURE, "当前环境不支持停止所有指令")
+                val count = stop()
+                TaskOutcome(StepStatus.SUCCESS, "已停止 $count 个运行中的指令")
+            }
+            // Phase 2: Screen Automation & Input
+            "action.tap" -> ScreenInputActions.tapNormal(task.parameter)
+            "action.swipe" -> ScreenInputActions.swipeNormal(task.parameter)
+            "action.click_node" -> ScreenInputActions.clickNode(task.parameter)
+            "action.read_node_text" -> ScreenInputActions.readNodeText(task.parameter)
+            "action.scroll_page" -> ScreenInputActions.scrollPage(task.parameter)
+            "action.text_edit_action" -> ScreenInputActions.textEditAction(task.parameter)
+            "action.wait_ui_idle" -> ScreenInputActions.waitUiIdle(task.parameter)
+            "action.take_screenshot" -> ScreenInputActions.takeScreenshotNormal(context, task.parameter)
+            "action.find_color" -> ScreenInputActions.findColorNormal(task.parameter)
+            // Phase 3: Interactive Overlays, Network & Life
+            "action.show_dialog" -> ActionOverlays.showDialog(context, task.parameter)
+            "action.show_danmu" -> ActionOverlays.showDanmu(context, task.parameter)
+            "action.screen_flash" -> ActionOverlays.screenFlash(context, task.parameter)
+            "action.display_image" -> ActionOverlays.displayImage(context, task.parameter)
+            "action.download_file" -> LifeAndNetworkActions.downloadFile(context, task.parameter)
+            "action.share_content" -> LifeAndNetworkActions.shareContent(context, task.parameter)
+            "action.get_location" -> LifeAndNetworkActions.getLocation(context, task.parameter)
+            "action.map_navigate" -> LifeAndNetworkActions.mapNavigate(context, task.parameter)
+            "action.send_sms" -> LifeAndNetworkActions.sendSms(context, task.parameter)
+            "action.set_wallpaper" -> LifeAndNetworkActions.setWallpaper(context, task.parameter)
+            "action.audio_record" -> LifeAndNetworkActions.audioRecord(context, task.parameter)
+            "action.get_screen_on_time" -> LifeAndNetworkActions.getScreenOnTime(context)
+            "action.biometric_verify" -> LifeAndNetworkActions.biometricVerify(context, task.parameter)
+            "action.qr_code" -> LifeAndNetworkActions.qrCode(context, task.parameter)
             else -> TaskOutcome(StepStatus.SKIPPED, "暂不支持该任务")
         }
+    }
+
+    private fun runTextAction(
+        typeId: String,
+        raw: String,
+        action: (com.flowglass.engine.RuleComponent) -> com.flowglass.engine.ActionOutcome,
+    ): TaskOutcome {
+        val params = parseActionParams(typeId, raw)
+        val outcome = action(com.flowglass.engine.RuleComponent(type = typeId, params = params))
+        return TaskOutcome(
+            status = when (outcome.status) {
+                com.flowglass.engine.StepStatus.SUCCESS -> StepStatus.SUCCESS
+                com.flowglass.engine.StepStatus.FAILURE -> StepStatus.FAILURE
+                com.flowglass.engine.StepStatus.SKIPPED -> StepStatus.SKIPPED
+            },
+            detail = outcome.detail,
+            outputs = outcome.outputs,
+        )
     }
 
     private suspend fun openSettings(context: Context, action: String): TaskOutcome =

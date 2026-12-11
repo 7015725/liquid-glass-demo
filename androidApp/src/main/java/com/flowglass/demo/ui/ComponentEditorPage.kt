@@ -245,6 +245,12 @@ private fun ComponentEditorPage(
                 onInvert = { checked -> state.updateComponentDraft(item.copy(invert = checked)) },
             )
         }
+        if (draft.section == CommandSection.ACTIONS) {
+            ActionOptionsCard(
+                enabled = item.enabled,
+                onEnabled = { checked -> state.updateComponentDraft(item.copy(enabled = checked)) },
+            )
+        }
         if (draft.section == CommandSection.ACTIONS && !draft.isNew) {
             EditorPill("移动到…", "移动到其他位置") { moveOpen = true }
         }
@@ -421,6 +427,50 @@ private fun ConditionOptionsCard(
                     label = "结果取反",
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ActionOptionsCard(
+    enabled: Boolean,
+    onEnabled: (Boolean) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().testTag("action-options-card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        T("动作选项", Type.Caption, FontWeight.SemiBold, C.Muted)
+        if (AppStyle.current == UiStyle.MIUIX) {
+            top.yukonga.miuix.kmp.basic.Card(
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                top.yukonga.miuix.kmp.preference.SwitchPreference(
+                    title = "启用此动作",
+                    summary = "关闭后执行流程将临时跳过此动作",
+                    checked = enabled,
+                    onCheckedChange = onEnabled,
+                )
+            }
+            return
+        }
+        val backdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Card)).background(C.Card)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                T("启用此动作", Type.Body, FontWeight.Medium)
+                T("关闭后执行流程将临时跳过此动作", Type.Caption, color = C.Muted)
+            }
+            com.flowglass.demo.liquid.LiquidToggle(
+                selected = { enabled },
+                onSelect = onEnabled,
+                backdrop = backdrop,
+                label = "启用此动作",
+            )
         }
     }
 }

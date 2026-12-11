@@ -150,5 +150,78 @@ class FlowNotificationListener : NotificationListenerService() {
                 com.flowglass.engine.ActiveNotificationInfo(pkg, title, text)
             }
         }
+
+        fun removeNotifications(packageName: String, keyword: String, clearAll: Boolean): Int? {
+            val service = instance ?: return null
+            val list = runCatching { service.activeNotifications }.getOrNull() ?: return null
+            val pkgFilter = packageName.trim()
+            val kwFilter = keyword.trim()
+            var removed = 0
+            for (sbn in list) {
+                val pkg = sbn?.packageName ?: continue
+                if (pkg == service.packageName) continue
+                if (!sbn.isClearable) continue
+                if (!clearAll) {
+                    if (pkgFilter.isNotEmpty() && pkg != pkgFilter) continue
+                    if (kwFilter.isNotEmpty()) {
+                        val extras = sbn.notification?.extras
+                        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                        val rawText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                        val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+                        val combined = "$title\n$rawText\n$bigText"
+                        if (!combined.contains(kwFilter, ignoreCase = true)) continue
+                    }
+                }
+                if (runCatching { service.cancelNotification(sbn.key) }.isSuccess) {
+                    removed++
+                }
+            }
+            return removed
+        }
+
+        fun clickNotification(
+            packageName: String,
+            keyword: String,
+            buttonText: String,
+        ): Pair<Boolean, String> {
+            val service = instance ?: return false to "通知使用权服务未连接"
+            val list = runCatching { service.activeNotifications }.getOrNull()
+                ?: return false to "无法读取当前活跃通知"
+            val pkgFilter = packageName.trim()
+            val kwFilter = keyword.trim()
+            val btnFilter = buttonText.trim()
+            val matched = list.firstOrNull { sbn ->
+                val pkg = sbn?.packageName ?: return@firstOrNull false
+                if (pkg == service.packageName) return@firstOrNull false
+                if (pkgFilter.isNotEmpty() && pkg != pkgFilter) return@firstOrNull false
+                if (kwFilter.isNotEmpty()) {
+                    val extras = sbn.notification?.extras
+                    val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                    val rawText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                    val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+                    if (!"$title\n$rawText\n$bigText".contains(kwFilter, ignoreCase = true)) {
+                        return@firstOrNull false
+                    }
+                }
+                true
+            } ?: return false to "未找到匹配的活跃通知"
+
+            val notification = matched.notification
+            val intent = if (btnFilter.isNotEmpty()) {
+                val action = notification?.actions?.firstOrNull { act ->
+                    act.title?.toString()?.contains(btnFilter, ignoreCase = true) == true
+                } ?: return false to "通知中未找到按钮「$btnFilter」"
+                action.actionIntent ?: return false to "按钮「$btnFilter」不可触发"
+            } else {
+                notification?.contentIntent ?: return false to "该通知没有点击跳转动作"
+            }
+            return try {
+                intent.send()
+                val label = if (btnFilter.isNotEmpty()) "按钮「$btnFilter」" else "通知正文"
+                true to "已点击 ${matched.packageName} 的$label"
+            } catch (error: Throwable) {
+                false to "触发通知失败：${error.message.orEmpty()}"
+            }
+        }
     }
 }

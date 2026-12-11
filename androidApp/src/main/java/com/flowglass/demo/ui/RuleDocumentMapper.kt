@@ -295,6 +295,7 @@ private fun CommandItem.toRuleComponent(
                     oldById,
                 )
             },
+            caseValue = branch.caseValue,
         )
     }
     val conditions = conditions.mapIndexed { index, condition ->
@@ -307,6 +308,7 @@ private fun CommandItem.toRuleComponent(
     }
     // Compare with a projection of authoritative params, never persisted display text.
     if (previous != null && parameter == previous.parameterText() && outputs == previous.outputs &&
+        onError == previous.onError && invert == previous.invert && enabled == previous.enabled &&
         children.size == previous.children.size && branches.size == previous.branches.size &&
         conditions.size == previous.conditions.size) {
         return previous.copy(id = id, children = children, branches = branches, conditions = conditions)
@@ -343,7 +345,7 @@ private fun CommandItem.toRuleComponent(
         conditions = conditions,
         outputs = if (outputs.isNotEmpty()) outputs else if (meta.kind == ComponentKind.CONDITION) emptyList() else OutputCatalog.defaultBindings(meta),
         invert = if (meta.kind == ComponentKind.CONDITION) invert else false,
-        enabled = if (meta.kind == ComponentKind.CONDITION) enabled else true,
+        enabled = if (meta.kind == ComponentKind.CONDITION || meta.kind == ComponentKind.ACTION) enabled else true,
     )
 }
 
@@ -411,6 +413,7 @@ private fun RuleComponent.toCommandItem(
             CommandBranch(
                 children = branch.children.map { it.toCommandItem(null, sidecar, allocateId, claimId) },
                 conditions = branch.conditions.map { it.toCommandItem(null, sidecar, allocateId, claimId) },
+                caseValue = branch.caseValue,
             )
         },
         conditions = conditions.map { it.toCommandItem(null, sidecar, allocateId, claimId) },

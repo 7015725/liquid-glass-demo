@@ -149,6 +149,12 @@ class AppState internal constructor(saved: PersistedAppState?) {
         treeEditor.addConditionItem(cmdId, parentId, branch, option)
     fun addBranch(cmdId: Long, parentId: Long, withCondition: Boolean) =
         treeEditor.addBranch(cmdId, parentId, withCondition)
+    fun addCaseBranch(cmdId: Long, parentId: Long, caseValue: String = "") =
+        treeEditor.addCaseBranch(cmdId, parentId, caseValue)
+    fun setBranchCaseValue(cmdId: Long, parentId: Long, branch: Int, caseValue: String) =
+        treeEditor.setBranchCaseValue(cmdId, parentId, branch, caseValue)
+    fun setItemEnabled(cmdId: Long, itemId: Long, enabled: Boolean) =
+        treeEditor.setItemEnabled(cmdId, itemId, enabled)
     fun removeBranch(cmdId: Long, parentId: Long, branch: Int) =
         treeEditor.removeBranch(cmdId, parentId, branch)
     fun addItem(cmdId: Long, section: CommandSection, option: CommandOption) =

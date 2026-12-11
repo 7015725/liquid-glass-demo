@@ -104,5 +104,70 @@ object BuiltInBlocks {
             supports = normalLayer,
             block = BlockKind.RUN_RULE,
         ),
+        ComponentMeta(
+            "action.delete_var", "删除变量", "流程控制", ComponentKind.ACTION,
+            listOf(
+                ParamSpec("name", "变量名", ParamType.TEXT, true, JsonPrimitive(""),
+                    hint = "填写要删除的变量名，例如 临时值；支持 rule. / global. 前缀。"),
+                ParamSpec("scope", "查找范围", ParamType.ENUM, false, JsonPrimitive("auto"), options = listOf(
+                    ParamOption("auto", "自动查找"),
+                    ParamOption("local", "仅本指令"),
+                    ParamOption("global", "仅所有指令"),
+                )),
+            ),
+            description = "删除指定的局部或全局变量；只读内置变量与输出变量不能删除。",
+            supports = normalLayer,
+            block = BlockKind.DELETE_VAR,
+        ),
+        ComponentMeta(
+            "block.foreach", "遍历列表", "流程控制", ComponentKind.ACTION,
+            listOf(
+                ParamSpec("source", "数据源", ParamType.TEXT, true, JsonPrimitive(""),
+                    hint = "填写列表变量名（如 {列表}）或带分隔符的文本。"),
+                ParamSpec("separator", "分隔符", ParamType.ENUM, false, JsonPrimitive("auto"), options = listOf(
+                    ParamOption("auto", "自动（换行/逗号）"),
+                    ParamOption("newline", "换行"),
+                    ParamOption("comma", "逗号"),
+                    ParamOption("pipe", "竖线"),
+                    ParamOption("space", "空格"),
+                    ParamOption("custom", "自定义"),
+                )),
+                ParamSpec("customSeparator", "自定义分隔符", ParamType.TEXT, false, JsonPrimitive(","),
+                    hint = "仅当分隔符选择「自定义」时生效。"),
+            ),
+            outputs = listOf(
+                OutputSpec("foreach.item", "当前元素", VariableType.TEXT, "当前元素", "遍历循环当前迭代的列表元素"),
+                OutputSpec("foreach.index", "当前序号", VariableType.INT, "当前序号", "遍历循环当前迭代的从 0 开始的索引"),
+            ),
+            description = "逐项遍历列表变量或分隔文本，最多 1000 项，支持跳出循环。",
+            supports = normalLayer,
+            block = BlockKind.FOREACH,
+        ),
+        ComponentMeta(
+            "block.switch", "多分支匹配", "流程控制", ComponentKind.ACTION,
+            listOf(
+                ParamSpec("subject", "匹配对象", ParamType.TEXT, true, JsonPrimitive(""),
+                    hint = "填写要比较的值或变量，例如 {状态码}。"),
+                ParamSpec("matchMode", "匹配方式", ParamType.ENUM, false, JsonPrimitive("exact"), options = listOf(
+                    ParamOption("exact", "精确匹配"),
+                    ParamOption("ignore_case", "忽略大小写"),
+                    ParamOption("contains", "包含"),
+                    ParamOption("regex", "正则匹配"),
+                )),
+            ),
+            description = "将匹配对象依次与各分支比对，命中首个匹配分支后执行其子步骤；支持默认分支。",
+            supports = normalLayer,
+            block = BlockKind.SWITCH,
+        ),
+        ComponentMeta(
+            "action.noop", "空动作与备注", "流程控制", ComponentKind.ACTION,
+            listOf(
+                ParamSpec("note", "备注", ParamType.TEXT, false, JsonPrimitive(""),
+                    hint = "仅用于流程说明或占位，执行时直接返回成功。"),
+            ),
+            description = "不执行任何系统操作，仅记录备注或占位。",
+            supports = normalLayer,
+            block = BlockKind.NOOP,
+        ),
     )
 }

@@ -265,6 +265,7 @@ internal class EditorSessionController(
                 branch.copy(
                     conditions = branch.conditions.map { it.withRenamedOutputs(renames) },
                     children = branch.children.map { it.withRenamedOutputs(renames) },
+                    caseValue = rewrite(branch.caseValue),
                 )
             },
         )

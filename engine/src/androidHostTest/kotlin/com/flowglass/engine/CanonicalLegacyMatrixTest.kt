@@ -98,6 +98,25 @@ class CanonicalLegacyMatrixTest {
                     "condition.notification_panel", "condition.qs_tile_state", "condition.screen_node_exists",
                     "condition.screen_node_text", "condition.screen_color_match", "condition.rule_enabled",
                     "condition.js_expression", "condition.trigger_count", // 条件体系扩展，无 v0.5 形态
+                    "action.auto_brightness", "action.dark_mode", "action.location_switch",
+                    "action.nfc_switch", "action.hotspot_switch", "action.master_sync",
+                    "action.screen_power", "action.stay_awake", "action.adjust_volume",
+                    "action.screen_rotation", "action.play_ringtone", "action.audio_focus",
+                    "action.sensors_off", "action.wifi_connect", "action.sim_network",
+                    "action.start_activity", "action.app_state", "action.service_control",
+                    "action.switch_last_app", "action.get_app_info",
+                    "action.expand_panel", "action.remove_notification", "action.click_notification",
+                    "action.read_clipboard", "action.regex_match", "action.regex_replace",
+                    "action.text_process", "action.set_rule_enabled", "action.stop_all_runs",
+                    "action.tap", "action.swipe", "action.inject_key",
+                    "action.click_node", "action.read_node_text", "action.scroll_page",
+                    "action.text_edit_action", "action.wait_ui_idle", "action.take_screenshot",
+                    "action.find_color",
+                    "action.show_dialog", "action.show_danmu", "action.screen_flash",
+                    "action.display_image", "action.download_file", "action.share_content",
+                    "action.get_location", "action.map_navigate", "action.send_sms",
+                    "action.set_wallpaper", "action.audio_record", "action.get_screen_on_time",
+                    "action.biometric_verify", "action.qr_code", // 动作体系扩展，无 v0.5 形态
                 )
         }
         assertEquals(expected.keys, legacyComponents.map { it.typeId }.toSet())
@@ -132,11 +151,17 @@ class CanonicalLegacyMatrixTest {
     }
 
     @Test fun freeTextAndApplicationPreserveArbitraryTextIncludingEmptyAndWhitespace() {
+        val postV05 = setOf(
+            "action.force_stop",
+            "trigger.app_method_call",
+            "trigger.task_removed",
+            "trigger.logcat",
+            "action.get_app_info",
+            "action.take_screenshot",
+            "action.noop",
+        )
         val metas = BuiltInComponents.all.filter {
-            it.typeId != "action.force_stop" && // alpha11, no v0.5 form
-                it.typeId != "trigger.app_method_call" && // alpha21, no v0.5 form
-                it.typeId != "trigger.task_removed" && // C1, no v0.5 form
-                it.typeId != "trigger.logcat" && // C3, no v0.5 form
+            it.typeId !in postV05 &&
                 it.params.size == 1 &&
                 it.params.single().type in setOf(ParamType.TEXT, ParamType.MULTILINE_TEXT, ParamType.APPLICATION)
         }
@@ -186,6 +211,11 @@ class CanonicalLegacyMatrixTest {
             "condition.notification_panel", "condition.qs_tile_state", "condition.screen_node_exists",
             "condition.screen_node_text", "condition.screen_color_match", "condition.rule_enabled",
             "condition.js_expression", "condition.trigger_count",
+            "action.auto_brightness", "action.dark_mode", "action.location_switch",
+            "action.nfc_switch", "action.hotspot_switch", "action.master_sync",
+            "action.screen_power", "action.screen_rotation", "action.sensors_off",
+            "action.expand_panel", "action.scroll_page", "action.text_edit_action",
+            "action.get_location",
         )
         for (meta in BuiltInComponents.all.filter {
             it.typeId != "trigger.keyguard" && it.typeId !in a1Triggers // no v0.5 legacy form

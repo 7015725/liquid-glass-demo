@@ -14,6 +14,7 @@ fun RuleComponent.normalizeElseIfBranches(): RuleComponent {
     fun normalizeBranch(branch: RuleBranch): RuleBranch = RuleBranch(
         conditions = branch.conditions.map { it.normalizeElseIfBranches() },
         children = branch.children.map { it.normalizeElseIfBranches() },
+        caseValue = branch.caseValue,
     )
 
     val normalized = copy(

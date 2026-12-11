@@ -211,9 +211,10 @@ object ParameterCodec {
                 )
             }
         }
-        // Trigger text fields can contain `|` (notably regex alternation). Such a rule is stored
-        // as a JSON object of canonical values; compact `|`-separated text remains the default.
-        if (meta.kind == ComponentKind.TRIGGER) {
+        // Trigger and multi-param action text fields can contain `|` or newlines (notably regex
+        // alternation, dialog choices, extras). Such components are stored as a JSON object of
+        // formatted values when needed; compact `|`-separated text remains the default.
+        if (meta.kind == ComponentKind.TRIGGER || (meta.kind == ComponentKind.ACTION && meta.params.size > 1)) {
             val structured = jsonObjectOrNull(text)
             if (structured != null && meta.params.any { structured.containsKey(it.key) }) {
                 return meta.params.associate { spec ->
@@ -387,15 +388,14 @@ object ParameterCodec {
             require(values.none { '|' in it }) { "参数不能包含 |" }
             return values.joinToString("|")
         }
-        if (meta.kind == ComponentKind.TRIGGER && meta.params.size > 1) {
+        if ((meta.kind == ComponentKind.TRIGGER || meta.kind == ComponentKind.ACTION) && meta.params.size > 1) {
             val values = meta.params.map { format(it, params[it.key]) }
             if (values.any { '|' in it || '\n' in it }) {
-                // Regex alternation (and any other trigger text) can contain the legacy
-                // separator. Store canonical values in JSON; parseComponentRaw recognizes it.
+                // Regex alternation and multiline fields can contain the legacy separator.
+                // Store formatted values in JSON; parseComponentRaw recognizes and round-trips it.
                 return buildJsonObject {
-                    meta.params.forEach { spec ->
-                        val raw = (params[spec.key] ?: spec.defaultValue) as? JsonPrimitive
-                        put(spec.key, JsonPrimitive(raw?.content.orEmpty()))
+                    meta.params.forEachIndexed { index, spec ->
+                        put(spec.key, JsonPrimitive(values[index]))
                     }
                 }.toString()
             }

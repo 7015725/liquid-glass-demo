@@ -169,6 +169,9 @@ internal object ClipboardArchive {
 
     internal fun suppressNextForTest(text: String) = suppressNext(text)
 
+    fun latestContent(context: Context): String? =
+        runCatching { store(context).query(ClipboardQuery(limit = 1)).rows.firstOrNull()?.content }.getOrNull()
+
     private fun store(context: Context): ClipboardHistoryStore =
         storeRef.get() ?: ClipboardHistoryStore(context.applicationContext).also { storeRef.set(it) }
 }

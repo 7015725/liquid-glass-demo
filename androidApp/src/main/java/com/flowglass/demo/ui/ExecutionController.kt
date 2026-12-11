@@ -78,6 +78,44 @@ internal class ExecutionController(
                 if (epoch == doc.documentEpoch) variables.applyVariableDefinitions(ruleId, locals, globals)
             }
         }
+        engine.variableDeleter = { ruleId, deletedLocals, deletedGlobals, epoch ->
+            ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
+                if (epoch == doc.documentEpoch) variables.applyVariableDeletions(ruleId, deletedLocals, deletedGlobals)
+            }
+        }
+        engine.ruleToggler = { targetName, mode ->
+            withContext(Dispatchers.Main.immediate) {
+                val target = doc.autoCmds.firstOrNull { it.title.trim() == targetName.trim() }
+                if (target == null) {
+                    com.flowglass.demo.system.exec.TaskOutcome(
+                        StepStatus.FAILURE,
+                        "找不到自动指令：$targetName",
+                    )
+                } else {
+                    val next = when (mode) {
+                        "off" -> false
+                        "toggle" -> !target.enabled
+                        else -> true
+                    }
+                    doc.update(target.id) { it.copy(enabled = next) }
+                    com.flowglass.demo.system.exec.TaskOutcome(
+                        StepStatus.SUCCESS,
+                        if (next) "已启用自动指令「${target.title}」" else "已关闭自动指令「${target.title}」",
+                    )
+                }
+            }
+        }
+        engine.stopAllRuns = {
+            withContext(Dispatchers.Main.immediate) {
+                val jobs = executionJobs.values.flatten()
+                executionJobs.clear()
+                executionTokens.clear()
+                executing.clear()
+                executionMessages.clear()
+                jobs.forEach { it.cancel() }
+                jobs.size
+            }
+        }
     }
 
     /** Cancels a running execution; the job records no result, matching a manual stop. */
