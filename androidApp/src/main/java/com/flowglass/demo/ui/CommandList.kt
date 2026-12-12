@@ -81,7 +81,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.trigger.listenState
 import com.kyant.backdrop.Backdrop
@@ -312,21 +311,21 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
                 }
                 if (cmd.desc.isNotBlank()) {
                     Spacer(Modifier.height(3.dp))
-                    T(cmd.desc, Type.Label, color = C.OnSurfaceVar, maxLines = 2, lineHeight = 18.sp)
+                    T(cmd.desc, Type.Label, color = C.OnSurfaceVar, maxLines = 2, lineHeight = LineHeight.Label)
                     Spacer(Modifier.height(6.dp))
                 } else {
                     Spacer(Modifier.height(6.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(cmd.meta, Type.Caption, FontWeight.Medium, C.Muted, lineHeight = 16.sp)
+                    T(cmd.meta, Type.Caption, FontWeight.Medium, C.Muted, lineHeight = LineHeight.Tight)
                     if (!cmd.auto) {
-                        T("  ·  上次 ${cmd.lastRun}", Type.Caption, color = C.Muted, lineHeight = 16.sp)
+                        T("  ·  上次 ${cmd.lastRun}", Type.Caption, color = C.Muted, lineHeight = LineHeight.Tight)
                     }
                 }
                 val blocked = if (cmd.auto) state.validationIssues(cmd) else emptyList()
                 if (blocked.isNotEmpty() && !cmd.enabled) {
                     Spacer(Modifier.height(4.dp))
-                    T("未通过校验：" + blocked.first(), Type.Caption, color = C.Bad, maxLines = 2, lineHeight = 17.sp)
+                    T("未通过校验：" + blocked.first(), Type.Caption, color = C.Bad, maxLines = 2, lineHeight = LineHeight.Caption)
                 }
                 // Only surface listen state pill on card when enabled and NOT in normal LISTENING state,
                 // avoiding redundant green pills next to an already-ON toggle.
@@ -655,7 +654,7 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
                         value = text,
                         onValueChange = { text = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = C.OnSurface, fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field, fontWeight = FontWeight.Medium),
                         cursorBrush = SolidColor(C.Primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { confirm() }),
@@ -695,7 +694,7 @@ private fun ListNotice(state: AppState) {
         Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.MidSoft).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(notice, Type.Caption, color = C.Mid, lineHeight = 17.sp, modifier = Modifier.weight(1f))
+        T(notice, Type.Caption, color = C.Mid, lineHeight = LineHeight.Caption, modifier = Modifier.weight(1f))
         Box(Modifier.testTag("list-notice-dismiss").pressable { state.editorNotice = null }) {
             T("知道了", Type.Caption, FontWeight.SemiBold, color = C.Mid)
         }
@@ -743,12 +742,12 @@ fun UndoBar(state: AppState, backdrop: Backdrop, modifier: Modifier) {
                 .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            T(lastMessage ?: "已删除「$lastTitle」", 14.sp, FontWeight.Medium, C.InverseOnSurface, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+            T(lastMessage ?: "已删除「$lastTitle」", Type.BodySm, FontWeight.Medium, C.InverseOnSurface, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(12.dp))
             Box(
                 Modifier.clip(Capsule()).background(C.InverseOnSurface.copy(alpha = 0.16f))
                     .pressable { state.undoDelete() }.padding(horizontal = 16.dp, vertical = 9.dp)
-            ) { T("撤销", 14.sp, FontWeight.Bold, C.InversePrimary) }
+            ) { T("撤销", Type.BodySm, FontWeight.Bold, C.InversePrimary) }
         }
     }
 }
@@ -820,12 +819,12 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
         LineIcon(Ic.Search, C.OnSurfaceVar, 20.dp)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (state.query.isNullOrEmpty()) T("搜索标题、描述、触发器或任务", 15.sp, color = C.Muted, maxLines = 1)
+            if (state.query.isNullOrEmpty()) T("搜索标题、描述、触发器或任务", Type.Body, color = C.Muted, maxLines = 1)
             BasicTextField(
                 value = state.query ?: "",
                 onValueChange = { state.query = it },
                 singleLine = true,
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
                 cursorBrush = SolidColor(C.Primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 modifier = Modifier.fillMaxWidth().imeAutoScroll().focusRequester(focus)

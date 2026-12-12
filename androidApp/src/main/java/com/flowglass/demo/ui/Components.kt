@@ -102,7 +102,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import top.yukonga.miuix.kmp.basic.Button
@@ -359,7 +358,7 @@ fun RollingText(
 }
 
 @Composable
-fun BigValue(value: String, unit: String, size: TextUnit = 40.sp, color: Color = C.OnSurface) {
+fun BigValue(value: String, unit: String, size: TextUnit = Type.HeroMd, color: Color = C.OnSurface) {
     Row(verticalAlignment = Alignment.Bottom) {
         RollingText(value, size, FontWeight.Bold, color)
         Gap(Modifier.width(4.dp))
@@ -594,7 +593,7 @@ fun FilterChips(items: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     .pressable(0.94f) { onSelect(i) }
                     .padding(horizontal = 18.dp),
                 contentAlignment = Alignment.Center,
-            ) { T(label, 14.sp, FontWeight.SemiBold, fg, maxLines = 1) }
+            ) { T(label, Type.BodySm, FontWeight.SemiBold, fg, maxLines = 1) }
         }
     }
 }

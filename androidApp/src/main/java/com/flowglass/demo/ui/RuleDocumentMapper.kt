@@ -309,6 +309,7 @@ private fun CommandItem.toRuleComponent(
     // Compare with a projection of authoritative params, never persisted display text.
     if (previous != null && parameter == previous.parameterText() && outputs == previous.outputs &&
         onError == previous.onError && invert == previous.invert && enabled == previous.enabled &&
+        note == previous.note &&
         children.size == previous.children.size && branches.size == previous.branches.size &&
         conditions.size == previous.conditions.size) {
         return previous.copy(id = id, children = children, branches = branches, conditions = conditions)
@@ -323,6 +324,8 @@ private fun CommandItem.toRuleComponent(
             ),
             children = children, branches = branches, conditions = conditions,
             outputs = outputs,
+            enabled = enabled,
+            note = note,
         )
         return unknownComponent().copy(id = id, children = children, branches = branches, conditions = conditions)
     }
@@ -345,7 +348,8 @@ private fun CommandItem.toRuleComponent(
         conditions = conditions,
         outputs = if (outputs.isNotEmpty()) outputs else if (meta.kind == ComponentKind.CONDITION) emptyList() else OutputCatalog.defaultBindings(meta),
         invert = if (meta.kind == ComponentKind.CONDITION) invert else false,
-        enabled = if (meta.kind == ComponentKind.CONDITION || meta.kind == ComponentKind.ACTION) enabled else true,
+        enabled = enabled,
+        note = note,
     )
 }
 
@@ -358,6 +362,8 @@ private fun CommandItem.unknownComponent() = RuleComponent(
         "icon" to JsonPrimitive(ic.name),
         "raw" to JsonPrimitive("$name：$parameter"),
     ),
+    enabled = enabled,
+    note = note,
 )
 
 private fun notificationFields(parameter: String): Map<String, String> {
@@ -421,6 +427,7 @@ private fun RuleComponent.toCommandItem(
         outputs = outputs,
         invert = invert,
         enabled = enabled,
+        note = note,
     )
 }
 

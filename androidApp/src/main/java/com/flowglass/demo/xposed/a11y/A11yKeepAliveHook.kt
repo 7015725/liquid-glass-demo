@@ -69,7 +69,8 @@ internal object A11yKeepAliveHook {
     @Volatile private var hookCount = 0
     @Volatile private var worker: A11yRepairWorker? = null
     @Volatile private var repairHandler: Handler? = null
-    @Volatile private var reconcileQueued = false
+    private val reconcileQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val contextLock = Any()
 
     fun install(hookBridge: HookBridge, classLoader: ClassLoader) {
         HookFailureGuard.run("a11y keepalive install", hookBridge::log) {
@@ -196,6 +197,7 @@ internal object A11yKeepAliveHook {
     private fun onDisconnected(connection: Any?, explicit: ComponentName?) {
         val b = bridge ?: return
         HookFailureGuard.run("a11y disconnected", b::log) {
+            if (!enabled) return@run
             val component = explicit ?: readComponent(connection) ?: return@run
             val key = component.flattenToString()
             if (!disconnectLimiter.allow(key, SystemClock.elapsedRealtime())) return@run
@@ -213,9 +215,8 @@ internal object A11yKeepAliveHook {
     /** Coalesces the burst of onChange calls that a single settings edit can produce. */
     private fun scheduleReconcile() {
         if (!enabled || targets.isEmpty()) return
-        if (reconcileQueued) return
         val handler = repairHandler ?: return
-        reconcileQueued = true
+        if (!reconcileQueued.compareAndSet(false, true)) return
         handler.postDelayed(
             {
                 HookFailureGuard.run("a11y reconcile", ::log) { reconcile() }
@@ -231,7 +232,7 @@ internal object A11yKeepAliveHook {
      * does not turn this into a write loop.
      */
     private fun reconcile() {
-        reconcileQueued = false
+        reconcileQueued.set(false)
         if (!enabled || targets.isEmpty()) return
         val ctx = ensureContext() ?: return
         val enabledComponents = A11yServiceCatalog.enabledComponents(ctx)
@@ -290,8 +291,7 @@ internal object A11yKeepAliveHook {
             }.getOrDefault(true)
             return A11yKeepAlivePolicy.decide(
                 isTarget = component in targets,
-                // The checked list is the only switch; membership above already covers it.
-                keepAliveEnabled = targets.isNotEmpty(),
+                keepAliveEnabled = enabled && targets.isNotEmpty(),
                 a11yMasterEnabled = master,
                 componentEnabled = stillEnabled,
                 appStopped = stopped,
@@ -325,16 +325,19 @@ internal object A11yKeepAliveHook {
 
     private fun ensureContext(): Context? {
         context?.let { return it }
-        val b = bridge ?: return null
-        val cl = loader ?: return null
-        val captured = runCatching {
-            val threadClass = b.findClass("android.app.ActivityThread", cl)
-            val thread = b.callStaticMethod(threadClass, "currentActivityThread")
-            b.callMethod(thread, "getSystemContext") as? Context
-        }.getOrNull() ?: return null
-        context = captured
-        registerConfigReceiver(captured)
-        return captured
+        synchronized(contextLock) {
+            context?.let { return it }
+            val b = bridge ?: return null
+            val cl = loader ?: return null
+            val captured = runCatching {
+                val threadClass = b.findClass("android.app.ActivityThread", cl)
+                val thread = b.callStaticMethod(threadClass, "currentActivityThread")
+                b.callMethod(thread, "getSystemContext") as? Context
+            }.getOrNull() ?: return null
+            context = captured
+            registerConfigReceiver(captured)
+            return captured
+        }
     }
 
     private fun registerConfigReceiver(ctx: Context) {
@@ -373,7 +376,7 @@ internal object A11yKeepAliveHook {
     }
 
     private fun sendLoaded(ctx: Context) {
-        if (!loadedLimiter.allow("loaded:$hookCount", System.currentTimeMillis())) return
+        if (!loadedLimiter.allow("loaded:$hookCount", SystemClock.elapsedRealtime())) return
         runCatching {
             ctx.sendToAppProcess(
                 Intent(A11yKeepAliveProtocol.ACTION_LOADED)
@@ -386,8 +389,8 @@ internal object A11yKeepAliveHook {
 
     internal fun sendStatus(component: String, state: String, reason: String) {
         val ctx = context ?: return
+        if (!statusLimiter.allow("$component|$state", SystemClock.elapsedRealtime())) return
         val now = System.currentTimeMillis()
-        if (!statusLimiter.allow("$component|$state", now)) return
         runCatching {
             ctx.sendToAppProcess(
                 Intent(A11yKeepAliveProtocol.ACTION_STATUS)

@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kyant.shapes.Capsule
 
 /**
@@ -54,7 +53,7 @@ fun EmptyState(
             contentAlignment = Alignment.Center,
         ) { LineIcon(ic, C.OnSurfaceVar, 26.dp) }
         T(title, Type.Body, FontWeight.SemiBold, C.OnSurface, textAlign = TextAlign.Center)
-        T(hint, Type.Label, color = C.Muted, textAlign = TextAlign.Center, lineHeight = 19.sp)
+        T(hint, Type.Label, color = C.Muted, textAlign = TextAlign.Center, lineHeight = LineHeight.BodySm)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(2.dp))
             Box(
@@ -94,15 +93,15 @@ fun LoadingScreen() {
                 contentAlignment = Alignment.Center,
             ) { LineIcon(Ic.Bolt, C.Primary, 38.dp) }
             Spacer(Modifier.height(18.dp))
-            T("流光自动化", 20.sp, FontWeight.Bold)
+            T("流光自动化", Type.Title, FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spinner(C.Primary, 16.dp)
                 Spacer(Modifier.width(8.dp))
-                T("正在读取本地指令…", 13.sp, color = C.Muted)
+                T("正在读取本地指令…", Type.Label, color = C.Muted)
             }
             Spacer(Modifier.height(6.dp))
-            T("首次打开需要解析已保存的指令", 12.sp, color = C.Muted)
+            T("首次打开需要解析已保存的指令", Type.Caption, color = C.Muted)
         }
     }
 }

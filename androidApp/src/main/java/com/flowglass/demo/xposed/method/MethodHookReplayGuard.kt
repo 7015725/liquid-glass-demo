@@ -29,6 +29,9 @@ internal class MethodHookReplayGuard(
         if (!timestampInWindow(timestamp)) return false
         val previous = states[key]
         if (previous != null && timestamp <= previous.lastTimestamp) return false
+        if (previous == null && states.size >= MAX_STATES) {
+            pruneOldStates()
+        }
         states[key] = State(session, lastSeq = 0L, lastTimestamp = timestamp)
         return true
     }
@@ -46,6 +49,23 @@ internal class MethodHookReplayGuard(
         return true
     }
 
+    private fun pruneOldStates() {
+        val now = clock()
+        val iterator = states.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (now - entry.value.lastTimestamp > MAX_SKEW_MS) {
+                iterator.remove()
+            }
+        }
+        while (states.size >= MAX_STATES) {
+            val eldest = states.entries.iterator()
+            if (!eldest.hasNext()) break
+            eldest.next()
+            eldest.remove()
+        }
+    }
+
     private fun timestampInWindow(timestamp: Long): Boolean {
         val delta = clock() - timestamp
         return delta in -MAX_SKEW_MS..MAX_SKEW_MS
@@ -53,5 +73,6 @@ internal class MethodHookReplayGuard(
 
     private companion object {
         const val MAX_SKEW_MS = 5 * 60_000L
+        const val MAX_STATES = 512
     }
 }

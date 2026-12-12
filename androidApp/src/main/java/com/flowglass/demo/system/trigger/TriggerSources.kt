@@ -222,13 +222,15 @@ internal class WifiWatcher(
 
     private fun emitSignal(manager: WifiManager?) {
         if (manager == null) return
-        val connected = runCatching { manager.isWifiEnabled }.getOrDefault(false)
-        if (!connected) return
+        val enabled = runCatching { manager.isWifiEnabled }.getOrDefault(false)
+        if (!enabled) return
+        val info = runCatching { manager.connectionInfo }.getOrNull() ?: return
+        val rssi = info.rssi
+        // Disconnected Wi-Fi reports networkId == -1 and/or sentinel RSSI (-127 / -200).
+        if (info.networkId == -1 || rssi <= -127) return
         val level = currentSignalLevel() ?: return
         if (level == lastSignalLevel) return
         lastSignalLevel = level
-        val info = runCatching { manager.connectionInfo }.getOrNull()
-        val rssi = info?.rssi ?: return
         val ssid = info.ssid
             ?.trim()
             ?.removeSurrounding("\"")
@@ -325,14 +327,17 @@ internal class BluetoothWatcher(
         }
     }
 
+    @Volatile private var active = false
+
     fun start() {
+        active = true
         val manager = context.getSystemService(BluetoothManager::class.java)
         val current = manager?.adapter
         val canRead = Build.VERSION.SDK_INT < 31 ||
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         if (manager != null && current != null && current.isEnabled && canRead) {
             when (val devices = connectedSnapshot(manager, current)) {
-                null -> Unit // 所有受支持的查询都失败：状态未知，不伪造 disconnected 基线。
+                null -> Unit // 所有受支持的查询都失败或异步挂起：状态未知，不伪造 disconnected 基线。
                 emptyList<BluetoothDevice>() ->
                     emit(TriggerKinds.BLUETOOTH, TriggerSource.BLUETOOTH,
                         mapOf("state" to "disconnected", "name" to "", TriggerMatcher.BASELINE to "true"))
@@ -343,7 +348,7 @@ internal class BluetoothWatcher(
             }
         } else {
             emit(TriggerKinds.BLUETOOTH, TriggerSource.BLUETOOTH,
-                mapOf("state" to "disconnected", "name" to ""))
+                mapOf("state" to "disconnected", "name" to "", TriggerMatcher.BASELINE to "true"))
         }
         register(context, receiver, IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
@@ -355,18 +360,16 @@ internal class BluetoothWatcher(
     /**
      * A2DP/HEADSET 不被 BluetoothManager.getConnectedDevices 支持，必须走 profile proxy；
      * GATT 才支持前者。单个途径失败不能丢掉其他途径已经查到的设备。
-     * 返回 null 表示没有任何一条查询成功，当前连接状态未知。
+     * 返回 null 表示没有任何一条查询成功或音频 profile 正异步获取，当前连接状态未知。
      */
     private fun connectedSnapshot(manager: BluetoothManager, current: BluetoothAdapter): List<BluetoothDevice>? {
-        var succeeded = 0
+        val audioResult = queryAudioProfiles(
+            current,
+            intArrayOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET),
+        )
+        var succeeded = audioResult.first
         val devices = mutableListOf<BluetoothDevice>()
-        for (profile in intArrayOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)) {
-            val found = audioProfileDevices(current, profile)
-            if (found != null) {
-                succeeded++
-                devices += found
-            }
-        }
+        devices += audioResult.second
         val gatt = try {
             connectedDevices(manager, BluetoothProfile.GATT)
         } catch (_: Throwable) {
@@ -382,35 +385,100 @@ internal class BluetoothWatcher(
         return if (succeeded == BLUETOOTH_PROFILE_QUERIES) unique else null
     }
 
-    private fun audioProfileDevices(adapter: BluetoothAdapter, profile: Int): List<BluetoothDevice>? {
-        val latch = CountDownLatch(1)
-        var proxy: BluetoothProfile? = null
-        val listener = object : BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(profileId: Int, service: BluetoothProfile) {
-                if (profileId != profile) return
-                proxy = service
-                if (latch.count > 0L) {
-                    latch.countDown()
+    private fun queryAudioProfiles(
+        adapter: BluetoothAdapter,
+        profiles: IntArray,
+    ): Pair<Int, List<BluetoothDevice>> {
+        val results = arrayOfNulls<List<BluetoothDevice>>(profiles.size)
+        val proxies = arrayOfNulls<BluetoothProfile>(profiles.size)
+        val asyncFlags = BooleanArray(profiles.size)
+        val latches = Array(profiles.size) { CountDownLatch(1) }
+        val combined = CountDownLatch(profiles.size)
+
+        for (index in profiles.indices) {
+            val profile = profiles[index]
+            val listener = object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(profileId: Int, service: BluetoothProfile) {
+                    if (profileId != profile) return
+                    if (asyncFlags[index]) {
+                        try {
+                            if (active) {
+                                runCatching { service.connectedDevices }.getOrNull().orEmpty().forEach { device ->
+                                    emit(
+                                        TriggerKinds.BLUETOOTH,
+                                        TriggerSource.BLUETOOTH,
+                                        mapOf(
+                                            "state" to "connected",
+                                            "name" to deviceName(device),
+                                            TriggerMatcher.BASELINE to "true",
+                                        ),
+                                    )
+                                }
+                            }
+                        } finally {
+                            runCatching { adapter.closeProfileProxy(profileId, service) }
+                        }
+                        return
+                    }
+                    proxies[index] = service
+                    if (latches[index].count > 0L) {
+                        latches[index].countDown()
+                        combined.countDown()
+                    } else {
+                        // 超时后才连上：立即归还，避免临时 proxy 泄漏。
+                        runCatching { adapter.closeProfileProxy(profileId, service) }
+                    }
+                }
+
+                override fun onServiceDisconnected(profileId: Int) {}
+            }
+            val started = runCatching { adapter.getProfileProxy(context, listener, profile) }.getOrDefault(false)
+            if (!started) {
+                latches[index].countDown()
+                combined.countDown()
+            }
+        }
+
+        try {
+            val anyPending = latches.any { it.count > 0L }
+            if (anyPending) {
+                // ServiceListener.onServiceConnected 派发在主线程 Looper 上；在主线程 await 会死锁到超时。
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    for (index in profiles.indices) {
+                        if (latches[index].count > 0L) asyncFlags[index] = true
+                    }
                 } else {
-                    // 超时后才连上：立即归还，避免临时 proxy 泄漏。
-                    runCatching { adapter.closeProfileProxy(profileId, service) }
+                    combined.await(BLUETOOTH_PROFILE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    // 标记尚未完成的条目，防止超时后延迟到达的 proxy 泄漏。
+                    for (index in profiles.indices) {
+                        if (latches[index].count > 0L) latches[index].countDown()
+                    }
                 }
             }
-
-            override fun onServiceDisconnected(profileId: Int) {}
-        }
-        return try {
-            if (!adapter.getProfileProxy(context, listener, profile)) return null
-            if (latch.count > 0L && !latch.await(BLUETOOTH_PROFILE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return null
-            proxy?.connectedDevices
-        } catch (_: Throwable) {
-            null
+            var succeeded = 0
+            val found = mutableListOf<BluetoothDevice>()
+            for (index in profiles.indices) {
+                if (asyncFlags[index]) continue
+                val service = proxies[index] ?: continue
+                val list = runCatching { service.connectedDevices }.getOrNull()
+                if (list != null) {
+                    results[index] = list
+                    succeeded++
+                    found += list
+                }
+            }
+            return succeeded to found
         } finally {
-            proxy?.let { runCatching { adapter.closeProfileProxy(profile, it) } }
+            for (index in profiles.indices) {
+                if (!asyncFlags[index]) {
+                    proxies[index]?.let { runCatching { adapter.closeProfileProxy(profiles[index], it) } }
+                }
+            }
         }
     }
 
     fun stop() {
+        active = false
         try {
             context.unregisterReceiver(receiver)
         } catch (_: Throwable) {

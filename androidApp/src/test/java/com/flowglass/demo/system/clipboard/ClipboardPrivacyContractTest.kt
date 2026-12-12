@@ -229,13 +229,13 @@ class ClipboardLegacyReportContractTest {
     private val cap = ClipboardPayloadReader.MAX_CONTENT_CHARS
     private val prefix = "示".repeat(cap)
     private lateinit var store: ClipboardHistoryStore
-    private val archiveStore get() = ReflectionHelpers.getStaticField<AtomicReference<ClipboardHistoryStore?>>(
+    private val archiveStore get() = ReflectionHelpers.getStaticField<AtomicReference<Pair<Context, ClipboardHistoryStore>?>>(
         ClipboardArchive::class.java, "storeRef",
     )
     private val archiveContext get() = ReflectionHelpers.getStaticField<AtomicReference<Context?>>(
         ClipboardArchive::class.java, "appContext",
     )
-    private var priorStore: ClipboardHistoryStore? = null
+    private var priorStore: Pair<Context, ClipboardHistoryStore>? = null
     private var priorContext: Context? = null
 
     @Before
@@ -243,7 +243,8 @@ class ClipboardLegacyReportContractTest {
         ClipboardSettings(app).enabled = true
         store = ClipboardHistoryStore(app)
         // Robolectric can reuse the singleton but not the previous test's filesystem.
-        priorStore = archiveStore.getAndSet(store)
+        // The shared store is keyed by application identity; bind this test's store to [app].
+        priorStore = archiveStore.getAndSet(app to store)
         priorContext = archiveContext.getAndSet(null)
         store.clear()
     }

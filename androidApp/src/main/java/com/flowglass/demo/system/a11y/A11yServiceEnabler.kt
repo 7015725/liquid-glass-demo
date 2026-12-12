@@ -63,7 +63,7 @@ internal object A11yServiceEnabler {
         fi
 
         # 2) 幂等写入启用列表：保留已有条目，只追加目标组件。
-        cur=${'$'}("${'$'}S" get secure enabled_accessibility_services 2>&1)
+        cur=${'$'}("${'$'}S" get secure enabled_accessibility_services 2>/dev/null) || { echo "get_failed|${'$'}r|get_error"; exit 4; }
         [ "${'$'}cur" = "null" ] && cur=""
         case ":${'$'}cur:" in
           *":${'$'}C:"*) echo "already|${'$'}r"; exit 0 ;;

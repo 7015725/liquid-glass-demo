@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.demo.system.PermItem
 import com.flowglass.demo.system.Perms
 import com.flowglass.demo.system.Root
@@ -120,7 +119,7 @@ internal fun TaskAuthorizationBadge(state: AppState, section: CommandSection, it
         .clip(com.kyant.shapes.Capsule()).background(C.WarnSoft)
         .editorAction("${item.name}需授权") { onAuthorization(destination) }
         .padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        T("需授权", 13.sp, FontWeight.SemiBold, C.WarnText)
+        T("需授权", Type.Label, FontWeight.SemiBold, C.WarnText)
     }
 }
 
@@ -144,13 +143,13 @@ internal fun MissingPermissionNotice(cmd: Cmd, onOpenPermissions: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             LineIcon(Ic.Shield, C.WarnText, 18.dp)
             Spacer(Modifier.width(8.dp))
-            T("缺少权限", 14.sp, FontWeight.SemiBold, C.WarnText, modifier = Modifier.weight(1f))
-            T("去授权", 13.sp, FontWeight.Bold, C.WarnText)
+            T("缺少权限", Type.BodySm, FontWeight.SemiBold, C.WarnText, modifier = Modifier.weight(1f))
+            T("去授权", Type.Label, FontWeight.Bold, C.WarnText)
         }
         Spacer(Modifier.height(6.dp))
         T(
             missing.joinToString("、") { it.name } + " 未授权，相关步骤会失败或跳过；授权后立即生效。",
-            12.sp, color = C.WarnText, lineHeight = 18.sp,
+            Type.Caption, color = C.WarnText, lineHeight = LineHeight.Label,
         )
     }
 }

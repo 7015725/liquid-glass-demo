@@ -110,7 +110,7 @@ internal class ScreenNodeWatcher(
         specs = rules.asSequence()
             .filter { it.enabled }
             .flatMap { it.triggers.asSequence() }
-            .filter { it.typeId == TriggerTypes.SCREEN_NODE }
+            .filter { it.enabled && it.typeId == TriggerTypes.SCREEN_NODE }
             .mapNotNull { component ->
                 fun value(key: String) = (component.params[key] as? JsonPrimitive)?.content?.trim().orEmpty()
                 val text = value("text")
@@ -243,6 +243,7 @@ internal class UiClickWatcher(
         scopes = rules.asSequence()
             .filter { it.enabled }
             .flatMap { it.triggers.asSequence() }
+            .filter { it.enabled }
             .mapNotNull { trigger ->
                 when (trigger.typeId) {
                     TriggerTypes.QS_TILE -> "systemui"
@@ -348,7 +349,7 @@ internal class BrowserUrlWatcher(
         specs = rules.asSequence()
             .filter { it.enabled }
             .flatMap { it.triggers.asSequence() }
-            .filter { it.typeId == TriggerTypes.BROWSER_URL }
+            .filter { it.enabled && it.typeId == TriggerTypes.BROWSER_URL }
             .mapNotNull { component ->
                 val packageName = (component.params["package"] as? JsonPrimitive)?.content?.trim().orEmpty()
                 packageName.takeIf { it.isNotEmpty() }?.let { Spec(it) }

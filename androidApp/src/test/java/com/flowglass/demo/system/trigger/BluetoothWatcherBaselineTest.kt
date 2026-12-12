@@ -215,4 +215,21 @@ class BluetoothWatcherBaselineTest {
         // 诊断：未标记的快照事件若逐台进入匹配器，第二台会被当成真实连接。生产路径必须标记快照。
         assertEquals(listOf(false, true), results)
     }
+
+    @Test
+    fun bluetoothOffSeedsBaselineTaggedDisconnectedEvent() {
+        val app = app()
+        val adapter = app.getSystemService(BluetoothManager::class.java).adapter
+        shadowOf(adapter).setEnabled(false)
+        val events = mutableListOf<Map<String, String>>()
+        val watcher = BluetoothWatcher(context = app, emit = { _, _, data -> events += data })
+        watcher.start()
+        try {
+            assertEquals(1, events.size)
+            assertEquals("disconnected", events.single()["state"])
+            assertEquals("true", events.single()[TriggerMatcher.BASELINE])
+        } finally {
+            watcher.stop()
+        }
+    }
 }

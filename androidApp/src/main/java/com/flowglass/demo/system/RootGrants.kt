@@ -146,8 +146,10 @@ internal object RootGrants {
         // single-quote it inside the double-quoted setting value: the quotes would be persisted
         // into enabled_accessibility_services and the accessibility permission check would fail.
         return "cur=\$(settings get secure enabled_accessibility_services); " +
+            "[ \"\$cur\" = \"null\" ] && cur=\"\"; " +
             "case \":\$cur:\" in *\":$component:\"*) ;; *) " +
-            "settings put secure enabled_accessibility_services \"\${cur:+\$cur:}$component\";; esac"
+            "settings put secure enabled_accessibility_services \"\${cur:+\$cur:}$component\";; esac; " +
+            "settings put secure accessibility_enabled 1"
     }
 
     /** Package and component names come from the manifest, but quote them anyway. */

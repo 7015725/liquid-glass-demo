@@ -43,7 +43,7 @@ internal object MethodHookTargetBootstrap {
                     val context = args.firstOrNull() as? Context ?: return@ObserveCallback
                     val userId = MethodHookUser.idOfCurrentUser()
                     val processName = currentProcessName(context)
-                    val config = readConfig(bridge) ?: return@ObserveCallback
+                    val config = readConfig(bridge, context.packageName) ?: return@ObserveCallback
                     if (config.hooks.none {
                             it.spec.enabled && it.spec.packageName == context.packageName && it.spec.userId == userId
                         }
@@ -72,13 +72,13 @@ internal object MethodHookTargetBootstrap {
     }
 
     private fun hasConfiguredHook(bridge: HookBridge, packageName: String): Boolean {
-        val config = readConfig(bridge) ?: return false
+        val config = readConfig(bridge, packageName) ?: return false
         val userId = MethodHookUser.idOfCurrentUser()
         return config.hooks.any { it.spec.enabled && it.spec.packageName == packageName && it.spec.userId == userId }
     }
 
-    private fun readConfig(bridge: HookBridge): MethodHookRuntimeConfig? {
-        val raw = bridge.readPreferences(MethodHookPrefs.NAME)[PREF_KEY] ?: return null
+    private fun readConfig(bridge: HookBridge, packageName: String): MethodHookRuntimeConfig? {
+        val raw = bridge.readPreferences(MethodHookPrefs.groupForPackage(packageName))[PREF_KEY] ?: return null
         return runCatching { MethodHookRuntimeJson.decode(raw) }.getOrNull()
     }
 

@@ -248,17 +248,19 @@ data class TriggerBinding(
     val stateKey: String get() = "$key#${component.matchFingerprint()}"
 }
 
-/** One ALL-rule conjunction identity; replacing or reordering any trigger changes it. */
+/** One ALL-rule conjunction identity; replacing, toggling, or reordering any trigger changes it. */
 fun TriggerRule.conjunctionKey(): String = buildString {
     append(id).append("#all")
     triggers.forEachIndexed { index, component ->
+        if (!component.enabled) return@forEachIndexed
         append('|').append(index).append(':').append(component.matchFingerprint())
     }
 }
 
 object TriggerPlan {
-    fun bindings(rule: TriggerRule): List<TriggerBinding> = rule.triggers.mapIndexed { index, component ->
-        TriggerBinding(rule, index, component, TriggerTypes.sourceOf(component.typeId),
+    fun bindings(rule: TriggerRule): List<TriggerBinding> = rule.triggers.mapIndexedNotNull { index, component ->
+        if (!component.enabled) null
+        else TriggerBinding(rule, index, component, TriggerTypes.sourceOf(component.typeId),
             TriggerTypes.sourcesOf(component.typeId))
     }
 

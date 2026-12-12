@@ -48,20 +48,48 @@ internal object MethodHookConfigPublisher {
             MethodHookRuntimeHook(spec = spec, token = secrets.ensureToken(spec.id))
         }
         val json = MethodHookRuntimeJson.encode(MethodHookRuntimeConfig(hooks = runtime))
+        val byPackage = runtime.groupBy { it.spec.packageName }
         android.util.Log.i("FlowGlass/MethodHook", "已发布配置，方法调用数 = ${runtime.size}")
 
+        val privatePrefs = appContext.getSharedPreferences(MethodHookPrefs.NAME, Context.MODE_PRIVATE)
+        val previousPackages = privatePrefs
+            .getStringSet(MethodHookPrefs.KEY_PUBLISHED_PACKAGES, emptySet())
+            ?.toSet()
+            .orEmpty()
         runCatching {
-            appContext.getSharedPreferences(MethodHookPrefs.NAME, Context.MODE_PRIVATE)
-                .edit()
+            privatePrefs.edit()
                 .putString(MethodHookRuntimeConfig.PREF_KEY, json)
+                .putStringSet(MethodHookPrefs.KEY_PUBLISHED_PACKAGES, byPackage.keys.toSet())
                 .commit()
         }
         runCatching {
-            ModernModuleStatus.service()
-                ?.getRemotePreferences(MethodHookPrefs.NAME)
-                ?.edit()
-                ?.putString(MethodHookRuntimeConfig.PREF_KEY, json)
-                ?.apply()
+            val service = ModernModuleStatus.service() ?: return@runCatching
+            // Remove the legacy shared group so no cross-app token blob lingers on upgrade.
+            runCatching {
+                service.getRemotePreferences(MethodHookPrefs.NAME)
+                    .edit()
+                    .remove(MethodHookRuntimeConfig.PREF_KEY)
+                    .apply()
+            }
+            // Write each package's hooks and HMAC tokens into an isolated remote preference group.
+            for ((packageName, packageHooks) in byPackage) {
+                val packageJson = MethodHookRuntimeJson.encode(MethodHookRuntimeConfig(hooks = packageHooks))
+                runCatching {
+                    service.getRemotePreferences(MethodHookPrefs.groupForPackage(packageName))
+                        .edit()
+                        .putString(MethodHookRuntimeConfig.PREF_KEY, packageJson)
+                        .apply()
+                }
+            }
+            // Clear stale packages whose hooks were disabled or deleted.
+            for (removedPackage in previousPackages - byPackage.keys) {
+                runCatching {
+                    service.getRemotePreferences(MethodHookPrefs.groupForPackage(removedPackage))
+                        .edit()
+                        .remove(MethodHookRuntimeConfig.PREF_KEY)
+                        .apply()
+                }
+            }
         }
     }
 
@@ -72,7 +100,7 @@ internal object MethodHookConfigPublisher {
             .asSequence()
             .filter { it.enabled }
             .flatMap { command -> command.triggers.asSequence().map { component -> command to component } }
-            .filter { (_, component) -> component.typeId == AppMethodCall.TYPE_ID }
+            .filter { (_, component) -> component.enabled && component.typeId == AppMethodCall.TYPE_ID }
             .mapNotNull { (command, component) ->
                 val meta = registry.find(AppMethodCall.TYPE_ID) ?: return@mapNotNull null
                 val params = runCatching { ParameterCodec.parseComponent(meta, component.parameter) }

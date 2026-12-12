@@ -30,8 +30,9 @@ internal class MethodHookBinderClient(
 ) : MethodHookEmitter {
     private val appContext = context.applicationContext ?: context
     private val executor = methodHookSenderExecutor()
-    private val session = randomSession()
+    private var session = randomSession()
     private val seq = AtomicLong(0L)
+    private var lastSentTimestamp = 0L
     private val greeted = linkedSetOf<String>()
     private var binder: IMethodHookEvent? = null
     // Sender-owned. A fresh identity per registration rejects callbacks queued for retired attempts.
@@ -70,8 +71,10 @@ internal class MethodHookBinderClient(
             executor.execute {
                 if (registered !== this) return@execute
                 // Android can reconnect this registration; do not bind again or drop pending data.
+                // Rotate session and sequence so the next handshake always establishes a fresh
+                // session on the receiver's replay guard even if the service stayed alive.
                 binder = null
-                greeted.clear()
+                rotateSession()
             }
         }
 
@@ -80,13 +83,31 @@ internal class MethodHookBinderClient(
                 if (registered !== this) return@execute
                 registered = null
                 binder = null
-                greeted.clear()
+                rotateSession()
                 outbox.clear()
                 binding.reset()
                 unbind(this)
                 binding.ensure()
             }
         }
+    }
+
+    private fun rotateSession() {
+        session = randomSession()
+        seq.set(0L)
+        greeted.clear()
+    }
+
+    private fun nextHelloTimestamp(): Long {
+        val next = maxOf(System.currentTimeMillis(), lastSentTimestamp + 1L)
+        lastSentTimestamp = next
+        return next
+    }
+
+    private fun nextDataTimestamp(queuedAt: Long): Long {
+        val next = maxOf(queuedAt, System.currentTimeMillis(), lastSentTimestamp)
+        lastSentTimestamp = next
+        return next
     }
 
     override fun emit(
@@ -110,34 +131,46 @@ internal class MethodHookBinderClient(
         status: String?,
         detail: String?,
     ) {
-        val now = System.currentTimeMillis()
-        val envelope = MethodHookWireEnvelope(
-            hookId = spec.id,
-            packageName = packageName,
-            userId = userId,
-            processName = processName,
-            session = session,
-            seq = if (type == MethodHookWireEnvelope.TYPE_HELLO) 0L else seq.incrementAndGet(),
-            timestamp = now,
-            type = type,
-            variables = variables,
-            status = status,
-            detail = detail?.take(300),
-        )
+        val queuedAt = System.currentTimeMillis()
         val isHello = type == MethodHookWireEnvelope.TYPE_HELLO
-        outbox.add(encode(envelope, token), spec.id, isHello, beforeSend = {
-            if (binder == null) false
-            else if (isHello || spec.id in greeted) true
-            else {
-                // Put hello before the first queued packet, with that packet's timestamp so the
-                // receiver does not reject retained data as older than its new session.
-                val hello = envelope.copy(
-                    seq = 0L, type = MethodHookWireEnvelope.TYPE_HELLO,
-                    variables = emptyMap(), status = null, detail = null,
+        outbox.add(
+            hookId = spec.id,
+            hello = isHello,
+            beforeSend = {
+                if (binder == null) false
+                else if (isHello || spec.id in greeted) true
+                else {
+                    val hello = MethodHookWireEnvelope(
+                        hookId = spec.id,
+                        packageName = packageName,
+                        userId = userId,
+                        processName = processName,
+                        session = session,
+                        seq = 0L,
+                        timestamp = nextHelloTimestamp(),
+                        type = MethodHookWireEnvelope.TYPE_HELLO,
+                    )
+                    send(encode(hello, token)).also { if (it) greeted.add(spec.id) }
+                }
+            },
+            buildPacket = {
+                val timestamp = if (isHello) nextHelloTimestamp() else nextDataTimestamp(queuedAt)
+                val envelope = MethodHookWireEnvelope(
+                    hookId = spec.id,
+                    packageName = packageName,
+                    userId = userId,
+                    processName = processName,
+                    session = session,
+                    seq = if (isHello) 0L else seq.incrementAndGet(),
+                    timestamp = timestamp,
+                    type = type,
+                    variables = variables,
+                    status = status,
+                    detail = detail?.take(300),
                 )
-                send(encode(hello, token)).also { if (it) greeted.add(spec.id) }
-            }
-        })
+                encode(envelope, token)
+            },
+        )
         binding.ensure()
         outbox.drain()
     }

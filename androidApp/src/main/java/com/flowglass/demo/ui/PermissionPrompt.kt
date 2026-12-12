@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -182,8 +181,8 @@ private fun PermissionRow(
     ) {
         LineIcon(permission.ic, C.Primary, 20.dp)
         Column(Modifier.weight(1f)) {
-            T(permission.name, 14.sp, FontWeight.SemiBold)
-            T(permission.purpose, 12.sp, color = C.OnSurfaceVar)
+            T(permission.name, Type.BodySm, FontWeight.SemiBold)
+            T(permission.purpose, Type.Caption, color = C.OnSurfaceVar)
         }
         Box(
             Modifier.clip(CapsuleShape).background(C.PrimarySoft)
@@ -197,7 +196,7 @@ private fun PermissionRow(
                 .testTag("permission-grant-${permission.key}"),
             contentAlignment = Alignment.Center,
         ) {
-            T("去授权", 13.sp, FontWeight.SemiBold, C.Primary)
+            T("去授权", Type.Label, FontWeight.SemiBold, C.Primary)
         }
     }
 }

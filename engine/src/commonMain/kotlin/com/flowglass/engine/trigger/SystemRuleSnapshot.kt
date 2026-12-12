@@ -141,6 +141,6 @@ fun SystemRuleEntry.toTriggerRule(): TriggerRule = TriggerRule(
 fun SystemRuleSnapshot.triggerRules(): List<TriggerRule> = rules
     .asSequence()
     .filter { it.enabled }
-    .filter { entry -> entry.triggers.any { TriggerTypes.sourceOf(it.typeId) != null } }
+    .filter { entry -> entry.triggers.any { it.enabled && TriggerTypes.sourceOf(it.typeId) != null } }
     .map { it.toTriggerRule() }
     .toList()

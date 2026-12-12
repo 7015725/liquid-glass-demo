@@ -545,4 +545,22 @@ class CommandTransferTest {
         assertEquals("被调用方（导入）|等它执行完再继续", importedCaller.actions.single().parameter)
         assertTrue(local.validationIssues(importedCaller).none { it.contains("找不到目标指令") })
     }
+
+    @Test
+    fun backupExportStripsSecretLocalAndGlobalValues() {
+        val state = AppState()
+        val cmd = state.create(auto = false)
+        state.createVariable(com.flowglass.engine.VariableScope.LOCAL, cmd.id, "localKey", "text", "", "secret-local-123", secret = true)
+        state.createVariable(com.flowglass.engine.VariableScope.GLOBAL, null, "globalKey", "text", "", "secret-global-456", secret = true)
+        state.createVariable(com.flowglass.engine.VariableScope.GLOBAL, null, "plainKey", "text", "", "visible-789", secret = false)
+
+        val json = exportBackupJson(state, ThemeMode.SYSTEM)
+
+        assertFalse("Full backup must not contain secret local plaintext", json.contains("secret-local-123"))
+        assertFalse("Full backup must not contain secret global plaintext", json.contains("secret-global-456"))
+        assertTrue("Non-secret global value must still be exported", json.contains("visible-789"))
+        val parsed = parseImport(json, AppState())
+        assertEquals(JsonPrimitive(""), parsed.converted.engineGlobals["globalKey"])
+        assertTrue(parsed.converted.engineGlobalMeta["globalKey"]?.secret == true)
+    }
 }

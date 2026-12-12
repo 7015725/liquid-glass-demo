@@ -53,7 +53,7 @@ internal object SystemActions {
         val enabled = when (mode) {
             SwitchMode.ON -> true
             SwitchMode.OFF -> false
-            SwitchMode.TOGGLE -> !FlashlightController.isOn()
+            SwitchMode.TOGGLE -> !FlashlightController.isOn(context)
         }
         val error = FlashlightController.set(context, enabled)
         return if (error == null) {
@@ -272,48 +272,74 @@ internal object SystemActions {
 }
 
 private object FlashlightController {
+    private val lock = Any()
     private var manager: CameraManager? = null
     private var selectedId: String? = null
     private var registered = false
+    private val initialState = kotlinx.coroutines.CompletableDeferred<Boolean>()
 
     @Volatile
     private var on = false
 
     private val callback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
-            if (cameraId == selectedId) on = enabled
+            if (cameraId == selectedId) {
+                on = enabled
+                initialState.complete(enabled)
+            }
         }
 
         override fun onTorchModeUnavailable(cameraId: String) {
-            if (cameraId == selectedId) on = false
+            if (cameraId == selectedId) {
+                on = false
+                initialState.complete(false)
+            }
         }
     }
 
-    fun isOn(): Boolean = on
+    private fun ensureCamera(context: Context): Pair<CameraManager, String>? {
+        val cameraManager = context.getSystemService(CameraManager::class.java) ?: return null
+        val id = synchronized(lock) {
+            selectedId ?: try {
+                cameraManager.cameraIdList.firstOrNull { cameraId ->
+                    cameraManager.getCameraCharacteristics(cameraId)
+                        .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }
+            } catch (_: Throwable) {
+                null
+            }?.also {
+                manager = cameraManager
+                selectedId = it
+            }
+        } ?: return null
+        synchronized(lock) {
+            if (!registered) {
+                try {
+                    cameraManager.registerTorchCallback(callback, Handler(Looper.getMainLooper()))
+                    registered = true
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        return cameraManager to id
+    }
+
+    suspend fun isOn(context: Context): Boolean {
+        if (ensureCamera(context) == null) return on
+        if (!initialState.isCompleted) {
+            kotlinx.coroutines.withTimeoutOrNull(150L) { initialState.await() }
+        }
+        return on
+    }
 
     fun set(context: Context, enabled: Boolean): String? {
         val cameraManager = context.getSystemService(CameraManager::class.java)
             ?: return "相机服务不可用"
-        val id = try {
-            cameraManager.cameraIdList.firstOrNull { cameraId ->
-                cameraManager.getCameraCharacteristics(cameraId)
-                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            }
-        } catch (_: Throwable) {
-            null
-        } ?: return "设备没有可用闪光灯"
-        manager = cameraManager
-        selectedId = id
-        if (!registered) {
-            try {
-                cameraManager.registerTorchCallback(callback, Handler(Looper.getMainLooper()))
-                registered = true
-            } catch (_: Throwable) {
-            }
-        }
+        val (_, id) = ensureCamera(context) ?: return "设备没有可用闪光灯"
         return try {
             cameraManager.setTorchMode(id, enabled)
             on = enabled
+            initialState.complete(enabled)
             null
         } catch (failure: Throwable) {
             "闪光灯不可用：${failure.message ?: "系统拒绝设置"}"

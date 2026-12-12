@@ -1,9 +1,11 @@
 package com.flowglass.demo.ui
 
+import com.flowglass.engine.normalizeElseIfBranchChain
+
 /**
  * UI-side fallback for commands constructed directly (tests, legacy in-memory snapshots).
- * Normal file loads go through the engine normalizer before mapping; this
- * keeps a directly built old tree from exposing an else-if page.
+ * Normal file loads go through the engine normalizer before mapping; this delegates to the
+ * shared [normalizeElseIfBranchChain] helper so branch-ordering rules stay in one place.
  */
 internal fun List<CommandItem>.normalizeUiElseIfBranches(nextId: () -> Long): List<CommandItem> =
     map { item ->
@@ -16,33 +18,26 @@ internal fun List<CommandItem>.normalizeUiElseIfBranches(nextId: () -> Long): Li
             )
         }
         val normalized = item.copy(children = children, conditions = conditions, branches = branches)
-        if (normalized.typeId == "block.if") normalized.normalizedUiIfBranches(nextId) else normalized
+        if (normalized.typeId == "block.if") {
+            normalized.copy(
+                branches = normalized.branches.normalizeElseIfBranchChain(
+                    hasConditions = { it.conditions.isNotEmpty() },
+                    makeNestedIf = { first, tail ->
+                        CommandItem(
+                            id = nextId(),
+                            name = "如果",
+                            parameter = "",
+                            ic = Ic.Puzzle,
+                            typeId = "block.if",
+                            children = first.children,
+                            branches = tail,
+                            conditions = first.conditions,
+                        )
+                    },
+                    makeElseBranch = { nested -> CommandBranch(children = listOf(nested)) },
+                ),
+            )
+        } else {
+            normalized
+        }
     }
-
-private fun CommandItem.normalizedUiIfBranches(nextId: () -> Long): CommandItem {
-    val firstElseIf = branches.indexOfFirst { it.conditions.isNotEmpty() }
-    if (firstElseIf < 0) return this
-    if (branches.take(firstElseIf).any { it.conditions.isEmpty() }) return this
-    val first = branches[firstElseIf]
-    val nested = CommandItem(
-        id = nextId(), name = "如果", parameter = "", ic = Ic.Puzzle, typeId = "block.if",
-        children = first.children,
-        branches = branches.drop(firstElseIf + 1).normalizedUiChain(nextId),
-        conditions = first.conditions,
-    )
-    return copy(branches = branches.take(firstElseIf) + CommandBranch(children = listOf(nested)))
-}
-
-private fun List<CommandBranch>.normalizedUiChain(nextId: () -> Long): List<CommandBranch> {
-    val firstElseIf = indexOfFirst { it.conditions.isNotEmpty() }
-    if (firstElseIf < 0) return this
-    if (take(firstElseIf).any { it.conditions.isEmpty() }) return this
-    val first = this[firstElseIf]
-    val nested = CommandItem(
-        id = nextId(), name = "如果", parameter = "", ic = Ic.Puzzle, typeId = "block.if",
-        children = first.children,
-        branches = drop(firstElseIf + 1).normalizedUiChain(nextId),
-        conditions = first.conditions,
-    )
-    return take(firstElseIf) + CommandBranch(children = listOf(nested))
-}

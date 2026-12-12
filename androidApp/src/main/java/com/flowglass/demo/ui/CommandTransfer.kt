@@ -120,12 +120,55 @@ internal fun exportBackupJson(
     themeMode: ThemeMode,
     appSettings: Map<String, String> = emptyMap(),
 ): String {
-    val document = snapshot.toRuleDocument()
+    val sanitized = stripSecretValues(snapshot)
+    val document = sanitized.toRuleDocument()
     RuleJson.encode(document)
     return transferJson.encodeToString(
         JsonElement.serializer(),
         envelope(BACKUP_FILE_FORMAT, document, BackupSettings(themeMode.name, appSettings)),
     ).also(::validateTransferText)
+}
+
+private fun blankInitialJson(typeStorageKey: String?): JsonElement {
+    val t = com.flowglass.engine.VariableType.fromStorage(typeStorageKey)
+        ?: com.flowglass.engine.VariableType.TEXT
+    val blank: Any = when (t) {
+        com.flowglass.engine.VariableType.INT -> 0L
+        com.flowglass.engine.VariableType.BOOLEAN -> false
+        com.flowglass.engine.VariableType.TEXT -> ""
+        com.flowglass.engine.VariableType.INT_LIST -> emptyList<Long>()
+        com.flowglass.engine.VariableType.BOOLEAN_LIST -> emptyList<Boolean>()
+        com.flowglass.engine.VariableType.TEXT_LIST -> emptyList<String>()
+    }
+    return com.flowglass.engine.VariableValues.toJson(blank)
+}
+
+private fun stripSecretValues(snapshot: PersistedAppState): PersistedAppState {
+    val sanitizedRules = snapshot.engineRules.map { rule ->
+        if (rule.locals.none { it.secret }) rule else rule.copy(
+            locals = rule.locals.map { local ->
+                if (!local.secret) local else local.copy(initial = blankInitialJson(local.type))
+            },
+        )
+    }
+    val secretGlobals = snapshot.engineGlobalMeta.filterValues { it.secret }
+    val sanitizedGlobals = if (secretGlobals.isEmpty()) snapshot.engineGlobals else {
+        snapshot.engineGlobals.mapValues { (name, value) ->
+            val meta = secretGlobals[name]
+            if (meta == null) value else blankInitialJson(meta.type)
+        }
+    }
+    return PersistedAppState(
+        autoCmds = snapshot.autoCmds,
+        oneTaps = snapshot.oneTaps,
+        logs = snapshot.logs,
+        running = snapshot.running,
+        mode = snapshot.mode,
+        engineRules = sanitizedRules,
+        engineUi = snapshot.engineUi,
+        engineGlobals = sanitizedGlobals,
+        engineGlobalMeta = snapshot.engineGlobalMeta,
+    )
 }
 
 private fun envelope(format: String, document: RuleDocument, settings: BackupSettings? = null) =
@@ -167,19 +210,7 @@ private fun commandDocument(state: AppState, cmd: Cmd): RuleDocument {
         .map { rule ->
             rule.copy(
                 locals = rule.locals.map { local ->
-                    if (!local.secret) local else {
-                        val t = com.flowglass.engine.VariableType.fromStorage(local.type)
-                            ?: com.flowglass.engine.VariableType.TEXT
-                        val blank: Any = when (t) {
-                            com.flowglass.engine.VariableType.INT -> 0L
-                            com.flowglass.engine.VariableType.BOOLEAN -> false
-                            com.flowglass.engine.VariableType.TEXT -> ""
-                            com.flowglass.engine.VariableType.INT_LIST -> emptyList<Long>()
-                            com.flowglass.engine.VariableType.BOOLEAN_LIST -> emptyList<Boolean>()
-                            com.flowglass.engine.VariableType.TEXT_LIST -> emptyList<String>()
-                        }
-                        local.copy(initial = com.flowglass.engine.VariableValues.toJson(blank))
-                    }
+                    if (!local.secret) local else local.copy(initial = blankInitialJson(local.type))
                 },
             )
         }
@@ -679,14 +710,38 @@ private fun writeSafetyBackup(folder: File, text: String, now: () -> Long, newId
     error("无法创建不重复的安全副本")
 }
 
-internal fun listSafetyBackups(folder: File, state: AppState): List<File> =
+internal fun listSafetyBackups(folder: File, @Suppress("UNUSED_PARAMETER") state: AppState): List<File> =
     folder.listFiles().orEmpty()
         .filter { file ->
             file.isFile && file.name.startsWith("before-restore-") && file.extension == "json" &&
                 file.canonicalFile.parentFile == folder.canonicalFile &&
-                runCatching { readSafetyBackup(file, state) }.isSuccess
+                isReadableSafetyBackupHeader(file)
         }
         .sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name })
+
+/**
+ * Lightweight backup list filter: checks file size, JSON nesting, and top-level backup envelope
+ * (`format == BACKUP_FILE_FORMAT`, supported `formatVersion`, and `document` object) without
+ * decoding and migrating every rule tree until the user actually selects a copy to preview.
+ */
+private fun isReadableSafetyBackupHeader(file: File): Boolean = runCatching {
+    val text = file.bufferedReader(Charsets.UTF_8).use { reader ->
+        val sb = StringBuilder()
+        val buffer = CharArray(8192)
+        while (true) {
+            val count = reader.read(buffer)
+            if (count < 0) break
+            require(sb.length + count <= MAX_TRANSFER_CHARS) { "文件过大" }
+            sb.append(buffer, 0, count)
+        }
+        sb.toString()
+    }
+    validateTransferText(text)
+    val root = transferJson.parseToJsonElement(text) as? JsonObject ?: return false
+    root["format"]?.jsonPrimitive?.contentOrNull == BACKUP_FILE_FORMAT &&
+        root["formatVersion"]?.jsonPrimitive?.intOrNull == TRANSFER_FORMAT_VERSION &&
+        root["document"] is JsonObject
+}.getOrDefault(false)
 
 internal fun readSafetyBackup(file: File, state: AppState): ParsedImport {
     val text = file.bufferedReader(Charsets.UTF_8).use { reader ->

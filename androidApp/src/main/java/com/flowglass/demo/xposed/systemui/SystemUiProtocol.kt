@@ -28,6 +28,7 @@ internal object SystemUiProtocol {
     const val ACTION_CONFIG = "com.flowglass.demo.SYSTEM_UI_CONFIG"
 
     const val TYPE_HELLO = "hello"
+    const val TYPE_HEARTBEAT = "heartbeat"
     const val TYPE_EVENT = "event"
 
     const val KIND_QS_TILE = "qs_tile"

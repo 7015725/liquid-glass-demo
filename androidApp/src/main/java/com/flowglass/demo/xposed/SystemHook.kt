@@ -947,7 +947,11 @@ internal object SystemHook {
         }
         return when (motion.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val (width, height) = displaySize()
+                val displayId = runCatching {
+                    (motion.javaClass.getMethod("getDisplayId").invoke(motion) as? Int)
+                        ?: Display.DEFAULT_DISPLAY
+                }.getOrDefault(Display.DEFAULT_DISPLAY)
+                val (width, height) = displaySize(displayId)
                 val hit = width > 0 && height > 0 &&
                     GestureZones.hit(
                         zones,
@@ -972,10 +976,11 @@ internal object SystemHook {
         }
     }
 
-    private fun displaySize(): Pair<Int, Int> {
+    private fun displaySize(displayId: Int = Display.DEFAULT_DISPLAY): Pair<Int, Int> {
         val context = systemContext
-        val display = context?.getSystemService(DisplayManager::class.java)
-            ?.getDisplay(Display.DEFAULT_DISPLAY)
+        val displayManager = context?.getSystemService(DisplayManager::class.java)
+        val display = displayManager?.getDisplay(displayId)
+            ?: displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
         if (display != null) {
             val point = Point()
             display.getRealSize(point)
@@ -1243,7 +1248,7 @@ internal object SystemHook {
 
     private fun dedupeProcess(identity: HookIdentity, kind: String): Boolean {
         val key = "${identity.key}:$kind"
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         val previous = lastProcessEvent.put(key, now) ?: return true
         if (now - previous < PROCESS_DEDUPE_MS) return false
         return true
@@ -1408,7 +1413,7 @@ internal object SystemHook {
     private fun sendLoaded(context: Context?) {
         val ctx = context ?: return
         val key = "loaded:${installedHooks()}:${availableFamilyMask()}"
-        if (!loadedLimiter.allow(key, System.currentTimeMillis())) return
+        if (!loadedLimiter.allow(key, SystemClock.elapsedRealtime())) return
         safe("send loaded") {
             ctx.sendToAppProcess(
                 Intent(SystemHookProtocol.ACTION_LOADED)
@@ -1435,11 +1440,15 @@ internal object SystemHook {
                     // module's normal SharedPreferences group. Fall back to the preferences
                     // channel for old apps and for snapshots above the broadcast cap.
                     val inline = intent.getStringExtra(SystemHookProtocol.EXTRA_RULES_JSON)
-                    val inlineVersion = intent.getLongExtra(
-                        SystemHookProtocol.EXTRA_RULES_VERSION,
-                        -1L,
-                    )
-                    val appliedInline = inline != null && ruleSnapshots.refresh(
+                    @Suppress("DEPRECATION")
+                    val rawVersion = intent.extras?.get(SystemHookProtocol.EXTRA_RULES_VERSION)
+                    val inlineVersion = when (rawVersion) {
+                        is Long -> rawVersion
+                        is Int -> rawVersion.toLong()
+                        is String -> rawVersion.toLongOrNull() ?: -1L
+                        else -> -1L
+                    }
+                    val appliedInline = inline != null && inlineVersion >= 0L && ruleSnapshots.refresh(
                         mapOf(
                             SystemRuleSnapshotCodec.KEY_JSON to inline,
                             SystemRuleSnapshotCodec.KEY_HASH to
@@ -1448,7 +1457,7 @@ internal object SystemHook {
                         ),
                         ::log,
                     )
-                    if (appliedInline || (inline != null && ruleSnapshots.version >= inlineVersion)) {
+                    if (appliedInline || (inline != null && inlineVersion >= 0L && ruleSnapshots.version >= inlineVersion)) {
                         sendRuntimeStatus()
                     } else {
                         refreshRuleSnapshot()
@@ -1465,7 +1474,7 @@ internal object SystemHook {
                 if (action != SystemHookProtocol.ACTION_STATE &&
                     action != SystemHookProtocol.ACTION_CONFIG
                 ) return@safe
-                val now = System.currentTimeMillis()
+                val now = SystemClock.elapsedRealtime()
                 val enabledValue = intent.getBooleanExtra(SystemHookProtocol.EXTRA_ENABLED, false)
                 val families = intent.getIntExtra(
                     SystemHookProtocol.EXTRA_FAMILIES,

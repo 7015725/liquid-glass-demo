@@ -161,11 +161,11 @@ internal object ScreenInputActions {
         val by = params.str("by", "text")
         val matchMode = params.str("matchMode", "contains")
         val timeoutMs = params.longVal("timeout", 3_000L).coerceIn(0L, 60_000L)
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
         while (true) {
             val clicked = withContext(Dispatchers.IO) { a11y.clickMatchingNode(query, by, matchMode) }
             if (clicked) return TaskOutcome(StepStatus.SUCCESS, "已点击节点：$query")
-            if (System.currentTimeMillis() >= deadline) {
+            if (android.os.SystemClock.elapsedRealtime() >= deadline) {
                 return TaskOutcome(StepStatus.FAILURE, "等待超时，未找到可点击节点：$query")
             }
             delay(200)
@@ -218,10 +218,10 @@ internal object ScreenInputActions {
         val params = parseActionParams("action.wait_ui_idle", raw)
         val quietMs = params.longVal("quietDuration", 600L).coerceIn(100L, 30_000L)
         val timeoutMs = params.longVal("timeout", 8_000L).coerceIn(quietMs, 60_000L)
-        val start = System.currentTimeMillis()
+        val start = android.os.SystemClock.elapsedRealtime()
         while (true) {
-            val now = System.currentTimeMillis()
-            val lastEvent = maxOf(a11y.lastUiEventEpochMs, start)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val lastEvent = maxOf(a11y.lastUiEventElapsedMs, start)
             if (now - lastEvent >= quietMs) {
                 return TaskOutcome(StepStatus.SUCCESS, "界面已稳定（耗时 ${now - start} 毫秒）")
             }
@@ -258,7 +258,13 @@ internal object ScreenInputActions {
     suspend fun takeScreenshotRoot(context: Context, raw: String, root: RootInfo): TaskOutcome {
         val outFile = buildScreenshotFile(context, raw)
         val quoted = shellQuote(outFile.absolutePath)
-        val res = RootSessions.run(root, "screencap -p $quoted && chmod 644 $quoted", timeoutMs = 10_000)
+        // External storage (/sdcard/Android/data/...) often uses FUSE/sdcardfs where chmod 644
+        // fails with EPERM even though screencap succeeded and the file is already readable by app.
+        val res = RootSessions.run(
+            root,
+            "screencap -p $quoted && (chmod 644 $quoted 2>/dev/null || true)",
+            timeoutMs = 10_000,
+        )
         if (res.timedOut || res.exitCode != 0 || !outFile.exists() || outFile.length() <= 0L) {
             return SystemControlActions.rootResult(res, "", "Root 截屏失败")
         }
@@ -269,12 +275,26 @@ internal object ScreenInputActions {
         )
     }
 
+    internal fun extractScreenshotName(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val meta = com.flowglass.engine.BuiltInComponents.registry().find("action.take_screenshot")
+        if (meta != null) {
+            val parsed = runCatching {
+                val params = com.flowglass.engine.ParameterCodec.parseComponent(meta, trimmed)
+                (params["fileName"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            }.getOrNull()
+            if (parsed != null) return parsed.trim()
+        }
+        return trimmed
+    }
+
     private fun buildScreenshotFile(context: Context, rawName: String): File {
         val dir = File(
             context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir,
             "screenshots",
         ).apply { mkdirs() }
-        val sanitized = rawName.trim()
+        val sanitized = extractScreenshotName(rawName)
             .replace(Regex("[^A-Za-z0-9_\\-\\u4e00-\\u9fa5]"), "_")
             .take(48)
         val base = sanitized.ifEmpty {

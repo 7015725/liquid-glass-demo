@@ -182,4 +182,81 @@ class VariableManagerTest {
         state.deleteVariable(null, "次数", VariableScope.LOCAL)
         assertTrue(state.engineRules.single().locals.isEmpty())
     }
+
+    @Test
+    fun deletingOrphanLocalVariableDoesNotTouchLiveCommands() {
+        val state = stateWithAction("")
+        val liveCmdId = state.autoCmds.first().id
+        state.engineRules = listOf(
+            Rule(id = "rule-live", name = "活动指令", type = RuleType.MANUAL, enabled = true),
+            Rule(
+                id = "rule-orphan",
+                name = "已删除指令",
+                type = RuleType.MANUAL,
+                enabled = true,
+                locals = listOf(
+                    com.flowglass.engine.LocalVariable("次数", "int", JsonPrimitive(2)),
+                ),
+            ),
+        )
+        state.engineUi = RuleUiMetadata(
+            presentation = mapOf(
+                "rule-live" to RulePresentation(legacyId = liveCmdId),
+                "rule-orphan" to RulePresentation(legacyId = 999L),
+            ),
+        )
+        state.createVariable(VariableScope.LOCAL, liveCmdId, "次数", "int", "", "1")
+
+        // Deleting an orphaned local variable (ownerId = null) must not wipe live commands.
+        state.deleteVariable(null, "次数", VariableScope.LOCAL)
+
+        val liveRule = state.engineRules.first { it.id == "rule-live" }
+        val orphanRule = state.engineRules.first { it.id == "rule-orphan" }
+        assertEquals(1, liveRule.locals.size)
+        assertTrue(orphanRule.locals.isEmpty())
+
+        // Invalid non-null ownerId must never wipe any live rule.
+        state.deleteVariable(88888L, "次数", VariableScope.LOCAL)
+        assertEquals(1, state.engineRules.first { it.id == "rule-live" }.locals.size)
+    }
+
+    @Test
+    fun setLocalAndSetGlobalPreserveTypedJsonValues() {
+        val state = stateWithAction("")
+        val cmdId = state.autoCmds.first().id
+        state.engineRules = listOf(Rule(id = "rule-1", name = "测试指令", type = RuleType.MANUAL, enabled = true))
+        state.engineUi = RuleUiMetadata(presentation = mapOf("rule-1" to RulePresentation(legacyId = cmdId)))
+
+        state.createVariable(VariableScope.LOCAL, cmdId, "次数", "int", "", "3")
+        state.setLocal(cmdId, "次数", "42", "int")
+        assertEquals(JsonPrimitive(42L), state.localsOf(cmdId).single().initial)
+
+        state.createVariable(VariableScope.GLOBAL, null, "开关", "boolean", "", "false")
+        state.setGlobal("开关", "true")
+        assertEquals(JsonPrimitive(true), state.engineGlobals["开关"])
+    }
+
+    @Test
+    fun outputRenameDoesNotMangleDollarBraceSyntax() {
+        val state = stateWithAction("")
+        val cmdId = state.autoCmds.first().id
+        val step1 = CommandItem(
+            id = 101L, name = "脚本", parameter = "", ic = Ic.Bolt, typeId = "action.shell",
+            outputs = listOf(com.flowglass.engine.OutputBinding("stdout", "out")),
+        )
+        val step2 = CommandItem(
+            id = 102L, name = "脚本", parameter = "echo \${out} {out}", ic = Ic.Bolt, typeId = "action.shell",
+        )
+        state.autoCmds[0] = state.autoCmds[0].copy(actions = listOf(step1, step2))
+
+        state.updateItemOutputs(
+            cmdId,
+            CommandSection.ACTIONS,
+            101L,
+            listOf(com.flowglass.engine.OutputBinding("stdout", "result")),
+        )
+
+        val updatedParam = state.autoCmds.first().actions.first { it.id == 102L }.parameter
+        assertEquals("echo \${out} {result}", updatedParam)
+    }
 }

@@ -29,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.demo.system.exec.StepStatus
 import com.flowglass.demo.system.exec.label
 import com.kyant.shapes.Capsule
@@ -75,19 +74,19 @@ internal fun HistoryPanel(state: AppState, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth().testTag("history-panel"), verticalAlignment = Alignment.CenterVertically) {
-                T("共 ${all.size} 条", 13.sp, FontWeight.Medium, C.OnSurfaceVar)
+                T("共 ${all.size} 条", Type.Label, FontWeight.Medium, C.OnSurfaceVar)
                 Spacer(Modifier.weight(1f))
-                T("成功 $okCount · 失败 $failed · 跳过 $skipped", 12.sp, color = C.Muted)
+                T("成功 $okCount · 失败 $failed · 跳过 $skipped", Type.Caption, color = C.Muted)
             }
             val runningNow = state.executing.keys.filter { state.activeExecutionCount(it) > 0 }
             if (runningNow.isNotEmpty()) {
-                T("正在运行", 13.sp, FontWeight.SemiBold, C.OnSurfaceVar)
+                T("正在运行", Type.Label, FontWeight.SemiBold, C.OnSurfaceVar)
                 runningNow.forEach { id ->
                     state.find(id)?.let { command ->
                         Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            T(command.title, 14.sp, FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
+                            T(command.title, Type.BodySm, FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
                             BadgePill("运行中", C.Primary, C.PrimarySoft)
                             Spacer(Modifier.width(8.dp))
                             EditorPill("停止", "停止${command.title}") { state.stopExecution(id) }
@@ -122,8 +121,8 @@ private fun HistoryRow(log: RunLog, open: Boolean, onToggle: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                T(log.title, 15.sp, FontWeight.SemiBold, maxLines = 1)
-                T("${log.reason} · ${log.time}", 12.sp, color = C.Muted, maxLines = 1)
+                T(log.title, Type.Body, FontWeight.SemiBold, maxLines = 1)
+                T("${log.reason} · ${log.time}", Type.Caption, color = C.Muted, maxLines = 1)
             }
             Spacer(Modifier.width(8.dp))
             when {
@@ -133,14 +132,14 @@ private fun HistoryRow(log: RunLog, open: Boolean, onToggle: () -> Unit) {
             }
         }
         if (!log.ok && !log.skipped && log.detail.isNotBlank()) {
-            T(log.detail, 12.sp, color = C.Bad, maxLines = if (open) Int.MAX_VALUE else 2, lineHeight = 18.sp)
+            T(log.detail, Type.Caption, color = C.Bad, maxLines = if (open) Int.MAX_VALUE else 2, lineHeight = LineHeight.Label)
         }
         if (log.skipped && log.detail.isNotBlank()) {
-            T(log.detail, 12.sp, color = C.OnSurfaceVar, maxLines = if (open) Int.MAX_VALUE else 2, lineHeight = 18.sp)
+            T(log.detail, Type.Caption, color = C.OnSurfaceVar, maxLines = if (open) Int.MAX_VALUE else 2, lineHeight = LineHeight.Label)
         }
         if (open) {
             if (log.steps.isEmpty()) {
-                T("没有步骤记录", 12.sp, color = C.Muted)
+                T("没有步骤记录", Type.Caption, color = C.Muted)
             } else {
                 log.steps.forEachIndexed { index, step ->
                     Row(Modifier.fillMaxWidth().testTag("history-step-$index"), verticalAlignment = Alignment.CenterVertically) {
@@ -153,18 +152,18 @@ private fun HistoryRow(log: RunLog, open: Boolean, onToggle: () -> Unit) {
                         ).padding(0.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            T("${index + 1}. ${step.name}", 13.sp, FontWeight.Medium, C.OnSurface, maxLines = 1)
-                            T(step.detail, 12.sp, color = C.OnSurfaceVar, lineHeight = 17.sp)
+                            T("${index + 1}. ${step.name}", Type.Label, FontWeight.Medium, C.OnSurface, maxLines = 1)
+                            T(step.detail, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Caption)
                         }
                         Spacer(Modifier.width(8.dp))
-                        T("${step.layer?.label() ?: "未记录"} · ${step.durationMs} ms", 11.sp, color = C.Muted, tabular = true)
+                        T("${step.layer?.label() ?: "未记录"} · ${step.durationMs} ms", Type.Caption, color = C.Muted, tabular = true)
                     }
                 }
             }
             if (log.ok && log.detail.isNotBlank()) {
-                T(log.detail, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp)
+                T(log.detail, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Label)
             }
-            T("点击收起", 11.sp, color = C.Muted)
+            T("点击收起", Type.Caption, color = C.Muted)
         }
     }
 }

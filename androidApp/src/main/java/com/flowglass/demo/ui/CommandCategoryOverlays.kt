@@ -24,7 +24,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
@@ -56,7 +55,7 @@ internal fun CategoryCreateOverlay(state: AppState) {
     }
     BackHandler { close() }
     CategoryModal("新建分类", ::close) {
-        T(if (auto) "自动指令分类" else "一键指令分类", 13.sp, color = C.Muted)
+        T(if (auto) "自动指令分类" else "一键指令分类", Type.Label, color = C.Muted)
         if (AppStyle.current == UiStyle.MIUIX) {
             MiuixTextField(
                 text, { text = it; error = null },
@@ -77,8 +76,8 @@ internal fun CategoryCreateOverlay(state: AppState) {
                 keyboardActions = KeyboardActions(onDone = { confirm() }),
             )
         }
-        T("最多64个字符；新建后保持当前筛选", 12.sp, color = C.Muted)
-        error?.let { T(it, 13.sp, color = C.Bad, modifier = Modifier.testTag("category-error")) }
+        T("最多64个字符；新建后保持当前筛选", Type.Caption, color = C.Muted)
+        error?.let { T(it, Type.Label, color = C.Bad, modifier = Modifier.testTag("category-error")) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CategoryButton("取消", "category-cancel", !busy, Modifier.weight(1f), onClick = ::close)
             CategoryButton(if (busy) "正在保存…" else "确定", "category-confirm", !busy, Modifier.weight(1f), primary = true, onClick = ::confirm)
@@ -113,15 +112,15 @@ internal fun CategoryAssignmentOverlay(state: AppState) {
     }
     BackHandler { close() }
     CategoryModal("设置分类", ::close) {
-        T(command.title, 14.sp, color = C.OnSurfaceVar, maxLines = 2)
+        T(command.title, Type.BodySm, color = C.OnSurfaceVar, maxLines = 2)
         CategoryButton("未分类", "category-assign-none", !busy, Modifier.fillMaxWidth(),
             primary = command.userCategoryId == null) { assign(null) }
         state.categories(command.auto).forEach { category ->
             CategoryButton(category.name, "category-assign-${category.id}", !busy, Modifier.fillMaxWidth(),
                 primary = command.userCategoryId == category.id) { assign(category.id) }
         }
-        if (busy) T("正在保存…", 13.sp, color = C.Muted)
-        error?.let { T(it, 13.sp, color = C.Bad, modifier = Modifier.testTag("category-error")) }
+        if (busy) T("正在保存…", Type.Label, color = C.Muted)
+        error?.let { T(it, Type.Label, color = C.Bad, modifier = Modifier.testTag("category-error")) }
         CategoryButton("取消", "category-assign-cancel", !busy, Modifier.fillMaxWidth(), onClick = ::close)
     }
 }
@@ -147,6 +146,6 @@ private fun CategoryButton(label: String, tag: String, enabled: Boolean, modifie
         .testTag(tag).semantics { contentDescription = label; role = Role.Button }
         .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center) {
-        T(label, 15.sp, FontWeight.SemiBold, if (primary) C.OnPrimary else C.OnSurfaceVar, maxLines = 1)
+        T(label, Type.Body, FontWeight.SemiBold, if (primary) C.OnPrimary else C.OnSurfaceVar, maxLines = 1)
     }
 }

@@ -31,7 +31,7 @@ enum class Ic {
     Leaf, Gauge, Rocket, Clock, Phone, Bluetooth, Message, Camera, Info, Search, Accessibility,
     Tap, Back, Lock, Terminal, Puzzle, Key, Pin, Edit, Share, Trash, More, Variable, Output,
     OutputVars, TrashMin, ArrowRight, Close, Sun, Check, Layers, Archive, ChevronUp,
-    Plane, Link, Image, Globe, Signal
+    Plane, Link, Image, Globe, Signal, Power
 }
 
 @Composable
@@ -372,6 +372,11 @@ private fun DrawScope.drawIcon(ic: Ic, color: Color, filled: Boolean, strokeUnit
             // 阶梯信号格：移动数据，与 WiFi 扇形区分。
             line(5f, 19f, 5f, 15.5f); line(9.5f, 19f, 9.5f, 12f)
             line(14f, 19f, 14f, 8.5f); line(18.5f, 19f, 18.5f, 5f)
+        }
+        Ic.Power -> {
+            // 电源开关符号：顶部竖线 + 下方 260° 圆弧，用于启用/停用。
+            line(12f, 3.5f, 12f, 11.5f)
+            drawArc(color, -40f, 260f, false, Offset(4.5f, 4.5f), Size(15f, 15f), style = st)
         }
     }
 }

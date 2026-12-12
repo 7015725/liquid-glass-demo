@@ -49,7 +49,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.engine.ParamSpec
@@ -125,7 +124,7 @@ internal fun VariableTextField(
                 Modifier.weight(1f).testTag(tag).imeAutoScroll().focusRequester(focus)
                     .padding(vertical = if (multiline) 0.dp else 12.dp)
                     .heightIn(min = if (multiline) 104.dp else 24.dp),
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field, lineHeight = LineHeight.Field),
                 cursorBrush = SolidColor(C.Primary),
             )
         }
@@ -185,7 +184,7 @@ internal fun VariableListDialog(variables: List<VariableOption>, onDismiss: () -
                 Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                T("插入变量", 16.sp, FontWeight.SemiBold)
+                T("插入变量", Type.CardTitle, FontWeight.SemiBold)
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     VariableScope.values().forEach { scope ->
                         val rows = variables.filter { it.scope == scope }
@@ -197,7 +196,7 @@ internal fun VariableListDialog(variables: List<VariableOption>, onDismiss: () -
                                     VariableScope.LOCAL -> "局部变量"
                                     VariableScope.GLOBAL -> "全局变量"
                                 }
-                                T(label, 12.sp, FontWeight.SemiBold, color = C.Muted)
+                                T(label, Type.Caption, FontWeight.SemiBold, color = C.Muted)
                             }
                             items(rows, key = { "${it.scope}-${it.ownerId}-${it.name}" }) { option ->
                                 Column(
@@ -205,13 +204,13 @@ internal fun VariableListDialog(variables: List<VariableOption>, onDismiss: () -
                                         .pressable { onPick(option) }.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    T(option.templateReference(), 13.sp, FontWeight.SemiBold)
+                                    T(option.templateReference(), Type.Label, FontWeight.SemiBold)
                                     val detail = buildString {
                                         append(VariableCatalog.typeLabel(option.type))
                                         if (option.ownerTitle.isNotBlank()) append(" · ${option.ownerTitle}")
                                     }
-                                    T(detail, 11.sp, color = C.Muted)
-                                    if (option.note.isNotBlank()) T(option.note, 11.sp, color = C.OnSurfaceVar)
+                                    T(detail, Type.Caption, color = C.Muted)
+                                    if (option.note.isNotBlank()) T(option.note, Type.Caption, color = C.OnSurfaceVar)
                                 }
                             }
                         }
@@ -232,9 +231,9 @@ internal fun TimeField(value: String, tag: String, onValue: (String) -> Unit) {
             .pressable { open = true }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(value.ifBlank { "选择时间" }, 16.sp, color = if (value.isBlank()) C.Muted else C.OnSurface,
+        T(value.ifBlank { "选择时间" }, Type.Field, color = if (value.isBlank()) C.Muted else C.OnSurface,
             modifier = Modifier.weight(1f))
-        T("选择", 13.sp, color = C.Primary)
+        T("选择", Type.Label, color = C.Primary)
     }
     if (open) {
         TimePickerDialog(value, onDismiss = { open = false }) {
@@ -249,11 +248,11 @@ internal fun TimeRangeField(value: String, onValue: (String) -> Unit) {
     val parts = value.split(Regex("\\s*[–—~-]\\s*"))
     val from = parts.getOrNull(0)?.takeIf { it.matches(Regex("([01]?\\d|2[0-3]):[0-5]\\d")) } ?: "08:00"
     val to = parts.getOrNull(1)?.takeIf { it.matches(Regex("([01]?\\d|2[0-3]):[0-5]\\d")) } ?: "22:00"
-    T("开始", 13.sp, color = C.Muted)
+    T("开始", Type.Label, color = C.Muted)
     TimeField(from, "param-range-from") { onValue("$it–$to") }
-    T("结束", 13.sp, color = C.Muted)
+    T("结束", Type.Label, color = C.Muted)
     TimeField(to, "param-range-to") { onValue("$from–$it") }
-    T("支持跨夜；结束时间早于开始时间时按次日处理。", 12.sp, color = C.OnSurfaceVar)
+    T("支持跨夜；结束时间早于开始时间时按次日处理。", Type.Caption, color = C.OnSurfaceVar)
 }
 
 @Composable
@@ -272,7 +271,7 @@ private fun TimePickerDialog(initial: String, onDismiss: () -> Unit, onConfirm: 
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    T("选择时间", 18.sp, FontWeight.SemiBold)
+                    T("选择时间", Type.Section, FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     BadgePill("24 小时制", C.OnSurfaceVar, C.Tonal)
                 }
@@ -302,7 +301,7 @@ private fun TimeConfirmPill(modifier: Modifier, onClick: () -> Unit) {
             .editorAction("确定时间", onClick).padding(horizontal = 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        T("确定", 14.sp, FontWeight.SemiBold, C.OnPrimary, maxLines = 1)
+        T("确定", Type.BodySm, FontWeight.SemiBold, C.OnPrimary, maxLines = 1)
     }
 }
 
@@ -359,7 +358,7 @@ private fun NumberWheel(
     }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        T(label, 12.sp, color = C.Muted)
+        T(label, Type.Caption, color = C.Muted)
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth().height(rowHeight * visibleRows)) {
             // Fixed selection cursor, painted behind the scrolling numbers. The item directly
@@ -384,7 +383,7 @@ private fun NumberWheel(
                         contentAlignment = Alignment.Center,
                     ) {
                         T(
-                            "%02d".format(value), 20.sp, FontWeight.SemiBold,
+                            "%02d".format(value), Type.Title, FontWeight.SemiBold,
                             if (on) C.OnPrimary else C.OnSurfaceVar,
                         )
                     }
@@ -461,7 +460,7 @@ internal fun DurationField(value: String, tag: String, onValue: (String) -> Unit
                 { next -> edit(draft.copy(number = next)) },
                 Modifier.weight(1f).heightIn(min = 56.dp).testTag(tag).imeAutoScroll()
                     .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(12.dp),
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
                 cursorBrush = SolidColor(C.Primary),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
@@ -474,7 +473,7 @@ internal fun DurationField(value: String, tag: String, onValue: (String) -> Unit
         }, modifier = Modifier.width(160.dp))
     }
     if (!isSerializableDuration("${draft.number} ${draft.unit}")) {
-        T("请输入完整的时长；输入未完成时保留上次有效值。", 12.sp, color = C.Muted)
+        T("请输入完整的时长；输入未完成时保留上次有效值。", Type.Caption, color = C.Muted)
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         durationPresets.forEach { preset ->
@@ -514,7 +513,7 @@ internal fun StepperField(spec: ParamSpec, value: String, tag: String, onValue: 
                 { text -> text.toLongOrNull()?.let(::commit) },
                 Modifier.weight(1f).heightIn(min = 48.dp).testTag(tag).imeAutoScroll()
                     .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).insetWell().padding(10.dp),
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Section, fontWeight = FontWeight.SemiBold),
                 cursorBrush = SolidColor(C.Primary),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
@@ -542,14 +541,14 @@ internal fun IntegerRangeField(spec: ParamSpec, value: String, tag: String, onVa
     ParameterTextField(value, "item-parameter", onValue)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) {
-            T("$lower$suffix", 13.sp, color = C.OnSurfaceVar)
+            T("$lower$suffix", Type.Label, color = C.OnSurfaceVar)
             // Each endpoint is clamped by the other and never drags it along.
             PercentSlider(lower.toFloat(), "parameter-range-lower") {
                 emit(it.roundToInt().coerceAtMost(upper), upper)
             }
         }
         Box(Modifier.weight(1f)) {
-            T("$upper$suffix", 13.sp, color = C.OnSurfaceVar)
+            T("$upper$suffix", Type.Label, color = C.OnSurfaceVar)
             PercentSlider(upper.toFloat(), "parameter-range-upper") {
                 emit(lower, it.roundToInt().coerceAtLeast(lower))
             }

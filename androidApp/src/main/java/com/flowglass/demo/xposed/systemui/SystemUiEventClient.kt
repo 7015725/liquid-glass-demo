@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import com.flowglass.demo.xposed.HookEvent
 import com.flowglass.demo.xposed.HookFailureGuard
 import com.flowglass.demo.xposed.method.MethodHookHmac
@@ -38,13 +39,18 @@ internal class SystemUiEventClient(
     private val appContext = context.applicationContext ?: context
     private val lock = Any()
     private val pending = ArrayDeque<HookEvent>(QUEUE_CAPACITY)
-    private val session = UUID.randomUUID().toString()
+    private var session = UUID.randomUUID().toString()
     private var seq = 0L
     private var binder: ISystemUiEvent? = null
     private var binding = false
-    private var lastBindAttempt = 0L
+    private var lastBindAttempt = -REBIND_DELAY_MS
     private val worker = HandlerThread("FlowGlass-SystemUI").apply { start() }
     private val handler = Handler(worker.looper)
+    private val heartbeatTask = object : Runnable {
+        override fun run() {
+            HookFailureGuard.run("systemui heartbeat", log) { sendHeartbeat() }
+        }
+    }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -54,12 +60,16 @@ internal class SystemUiEventClient(
                 binding = false
             }
             log("systemui binder connected")
-            handler.post { sendHello() }
+            handler.post {
+                sendHello()
+                scheduleHeartbeat()
+            }
             scheduleDrain()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             synchronized(lock) { binder = null }
+            cancelHeartbeat()
             log("systemui binder disconnected; rebinding")
             scheduleRebind()
         }
@@ -69,6 +79,7 @@ internal class SystemUiEventClient(
                 binder = null
                 binding = false
             }
+            cancelHeartbeat()
             scheduleRebind()
         }
     }
@@ -77,6 +88,7 @@ internal class SystemUiEventClient(
         val current = config()
         if (!current.enabled || current.token.isBlank()) {
             synchronized(lock) { pending.clear() }
+            cancelHeartbeat()
             return
         }
         ensureBound()
@@ -95,6 +107,7 @@ internal class SystemUiEventClient(
     }
 
     fun close() {
+        cancelHeartbeat()
         runCatching { appContext.unbindService(connection) }
         synchronized(lock) { binder = null }
         worker.quitSafely()
@@ -106,21 +119,28 @@ internal class SystemUiEventClient(
         var shouldBind = false
         synchronized(lock) {
             if (binder != null || binding) return
-            val now = System.currentTimeMillis()
+            val now = SystemClock.elapsedRealtime()
             if (now - lastBindAttempt < REBIND_DELAY_MS) return
             lastBindAttempt = now
             binding = true
             shouldBind = true
         }
         if (!shouldBind) return
-        HookFailureGuard.run("bind systemui app service", log) {
-            val intent = Intent().setComponent(
-                ComponentName(SystemUiProtocol.APP_PACKAGE, SystemUiProtocol.SERVICE_CLASS),
-            )
-            val accepted = appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-            if (!accepted) {
+        var started = false
+        try {
+            HookFailureGuard.run("bind systemui app service", log) {
+                val intent = Intent().setComponent(
+                    ComponentName(SystemUiProtocol.APP_PACKAGE, SystemUiProtocol.SERVICE_CLASS),
+                )
+                val accepted = appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+                started = accepted
+                if (!accepted) {
+                    log("systemui bindService returned false")
+                }
+            }
+        } finally {
+            if (!started) {
                 synchronized(lock) { binding = false }
-                log("systemui bindService returned false")
             }
         }
     }
@@ -152,6 +172,11 @@ internal class SystemUiEventClient(
     private fun sendHello() {
         val target = synchronized(lock) { binder } ?: return
         val current = config()
+        if (current.token.isBlank()) return
+        // Every (re)connection must use a fresh session and reset seq so the receiver's
+        // seenSessions replay guard accepts the new handshake and subsequent events.
+        session = UUID.randomUUID().toString()
+        seq = 0L
         val stats = stats()
         val packet = SystemUiPacket(
             type = SystemUiProtocol.TYPE_HELLO,
@@ -162,6 +187,33 @@ internal class SystemUiEventClient(
             families = stats.availableFamilies,
         )
         sendPacket(target, packet, current.token)
+    }
+
+    private fun scheduleHeartbeat() {
+        handler.removeCallbacks(heartbeatTask)
+        handler.postDelayed(heartbeatTask, HEARTBEAT_INTERVAL_MS)
+    }
+
+    private fun cancelHeartbeat() {
+        handler.removeCallbacks(heartbeatTask)
+    }
+
+    private fun sendHeartbeat() {
+        val target = synchronized(lock) { binder } ?: return
+        val current = config()
+        if (!current.enabled || current.token.isBlank()) return
+        val stats = stats()
+        val packet = SystemUiPacket(
+            type = SystemUiProtocol.TYPE_HEARTBEAT,
+            session = session,
+            seq = ++seq,
+            atEpochMs = System.currentTimeMillis(),
+            hooks = stats.hooks,
+            families = stats.availableFamilies,
+        )
+        if (sendPacket(target, packet, current.token)) {
+            scheduleHeartbeat()
+        }
     }
 
     private fun sendEvent(target: ISystemUiEvent, event: HookEvent): Boolean {
@@ -210,6 +262,7 @@ internal class SystemUiEventClient(
     private companion object {
         const val QUEUE_CAPACITY = 64
         const val REBIND_DELAY_MS = 2_000L
+        const val HEARTBEAT_INTERVAL_MS = 30_000L
         const val MAX_LABEL_CHARS = 256
     }
 }

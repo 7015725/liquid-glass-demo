@@ -426,7 +426,7 @@ private fun SwipePickerSurface(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    val t0 = System.currentTimeMillis()
+                    val t0 = android.os.SystemClock.elapsedRealtime()
                     start = down.position
                     end = down.position
                     while (true) {
@@ -434,7 +434,7 @@ private fun SwipePickerSurface(
                         val change = event.changes.firstOrNull() ?: break
                         end = change.position
                         if (!change.pressed) {
-                            durationMs = (System.currentTimeMillis() - t0).coerceIn(100L, 3_000L)
+                            durationMs = (android.os.SystemClock.elapsedRealtime() - t0).coerceIn(100L, 3_000L)
                             break
                         }
                     }

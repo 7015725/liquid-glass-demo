@@ -152,8 +152,7 @@ object ParamTemplate {
             }
         }
 
-        fun expandHeredocLine(line: String): String {
-            val out = StringBuilder(line.length)
+        fun expandHeredocLine(line: String, out: StringBuilder) {
             var index = 0
             while (index < line.length) {
                 val literal = VariableToken.literal(line, index)
@@ -173,198 +172,34 @@ object ParamTemplate {
                     index++
                 }
             }
-            return out.toString()
         }
 
-        fun consumeHeredoc(start: Int, heredoc: Heredoc): Consumed {
-            val out = StringBuilder()
-            var index = start
-            while (true) {
-                val newline = text.indexOf('\n', index)
-                val lineEnd = if (newline < 0) text.length else newline
-                val line = text.substring(index, lineEnd)
-                val compared = if (heredoc.stripTabs) line.trimStart('\t') else line
-                if (compared == heredoc.delimiter) {
-                    out.append(line)
-                    if (newline < 0) return Consumed(out.toString(), text.length)
-                    out.append('\n')
-                    return Consumed(out.toString(), newline + 1)
+        val body = ShellQuoteLexer.scan(
+            text = text,
+            onToken = { index, quote, out ->
+                val literal = VariableToken.literal(text, index)
+                if (literal != null) {
+                    out.append(literal.first)
+                    literal.second
+                } else {
+                    val token = VariableToken.at(text, index)
+                    if (token != null) {
+                        val fg = fgName(token.name)
+                        if (fg == null) out.append(text, index, token.end + 1)
+                        else out.append(reference(fg, quote))
+                        token.end + 1
+                    } else null
                 }
-                out.append(if (heredoc.quoted) line else expandHeredocLine(line))
-                if (newline < 0) return Consumed(out.toString(), text.length)
-                out.append('\n')
-                index = newline + 1
-            }
-        }
-
-        fun parseHeredoc(start: Int): HeredocStart? {
-            var index = start + 2
-            var stripTabs = false
-            if (index < text.length && text[index] == '-') {
-                stripTabs = true
-                index++
-            }
-            while (index < text.length && (text[index] == ' ' || text[index] == '\t')) index++
-            if (index >= text.length) return null
-            val quoted: Boolean
-            val delimiter: String
-            if (text[index] == '\'' || text[index] == '"') {
-                val quoteChar = text[index++]
-                val begin = index
-                while (index < text.length && text[index] != quoteChar) index++
-                if (index >= text.length) return null
-                delimiter = text.substring(begin, index)
-                quoted = true
-                index++
-            } else {
-                val begin = index
-                while (index < text.length && !text[index].isWhitespace() &&
-                    text[index] != ';' && text[index] != '|' && text[index] != '&' &&
-                    text[index] != '(' && text[index] != ')' && text[index] != '<' && text[index] != '>'
-                ) {
-                    index++
-                }
-                if (index == begin) return null
-                delimiter = text.substring(begin, index)
-                quoted = false
-            }
-            if (delimiter.isEmpty()) return null
-            return HeredocStart(index, Heredoc(delimiter, quoted, stripTabs))
-        }
-
-        val out = StringBuilder(text.length)
-        var index = 0
-        var quote = ShellQuote.NONE
-        var pendingHeredoc: Heredoc? = null
-        val quoteStack = ArrayDeque<ShellQuote>()
-        var parenDepth = 0
-        var inBacktick = false
-        while (index < text.length) {
-            val literal = VariableToken.literal(text, index)
-            if (literal != null) {
-                out.append(literal.first)
-                index = literal.second
-                continue
-            }
-            val token = VariableToken.at(text, index)
-            if (token != null) {
-                val fg = fgName(token.name)
-                if (fg == null) out.append(text, index, token.end + 1)
-                else out.append(reference(fg, quote))
-                index = token.end + 1
-                continue
-            }
-            val char = text[index]
-            if (quote == ShellQuote.NONE && char == '<' && index + 1 < text.length &&
-                text[index + 1] == '<' && isHeredocPosition(text, index)
-            ) {
-                val heredoc = parseHeredoc(index)
-                if (heredoc != null) {
-                    out.append(text, index, heredoc.end)
-                    pendingHeredoc = heredoc.heredoc
-                    index = heredoc.end
-                    continue
-                }
-            }
-            if (quote == ShellQuote.NONE && char == '\n' && pendingHeredoc != null) {
-                out.append('\n')
-                val consumed = consumeHeredoc(index + 1, pendingHeredoc)
-                out.append(consumed.text)
-                index = consumed.end
-                pendingHeredoc = null
-                continue
-            }
-            // `$(...)` and backticks open a fresh command context. A token there is not
-            // inside the surrounding double quotes for word-splitting purposes, so it must
-            // use a quoted reference too.
-            if (quote != ShellQuote.SINGLE && !inBacktick && char == '$' &&
-                index + 1 < text.length && text[index + 1] == '('
-            ) {
-                quoteStack.addLast(quote)
-                quote = ShellQuote.NONE
-                parenDepth++
-                out.append("$(")
-                index += 2
-                continue
-            }
-            if (quote != ShellQuote.SINGLE) {
-                if (inBacktick) {
-                    if (char == '`') {
-                        quote = quoteStack.removeLast()
-                        inBacktick = false
-                        out.append(char)
-                        index++
-                        continue
-                    }
-                } else if (char == '`') {
-                    quoteStack.addLast(quote)
-                    quote = ShellQuote.NONE
-                    inBacktick = true
-                    out.append(char)
-                    index++
-                    continue
-                }
-                if (parenDepth > 0 && quote == ShellQuote.NONE) {
-                    when (char) {
-                        '(' -> {
-                            parenDepth++
-                            out.append(char)
-                            index++
-                            continue
-                        }
-                        ')' -> {
-                            parenDepth--
-                            if (parenDepth == 0) quote = quoteStack.removeLast()
-                            out.append(char)
-                            index++
-                            continue
-                        }
-                    }
-                }
-            }
-            when (quote) {
-                ShellQuote.NONE -> when {
-                    char == '\\' && index + 1 < text.length -> {
-                        out.append(char).append(text[index + 1])
-                        index += 2
-                        continue
-                    }
-                    char == '\'' -> quote = ShellQuote.SINGLE
-                    char == '"' -> quote = ShellQuote.DOUBLE
-                }
-                ShellQuote.SINGLE -> if (char == '\'') quote = ShellQuote.NONE
-                ShellQuote.DOUBLE -> when {
-                    char == '\\' && index + 1 < text.length -> {
-                        out.append(char).append(text[index + 1])
-                        index += 2
-                        continue
-                    }
-                    char == '"' -> quote = ShellQuote.NONE
-                }
-            }
-            out.append(char)
-            index++
-        }
-        if (names.isEmpty()) return out.toString()
+            },
+            onHeredocLine = ::expandHeredocLine,
+        )
+        if (names.isEmpty()) return body
         val prefix = StringBuilder()
         for ((name, fg) in names) {
             prefix.append(fg).append('=').append(shellQuote(VariableValues.text(variables.getValue(name)))).append('\n')
         }
-        return prefix.toString() + out.toString()
+        return prefix.toString() + body
     }
-
-    private fun isHeredocPosition(text: String, index: Int): Boolean {
-        if (index == 0) return true
-        val previous = text[index - 1]
-        return previous.isWhitespace() || previous == ';' || previous == '|' ||
-            previous == '&' || previous == '(' || previous == ')'
-    }
-
-
-    private enum class ShellQuote { NONE, SINGLE, DOUBLE }
-    private data class Heredoc(val delimiter: String, val quoted: Boolean, val stripTabs: Boolean)
-    private data class HeredocStart(val end: Int, val heredoc: Heredoc)
-    private data class Consumed(val text: String, val end: Int)
 
     /**
      * Wraps one value in POSIX single quotes. A single quote inside the value is emitted as

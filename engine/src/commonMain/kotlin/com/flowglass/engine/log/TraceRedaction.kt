@@ -19,28 +19,43 @@ object TraceRedaction {
     fun params(
         meta: ComponentMeta?,
         params: Map<String, JsonElement>,
+        forceKeys: Set<String> = emptySet(),
+        secretValues: List<String> = emptyList(),
     ): Map<String, String> {
         val specs = meta?.params?.associateBy { it.key }.orEmpty()
         return params.entries.associate { (key, value) ->
             val spec = specs[key]
-            key to text(
-                key,
-                if (value is JsonPrimitive) value.content else value.toString(),
-                force = spec?.editor == ParamEditor.TOKEN || spec?.sensitive == true,
-            )
+            val raw = if (value is JsonPrimitive) value.content else value.toString()
+            val force = key in forceKeys || spec?.editor == ParamEditor.TOKEN || spec?.sensitive == true
+            key to maskSecrets(text(key, raw, force = force), secretValues)
         }
     }
 
-    fun values(values: Map<String, Any?>): Map<String, String> = values.entries.associate { (key, value) ->
-        key to text(
-            key,
-            when (value) {
-                null -> ""
-                is JsonElement -> if (value is JsonPrimitive) value.content else value.toString()
-                else -> value.toString()
-            },
-        )
+    fun values(
+        values: Map<String, Any?>,
+        secretValues: List<String> = emptyList(),
+    ): Map<String, String> = values.entries.associate { (key, value) ->
+        val raw = when (value) {
+            null -> ""
+            is JsonElement -> if (value is JsonPrimitive) value.content else value.toString()
+            else -> value.toString()
+        }
+        key to maskSecrets(text(key, raw), secretValues)
     }
+
+    /** Redacts known runtime secret variable values from free-form trace text. */
+    fun maskSecrets(raw: String, secretValues: List<String>): String {
+        if (raw.isEmpty() || secretValues.isEmpty()) return raw
+        var masked = raw
+        for (secret in secretValues) {
+            if (secret.length >= MIN_MASK_LEN && masked.contains(secret)) {
+                masked = masked.replace(secret, "***")
+            }
+        }
+        return masked
+    }
+
+    private const val MIN_MASK_LEN = 3
 
     fun event(data: Map<String, String>, includeRaw: Boolean): Map<String, String> =
         data.mapValues { (key, value) ->

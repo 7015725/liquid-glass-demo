@@ -175,10 +175,7 @@ private class OverlayWindow(
             setViewTreeOnBackPressedDispatcherOwner(this@OverlayWindow)
             setContent {
                 val store = androidx.compose.runtime.remember {
-                    ClipboardHistoryStore(context)
-                }
-                androidx.compose.runtime.DisposableEffect(store) {
-                    onDispose { store.close() }
+                    ClipboardArchive.sharedStore(context)
                 }
                 val content = @androidx.compose.runtime.Composable {
                     ClipboardOverlayScreen(

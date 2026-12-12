@@ -33,6 +33,8 @@ internal class ExecutionController(
     private val jobsLock = Any()
     private val executionTokens = mutableMapOf<Long, MutableSet<Any>>()
     private val executionJobs = mutableMapOf<Long, MutableList<Job>>()
+    private val badgeJobs = mutableMapOf<Long, Job>()
+    private val pendingVariableWrites = java.util.concurrent.ConcurrentLinkedQueue<Job>()
 
     val executing: SnapshotStateMap<Long, Int> = mutableStateMapOf() // id -> 1 running, 2 done, 3 failed
     val executionMessages: SnapshotStateMap<Long, String> = mutableStateMapOf()
@@ -44,6 +46,23 @@ internal class ExecutionController(
         val engine = ExecutionRuntime.engine(context)
         if (traceSink != null) engine.traceSink = traceSink
         bindExecutionEngine(engine)
+    }
+
+    private fun trackVariableWrite(block: () -> Unit) {
+        val writeJob = ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
+            block()
+        }
+        if (!writeJob.isCompleted) {
+            pendingVariableWrites.add(writeJob)
+            writeJob.invokeOnCompletion { pendingVariableWrites.remove(writeJob) }
+        }
+    }
+
+    private suspend fun awaitPendingVariableWrites() {
+        val snapshot = pendingVariableWrites.toList()
+        for (writeJob in snapshot) {
+            writeJob.join()
+        }
     }
 
     fun bindExecutionEngine(engine: ExecutionEngine) {
@@ -72,17 +91,17 @@ internal class ExecutionController(
         }
         engine.documentEpoch = { doc.documentEpoch }
         engine.variableWriter = { ruleId, ruleWrites, globalWrites, epoch ->
-            ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
+            trackVariableWrite {
                 if (epoch == doc.documentEpoch) variables.applyVariableWrites(ruleId, ruleWrites, globalWrites)
             }
         }
         engine.variableDefinitionWriter = { ruleId, locals, globals, epoch ->
-            ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
+            trackVariableWrite {
                 if (epoch == doc.documentEpoch) variables.applyVariableDefinitions(ruleId, locals, globals)
             }
         }
         engine.variableDeleter = { ruleId, deletedLocals, deletedGlobals, epoch ->
-            ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
+            trackVariableWrite {
                 if (epoch == doc.documentEpoch) variables.applyVariableDeletions(ruleId, deletedLocals, deletedGlobals)
             }
         }
@@ -110,14 +129,17 @@ internal class ExecutionController(
         }
         engine.stopAllRuns = {
             withContext(Dispatchers.Main.immediate) {
-                val jobs = synchronized(jobsLock) {
+                val (jobs, badges) = synchronized(jobsLock) {
                     val all = executionJobs.values.flatten()
+                    val allBadges = badgeJobs.values.toList()
                     executionJobs.clear()
-                    all
+                    badgeJobs.clear()
+                    executionTokens.clear()
+                    all to allBadges
                 }
-                executionTokens.clear()
                 executing.clear()
                 executionMessages.clear()
+                badges.forEach { it.cancel() }
                 jobs.forEach { it.cancel() }
                 jobs.size
             }
@@ -142,22 +164,31 @@ internal class ExecutionController(
 
     /** Cancels every active run without adding a manual-stop log row (used by RESTART). */
     fun cancelExecution(cmdId: Long) {
-        synchronized(jobsLock) { executionJobs.remove(cmdId) }?.forEach { it.cancel() }
-        executionTokens.remove(cmdId)
-        executing.remove(cmdId)
-        executionMessages.remove(cmdId)
+        val (jobs, badge) = synchronized(jobsLock) {
+            executionTokens.remove(cmdId)
+            executionJobs.remove(cmdId) to badgeJobs.remove(cmdId)
+        }
+        badge?.cancel()
+        jobs?.forEach { it.cancel() }
+        ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
+            executing.remove(cmdId)
+            executionMessages.remove(cmdId)
+        }
     }
 
     /** Restore barrier: invalidates the previous document epoch and cancels all in-flight runs. */
     fun cancelAllForRestore() {
         doc.documentEpoch++
-        val jobs = synchronized(jobsLock) {
+        val (jobs, badges) = synchronized(jobsLock) {
             val all = executionJobs.values.flatten()
+            val allBadges = badgeJobs.values.toList()
             executionJobs.clear()
-            all
+            badgeJobs.clear()
+            executionTokens.clear()
+            all to allBadges
         }
+        badges.forEach { it.cancel() }
         jobs.forEach { it.cancel() }
-        executionTokens.clear()
         executing.clear()
         executionMessages.clear()
         lastRunSteps.clear()
@@ -201,6 +232,35 @@ internal class ExecutionController(
         }
     }
 
+    private fun scheduleBadgeClear(cmdId: Long, token: Any, delayMs: Long) {
+        val clearJob = ExecutionRuntime.scope.launch {
+            delay(delayMs)
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                val shouldClear = synchronized(jobsLock) {
+                    val tokens = executionTokens[cmdId]
+                    tokens?.remove(token)
+                    if (tokens?.isEmpty() != false) {
+                        executionTokens.remove(cmdId)
+                        true
+                    } else false
+                }
+                if (shouldClear) {
+                    executing.remove(cmdId)
+                    executionMessages.remove(cmdId)
+                }
+            }
+        }
+        val previous = synchronized(jobsLock) {
+            badgeJobs.put(cmdId, clearJob)
+        }
+        previous?.cancel()
+        clearJob.invokeOnCompletion {
+            synchronized(jobsLock) {
+                if (badgeJobs[cmdId] === clearJob) badgeJobs.remove(cmdId)
+            }
+        }
+    }
+
     @Suppress("UNUSED_PARAMETER")
     private fun launchExecution(
         cmd: Cmd,
@@ -214,11 +274,18 @@ internal class ExecutionController(
         val engine = executionEngine
         val token = Any()
         val epoch = doc.documentEpoch
-        executionTokens.getOrPut(cmd.id) { mutableSetOf() }.add(token)
-        executionMessages.remove(cmd.id)
-        lastRunSteps.remove(cmd.id)
-        executing[cmd.id] = 1
+        val prevBadge = synchronized(jobsLock) {
+            executionTokens.getOrPut(cmd.id) { mutableSetOf() }.add(token)
+            badgeJobs.remove(cmd.id)
+        }
+        prevBadge?.cancel()
+        ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
+            executionMessages.remove(cmd.id)
+            lastRunSteps.remove(cmd.id)
+            executing[cmd.id] = 1
+        }
         val job = ExecutionRuntime.scope.launch {
+            var badgeDelayMs: Long? = null
             try {
                 val result = try {
                     engine?.run(cmd, reason, variables, allowParallel, readOnlyNames, traceId) ?: RunResult(
@@ -237,6 +304,9 @@ internal class ExecutionController(
                 } catch (failure: Throwable) {
                     internalFailure(cmd.id, reason, failure)
                 }
+                // Wait for any variable write-backs triggered during this run before releasing
+                // executionJobs so follow-up rules immediately observe the committed values.
+                awaitPendingVariableWrites()
                 if (result.ignored) return@launch
                 if (epoch != doc.documentEpoch) return@launch
                 withContext(Dispatchers.Main.immediate) {
@@ -255,7 +325,7 @@ internal class ExecutionController(
                     )
                     if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
                 }
-                delay(if (result.ok) 1600 else 2000)
+                badgeDelayMs = if (result.ok) 1600L else 2000L
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -263,15 +333,27 @@ internal class ExecutionController(
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
                     if (epoch == doc.documentEpoch) recordInternalFailure(cmd, reason, failure)
                 }
-                delay(2000)
+                badgeDelayMs = 2000L
             } finally {
-                withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    val tokens = executionTokens[cmd.id]
-                    tokens?.remove(token)
-                    if (tokens?.isEmpty() != false) {
-                        executionTokens.remove(cmd.id)
-                        executing.remove(cmd.id)
-                        executionMessages.remove(cmd.id)
+                val delayMs = badgeDelayMs
+                if (delayMs != null) {
+                    // Detach UI badge retention from executionJobs so activeExecutionCount drops
+                    // immediately when execution completes rather than blocking for 1.6-2.0s.
+                    scheduleBadgeClear(cmd.id, token, delayMs)
+                } else {
+                    withContext(NonCancellable + Dispatchers.Main.immediate) {
+                        val shouldClear = synchronized(jobsLock) {
+                            val tokens = executionTokens[cmd.id]
+                            tokens?.remove(token)
+                            if (tokens?.isEmpty() != false) {
+                                executionTokens.remove(cmd.id)
+                                true
+                            } else false
+                        }
+                        if (shouldClear) {
+                            executing.remove(cmd.id)
+                            executionMessages.remove(cmd.id)
+                        }
                     }
                 }
             }

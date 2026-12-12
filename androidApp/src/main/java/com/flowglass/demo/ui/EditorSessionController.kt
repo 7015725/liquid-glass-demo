@@ -65,7 +65,7 @@ internal class EditorSessionController(
     /** 指令编辑页里正在配置输出变量的动作 id；null 表示未打开。 */
     var outputItemId by mutableStateOf<Long?>(null)
 
-    private val outputTokenPattern = Regex("""(?<!\{)\{([^{}]+)\}(?!\})""")
+    private val outputTokenPattern = Regex("""(?<![{$])\{([^{}]+)\}(?!\})""")
 
     fun markNewCommand(id: Long) {
         newCommandId = id
@@ -176,11 +176,12 @@ internal class EditorSessionController(
         option: CommandOption,
         parentId: Long? = null,
         branch: Int? = null,
+        insertAfterId: Long? = null,
     ): ComponentDraft {
         val item = tree.newCommandItem(cmdId, option)
         val draft = ComponentDraft(
             cmdId, section, item, original = null, parentId = parentId, branch = branch,
-            category = option.category,
+            category = option.category, insertAfterId = insertAfterId,
         )
         componentDraft = draft
         actionEditingCmd = null
@@ -278,12 +279,13 @@ internal class EditorSessionController(
         option: CommandOption,
         parentId: Long? = null,
         branch: Int? = null,
+        insertAfterId: Long? = null,
     ): Long {
         val item = tree.newCommandItem(cmdId, option)
         insertDraftItem(
             ComponentDraft(
                 cmdId, section, item, original = null, parentId = parentId, branch = branch,
-                category = option.category,
+                category = option.category, insertAfterId = insertAfterId,
             ),
         )
         return item.id
@@ -312,11 +314,19 @@ internal class EditorSessionController(
         return true
     }
 
+    private fun List<CommandItem>.insertAfterOrAppend(afterId: Long?, item: CommandItem): List<CommandItem> {
+        if (afterId == null) return this + item
+        val index = indexOfFirst { it.id == afterId }
+        if (index < 0) return this + item
+        return toMutableList().apply { add(index + 1, item) }
+    }
+
     private fun insertDraftItem(draft: ComponentDraft) {
         val item = draft.item
+        val afterId = draft.insertAfterId
         when (draft.section) {
             CommandSection.TRIGGERS -> {
-                tree.editItems(draft.cmdId, draft.section) { it + item }
+                tree.editItems(draft.cmdId, draft.section) { it.insertAfterOrAppend(afterId, item) }
                 draft.category?.let { category ->
                     doc.update(draft.cmdId) { command ->
                         if (command.auto && command.triggers.size == 1) command.copy(category = category) else command
@@ -324,26 +334,36 @@ internal class EditorSessionController(
                 }
             }
             CommandSection.CONDITIONS -> if (draft.parentId == null) {
-                tree.editItems(draft.cmdId, draft.section) { it + item }
+                tree.editItems(draft.cmdId, draft.section) { it.insertAfterOrAppend(afterId, item) }
             } else {
                 tree.editActions(draft.cmdId) { items ->
                     items.updateItem(draft.parentId) { parent ->
-                        if (draft.branch == null) parent.copy(conditions = parent.conditions + item)
-                        else parent.copy(branches = parent.branches.mapIndexed { index, branch ->
-                            if (index == draft.branch) branch.copy(conditions = branch.conditions + item) else branch
-                        })
+                        if (draft.branch == null) {
+                            parent.copy(conditions = parent.conditions.insertAfterOrAppend(afterId, item))
+                        } else {
+                            parent.copy(branches = parent.branches.mapIndexed { index, branch ->
+                                if (index == draft.branch) {
+                                    branch.copy(conditions = branch.conditions.insertAfterOrAppend(afterId, item))
+                                } else branch
+                            })
+                        }
                     }
                 }
             }
             CommandSection.ACTIONS -> if (draft.parentId == null) {
-                tree.editActions(draft.cmdId) { it + item }
+                tree.editActions(draft.cmdId) { it.insertAfterOrAppend(afterId, item) }
             } else {
                 tree.editActions(draft.cmdId) { items ->
                     items.updateItem(draft.parentId) { parent ->
-                        if (draft.branch == null) parent.copy(children = parent.children + item)
-                        else parent.copy(branches = parent.branches.mapIndexed { index, branch ->
-                            if (index == draft.branch) branch.copy(children = branch.children + item) else branch
-                        })
+                        if (draft.branch == null) {
+                            parent.copy(children = parent.children.insertAfterOrAppend(afterId, item))
+                        } else {
+                            parent.copy(branches = parent.branches.mapIndexed { index, branch ->
+                                if (index == draft.branch) {
+                                    branch.copy(children = branch.children.insertAfterOrAppend(afterId, item))
+                                } else branch
+                            })
+                        }
                     }
                 }
             }

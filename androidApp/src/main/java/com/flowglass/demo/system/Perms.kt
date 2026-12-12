@@ -159,6 +159,8 @@ object Perms {
     }
 
     fun isA11yEnabled(ctx: Context): Boolean {
+        val master = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED)
+        if (master == "0") return false
         val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         val me = ComponentName(ctx, FlowAccessibilityService::class.java)
         return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
@@ -215,7 +217,7 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
     @Volatile private var lastActivity: Pair<String, String>? = null
     @Volatile private var lastFocusKey: String? = null
     @Volatile private var lastFocusInfo: AccessibilityFocus? = null
-    @Volatile var lastUiEventEpochMs: Long = 0L
+    @Volatile var lastUiEventElapsedMs: Long = 0L
         private set
 
     override fun onServiceConnected() {
@@ -225,7 +227,12 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         lastActivity = null
         lastFocusKey = null
         lastFocusInfo = null
-        lastUiEventEpochMs = System.currentTimeMillis()
+        lastUiEventElapsedMs = android.os.SystemClock.elapsedRealtime()
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (instance === this) instance = null
+        return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
@@ -237,7 +244,7 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         val change = event ?: return
         when (change.eventType) {
             android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                lastUiEventEpochMs = System.currentTimeMillis()
+                lastUiEventElapsedMs = android.os.SystemClock.elapsedRealtime()
                 val packageName = change.packageName?.toString()
                 val className = change.className?.toString().orEmpty()
                 if (!packageName.isNullOrBlank() && className.isNotBlank() &&
@@ -255,11 +262,11 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
                 notifyNodes(change)
             }
             android.view.accessibility.AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
-                lastUiEventEpochMs = System.currentTimeMillis()
+                lastUiEventElapsedMs = android.os.SystemClock.elapsedRealtime()
                 notifyWindowFocus(change)
             }
             android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                lastUiEventEpochMs = System.currentTimeMillis()
+                lastUiEventElapsedMs = android.os.SystemClock.elapsedRealtime()
                 notifyNodes(change)
             }
             android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED ->

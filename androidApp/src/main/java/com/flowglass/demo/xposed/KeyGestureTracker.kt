@@ -34,6 +34,7 @@ internal class KeyGestureTracker(
         var pressCount = 0
         var isDown = false
         var longFired = false
+        var chordConsumed = false
         var longDeadline: Long? = null
         var multiDeadline: Long? = null
     }
@@ -130,6 +131,7 @@ internal class KeyGestureTracker(
             // A DOWN without an UP (ROM quirk): restart the sequence instead of stacking.
             state.pressCount = 0
             state.longFired = false
+            state.chordConsumed = false
         }
         state.pressCount += 1
         state.isDown = true
@@ -151,6 +153,13 @@ internal class KeyGestureTracker(
         val chords = firedChords.iterator()
         while (chords.hasNext()) {
             if (chordContains(chords.next(), keyCode)) chords.remove()
+        }
+        if (state.chordConsumed) {
+            state.chordConsumed = false
+            state.pressCount = 0
+            state.longFired = false
+            state.multiDeadline = null
+            return
         }
         if (masks and KeySubscriptionSpec.LONG != 0 && state.longFired) {
             state.pressCount = 0
@@ -179,6 +188,15 @@ internal class KeyGestureTracker(
         for (other in earlier) {
             val id = chordId(minOf(other, keyCode), maxOf(other, keyCode))
             if (!firedChords.add(id)) continue
+            for (code in intArrayOf(other, keyCode)) {
+                states[code]?.apply {
+                    chordConsumed = true
+                    pressCount = 0
+                    longFired = false
+                    longDeadline = null
+                    multiDeadline = null
+                }
+            }
             emit(KeyGesture(other, Kind.COMBINE, secondKeyCode = keyCode, atEpochMs = wallClock()))
         }
     }

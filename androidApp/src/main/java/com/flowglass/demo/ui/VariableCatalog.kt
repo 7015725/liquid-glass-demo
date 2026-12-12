@@ -25,6 +25,7 @@ data class VariableOption(
     val ownerItemId: Long? = null,
     val ownerTitle: String = "",
     val secret: Boolean = false,
+    val ownerRuleId: String? = null,
 )
 
 object VariableCatalog {
@@ -69,7 +70,7 @@ object VariableCatalog {
     }.distinctBy { it.name to it.scope to it.ownerId }
 
     fun forManager(state: AppState): List<VariableOption> =
-        managerEntries(state).distinctBy { it.name to it.scope to it.ownerId }
+        managerEntries(state).distinctBy { Triple(it.name, it.scope, it.ownerRuleId ?: it.ownerId) }
 
     private fun managerEntries(state: AppState): List<VariableOption> = buildList {
         addAll(builtins(state))
@@ -89,6 +90,7 @@ object VariableCatalog {
                         ownerId = owner?.id,
                         ownerTitle = owner?.title.orEmpty(),
                         secret = local.secret,
+                        ownerRuleId = rule.id,
                     ),
                 )
             }

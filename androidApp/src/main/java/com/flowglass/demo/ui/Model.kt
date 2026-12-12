@@ -155,6 +155,20 @@ class AppState internal constructor(saved: PersistedAppState?) {
         treeEditor.setBranchCaseValue(cmdId, parentId, branch, caseValue)
     fun setItemEnabled(cmdId: Long, itemId: Long, enabled: Boolean) =
         treeEditor.setItemEnabled(cmdId, itemId, enabled)
+    fun setItemInverted(cmdId: Long, itemId: Long, invert: Boolean) =
+        treeEditor.setItemInverted(cmdId, itemId, invert)
+    fun setItemNote(cmdId: Long, section: CommandSection, itemId: Long, note: String) =
+        treeEditor.setItemNote(cmdId, section, itemId, note)
+    fun duplicateItem(cmdId: Long, section: CommandSection, itemId: Long): Long? =
+        treeEditor.duplicateItem(cmdId, section, itemId)
+    fun setActionsEnabled(cmdId: Long, itemIds: List<Long>, enabled: Boolean) =
+        treeEditor.setActionsEnabled(cmdId, itemIds, enabled)
+    fun removeActionsWithUndo(cmdId: Long, itemIds: List<Long>) =
+        treeEditor.removeActionsWithUndo(cmdId, itemIds)
+    fun wrapActionsInBlock(cmdId: Long, itemIds: List<Long>, blockTypeId: String = "block.if"): Long? =
+        treeEditor.wrapActionsInBlock(cmdId, itemIds, blockTypeId)
+    fun unwrapBlock(cmdId: Long, blockId: Long): Boolean =
+        treeEditor.unwrapBlock(cmdId, blockId)
     fun removeBranch(cmdId: Long, parentId: Long, branch: Int) =
         treeEditor.removeBranch(cmdId, parentId, branch)
     fun addItem(cmdId: Long, section: CommandSection, option: CommandOption) =
@@ -178,7 +192,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
         option: CommandOption,
         parentId: Long? = null,
         branch: Int? = null,
-    ): ComponentDraft = editorSession.startComponentDraft(cmdId, section, option, parentId, branch)
+        insertAfterId: Long? = null,
+    ): ComponentDraft = editorSession.startComponentDraft(cmdId, section, option, parentId, branch, insertAfterId)
     fun updateComponentDraft(item: CommandItem) = editorSession.updateComponentDraft(item)
     fun updateComponentOutputs(outputs: List<OutputBinding>) = editorSession.updateComponentOutputs(outputs)
     fun updateBlockOutputs(cmdId: Long, itemId: Long, outputs: List<OutputBinding>) =
@@ -195,7 +210,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
         option: CommandOption,
         parentId: Long? = null,
         branch: Int? = null,
-    ): Long = editorSession.addComponentDirect(cmdId, section, option, parentId, branch)
+        insertAfterId: Long? = null,
+    ): Long = editorSession.addComponentDirect(cmdId, section, option, parentId, branch, insertAfterId)
     fun cancelComponentDraft() = editorSession.cancelComponentDraft()
     fun saveComponentDraft(): Boolean = editorSession.saveComponentDraft()
     fun toggleCollapsed(cmdId: Long, itemId: Long) = treeEditor.toggleCollapsed(cmdId, itemId)
@@ -206,8 +222,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
     fun allCommands(): List<Cmd> = doc.allCommands()
     fun renameVariable(ownerId: Long?, oldName: String, newName: String, scope: VariableScope): Boolean =
         variables.renameVariable(ownerId, oldName, newName, scope)
-    fun deleteVariable(ownerId: Long?, name: String, scope: VariableScope) =
-        variables.deleteVariable(ownerId, name, scope)
+    fun deleteVariable(ownerId: Long?, name: String, scope: VariableScope, ownerRuleId: String? = null) =
+        variables.deleteVariable(ownerId, name, scope, ownerRuleId)
     fun setVariableType(ownerId: Long?, name: String, type: VariableType, scope: VariableScope) =
         variables.setVariableType(ownerId, name, type, scope)
     fun setVariableNote(ownerId: Long?, name: String, note: String, scope: VariableScope) =
@@ -267,6 +283,13 @@ class AppState internal constructor(saved: PersistedAppState?) {
         targetBranch: Int?,
         targetIndex: Int,
     ): Boolean = treeEditor.moveActionTo(cmdId, sourceId, targetParentId, targetBranch, targetIndex)
+    fun moveActionsTo(
+        cmdId: Long,
+        sourceIds: List<Long>,
+        targetParentId: Long?,
+        targetBranch: Int?,
+        targetIndex: Int,
+    ): Boolean = treeEditor.moveActionsTo(cmdId, sourceIds, targetParentId, targetBranch, targetIndex)
     fun moveStepTo(cmdId: Long, parentId: Long?, branch: Int?, itemId: Long, newIndex: Int) =
         treeEditor.moveStepTo(cmdId, parentId, branch, itemId, newIndex)
 

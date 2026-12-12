@@ -43,4 +43,19 @@ class MethodHookReplayGuardTest {
         assertFalse(guard.hello(key, "s1", 1_000_000L - 300_001L))
         assertTrue(guard.hello(key, "s1", 1_000_000L - 10_000L))
     }
+
+    @Test
+    fun stateMapEvictsExpiredAndOldEntriesWhenBounded() {
+        val now = 1_000_000L
+        val guard = MethodHookReplayGuard { now }
+        for (i in 0 until 600) {
+            val key = MethodHookReplayGuard.Key("h$i", "com.example", 0, "proc")
+            assertTrue(guard.hello(key, "s$i", now))
+        }
+        val statesField = MethodHookReplayGuard::class.java.getDeclaredField("states").apply {
+            isAccessible = true
+        }
+        val map = statesField.get(guard) as Map<*, *>
+        assertTrue("states map must stay bounded, was ${map.size}", map.size <= 512)
+    }
 }

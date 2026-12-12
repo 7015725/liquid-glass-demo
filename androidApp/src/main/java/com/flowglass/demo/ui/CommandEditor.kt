@@ -1,5 +1,7 @@
 package com.flowglass.demo.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 
@@ -42,6 +44,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -60,15 +64,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.unit.sp
 import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.exec.ComponentAvailability
-import com.flowglass.demo.system.trigger.toSystemRuleEntry
 import com.flowglass.demo.system.exec.LayerStatus
 import com.flowglass.demo.system.exec.componentAvailability
 import com.flowglass.demo.system.trigger.listenState
 import com.flowglass.engine.ExecutionLayer
-import com.flowglass.engine.trigger.SystemActionWhitelist
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.state.ToggleableState
@@ -76,11 +77,6 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
-import top.yukonga.miuix.kmp.preference.WindowSpinnerPreference
 
 /** Editor UI; native execution lifetime is owned by ExecutionRuntime. */
 @Composable
@@ -109,6 +105,9 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     var panel by remember { mutableStateOf<EditorPanel?>(null) }
     var moreOpen by remember { mutableStateOf(false) }
     val moreAnchor = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var itemIconMenu by remember { mutableStateOf<ItemIconMenuReq?>(null) }
+    var batchSelection by remember { mutableStateOf<ActionBatchSelection?>(null) }
+    var highlightedItemId by remember { mutableStateOf<Long?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var titleFocused by remember { mutableStateOf(false) }
     val exec = state.executing[cmd.id] ?: 0
@@ -117,9 +116,17 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         val valid = state.validBlockPath(state.blockPath)
         if (valid != state.blockPath) state.blockPath = valid
     }
-    LaunchedEffect(cmd.id, state.blockPath) { panel = null }
+    LaunchedEffect(cmd.id, state.blockPath) { panel = null; itemIconMenu = null; batchSelection = null }
+    LaunchedEffect(panel, moreOpen) { if (panel != null || moreOpen) itemIconMenu = null }
+    LaunchedEffect(highlightedItemId) {
+        if (highlightedItemId != null) {
+            kotlinx.coroutines.delay(1800)
+            highlightedItemId = null
+        }
+    }
     fun back() {
         if (panel != null) panel = null
+        else if (batchSelection != null) batchSelection = null
         else if (state.blockPath.isNotEmpty()) state.backBlock()
         else state.closeEditor()
     }
@@ -156,6 +163,24 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         .pointerInput(Unit) { detectTapGestures { } }) {
     // Record the page content only; the glass panels below stay outside this wrapper so they
     // never sample themselves and the producer remains attached on nested block pages too.
+    CompositionLocalProvider(
+        LocalItemIconMenu provides ItemIconMenuController(
+            activeItemId = itemIconMenu?.itemId,
+            onOpen = { section, item, rect ->
+                moreOpen = false
+                itemIconMenu = ItemIconMenuReq(section, item.id, rect)
+            },
+        ),
+        LocalActionBatch provides ActionBatchController(
+            selection = batchSelection,
+            onToggle = { id ->
+                val cur = batchSelection ?: return@ActionBatchController
+                val next = if (id in cur.selectedIds) cur.selectedIds - id else cur.selectedIds + id
+                batchSelection = cur.copy(selectedIds = next)
+            },
+        ),
+        LocalHighlightedItemId provides highlightedItemId,
+    ) {
     Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
     if (currentBlock == null) {
     Column(Modifier.fillMaxSize()
@@ -232,7 +257,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             },
         )
         if (cmd.descriptionEdited && cmd.desc.isNotBlank()) {
-            T(cmd.desc, Type.Label, color = C.OnSurfaceVar, maxLines = 2, lineHeight = 18.sp)
+            T(cmd.desc, Type.Label, color = C.OnSurfaceVar, maxLines = 2, lineHeight = LineHeight.Label)
         }
         if (cmd.auto) {
             val listen = cmd.listenState(state.running, context)
@@ -270,7 +295,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                             },
                             Type.Caption,
                             color = C.Muted,
-                            lineHeight = 16.sp,
+                            lineHeight = LineHeight.Tight,
                         )
                     }
                     Spacer(Modifier.width(12.dp))
@@ -305,8 +330,18 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     T(section.label, Type.Title, FontWeight.Bold, modifier = Modifier.weight(1f))
-                    T("${if (section == CommandSection.ACTIONS) cmd.actions.size else cmd.items(section).size}", Type.Label, color = C.Muted)
-                    Spacer(Modifier.width(10.dp))
+                    val sectionItems = cmd.items(section)
+                    val total = sectionItems.size
+                    val enabledCount = sectionItems.count { it.enabled }
+                    val countText = if (total > 0 && enabledCount < total) "已启用 $enabledCount/$total" else total.toString()
+                    T(countText, Type.Label, color = C.Muted)
+                    if (section == CommandSection.ACTIONS && cmd.actions.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        EditorPill("大纲", "查看流程大纲", Modifier.testTag("editor-outline")) {
+                            panel = EditorPanel.Outline
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
                     EditorPill("添加", "添加${section.label}") { panel = EditorPanel.Add(section) }
                 }
                 if (cmd.items(section).isEmpty()) T("尚未添加${section.label}", Type.BodySm, color = C.Muted)
@@ -334,6 +369,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         BlockPage(state, cmd, currentBlock) { panel = it }
     }
     }
+    }
     if (confirmDelete) {
         DeleteCommandDialog(
             title = cmd.title,
@@ -347,7 +383,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     val addPanel = panel as? EditorPanel.Add
     if (addPanel != null) {
         ComponentPickerPage(
-            title = "添加${addPanel.section.label}",
+            title = if (addPanel.insertAfterId != null) "在下方插入${addPanel.section.label}" else "添加${addPanel.section.label}",
             section = addPanel.section,
             onBack = { panel = null },
             onLocked = { required ->
@@ -379,6 +415,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                         block == com.flowglass.engine.BlockKind.SWITCH -> {
                         val id = state.addComponentDirect(
                             cmd.id, addPanel.section, option, addPanel.parentId, addPanel.branch,
+                            addPanel.insertAfterId,
                         )
                         state.openBlock(id)
                     }
@@ -387,10 +424,12 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     meta == null || meta.params.isEmpty() -> {
                         state.addComponentDirect(
                             cmd.id, addPanel.section, option, addPanel.parentId, addPanel.branch,
+                            addPanel.insertAfterId,
                         )
                     }
                     else -> state.startComponentDraft(
                         cmd.id, addPanel.section, option, addPanel.parentId, addPanel.branch,
+                        addPanel.insertAfterId,
                     )
                 }
             },
@@ -399,12 +438,15 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         panel?.let { active ->
             EditorGlassPanel(backdrop, when (active) {
                 is EditorPanel.Add -> "添加${active.section.label}"
-                is EditorPanel.Move -> "移动到…"
+                is EditorPanel.Move, is EditorPanel.MoveBatch -> "移动到…"
+                EditorPanel.Outline -> "流程大纲"
+                is EditorPanel.Note -> "步骤备注"
                 EditorPanel.Description -> "编辑描述"
                 EditorPanel.Icons -> "选择图标"
                 EditorPanel.Variables -> "变量"
             },
-                bottom = active is EditorPanel.Move,
+                bottom = active is EditorPanel.Move || active is EditorPanel.MoveBatch ||
+                    active is EditorPanel.Outline || active is EditorPanel.Note,
                 contentScrollable = active != EditorPanel.Icons,
                 maxHeightFraction = if (active == EditorPanel.Icons) 0.90f else 0.78f,
                 onClose = { panel = null }) {
@@ -412,6 +454,27 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     EditorPanel.Icons -> CommandIconPicker(state, cmd, onPicked = { panel = null })
                     is EditorPanel.Add -> Unit
                     is EditorPanel.Move -> MoveToPanel(state, cmd, active.sourceId) { panel = null }
+                    is EditorPanel.MoveBatch -> MoveToPanel(state, cmd, active.sourceIds) { panel = null }
+                    EditorPanel.Outline -> FlowOutlinePanel(
+                        state = state,
+                        cmd = cmd,
+                        currentBlockId = currentBlock?.id,
+                        onJumpToRoot = {
+                            panel = null
+                            state.gotoBlock(-1)
+                        },
+                        onJumpToBlock = { blockId ->
+                            panel = null
+                            state.openBlockAt(blockId)
+                        },
+                        onJumpToStep = { parentBlockId, stepId ->
+                            panel = null
+                            if (parentBlockId == null) state.gotoBlock(-1)
+                            else state.openBlockAt(parentBlockId)
+                            highlightedItemId = stepId
+                        },
+                    )
+                    is EditorPanel.Note -> ItemNotePanel(state, cmd, active.section, active.itemId) { panel = null }
                     EditorPanel.Description -> DescriptionPanel(state, cmd) { panel = null }
                     EditorPanel.Variables -> VariablePanel(state, cmd)
                 }
@@ -446,665 +509,307 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             }
         }
     }
+    batchSelection?.let { activeBatch ->
+        BatchActionBar(
+            state = state,
+            cmd = cmd,
+            selection = activeBatch,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            onUpdateSelection = { batchSelection = it },
+            onMove = { ids ->
+                batchSelection = null
+                panel = EditorPanel.MoveBatch(ids)
+            },
+            onClose = { batchSelection = null },
+        )
+    }
         // Drawn in the editor root, not a Popup, so it can sample the page behind it as glass.
         OverlayMenu(
             anchor = moreAnchor.value,
             open = moreOpen,
             onDismiss = { moreOpen = false },
-            items = listOf(
-                MenuItemSpec("编辑描述", Ic.Edit) { moreOpen = false; panel = EditorPanel.Description },
-                MenuItemSpec("变量", Ic.Variable) { moreOpen = false; panel = EditorPanel.Variables },
-                MenuItemSpec("换图标", Ic.Image) { moreOpen = false; panel = EditorPanel.Icons },
-                MenuItemSpec("创建副本", Ic.Copy) {
-                    moreOpen = false
-                    state.duplicate(cmd.id)?.let { copyId ->
-                        state.openEditor(copyId)
-                        state.editorNotice = "已创建副本"
+            items = buildList {
+                if (cmd.actions.isNotEmpty()) {
+                    add(MenuItemSpec("流程大纲", Ic.List) { moreOpen = false; panel = EditorPanel.Outline })
+                }
+                add(MenuItemSpec("编辑描述", Ic.Edit) { moreOpen = false; panel = EditorPanel.Description })
+                add(MenuItemSpec("变量", Ic.Variable) { moreOpen = false; panel = EditorPanel.Variables })
+                add(MenuItemSpec("换图标", Ic.Image) { moreOpen = false; panel = EditorPanel.Icons })
+                add(
+                    MenuItemSpec("创建副本", Ic.Copy) {
+                        moreOpen = false
+                        state.duplicate(cmd.id)?.let { copyId ->
+                            state.openEditor(copyId)
+                            state.editorNotice = "已创建副本"
+                        }
+                    },
+                )
+                add(MenuItemSpec("分享", Ic.Share) { moreOpen = false; shareCommand(context, cmd) })
+                add(
+                    MenuItemSpec("删除指令", Ic.Trash, danger = true) {
+                        moreOpen = false
+                        confirmDelete = true
+                    },
+                )
+            },
+            backdrop = backdrop,
+        )
+        val activeIconMenu = itemIconMenu
+        val iconMenuItem = activeIconMenu?.let { req ->
+            when (req.section) {
+                CommandSection.TRIGGERS -> cmd.triggers.firstOrNull { it.id == req.itemId }
+                CommandSection.CONDITIONS -> cmd.conditions.firstOrNull { it.id == req.itemId }
+                    ?: cmd.actions.findItem(req.itemId)
+                CommandSection.ACTIONS -> cmd.actions.findItem(req.itemId)
+            }
+        }
+        ItemQuickMenu(
+            anchor = activeIconMenu?.anchor,
+            open = activeIconMenu != null && iconMenuItem != null,
+            header = iconMenuItem?.let { item ->
+                QuickMenuHeader(
+                    title = item.name,
+                    icon = item.ic,
+                    statusLabel = if (item.enabled) "已启用" else "已停用",
+                    statusActive = item.enabled,
+                )
+            },
+            actions = if (activeIconMenu != null && iconMenuItem != null) {
+                val section = activeIconMenu.section
+                val meta = iconMenuItem.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
+                val isBlock = meta?.block != null
+                val hasOutputs = meta != null &&
+                    meta.kind != com.flowglass.engine.ComponentKind.CONDITION &&
+                    com.flowglass.engine.OutputCatalog.allOutputs(meta).isNotEmpty()
+                val toggleSubtitle = when (section) {
+                    CommandSection.TRIGGERS -> if (iconMenuItem.enabled) "暂停此触发器监听" else "恢复此触发器监听"
+                    CommandSection.CONDITIONS -> if (iconMenuItem.enabled) "暂时跳过此条件判断" else "恢复此条件判断"
+                    CommandSection.ACTIONS -> if (iconMenuItem.enabled) "运行时跳过此步骤" else "运行时恢复执行"
+                }
+                buildList {
+                    add(
+                        if (iconMenuItem.enabled) {
+                            QuickMenuAction(
+                                label = "停用",
+                                subtitle = toggleSubtitle,
+                                icon = Ic.Power,
+                                testTag = "item-menu-disable",
+                            ) {
+                                state.setItemEnabled(cmd.id, iconMenuItem.id, false)
+                            }
+                        } else {
+                            QuickMenuAction(
+                                label = "启用",
+                                subtitle = toggleSubtitle,
+                                icon = Ic.Power,
+                                accent = true,
+                                testTag = "item-menu-enable",
+                            ) {
+                                state.setItemEnabled(cmd.id, iconMenuItem.id, true)
+                            }
+                        },
+                    )
+                    if (section == CommandSection.CONDITIONS) {
+                        add(
+                            QuickMenuAction(
+                                label = if (iconMenuItem.invert) "取消取反" else "条件取反",
+                                subtitle = if (iconMenuItem.invert) "恢复为满足时通过" else "改为不满足时通过",
+                                icon = Ic.Refresh,
+                                accent = iconMenuItem.invert,
+                                testTag = "item-menu-invert",
+                            ) {
+                                state.setItemInverted(cmd.id, iconMenuItem.id, !iconMenuItem.invert)
+                            },
+                        )
                     }
-                },
-                MenuItemSpec("分享", Ic.Share) { moreOpen = false; shareCommand(context, cmd) },
-                MenuItemSpec("删除指令", Ic.Trash, danger = true) {
-                    moreOpen = false
-                    confirmDelete = true
-                },
-            ),
+                    if (section == CommandSection.ACTIONS) {
+                        val (currentPolicyLabel, nextPolicy, nextPolicyLabel) = when (iconMenuItem.onError) {
+                            com.flowglass.engine.OnError.STOP -> Triple(
+                                "失败即停",
+                                com.flowglass.engine.OnError.CONTINUE,
+                                "忽略继续",
+                            )
+                            com.flowglass.engine.OnError.CONTINUE -> if (isBlock) {
+                                Triple("忽略继续", com.flowglass.engine.OnError.STOP, "失败即停")
+                            } else {
+                                Triple("忽略继续", com.flowglass.engine.OnError.RETRY, "重试一次")
+                            }
+                            com.flowglass.engine.OnError.RETRY -> Triple(
+                                "重试一次",
+                                com.flowglass.engine.OnError.STOP,
+                                "失败即停",
+                            )
+                        }
+                        add(
+                            QuickMenuAction(
+                                label = "失败策略：$currentPolicyLabel",
+                                subtitle = "点此切换为「$nextPolicyLabel」",
+                                icon = Ic.Shield,
+                                accent = iconMenuItem.onError != com.flowglass.engine.OnError.STOP,
+                                dismissOnClick = false,
+                                testTag = "item-menu-onerror",
+                            ) {
+                                state.setItemOnError(cmd.id, CommandSection.ACTIONS, iconMenuItem.id, nextPolicy)
+                            },
+                        )
+                        if (isBlock && hasOutputs) {
+                            val enabledOutputs = iconMenuItem.outputs.count { it.enabled }
+                            add(
+                                QuickMenuAction(
+                                    label = "输出变量",
+                                    subtitle = if (enabledOutputs > 0) "已启用 $enabledOutputs 个输出" else "配置此流程块输出",
+                                    icon = Ic.OutputVars,
+                                    testTag = "item-menu-outputs",
+                                ) {
+                                    state.outputItemId = iconMenuItem.id
+                                },
+                            )
+                        }
+                    }
+                    add(
+                        QuickMenuAction(
+                            label = if (iconMenuItem.note.isNotBlank()) "编辑备注" else "添加备注",
+                            subtitle = iconMenuItem.note.ifBlank { "给步骤加一句说明便于区分" },
+                            icon = Ic.Edit,
+                            testTag = "item-menu-note",
+                        ) {
+                            panel = EditorPanel.Note(section, iconMenuItem.id)
+                        },
+                    )
+                    val insertSlot = when (section) {
+                        CommandSection.TRIGGERS -> null
+                        CommandSection.CONDITIONS -> if (cmd.conditions.any { it.id == iconMenuItem.id }) null
+                        else cmd.actions.locateCondition(iconMenuItem.id)
+                        CommandSection.ACTIONS -> cmd.actions.locateStep(iconMenuItem.id)
+                    }
+                    add(
+                        QuickMenuAction(
+                            label = "在下方插入",
+                            subtitle = "在当前位置后直接新增${section.label}",
+                            icon = Ic.Plus,
+                            dividerBefore = true,
+                            testTag = "item-menu-insert-below",
+                        ) {
+                            panel = EditorPanel.Add(
+                                section = section,
+                                parentId = insertSlot?.parentId,
+                                branch = insertSlot?.branch,
+                                insertAfterId = iconMenuItem.id,
+                            )
+                        },
+                    )
+                    val duplicateSubtitle = when (section) {
+                        CommandSection.TRIGGERS -> "在下方创建相同触发器"
+                        CommandSection.CONDITIONS -> "在下方创建相同条件"
+                        CommandSection.ACTIONS -> if (isBlock) "连同内部步骤一起复制" else "在下方创建相同步骤"
+                    }
+                    add(
+                        QuickMenuAction(
+                            label = "复制到下方",
+                            subtitle = duplicateSubtitle,
+                            icon = Ic.Copy,
+                            testTag = "item-menu-duplicate",
+                        ) {
+                            state.duplicateItem(cmd.id, section, iconMenuItem.id)
+                        },
+                    )
+                    if (section == CommandSection.ACTIONS) {
+                        add(
+                            QuickMenuAction(
+                                label = "移动到…",
+                                subtitle = if (isBlock) "调整位置或移入其他块" else "调整位置或移入流程块",
+                                icon = Ic.UpDown,
+                                testTag = "item-menu-move",
+                            ) {
+                                panel = EditorPanel.Move(iconMenuItem.id)
+                            },
+                        )
+                        add(
+                            QuickMenuAction(
+                                label = "用「如果」包裹",
+                                subtitle = "把此步骤放进新建的条件块",
+                                icon = Ic.Layers,
+                                testTag = "item-menu-wrap-if",
+                            ) {
+                                state.wrapActionsInBlock(cmd.id, listOf(iconMenuItem.id), "block.if")
+                            },
+                        )
+                        val hostedCount = iconMenuItem.children.size + iconMenuItem.branches.sumOf { it.children.size }
+                        if (isBlock && iconMenuItem.canHostSteps() && hostedCount > 0) {
+                            add(
+                                QuickMenuAction(
+                                    label = "解包到外层",
+                                    subtitle = "保留内部 $hostedCount 步并移除外层块",
+                                    icon = Ic.ArrowUp,
+                                    testTag = "item-menu-unwrap",
+                                ) {
+                                    state.unwrapBlock(cmd.id, iconMenuItem.id)
+                                },
+                            )
+                        }
+                        if (insertSlot != null) {
+                            add(
+                                QuickMenuAction(
+                                    label = "多选编排",
+                                    subtitle = "批量启停、打包或移动同级步骤",
+                                    icon = Ic.Check,
+                                    testTag = "item-menu-multiselect",
+                                ) {
+                                    batchSelection = ActionBatchSelection(
+                                        parentId = insertSlot.parentId,
+                                        branch = insertSlot.branch,
+                                        selectedIds = setOf(iconMenuItem.id),
+                                    )
+                                },
+                            )
+                        }
+                        val lastStep = state.lastRunSteps[cmd.id]?.get(iconMenuItem.id)
+                        if (lastStep?.status == com.flowglass.demo.system.exec.StepStatus.FAILURE &&
+                            lastStep.detail.isNotBlank()
+                        ) {
+                            add(
+                                QuickMenuAction(
+                                    label = "复制报错信息",
+                                    subtitle = lastStep.detail.lineSequence().firstOrNull()?.take(24).orEmpty(),
+                                    icon = Ic.Copy,
+                                    danger = true,
+                                    dividerBefore = true,
+                                    testTag = "item-menu-copy-error",
+                                ) {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("步骤报错信息", lastStep.detail))
+                                    state.editorNotice = "已复制报错信息"
+                                },
+                            )
+                        }
+                    }
+                }
+            } else {
+                emptyList()
+            },
+            onDismiss = { itemIconMenu = null },
             backdrop = backdrop,
         )
     }
 }
 
-private fun AppState.validateOutputName(cmdId: Long, itemId: Long, name: String): String? =
+internal fun AppState.validateOutputName(cmdId: Long, itemId: Long, name: String): String? =
     VariableCatalog.validateName(
         this, name, ownerId = cmdId, scope = com.flowglass.engine.VariableScope.OUTPUT, ignoreItem = itemId,
     )
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BlockPage(
-    state: AppState,
-    cmd: Cmd,
-    block: CommandItem,
-    onPanel: (EditorPanel) -> Unit,
-) {
-    val meta = block.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
-    val kind = meta?.block
-    var outputPage by rememberSaveable(block.id) { mutableStateOf(false) }
-    if (outputPage && meta != null) {
-        val closeOutputs: () -> Unit = { outputPage = false }
-        BackHandler(enabled = state.editing == cmd.id, onBack = closeOutputs)
-        ComponentOutputPage(
-            item = block,
-            section = CommandSection.ACTIONS,
-            cmdTitle = cmd.title,
-            onBack = closeOutputs,
-            onSave = { outputs ->
-                state.updateBlockOutputs(cmd.id, block.id, outputs)
-                closeOutputs()
-            },
-            validateName = { name -> state.validateOutputName(cmd.id, block.id, name) },
-        )
-        return
-    }
-    val crumbs = buildList {
-        add(cmd.title)
-        state.blockPath.forEach { id -> cmd.actions.findActionNode(id)?.let { add(it.name) } }
-    }
-    val blockScroll = rememberScrollState()
-    val blockScope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
-    val edgePx = with(density) { 72.dp.toPx() }
-    val blockAutoScroll: (Float) -> Unit = { pointerY ->
-        val delta = when {
-            pointerY < edgePx -> (pointerY - edgePx) * 0.45f
-            pointerY > screenHeightPx - edgePx -> (pointerY - (screenHeightPx - edgePx)) * 0.45f
-            else -> 0f
-        }
-        if (delta != 0f) blockScope.launch { blockScroll.scrollBy(delta.coerceIn(-28f, 28f)) }
-    }
-    Column(
-        Modifier.fillMaxSize().background(C.Bg).testTag("block-page")
-            .statusBarsPadding().navigationBarsPadding().imePadding()
-            .verticalScroll(blockScroll).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        DetailTopBar(
-            onBack = { state.backBlock() },
-            title = { T(block.name, Type.Title, FontWeight.Bold, modifier = Modifier.fillMaxWidth(), maxLines = 1) },
-            trailing = {
-                TopBarIconButton(Ic.UpDown, "移动到其他位置") { onPanel(EditorPanel.Move(block.id)) }
-                if (meta != null) TopBarIconButton(Ic.OutputVars, "配置输出变量") { outputPage = true }
-            },
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            crumbs.forEachIndexed { index, label ->
-                Box(
-                    Modifier.clip(Capsule())
-                        .background(if (index == crumbs.lastIndex) C.PrimarySoft else C.Card)
-                        .pressable {
-                            if (index == 0) state.gotoBlock(-1) else state.gotoBlock(index - 1)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    T(label, Type.Caption, FontWeight.SemiBold, if (index == crumbs.lastIndex) C.Primary else C.OnSurfaceVar, maxLines = 1)
-                }
-                if (index < crumbs.lastIndex) LineIcon(Ic.ChevronRight, C.Muted, 14.dp)
-            }
-        }
-        ValidationBanner(
-            state, cmd,
-            state.validationItems(cmd).filter { issue ->
-                issue.ownerId?.let { owner -> state.blockPathTo(owner)?.contains(block.id) == true } == true
-            },
-        )
-        when (kind) {
-            com.flowglass.engine.BlockKind.IF -> IfBlockSections(state, cmd, block, onPanel, blockAutoScroll)
-            com.flowglass.engine.BlockKind.LOOP -> LoopBlockSections(state, cmd, block, onPanel, blockAutoScroll)
-            com.flowglass.engine.BlockKind.WAIT -> WaitBlockSections(state, cmd, block, onPanel)
-            com.flowglass.engine.BlockKind.FOREACH -> ForeachBlockSections(state, cmd, block, onPanel, blockAutoScroll)
-            com.flowglass.engine.BlockKind.SWITCH -> SwitchBlockSections(state, cmd, block, onPanel, blockAutoScroll)
-            else -> Unit
-        }
-        BlockEnabledSection(
-            enabled = block.enabled,
-            onEnabled = { checked -> state.setItemEnabled(cmd.id, block.id, checked) },
-        )
-        Spacer(Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun PageSection(title: String, tag: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().testTag(tag).background(C.Card, RoundedRectangle(Corners.Card)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        T(title, Type.Section, FontWeight.Bold)
-        content()
-    }
-}
-
-@Composable
-private fun ConditionSection(
-    state: AppState,
-    cmd: Cmd,
-    block: CommandItem,
-    onPanel: (EditorPanel) -> Unit,
-) {
-    if (block.conditions.isEmpty()) T("还没有条件", Type.Label, color = C.Muted)
-    block.conditions.forEach { condition ->
-        ConditionLine(
-            state = state, cmd = cmd, item = block, branch = null,
-            condition = condition,
-        )
-    }
-    EditorPill("＋ 添加条件", "添加条件") {
-        onPanel(EditorPanel.Add(CommandSection.CONDITIONS, block.id))
-    }
-}
-
-@Composable
-private fun StepSection(
-    state: AppState,
-    cmd: Cmd,
-    items: List<CommandItem>,
-    parentId: Long,
-    branch: Int?,
-    addTag: String,
-    addLabel: String,
-    onPanel: (EditorPanel) -> Unit,
-    onDragPointer: (Float) -> Unit = {},
-) {
-    if (items.isEmpty()) T("还没有步骤", Type.Label, color = C.Muted)
-    ActionList(
-        state = state, cmd = cmd, items = items, depth = 0,
-        parentId = parentId, branch = branch, onPanel = onPanel,
-        cards = true, flat = true, onOpenBlock = { state.openBlock(it) },
-        onDragPointer = onDragPointer,
-    )
-    BlockAddButton(
-        label = addLabel,
-        tag = addTag,
-        entries = listOf(AddMenuEntry("步骤") { onPanel(EditorPanel.Add(CommandSection.ACTIONS, parentId, branch)) }),
-    )
-}
-
-@Composable
-private fun IfBlockSections(
-    state: AppState,
-    cmd: Cmd,
-    block: CommandItem,
-    onPanel: (EditorPanel) -> Unit,
-    onDragPointer: (Float) -> Unit = {},
-) {
-    PageSection("如果", "block-page-section-if") {
-        ConditionSection(state, cmd, block, onPanel)
-    }
-    PageSection("就", "block-page-section-then") {
-        StepSection(
-            state = state, cmd = cmd, items = block.children, parentId = block.id, branch = null,
-            addTag = "block-page-add-${block.id}",
-            addLabel = "向就添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
-        )
-    }
-    val elseIndex = block.branches.indexOfFirst { it.conditions.isEmpty() }
-    PageSection("否则", "block-page-section-else") {
-        if (elseIndex < 0) {
-            EditorPill("＋ 添加否则", "添加否则", Modifier.testTag("block-page-add-else-${block.id}")) {
-                state.addBranch(cmd.id, block.id, withCondition = false)
-            }
-        } else {
-            val branch = block.branches[elseIndex]
-            StepSection(
-                state = state, cmd = cmd, items = branch.children,
-                parentId = block.id, branch = elseIndex,
-                addTag = "block-page-add-else-step-${block.id}",
-                addLabel = "向否则添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LoopBlockSections(
-    state: AppState,
-    cmd: Cmd,
-    block: CommandItem,
-    onPanel: (EditorPanel) -> Unit,
-    onDragPointer: (Float) -> Unit = {},
-) {
-    val mode = block.parameter.substringBefore('|').trim().ifBlank { "按次数" }
-    val timesLoop = mode in listOf("按次数", "times")
-    var timesText by remember(block.id) { mutableStateOf(block.parameter.substringAfter('|', "3")) }
-    LaunchedEffect(block.parameter) {
-        val incoming = block.parameter.substringAfter('|', "3")
-        if (incoming != timesText && incoming.toIntOrNull() != timesText.toIntOrNull()) timesText = incoming
-    }
-    fun setMode(nextMode: String) {
-        val times = timesText.toIntOrNull()?.coerceIn(1, 1000) ?: 3
-        state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "$nextMode|$times")
-    }
-    PageSection("方式", "block-page-section-mode") {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModeChip("按次数", timesLoop, "循环方式：按次数") { setMode("按次数") }
-            ModeChip("条件循环", !timesLoop, "循环方式：条件循环") { setMode("条件成立时一直循环") }
-        }
-        if (timesLoop) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                T("次数", Type.BodySm, color = C.OnSurfaceVar)
-                if (AppStyle.current == UiStyle.MIUIX) {
-                    MiuixTextField(
-                        timesText,
-                        { raw ->
-                            timesText = raw.filter(Char::isDigit).take(4)
-                            val times = timesText.toIntOrNull()
-                            if (times != null && times in 1..1000) {
-                                state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "按次数|$times")
-                            }
-                        },
-                        Modifier.width(84.dp).testTag("loop-times-field").imeAutoScroll(),
-                        singleLine = true,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                        ),
-                        inputTransformation = digitsOnly(4),
-                    )
-                } else {
-                    BasicTextField(
-                        timesText,
-                        { raw ->
-                            timesText = raw.filter(Char::isDigit).take(4)
-                            val times = timesText.toIntOrNull()
-                            if (times != null && times in 1..1000) {
-                                state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "按次数|$times")
-                            }
-                        },
-                        Modifier.width(84.dp).testTag("loop-times-field").imeAutoScroll()
-                            .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
-                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
-                        singleLine = true,
-                        cursorBrush = SolidColor(C.Primary),
-                    )
-                }
-                T("1–1000 次", Type.Caption, color = C.Muted)
-            }
-        } else {
-            ConditionSection(state, cmd, block, onPanel)
-        }
-    }
-    PageSection("循环体", "block-page-section-body") {
-        StepSection(
-            state = state, cmd = cmd, items = block.children, parentId = block.id, branch = null,
-            addTag = "block-page-add-${block.id}",
-            addLabel = "向循环体添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
-        )
-    }
-}
-
-@Composable
-private fun ModeChip(label: String, selected: Boolean, description: String, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(Capsule()).background(if (selected) C.PrimarySoft else C.Tonal)
-            .editorAction(description, onClick).padding(horizontal = 14.dp, vertical = 8.dp),
-    ) { T(label, Type.Label, FontWeight.SemiBold, if (selected) C.Primary else C.OnSurfaceVar, maxLines = 1) }
-}
-
-@Composable
-private fun BlockEnabledSection(
-    enabled: Boolean,
-    onEnabled: (Boolean) -> Unit,
-) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        top.yukonga.miuix.kmp.basic.Card(
-            modifier = Modifier.fillMaxWidth().testTag("block-enabled-card"),
-        ) {
-            top.yukonga.miuix.kmp.preference.SwitchPreference(
-                title = "启用此流程块",
-                summary = "关闭后执行流程将临时跳过该块及其内部步骤",
-                checked = enabled,
-                onCheckedChange = onEnabled,
-            )
-        }
-        return
-    }
-    val backdrop = rememberLayerBackdrop()
-    Row(
-        Modifier.fillMaxWidth().testTag("block-enabled-card")
-            .clip(RoundedRectangle(Corners.Card)).background(C.Card)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            T("启用此流程块", Type.Body, FontWeight.Medium)
-            T("关闭后执行流程将临时跳过该块及其内部步骤", Type.Caption, color = C.Muted)
-        }
-        com.flowglass.demo.liquid.LiquidToggle(
-            selected = { enabled },
-            onSelect = onEnabled,
-            backdrop = backdrop,
-            label = "启用此流程块",
-        )
-    }
-}
-
-@Composable
-private fun BlockTextInput(
-    value: String,
-    placeholder: String,
-    tag: String,
-    onValueChange: (String) -> Unit,
-) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),
-            placeholder = placeholder,
-            singleLine = true,
-        )
-    } else {
-        Box(
-            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            if (value.isEmpty()) T(placeholder, Type.Body, color = C.Muted, maxLines = 1)
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),
-                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
-                singleLine = true,
-                cursorBrush = SolidColor(C.Primary),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ForeachBlockSections(
-    state: AppState,
-    cmd: Cmd,
-    block: CommandItem,
-    onPanel: (EditorPanel) -> Unit,
-    onDragPointer: (Float) -> Unit = {},
-) {
-    val meta = remember { com.flowglass.engine.BuiltInComponents.registry().find("block.foreach") }
-    val parsed = remember(block.parameter) {
-        meta?.let { runCatching { com.flowglass.engine.ParameterCodec.parseComponent(it, block.parameter) }.getOrNull() }
-            .orEmpty()
-    }
-    var sourceText by remember(block.id) {
-        mutableStateOf((parsed["source"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty())
-    }
-    val currentSeparator = (parsed["separator"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "auto"
-    var customSepText by remember(block.id) {
-        mutableStateOf((parsed["customSeparator"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ",")
-    }
-    fun commit(nextSource: String, nextSeparator: String, nextCustom: String) {
-        val m = meta ?: return
-        val formatted = com.flowglass.engine.ParameterCodec.formatComponent(
-            m,
-            mapOf(
-                "source" to kotlinx.serialization.json.JsonPrimitive(nextSource),
-                "separator" to kotlinx.serialization.json.JsonPrimitive(nextSeparator),
-                "customSeparator" to kotlinx.serialization.json.JsonPrimitive(nextCustom),
-            ),
-        )
-        state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, formatted)
-    }
-    PageSection("遍历设置", "block-page-section-foreach") {
-        T("数据源（列表变量 {列表} 或分隔文本）", Type.Caption, color = C.OnSurfaceVar)
-        BlockTextInput(sourceText, "例如：{items} 或 苹果,香蕉,橙子", "foreach-source-field") { next ->
-            sourceText = next
-            commit(next, currentSeparator, customSepText)
-        }
-        T("分隔符", Type.Caption, color = C.OnSurfaceVar)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                "auto" to "自动",
-                "newline" to "换行",
-                "comma" to "逗号",
-                "pipe" to "竖线",
-                "space" to "空格",
-                "custom" to "自定义",
-            ).forEach { (key, label) ->
-                ModeChip(label, currentSeparator == key, "分隔符：$label") {
-                    commit(sourceText, key, customSepText)
-                }
-            }
-        }
-        if (currentSeparator == "custom") {
-            T("自定义分隔符", Type.Caption, color = C.OnSurfaceVar)
-            BlockTextInput(customSepText, "输入自定义分隔符", "foreach-custom-sep-field") { next ->
-                customSepText = next
-                commit(sourceText, currentSeparator, next)
-            }
-        }
-    }
-    PageSection("循环体", "block-page-section-body") {
-        StepSection(
-            state = state, cmd = cmd, items = block.children, parentId = block.id, branch = null,
-            addTag = "block-page-add-${block.id}",
-            addLabel = "向循环体添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
-        )
-    }
-}
-
-@Composable
-private fun SwitchBlockSections(
-    state: AppState,
-    cmd: Cmd,
-    block: CommandItem,
-    onPanel: (EditorPanel) -> Unit,
-    onDragPointer: (Float) -> Unit = {},
-) {
-    val meta = remember { com.flowglass.engine.BuiltInComponents.registry().find("block.switch") }
-    val parsed = remember(block.parameter) {
-        meta?.let { runCatching { com.flowglass.engine.ParameterCodec.parseComponent(it, block.parameter) }.getOrNull() }
-            .orEmpty()
-    }
-    var subjectText by remember(block.id) {
-        mutableStateOf((parsed["subject"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty())
-    }
-    val currentMatchMode = (parsed["matchMode"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "exact"
-    fun commit(nextSubject: String, nextMode: String) {
-        val m = meta ?: return
-        val formatted = com.flowglass.engine.ParameterCodec.formatComponent(
-            m,
-            mapOf(
-                "subject" to kotlinx.serialization.json.JsonPrimitive(nextSubject),
-                "matchMode" to kotlinx.serialization.json.JsonPrimitive(nextMode),
-            ),
-        )
-        state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, formatted)
-    }
-    PageSection("分流设置", "block-page-section-switch") {
-        T("待匹配值（支持变量，如 {status}）", Type.Caption, color = C.OnSurfaceVar)
-        BlockTextInput(subjectText, "输入变量或文本", "switch-subject-field") { next ->
-            subjectText = next
-            commit(next, currentMatchMode)
-        }
-        T("匹配方式", Type.Caption, color = C.OnSurfaceVar)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                "exact" to "精确匹配",
-                "ignore_case" to "忽略大小写",
-                "contains" to "包含",
-                "regex" to "正则",
-            ).forEach { (key, label) ->
-                ModeChip(label, currentMatchMode == key, "匹配方式：$label") {
-                    commit(subjectText, key)
-                }
-            }
-        }
-    }
-    PageSection("分支", "block-page-section-cases") {
-        if (block.branches.isEmpty()) T("还没有分支，请点击下方添加", Type.Label, color = C.Muted)
-        block.branches.forEachIndexed { branchIndex, branch ->
-            val isDefault = branch.caseValue.isBlank() && branch.conditions.isEmpty()
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(
-                        if (isDefault) "默认分支（兜底）" else "分支 ${branchIndex + 1}",
-                        Type.BodySm,
-                        FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    EditorIconButton(Ic.Close, "删除分支${branchIndex + 1}") {
-                        state.removeBranch(cmd.id, block.id, branchIndex)
-                    }
-                }
-                BlockTextInput(
-                    value = branch.caseValue,
-                    placeholder = "留空则作为默认分支（其他情况）",
-                    tag = "switch-case-field-${block.id}-$branchIndex",
-                ) { next ->
-                    state.setBranchCaseValue(cmd.id, block.id, branchIndex, next)
-                }
-                StepSection(
-                    state = state, cmd = cmd, items = branch.children,
-                    parentId = block.id, branch = branchIndex,
-                    addTag = "switch-branch-add-${block.id}-$branchIndex",
-                    addLabel = "向该分支添加步骤", onPanel = onPanel, onDragPointer = onDragPointer,
-                )
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            EditorPill("＋ 添加匹配分支", "添加匹配分支", Modifier.testTag("switch-add-case-${block.id}")) {
-                state.addCaseBranch(cmd.id, block.id, "分支${block.branches.size + 1}")
-            }
-            if (block.branches.none { it.caseValue.isBlank() && it.conditions.isEmpty() }) {
-                EditorPill("＋ 添加默认分支", "添加默认分支", Modifier.testTag("switch-add-default-${block.id}")) {
-                    state.addCaseBranch(cmd.id, block.id, "")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WaitBlockSections(
-    state: AppState,
-    cmd: Cmd,
-    block: CommandItem,
-    onPanel: (EditorPanel) -> Unit,
-) {
-    var timeoutText by remember(block.id) { mutableStateOf(waitTimeoutSeconds(block.parameter).toString()) }
-    LaunchedEffect(block.parameter) {
-        val incoming = waitTimeoutSeconds(block.parameter).toString()
-        if (incoming != timeoutText) timeoutText = incoming
-    }
-    PageSection("等待条件", "block-page-section-wait-condition") {
-        ConditionSection(state, cmd, block, onPanel)
-    }
-    PageSection("超时", "block-page-section-timeout") {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            T("最长等待", Type.BodySm, color = C.OnSurfaceVar)
-            if (AppStyle.current == UiStyle.MIUIX) {
-                MiuixTextField(
-                    timeoutText,
-                    { raw ->
-                        timeoutText = raw.filter(Char::isDigit).take(4)
-                        val seconds = timeoutText.toIntOrNull()
-                        if (seconds != null && seconds in 1..3600) {
-                            val poll = block.parameter.substringAfter('|', "1 秒").ifBlank { "1 秒" }
-                            state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "$seconds 秒|$poll")
-                        }
-                    },
-                    Modifier.width(84.dp).testTag("wait-timeout-field").imeAutoScroll(),
-                    singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                    ),
-                    inputTransformation = digitsOnly(4),
-                )
-            } else {
-                BasicTextField(
-                    timeoutText,
-                    { raw ->
-                        timeoutText = raw.filter(Char::isDigit).take(4)
-                        val seconds = timeoutText.toIntOrNull()
-                        if (seconds != null && seconds in 1..3600) {
-                            val poll = block.parameter.substringAfter('|', "1 秒").ifBlank { "1 秒" }
-                            state.setItemParameter(cmd.id, CommandSection.ACTIONS, block.id, "$seconds 秒|$poll")
-                        }
-                    },
-                    Modifier.width(84.dp).testTag("wait-timeout-field").imeAutoScroll()
-                        .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(horizontal = 10.dp, vertical = 8.dp),
-                    textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
-                    singleLine = true,
-                    cursorBrush = SolidColor(C.Primary),
-                )
-            }
-            T("秒（1–3600）", Type.Caption, color = C.Muted)
-        }
-    }
-}
-
-private fun waitTimeoutSeconds(parameter: String): Int {
-    val head = parameter.substringBefore('|').trim()
-    val match = Regex("""([0-9]+)\s*(毫秒|秒|分钟)""").matchEntire(head) ?: return 30
-    val value = match.groupValues[1].toIntOrNull() ?: return 30
-    return when (match.groupValues[2]) {
-        "分钟" -> value * 60
-        "毫秒" -> (value / 1000).coerceAtLeast(1)
-        else -> value
-    }.coerceIn(1, 3600)
-}
-
-@Composable
-private fun ConditionDeleteButton(
-    state: AppState,
-    cmd: Cmd,
-    item: CommandItem,
-    condition: CommandItem,
-    branch: Int?,
-    compact: Boolean = false,
-) {
-    DeleteItemButton(
-        label = "删除条件${condition.name}",
-        testTag = "delete-item-${condition.id}",
-        size = if (compact) 36.dp else 44.dp,
-    ) {
-        state.removeConditionItemWithUndo(cmd.id, item.id, branch, condition.id)
-    }
-}
-
-@Composable
-private fun ConditionLine(
-    state: AppState,
-    cmd: Cmd,
-    item: CommandItem,
-    branch: Int?,
-    condition: CommandItem,
-    compact: Boolean = false,
-) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
-            .editorAction("编辑条件${condition.name}") {
-                state.openComponentEditor(cmd.id, CommandSection.CONDITIONS, condition, item.id, branch)
-            }
-            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        T(ActionSummary.conditionRowText(condition), Type.Caption, color = C.OnSurfaceVar,
-            maxLines = 1, modifier = Modifier.weight(1f))
-        ConditionDeleteButton(state, cmd, item, condition, branch, compact)
-    }
-}
-
 internal sealed interface EditorPanel {
     data object Icons : EditorPanel
-    data class Add(val section: CommandSection, val parentId: Long? = null, val branch: Int? = null) : EditorPanel
+    data class Add(
+        val section: CommandSection,
+        val parentId: Long? = null,
+        val branch: Int? = null,
+        val insertAfterId: Long? = null,
+    ) : EditorPanel
     data class Move(val sourceId: Long) : EditorPanel
+    data class MoveBatch(val sourceIds: List<Long>) : EditorPanel
+    data object Outline : EditorPanel
+    data class Note(val section: CommandSection, val itemId: Long) : EditorPanel
     data object Description : EditorPanel
     data object Variables : EditorPanel
 }
@@ -1148,7 +853,7 @@ internal val Ic.editorLabel: String
         Ic.Close -> "关闭"; Ic.Sun -> "太阳"; Ic.Check -> "对勾"; Ic.Layers -> "层级"; Ic.Archive -> "归档"
         Ic.ChevronUp -> "收起"
         Ic.Plane -> "飞机"; Ic.Link -> "链接"; Ic.Image -> "图片"
-        Ic.Globe -> "地球"; Ic.Signal -> "信号"
+        Ic.Globe -> "地球"; Ic.Signal -> "信号"; Ic.Power -> "开关"
     }
 
 /** Original press spring, with equivalent keyboard/accessibility activation. */
@@ -1158,7 +863,7 @@ internal fun Modifier.editorAction(label: String, action: () -> Unit): Modifier 
     pressable(onClick = action).semantics(mergeDescendants = true) { contentDescription = label }
 
 @Composable
-private fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationIssue>) {
+internal fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationIssue>) {
     if (issues.isEmpty()) return
     var expanded by remember(cmd.id) { mutableStateOf(false) }
     Column(
@@ -1194,7 +899,7 @@ private fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<ValidationI
                     ) {
                         T("•", Type.Caption, color = C.Bad)
                         Spacer(Modifier.width(6.dp))
-                        T(issue.text, Type.Caption, color = C.Bad, lineHeight = 17.sp, maxLines = 3,
+                        T(issue.text, Type.Caption, color = C.Bad, lineHeight = LineHeight.Caption, maxLines = 3,
                             modifier = Modifier.weight(1f))
                         if (ownerId != null) LineIcon(Ic.ChevronRight, C.Bad, 15.dp)
                     }
@@ -1211,7 +916,7 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
     val miuixState = key(cmd.id) {
         androidx.compose.foundation.text.input.rememberTextFieldState(initial)
     }
-    T("只显示你手写的描述；留空则列表不显示说明。", Type.Caption, color = C.Muted, lineHeight = 17.sp)
+    T("只显示你手写的描述；留空则列表不显示说明。", Type.Caption, color = C.Muted, lineHeight = LineHeight.Caption)
     if (AppStyle.current == UiStyle.MIUIX) {
         Box(Modifier.fillMaxWidth()) {
             MiuixTextField(
@@ -1220,7 +925,7 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
                 singleLine = false,
                 minLines = 4,
                 maxLines = 5,
-                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = LineHeight.BodySm),
                 containerColor = C.Tonal,
                 insideMargin = androidx.compose.ui.unit.DpSize(12.dp, 12.dp),
                 inputTransformation = truncated(500),
@@ -1239,7 +944,7 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
             text, { text = it.take(500) },
             Modifier.fillMaxWidth().heightIn(min = 104.dp).testTag("description-editor").imeAutoScroll()
                 .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
-            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = 20.sp),
+            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = LineHeight.BodySm),
             maxLines = 5,
             cursorBrush = SolidColor(C.Primary),
             decorationBox = { inner ->
@@ -1264,7 +969,7 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
 }
 
 @Composable
-private fun DeleteItemButton(
+internal fun DeleteItemButton(
     label: String,
     testTag: String,
     size: Dp = 48.dp,
@@ -1286,13 +991,277 @@ private fun DeleteItemButton(
     }
 }
 
+private data class ItemIconMenuReq(
+    val section: CommandSection,
+    val itemId: Long,
+    val anchor: androidx.compose.ui.geometry.Rect,
+)
+
+private data class ItemIconMenuController(
+    val activeItemId: Long?,
+    val onOpen: (CommandSection, CommandItem, androidx.compose.ui.geometry.Rect) -> Unit,
+)
+
+private val LocalItemIconMenu = compositionLocalOf<ItemIconMenuController?> { null }
+
+private data class ActionBatchSelection(
+    val parentId: Long?,
+    val branch: Int?,
+    val selectedIds: Set<Long>,
+)
+
+private data class ActionBatchController(
+    val selection: ActionBatchSelection?,
+    val onToggle: (Long) -> Unit,
+)
+
+private val LocalActionBatch = compositionLocalOf<ActionBatchController?> { null }
+private val LocalHighlightedItemId = compositionLocalOf<Long?> { null }
+
 @Composable
-private fun ComponentIconBadge(ic: Ic, size: Dp = 34.dp) {
+private fun BatchSelectIndicator(
+    selected: Boolean,
+    size: Dp,
+    itemId: Long,
+    onToggle: () -> Unit,
+) {
     Box(
-        Modifier.size(size).clip(Capsule()).background(C.Tonal),
+        Modifier.size(size)
+            .testTag("batch-check-$itemId")
+            .clip(Capsule())
+            .then(
+                if (selected) Modifier.background(C.Primary)
+                else Modifier.background(C.Tonal).border(1.5.dp, C.Muted, Capsule()),
+            )
+            .editorAction(if (selected) "取消选中" else "选中步骤", onToggle),
         contentAlignment = Alignment.Center,
     ) {
-        LineIcon(ic, C.OnSurfaceVar, 20.dp)
+        if (selected) LineIcon(Ic.Check, C.OnPrimary, 16.dp)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BatchActionBar(
+    state: AppState,
+    cmd: Cmd,
+    selection: ActionBatchSelection,
+    modifier: Modifier = Modifier,
+    onUpdateSelection: (ActionBatchSelection) -> Unit,
+    onMove: (List<Long>) -> Unit,
+    onClose: () -> Unit,
+) {
+    val siblings = cmd.actions.actionChildrenOf(selection.parentId, selection.branch).orEmpty()
+    val orderedIds = siblings.filter { it.id in selection.selectedIds }.map { it.id }
+    val selectedItems = siblings.filter { it.id in selection.selectedIds }
+    val allSelected = siblings.isNotEmpty() && orderedIds.size == siblings.size
+    val allEnabled = selectedItems.isNotEmpty() && selectedItems.all { it.enabled }
+    val shape = RoundedRectangle(Corners.Card)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("batch-action-bar")
+            .clip(shape)
+            .background(C.Card)
+            .border(1.dp, C.Divider, shape)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            T(
+                "已选 ${orderedIds.size} 项",
+                Type.Body,
+                FontWeight.SemiBold,
+                C.OnSurface,
+                modifier = Modifier.weight(1f),
+            )
+            EditorPill(
+                if (allSelected) "取消全选" else "全选",
+                if (allSelected) "取消全选当前列表" else "全选当前列表",
+                Modifier.testTag("batch-select-all"),
+            ) {
+                val next = if (allSelected) emptySet() else siblings.map { it.id }.toSet()
+                onUpdateSelection(selection.copy(selectedIds = next))
+            }
+            Spacer(Modifier.width(8.dp))
+            EditorPill("退出", "退出多选模式", Modifier.testTag("batch-cancel"), action = onClose)
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val hasSelection = orderedIds.isNotEmpty()
+            EditorPill(
+                if (allEnabled) "批量停用" else "批量启用",
+                if (allEnabled) "停用所选步骤" else "启用所选步骤",
+                Modifier.testTag("batch-toggle-enabled").alpha(if (hasSelection) 1f else 0.45f),
+            ) {
+                if (hasSelection) {
+                    state.setActionsEnabled(cmd.id, orderedIds, !allEnabled)
+                    onClose()
+                }
+            }
+            EditorPill(
+                "包进如果",
+                "把所选步骤包裹进如果块",
+                Modifier.testTag("batch-wrap-if").alpha(if (hasSelection) 1f else 0.45f),
+            ) {
+                if (hasSelection) {
+                    state.wrapActionsInBlock(cmd.id, orderedIds, "block.if")
+                    onClose()
+                }
+            }
+            EditorPill(
+                "包进循环",
+                "把所选步骤包裹进循环块",
+                Modifier.testTag("batch-wrap-loop").alpha(if (hasSelection) 1f else 0.45f),
+            ) {
+                if (hasSelection) {
+                    state.wrapActionsInBlock(cmd.id, orderedIds, "block.loop")
+                    onClose()
+                }
+            }
+            EditorPill(
+                "移动到…",
+                "把所选步骤移动到其他位置",
+                Modifier.testTag("batch-move").alpha(if (hasSelection) 1f else 0.45f),
+            ) {
+                if (hasSelection) onMove(orderedIds)
+            }
+            Box(
+                Modifier.testTag("batch-delete")
+                    .alpha(if (hasSelection) 1f else 0.45f)
+                    .clip(Capsule())
+                    .background(C.BadSoft)
+                    .editorAction("删除所选步骤") {
+                        if (hasSelection) {
+                            state.removeActionsWithUndo(cmd.id, orderedIds)
+                            onClose()
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                T("删除", Type.Label, FontWeight.SemiBold, C.Bad, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemNotePanel(
+    state: AppState,
+    cmd: Cmd,
+    section: CommandSection,
+    itemId: Long,
+    onDone: () -> Unit,
+) {
+    val item = when (section) {
+        CommandSection.TRIGGERS -> cmd.triggers.firstOrNull { it.id == itemId }
+        CommandSection.CONDITIONS -> cmd.conditions.firstOrNull { it.id == itemId }
+            ?: cmd.actions.findItem(itemId)
+        CommandSection.ACTIONS -> cmd.actions.findItem(itemId)
+    } ?: return
+    var text by remember(item.id) { mutableStateOf(item.note) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        T("为「${item.name}」添加备注", Type.BodySm, FontWeight.SemiBold, C.OnSurface)
+        T("备注会显示在步骤列表与流程大纲中，方便长流程快速辨识。", Type.Caption, color = C.Muted)
+        if (AppStyle.current == UiStyle.MIUIX) {
+            MiuixTextField(
+                value = text,
+                onValueChange = { text = it.take(80) },
+                modifier = Modifier.fillMaxWidth().testTag("item-note-field").imeAutoScroll(),
+                placeholder = "例如：判断夜间充电状态、解析返回 JSON…",
+                singleLine = true,
+            )
+        } else {
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedRectangle(Corners.Md))
+                    .background(C.Tonal)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                if (text.isEmpty()) T("例如：判断夜间充电状态、解析返回 JSON…", Type.Body, color = C.Muted, maxLines = 1)
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it.take(80) },
+                    modifier = Modifier.fillMaxWidth().testTag("item-note-field").imeAutoScroll(),
+                    textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body),
+                    singleLine = true,
+                    cursorBrush = SolidColor(C.Primary),
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (item.note.isNotBlank() || text.isNotBlank()) {
+                EditorPill("清空", "清空备注", Modifier.testTag("item-note-clear")) {
+                    state.setItemNote(cmd.id, section, item.id, "")
+                    onDone()
+                }
+            }
+            Box(
+                Modifier.testTag("item-note-save")
+                    .clip(Capsule())
+                    .background(C.Primary)
+                    .editorAction("保存备注") {
+                        state.setItemNote(cmd.id, section, item.id, text)
+                        onDone()
+                    }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                T("保存", Type.Label, FontWeight.SemiBold, C.OnPrimary, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ItemIconTrigger(
+    section: CommandSection,
+    item: CommandItem,
+    size: Dp = 34.dp,
+    onTonal: Boolean = false,
+    interactive: Boolean = true,
+    badge: Boolean = true,
+) {
+    val controller = LocalItemIconMenu.current
+    val coords = remember(item.id) { arrayOfNulls<LayoutCoordinates>(1) }
+    val clickable = interactive && controller != null
+    val active = controller?.activeItemId == item.id
+    Box(
+        Modifier
+            .size(size)
+            .testTag("item-icon-${item.id}")
+            .onGloballyPositioned { coords[0] = it }
+            .clip(Capsule())
+            .then(
+                when {
+                    active -> Modifier.background(C.PrimarySoft).border(1.5.dp, C.Primary, Capsule())
+                    badge -> Modifier.background(if (onTonal) C.Card else C.Tonal)
+                    else -> Modifier
+                },
+            )
+            .then(
+                if (clickable) {
+                    Modifier.editorAction("${item.name}快捷操作") {
+                        val rect = coords[0]?.takeIf { it.isAttached }?.boundsInWindow()
+                            ?: androidx.compose.ui.geometry.Rect.Zero
+                        controller.onOpen(section, item, rect)
+                    }
+                } else {
+                    Modifier.clearAndSetSemantics { }
+                },
+            )
+            .alpha(if (item.enabled || active) 1f else 0.55f),
+        contentAlignment = Alignment.Center,
+    ) {
+        LineIcon(item.ic, if (item.enabled || active) C.OnSurfaceVar else C.Muted, if (size < 32.dp) 16.dp else 20.dp)
     }
 }
 
@@ -1370,25 +1339,36 @@ private fun ConfigItemRow(
             .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ComponentIconBadge(item.ic)
+            ItemIconTrigger(section = section, item = item, interactive = !dragging)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).testTag("item-text-${item.id}")) {
-                val titleText = buildString {
-                    if (section == CommandSection.CONDITIONS && item.invert) append("非 · ")
-                    append(item.name)
-                    if (section == CommandSection.CONDITIONS && !item.enabled) append("（已停用）")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val titleText = buildString {
+                        if (section == CommandSection.CONDITIONS && item.invert) append("非 · ")
+                        append(item.name)
+                    }
+                    T(
+                        titleText,
+                        Type.Body,
+                        FontWeight.SemiBold,
+                        color = if (item.enabled) C.OnSurface else C.Muted,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (!item.enabled) {
+                        DisabledActionBadge(onTonal = false)
+                    }
                 }
-                T(
-                    titleText,
-                    Type.Body,
-                    FontWeight.SemiBold,
-                    color = if (section == CommandSection.CONDITIONS && !item.enabled) C.Muted else C.OnSurface,
-                    maxLines = 1,
-                )
+                if (item.note.isNotBlank()) {
+                    T(item.note, Type.Caption, FontWeight.Medium, C.Primary, maxLines = 1)
+                }
                 T(
                     itemParameterLabel(section, item),
                     Type.Label,
-                    color = if (section == CommandSection.CONDITIONS && !item.enabled) C.Muted else C.OnSurfaceVar,
+                    color = if (item.enabled) C.OnSurfaceVar else C.Muted,
                     maxLines = parameterSummaryMaxLines(item.typeId),
                 )
             }
@@ -1543,302 +1523,8 @@ private fun ConfigItemList(
 private fun NoticeCard(text: String, color: androidx.compose.ui.graphics.Color, background: androidx.compose.ui.graphics.Color, onDismiss: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(background).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        T(text, Type.Caption, color = color, lineHeight = 17.sp, modifier = Modifier.weight(1f))
+        T(text, Type.Caption, color = color, lineHeight = LineHeight.Caption, modifier = Modifier.weight(1f))
         if (onDismiss != null) EditorIconButton(Ic.Close, "关闭提示") { onDismiss() }
-    }
-}
-
-@Composable
-internal fun VariablePanel(state: AppState, cmd: Cmd) {
-    val locals = state.localsOf(cmd.id)
-    val globals = state.engineGlobals.toSortedMap()
-    var addingLocal by remember(cmd.id) { mutableStateOf(false) }
-    var addingGlobal by remember(cmd.id) { mutableStateOf(false) }
-
-    T("指令变量", Type.Body, FontWeight.SemiBold)
-    T("只在这条指令里有效，运行结束后写回初始值。", Type.Caption, color = C.Muted)
-    locals.forEachIndexed { index, variable ->
-        if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-        key(variable.name) {
-            VariableRow(
-                name = variable.name,
-                scope = com.flowglass.engine.VariableScope.LOCAL,
-                value = variable.initial.toString().trim('"'),
-                onRename = { nextName ->
-                    val invalid = VariableCatalog.validateName(
-                        state, nextName, cmd.id, com.flowglass.engine.VariableScope.LOCAL,
-                        ignoreOwner = cmd.id,
-                        ignoreName = variable.name,
-                    )
-                    if (invalid != null) invalid
-                    else if (!state.renameVariable(cmd.id, variable.name, nextName, com.flowglass.engine.VariableScope.LOCAL)) {
-                        "改名未执行：存在无法安全判定的引用，请先手动消歧后重试"
-                    } else null
-                },
-                onValue = { state.setLocal(cmd.id, variable.name, it, variable.type) },
-                onDelete = { state.removeLocal(cmd.id, variable.name) },
-            )
-        }
-    }
-    if (addingLocal) {
-        AddVariableRow(
-            nameTag = "new-local-var-name",
-            valueTag = "new-local-var-value",
-            cancelLabel = "取消添加指令变量",
-            confirmLabel = "确认添加指令变量",
-            onCancel = { addingLocal = false },
-            onConfirm = { name, value ->
-                val invalid = VariableCatalog.validateName(
-                    state, name, cmd.id, com.flowglass.engine.VariableScope.LOCAL,
-                )
-                if (invalid != null) {
-                    invalid
-                } else {
-                    state.createVariable(com.flowglass.engine.VariableScope.LOCAL, cmd.id, name, "text", "", value)
-                    addingLocal = false
-                    null
-                }
-            },
-        )
-    } else {
-        EditorPill("＋指令变量", "添加指令变量") { addingLocal = true }
-    }
-    Spacer(Modifier.height(6.dp))
-    T("全局变量", Type.Body, FontWeight.SemiBold)
-    T("所有指令共用；运行成功或失败都会写回，手动停止不写。", Type.Caption, color = C.Muted)
-    globals.entries.forEachIndexed { index, (name, json) ->
-        if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-        key(name) {
-            VariableRow(
-                name = name,
-                scope = com.flowglass.engine.VariableScope.GLOBAL,
-                value = json.toString().trim('"'),
-                onRename = { nextName ->
-                    val invalid = VariableCatalog.validateName(
-                        state, nextName, null, com.flowglass.engine.VariableScope.GLOBAL,
-                        ignoreName = name,
-                    )
-                    if (invalid != null) invalid
-                    else if (!state.renameVariable(null, name, nextName, com.flowglass.engine.VariableScope.GLOBAL)) {
-                        "改名未执行：存在无法安全判定的引用，请先手动消歧后重试"
-                    } else null
-                },
-                onValue = { state.setGlobal(name, it) },
-                onDelete = { state.removeGlobal(name) },
-            )
-        }
-    }
-    if (addingGlobal) {
-        AddVariableRow(
-            nameTag = "new-global-var-name",
-            valueTag = "new-global-var-value",
-            cancelLabel = "取消添加全局变量",
-            confirmLabel = "确认添加全局变量",
-            onCancel = { addingGlobal = false },
-            onConfirm = { name, value ->
-                val invalid = VariableCatalog.validateName(
-                    state, name, null, com.flowglass.engine.VariableScope.GLOBAL,
-                )
-                if (invalid != null) {
-                    invalid
-                } else {
-                    state.createVariable(com.flowglass.engine.VariableScope.GLOBAL, null, name, "text", "", value)
-                    addingGlobal = false
-                    null
-                }
-            },
-        )
-    } else {
-        EditorPill("＋全局变量", "添加全局变量") { addingGlobal = true }
-    }
-    Spacer(Modifier.height(6.dp))
-    T("点击变量名即可复制；参数里写 {rule.名字}（当前指令）或 {global.名字}（全局）。",
-        Type.Caption, color = C.Muted, lineHeight = 17.sp)
-}
-
-@Composable
-private fun VariableRow(
-    name: String,
-    scope: com.flowglass.engine.VariableScope,
-    value: String,
-    onRename: (String) -> String?,
-    onValue: (String) -> Unit,
-    onDelete: () -> Unit,
-) {
-    val context = LocalContext.current
-    var editing by remember(name) { mutableStateOf(false) }
-    var draftName by remember(name) { mutableStateOf(name) }
-    var error by remember(name) { mutableStateOf<String?>(null) }
-    val fullToken = when (scope) {
-        com.flowglass.engine.VariableScope.LOCAL -> "{rule.$name}"
-        com.flowglass.engine.VariableScope.GLOBAL -> "{global.$name}"
-        else -> "{$name}"
-    }
-
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (editing) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VariableField(
-                    value = draftName,
-                    placeholder = "变量名",
-                    tag = "variable-name-$name",
-                    modifier = Modifier.weight(1f),
-                ) {
-                    draftName = it
-                    error = null
-                }
-                VariableRowIconButton(Ic.Check, "保存变量名$name") {
-                    val trimmed = draftName.trim()
-                    if (trimmed == name) {
-                        editing = false
-                        error = null
-                    } else {
-                        val issue = onRename(trimmed)
-                        if (issue != null) error = issue else {
-                            error = null
-                            editing = false
-                        }
-                    }
-                }
-                VariableRowIconButton(Ic.Close, "取消修改变量名$name", tint = C.Muted) {
-                    draftName = name
-                    error = null
-                    editing = false
-                }
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VariableTokenCopyBar(
-                    token = fullToken,
-                    tag = "variable-token-$name",
-                    modifier = Modifier.weight(1f),
-                ) { copyVariableToken(context, fullToken) }
-                VariableRowIconButton(
-                    ic = Ic.Edit,
-                    label = "修改变量名$name",
-                    modifier = Modifier.testTag("variable-edit-$name"),
-                ) {
-                    draftName = name
-                    error = null
-                    editing = true
-                }
-                VariableRowIconButton(
-                    ic = Ic.TrashMin,
-                    label = "删除变量$name",
-                    tint = C.Muted,
-                ) { onDelete() }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            T("初始值", Type.Caption, color = C.Muted)
-            VariableField(
-                value = value,
-                placeholder = "值",
-                tag = "variable-value-$name",
-                modifier = Modifier.weight(1f),
-                onValue = onValue,
-            )
-        }
-        error?.let { T(it, Type.Caption, color = C.Bad) }
-    }
-}
-
-@Composable
-private fun AddVariableRow(
-    nameTag: String,
-    valueTag: String,
-    cancelLabel: String,
-    confirmLabel: String,
-    onCancel: () -> Unit,
-    onConfirm: (String, String) -> String?,
-) {
-    var name by remember { mutableStateOf("") }
-    var value by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            VariableField(
-                value = name,
-                placeholder = "输入变量名",
-                tag = nameTag,
-                modifier = Modifier.weight(0.45f),
-            ) {
-                name = it
-                error = null
-            }
-            VariableField(
-                value = value,
-                placeholder = "初始值",
-                tag = valueTag,
-                modifier = Modifier.weight(0.55f),
-            ) {
-                value = it
-            }
-        }
-        error?.let { T(it, Type.Caption, color = C.Bad) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EditorPill("取消", cancelLabel, Modifier.weight(1f), action = onCancel)
-            EditorPrimaryPill("添加", confirmLabel, Modifier.weight(1f)) {
-                error = onConfirm(name.trim(), value)
-            }
-        }
-    }
-}
-
-@Composable
-private fun VariableField(
-    value: String,
-    placeholder: String,
-    tag: String,
-    modifier: Modifier = Modifier,
-    onValue: (String) -> Unit,
-) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        Box(modifier, contentAlignment = Alignment.CenterStart) {
-            MiuixTextField(
-                value, onValue,
-                Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),
-                singleLine = true,
-                placeholder = null,
-                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label),
-                containerColor = C.Tonal,
-                insideMargin = androidx.compose.ui.unit.DpSize(10.dp, 8.dp),
-            )
-            if (value.isEmpty()) {
-                T(placeholder, Type.Label, color = C.Muted, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp))
-            }
-        }
-    } else {
-        BasicTextField(
-            value, onValue,
-            modifier.testTag(tag).imeAutoScroll().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(8.dp),
-            textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Label),
-            singleLine = true,
-            cursorBrush = SolidColor(C.Primary),
-            decorationBox = { inner ->
-                Box {
-                    if (value.isEmpty()) T(placeholder, Type.Label, color = C.Muted, maxLines = 1)
-                    inner()
-                }
-            },
-        )
     }
 }
 
@@ -1918,7 +1604,7 @@ private fun DeleteCommandDialog(title: String, onCancel: () -> Unit, onConfirm: 
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 T("删除指令？", Type.Section, FontWeight.Bold)
-                T("「$title」删除后可在提示条撤销。", Type.BodySm, color = C.OnSurfaceVar, lineHeight = 20.sp)
+                T("「$title」删除后可在提示条撤销。", Type.BodySm, color = C.OnSurfaceVar, lineHeight = LineHeight.BodySm)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
                         Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
@@ -1959,6 +1645,16 @@ private fun ActionDeleteButton(
         enabled = enabled,
     ) {
         state.removeActionItemWithUndo(cmd.id, item.id)
+    }
+}
+
+@Composable
+private fun DisabledActionBadge(onTonal: Boolean = false) {
+    Box(
+        Modifier.clip(Capsule()).background(if (onTonal) C.Card else C.Tonal)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        T("已停用", Type.Caption, FontWeight.Medium, C.Muted, maxLines = 1)
     }
 }
 
@@ -2009,7 +1705,7 @@ internal fun addConditionFromBlockMenu(
 /** One compact add button at the end of a block or branch. The menu is the only place where
  * a block's allowed additions are listed, so narrow screens never have to fit four pills. */
 @Composable
-private fun BlockAddButton(
+internal fun BlockAddButton(
     label: String,
     tag: String,
     entries: List<AddMenuEntry>,
@@ -2063,7 +1759,7 @@ private fun childIndent(depth: Int) = if (depth < MaxIndentLevels) IndentStep el
  * release so undo records a single move and nothing is persisted on every drag delta.
  */
 @Composable
-private fun ActionList(
+internal fun ActionList(
     state: AppState,
     cmd: Cmd,
     items: List<CommandItem>,
@@ -2148,14 +1844,25 @@ private fun ActionList(
                         onDrag = { dy ->
                             if (draggingId == item.id) {
                                 dragY += dy
-                                val step = (heights[item.id]?.toFloat() ?: 72f) + gap
-                                while (dragY > step / 2f && (preview?.indexOf(item.id) ?: 0) < shown.lastIndex) {
-                                    movePreview(item.id, 1)
-                                    dragY -= step
-                                }
-                                while (dragY < -step / 2f && (preview?.indexOf(item.id) ?: 0) > 0) {
-                                    movePreview(item.id, -1)
-                                    dragY += step
+                                while (true) {
+                                    val order = preview ?: items.map { it.id }
+                                    val pos = order.indexOf(item.id)
+                                    if (pos < 0) break
+                                    val downNeighbor = order.getOrNull(pos + 1)
+                                    val downStep = downNeighbor?.let { (heights[it]?.toFloat() ?: 72f) + gap }
+                                    val upNeighbor = order.getOrNull(pos - 1)
+                                    val upStep = upNeighbor?.let { (heights[it]?.toFloat() ?: 72f) + gap }
+                                    when {
+                                        downStep != null && dragY > downStep / 2f -> {
+                                            movePreview(item.id, 1)
+                                            dragY -= downStep
+                                        }
+                                        upStep != null && dragY < -upStep / 2f -> {
+                                            movePreview(item.id, -1)
+                                            dragY += upStep
+                                        }
+                                        else -> break
+                                    }
                                 }
                                 scope.launch { offset.snapTo(dragY) }
                             }
@@ -2210,6 +1917,7 @@ private fun BlockCardRow(
     parentId: Long?,
     branch: Int?,
     compact: Boolean,
+    dragging: Boolean = false,
     onMeasuredHeight: (Int) -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
@@ -2225,46 +1933,112 @@ private fun BlockCardRow(
     val dragMove = rememberUpdatedState(onDrag)
     val dragEnd = rememberUpdatedState(onDragEnd)
     val dragCancel = rememberUpdatedState(onDragCancel)
+    val batch = LocalActionBatch.current
+    val inBatch = batch?.selection != null && batch.selection.parentId == parentId && batch.selection.branch == branch
+    val batchSelected = inBatch && item.id in batch.selection.selectedIds
+    val highlighted = LocalHighlightedItemId.current == item.id
+    val batchState = rememberUpdatedState(batch)
+    val inBatchState = rememberUpdatedState(inBatch)
     val rowPadding = if (compact) 10.dp else 14.dp
+    val cardShape = RoundedRectangle(Corners.Card)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth().onGloballyPositioned { onMeasuredHeight(it.size.height) }
                 .testTag("block-card-${item.id}")
-                .clip(RoundedRectangle(Corners.Card)).background(C.Tonal).padding(rowPadding)
+                .clip(cardShape)
+                .background(if (batchSelected) C.PrimarySoft else C.Tonal)
+                .then(if (batchSelected || highlighted) Modifier.border(1.5.dp, C.Primary, cardShape) else Modifier)
+                .padding(rowPadding)
                 .pointerInput(item.id) {
-                    detectTapGestures(onTap = { onOpenBlock(item.id) })
+                    detectTapGestures(onTap = {
+                        if (inBatchState.value) batchState.value?.onToggle?.invoke(item.id)
+                        else onOpenBlock(item.id)
+                    })
                 }
                 .pointerInput(item.id) {
                     detectDragGesturesAfterLongPress(
-                        onDragStart = { dragStart.value() },
-                        onDragEnd = { dragEnd.value() },
-                        onDragCancel = { dragCancel.value() },
-                        onDrag = { change, amount -> change.consume(); dragMove.value(amount.y) },
+                        onDragStart = { if (!inBatchState.value) dragStart.value() },
+                        onDragEnd = { if (!inBatchState.value) dragEnd.value() },
+                        onDragCancel = { if (!inBatchState.value) dragCancel.value() },
+                        onDrag = { change, amount ->
+                            if (!inBatchState.value) {
+                                change.consume()
+                                dragMove.value(amount.y)
+                            }
+                        },
                     )
                 }
                 .semantics {
-                    contentDescription = "打开${item.name}块"
-                    onClick(label = "打开块") { onOpenBlock(item.id); true }
+                    contentDescription = if (inBatch) "选择${item.name}块" else "打开${item.name}块"
+                    onClick(label = if (inBatch) "切换选中" else "打开块") {
+                        if (inBatch) batch.onToggle(item.id) else onOpenBlock(item.id)
+                        true
+                    }
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LineIcon(item.ic, if (item.enabled) C.OnSurfaceVar else C.Muted, if (compact) 20.dp else 24.dp)
-            Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
+            if (inBatch) {
+                BatchSelectIndicator(
+                    selected = batchSelected,
+                    size = if (compact) 32.dp else 36.dp,
+                    itemId = item.id,
+                    onToggle = { batch.onToggle(item.id) },
+                )
+            } else {
+                ItemIconTrigger(
+                    section = CommandSection.ACTIONS,
+                    item = item,
+                    size = if (compact) 32.dp else 36.dp,
+                    onTonal = true,
+                    interactive = !dragging,
+                )
+            }
+            Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
             Column(Modifier.weight(1f).testTag("action-text-${item.id}"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val titleText = if (item.enabled) item.name else "${item.name}（已停用）"
-                    T(titleText, Type.CardTitle, FontWeight.SemiBold, color = if (item.enabled) C.OnSurface else C.Muted, maxLines = 1)
-                    Spacer(Modifier.width(8.dp))
-                    T("块", Type.Caption, FontWeight.SemiBold, C.Muted)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    T(
+                        item.name,
+                        Type.CardTitle,
+                        FontWeight.SemiBold,
+                        color = if (item.enabled) C.OnSurface else C.Muted,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (!item.enabled) {
+                        DisabledActionBadge(onTonal = true)
+                    } else {
+                        T("块", Type.Caption, FontWeight.SemiBold, C.Muted, maxLines = 1)
+                    }
+                    if (item.onError != com.flowglass.engine.OnError.STOP) {
+                        val errLabel = when (item.onError) {
+                            com.flowglass.engine.OnError.CONTINUE -> "忽略错误"
+                            com.flowglass.engine.OnError.RETRY -> "重试1次"
+                            com.flowglass.engine.OnError.STOP -> ""
+                        }
+                        Box(
+                            Modifier.clip(Capsule()).background(C.Card)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            T(errLabel, Type.Caption, color = C.Muted, maxLines = 1)
+                        }
+                    }
+                }
+                if (item.note.isNotBlank()) {
+                    T(item.note, Type.Caption, FontWeight.Medium, C.Primary, maxLines = 1)
                 }
                 T(summary, Type.Label, color = if (item.enabled) C.OnSurfaceVar else C.Muted, maxLines = 2)
                 T(preview, Type.Caption, color = C.Muted, maxLines = 1)
                 if (issueCount > 0) T("块内有 $issueCount 个问题", Type.Caption, color = C.Bad, maxLines = 1)
             }
-            Spacer(Modifier.width(4.dp))
-            LineIcon(Ic.ChevronRight, C.Muted, 18.dp)
-            Spacer(Modifier.width(2.dp))
-            ActionDeleteButton(state, cmd, item, compact)
+            if (!inBatch) {
+                Spacer(Modifier.width(4.dp))
+                LineIcon(Ic.ChevronRight, C.Muted, 18.dp)
+                Spacer(Modifier.width(2.dp))
+                ActionDeleteButton(state, cmd, item, compact, enabled = !dragging)
+            }
         }
     }
 }
@@ -2328,13 +2102,20 @@ private fun ActionTreeRow(
     if (cards && container) {
         BlockCardRow(
             state = state, cmd = cmd, item = item, index = index, lastIndex = lastIndex,
-            parentId = parentId, branch = branch, compact = compact,
+            parentId = parentId, branch = branch, compact = compact, dragging = dragging,
             onMeasuredHeight = onMeasuredHeight, onDragStart = onDragStart,
             onDrag = onDrag, onDragEnd = onDragEnd, onDragCancel = onDragCancel,
             onPanel = onPanel, onOpenBlock = onOpenBlock,
         )
         return
     }
+    val batch = LocalActionBatch.current
+    val inBatch = batch?.selection != null && batch.selection.parentId == parentId && batch.selection.branch == branch
+    val batchSelected = inBatch && item.id in batch.selection.selectedIds
+    val highlighted = LocalHighlightedItemId.current == item.id
+    val batchState = rememberUpdatedState(batch)
+    val inBatchState = rememberUpdatedState(inBatch)
+    val rowShape = RoundedRectangle(Corners.Md)
     Column(Modifier.fillMaxWidth().onGloballyPositioned {
             topInRoot = it.positionInRoot().y
             onMeasuredHeight(it.size.height)
@@ -2344,39 +2125,47 @@ private fun ActionTreeRow(
             Modifier.fillMaxWidth()
                 .testTag("action-item-${item.id}")
                 .then(
-                    if (flat) Modifier
-                    else Modifier.clip(RoundedRectangle(Corners.Md)).background(C.Tonal),
+                    when {
+                        batchSelected -> Modifier.clip(rowShape).background(C.PrimarySoft).border(1.5.dp, C.Primary, rowShape)
+                        highlighted -> Modifier.clip(rowShape).border(1.5.dp, C.Primary, rowShape)
+                        flat -> Modifier
+                        else -> Modifier.clip(rowShape).background(C.Tonal)
+                    },
                 )
                 .padding(if (flat) 12.dp else rowPadding)
                 // Tap opens the parameter page; the drag detector only starts after a 300 ms
                 // hold, and a scroll gesture cancels the tap because the list consumes it.
                 .pointerInput(item.id) {
                     detectTapGestures(onTap = {
-                        state.openComponentEditor(cmd.id, CommandSection.ACTIONS, item, parentId, branch)
+                        if (inBatchState.value) batchState.value?.onToggle?.invoke(item.id)
+                        else state.openComponentEditor(cmd.id, CommandSection.ACTIONS, item, parentId, branch)
                     })
                 }
                 .pointerInput(item.id) {
                     detectDragGesturesAfterLongPress(
-                        onDragStart = { dragStart.value() },
-                        onDragEnd = { dragEnd.value() },
-                        onDragCancel = { dragCancel.value() },
+                        onDragStart = { if (!inBatchState.value) dragStart.value() },
+                        onDragEnd = { if (!inBatchState.value) dragEnd.value() },
+                        onDragCancel = { if (!inBatchState.value) dragCancel.value() },
                         onDrag = { change, amount ->
-                            change.consume()
-                            dragMove.value(amount.y)
-                            dragPointer.value(topInRoot + change.position.y)
+                            if (!inBatchState.value) {
+                                change.consume()
+                                dragMove.value(amount.y)
+                                dragPointer.value(topInRoot + change.position.y)
+                            }
                         },
                     )
                 }
                 .semantics {
-                    contentDescription = "编辑${item.name}"
-                    onClick(label = "编辑") {
-                        state.openComponentEditor(cmd.id, CommandSection.ACTIONS, item, parentId, branch)
+                    contentDescription = if (inBatch) "选择${item.name}" else "编辑${item.name}"
+                    onClick(label = if (inBatch) "切换选中" else "编辑") {
+                        if (inBatch) batch.onToggle(item.id)
+                        else state.openComponentEditor(cmd.id, CommandSection.ACTIONS, item, parentId, branch)
                         true
                     }
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (container && nested > 0) {
+            if (!inBatch && container && nested > 0) {
                 Box(Modifier.size(if (compact) 32.dp else 40.dp).clip(Capsule()).background(C.Card)
                     .editorAction(if (open) "折叠${item.name}" else "展开${item.name}") {
                         state.toggleCollapsed(cmd.id, item.id)
@@ -2386,27 +2175,45 @@ private fun ActionTreeRow(
                 }
                 Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
             }
-            if (flat) ComponentIconBadge(item.ic) else LineIcon(item.ic, if (item.enabled) C.OnSurfaceVar else C.Muted, if (compact) 18.dp else 22.dp)
+            if (inBatch) {
+                BatchSelectIndicator(
+                    selected = batchSelected,
+                    size = if (flat) 34.dp else 30.dp,
+                    itemId = item.id,
+                    onToggle = { batch.onToggle(item.id) },
+                )
+            } else {
+                ItemIconTrigger(
+                    section = CommandSection.ACTIONS,
+                    item = item,
+                    size = if (flat) 34.dp else 30.dp,
+                    onTonal = !flat,
+                    interactive = !dragging,
+                    badge = flat,
+                )
+            }
             Spacer(Modifier.width(if (compact) 6.dp else 10.dp))
             Column(
                 Modifier.weight(1f).then(if (compact) Modifier else Modifier.widthIn(min = 120.dp))
                     .testTag("action-text-${item.id}"),
             ) {
                 if (depth >= MaxIndentLevels) T("第 ${depth + 1} 级", Type.Caption, color = C.Muted, maxLines = 1)
-                val titleText = if (item.enabled) item.name else "${item.name}（已停用）"
                 val lastStep = state.lastRunSteps[cmd.id]?.get(item.id)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     T(
-                        titleText,
+                        item.name,
                         Type.Body,
                         FontWeight.SemiBold,
                         color = if (item.enabled) C.OnSurface else C.Muted,
                         maxLines = 1,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (!item.enabled) {
+                        DisabledActionBadge(onTonal = !flat)
+                    }
                     if (item.onError != com.flowglass.engine.OnError.STOP) {
                         val errLabel = when (item.onError) {
                             com.flowglass.engine.OnError.CONTINUE -> "忽略错误"
@@ -2414,7 +2221,7 @@ private fun ActionTreeRow(
                             com.flowglass.engine.OnError.STOP -> ""
                         }
                         Box(
-                            Modifier.clip(Capsule()).background(C.Tonal)
+                            Modifier.clip(Capsule()).background(if (flat) C.Tonal else C.Card)
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             T(errLabel, Type.Caption, color = C.Muted, maxLines = 1)
@@ -2437,6 +2244,9 @@ private fun ActionTreeRow(
                         }
                     }
                 }
+                if (item.note.isNotBlank()) {
+                    T(item.note, Type.Caption, FontWeight.Medium, C.Primary, maxLines = 1)
+                }
                 val summary = ActionSummary.summarize(item, nested, open)
                 T(summary, Type.Label, color = if (item.enabled) C.OnSurfaceVar else C.Muted, maxLines = 2)
                 if (lastStep?.status == com.flowglass.demo.system.exec.StepStatus.FAILURE && lastStep.detail.isNotBlank()) {
@@ -2444,12 +2254,14 @@ private fun ActionTreeRow(
                 }
                 hint?.let { T(it, Type.Caption, color = C.Bad, maxLines = 1) }
             }
-            Spacer(Modifier.width(if (compact) 2.dp else 4.dp))
-            if (hasOutputs) {
-                ActionOutputButton(state, item, compact, enabled = !dragging)
-                Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
+            if (!inBatch) {
+                Spacer(Modifier.width(if (compact) 2.dp else 4.dp))
+                if (hasOutputs) {
+                    ActionOutputButton(state, item, compact, enabled = !dragging)
+                    Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
+                }
+                ActionDeleteButton(state, cmd, item, compact, enabled = !dragging)
             }
-            ActionDeleteButton(state, cmd, item, compact, enabled = !dragging)
         }
         if (open) {
             item.conditions.forEach { condition ->
@@ -2556,414 +2368,5 @@ private fun ActionTreeRow(
                 else -> Unit
             }
         }
-    }
-}
-
-/**
- * 折叠式进阶选项卡片：默认收起并在副标题汇总当前策略，展开后展示执行位置、触发器匹配与重复触发策略。
- * Miuix 模式下使用原生 `BasicComponent` + `WindowSpinnerPreference` / `WindowDropdownPreference`
- * 列表行布局；液态玻璃模式保持卡片与分段控件。
- */
-@Composable
-private fun AdvancedOptionsCard(state: AppState, cmd: Cmd, staggerIndex: Int) {
-    var expanded by remember(cmd.id) { mutableStateOf(false) }
-    val chevronAngle by animateFloatAsState(if (expanded) 0f else 180f, effect(), label = "advancedChevron")
-    val sideLabel = when (cmd.executionSide) {
-        "app" -> "应用"
-        "system" -> "系统"
-        else -> "自动"
-    }
-    val matchLabel = if (cmd.triggerMatch.mode == com.flowglass.engine.MatchMode.ALL) "全部满足" else "任一满足"
-    val runModeLabel = when (cmd.runMode) {
-        com.flowglass.engine.RunMode.DROP -> "丢弃"
-        com.flowglass.engine.RunMode.QUEUE -> "排队"
-        com.flowglass.engine.RunMode.RESTART -> "重启"
-        com.flowglass.engine.RunMode.PARALLEL -> "并行"
-    }
-    val collapsedSummary = "$sideLabel · $matchLabel · $runModeLabel"
-    val toggleLabel = if (expanded) "收起进阶选项" else "展开进阶选项"
-
-    Column(
-        Modifier.fillMaxWidth().testTag("section-advanced")
-            .staggerIn(staggerIndex)
-            .clip(RoundedRectangle(Corners.Card))
-            .background(C.Card),
-    ) {
-        if (AppStyle.current == UiStyle.MIUIX) {
-            BasicComponent(
-                modifier = Modifier.fillMaxWidth().testTag("advanced-toggle")
-                    .semantics { contentDescription = toggleLabel },
-                title = "进阶选项",
-                summary = if (expanded) null else collapsedSummary,
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                endActions = {
-                    LineIcon(Ic.ChevronUp, C.OnSurfaceVar, 20.dp, modifier = Modifier.rotate(chevronAngle))
-                },
-                onClick = { expanded = !expanded },
-            )
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(spatial()) + fadeIn(effect()),
-                exit = shrinkVertically(spatial()) + fadeOut(effect()),
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    AdvancedRowDivider()
-                    ExecutionSideControls(state, cmd)
-                    AdvancedRowDivider()
-                    TriggerPolicyControls(state, cmd)
-                }
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth().testTag("advanced-toggle")
-                    .editorAction(toggleLabel) { expanded = !expanded }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    T("进阶选项", Type.Title, FontWeight.Bold)
-                    if (!expanded) {
-                        T(collapsedSummary, Type.Caption, color = C.Muted, maxLines = 1)
-                    }
-                }
-                LineIcon(Ic.ChevronUp, C.OnSurfaceVar, 20.dp, modifier = Modifier.rotate(chevronAngle))
-            }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(spatial()) + fadeIn(effect()),
-                exit = shrinkVertically(spatial()) + fadeOut(effect()),
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-                    ExecutionSideControls(state, cmd)
-                    TriggerPolicyControls(state, cmd)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdvancedRowDivider() {
-    Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(C.Divider))
-}
-
-/**
- * 执行位置：按键规则默认在系统侧跑，其他规则留在应用侧。选「系统」但动作不在白名单时先弹二次确认，
- * 选完仍然保留红字——发布时整条规则会回退到应用侧，用户需要知道。
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
-    val blocked = remember(cmd.actions, cmd.triggers) {
-        runCatching {
-            cmd.toSystemRuleEntry().actions
-                .filterNot { SystemActionWhitelist.supports(it.typeId) }
-                .map { it.name.ifBlank { it.typeId } }
-                .distinct()
-        }.getOrDefault(emptyList())
-    }
-    val autoSide = remember(cmd.triggers, cmd.actions) {
-        runCatching {
-            val entry = cmd.toSystemRuleEntry()
-            if (SystemActionWhitelist.canRunOnSystem(entry)) "system" else "app"
-        }.getOrDefault("app")
-    }
-    var confirmSystem by remember(cmd.id) { mutableStateOf(false) }
-    val sides = listOf("auto", "app", "system")
-    val selected = sides.indexOf(cmd.executionSide).coerceAtLeast(0)
-    val isWarning = cmd.executionSide == "system" && blocked.isNotEmpty()
-    val summaryText = when {
-        !state.running -> "引擎已暂停，恢复监听后生效"
-        cmd.executionSide == "system" && blocked.isEmpty() ->
-            "划掉流光后仍会在系统进程执行"
-        cmd.executionSide == "app" -> "仅在流光进程内执行，划掉后不会触发"
-        isWarning ->
-            "含应用侧动作，实际回退到应用侧：${blocked.joinToString("、")}"
-        autoSide == "system" -> "按键触发器与系统动作，当前在系统侧执行"
-        blocked.isNotEmpty() ->
-            "含应用侧动作（${blocked.joinToString("、")}），当前在应用侧执行"
-        else -> "非按键触发器，当前在应用侧执行"
-    }
-    val onSelectSide: (Int) -> Unit = { index ->
-        when (sides[index]) {
-            "system" -> if (blocked.isEmpty()) state.setExecutionSide(cmd.id, "system") else confirmSystem = true
-            else -> state.setExecutionSide(cmd.id, sides[index])
-        }
-    }
-
-    if (AppStyle.current == UiStyle.MIUIX) {
-        val items = remember {
-            listOf(
-                DropdownItem(text = "自动", summary = "按触发器与动作自动选择"),
-                DropdownItem(text = "应用", summary = "仅在流光进程内执行"),
-                DropdownItem(text = "系统", summary = "划掉流光后仍可在系统进程执行"),
-            )
-        }
-        WindowSpinnerPreference(
-            items = items,
-            selectedIndex = selected,
-            title = "执行位置",
-            summary = summaryText,
-            summaryColor = if (isWarning) BasicComponentDefaults.summaryColor(color = C.Bad) else BasicComponentDefaults.summaryColor(),
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            onSelectedIndexChange = onSelectSide,
-        )
-    } else {
-        T("执行位置", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
-        PolicySegmented(
-            options = listOf("自动", "应用", "系统"),
-            selected = selected,
-            onSelect = onSelectSide,
-        )
-        T(
-            summaryText,
-            Type.Caption,
-            color = if (isWarning) C.Bad else C.Muted,
-        )
-    }
-    if (confirmSystem) {
-        SystemSideWarningDialog(
-            blocked = blocked,
-            onCancel = { confirmSystem = false },
-            onConfirm = {
-                confirmSystem = false
-                state.setExecutionSide(cmd.id, "system")
-            },
-        )
-    }
-}
-
-@Composable
-private fun SystemSideWarningDialog(
-    blocked: List<String>,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
-            Modifier.fillMaxSize().background(C.ScrimSubtle)
-                .pointerInput(Unit) { detectTapGestures { onCancel() } },
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
-                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp)
-                    .pointerInput(Unit) { detectTapGestures { } },
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                T("在系统进程执行？", Type.Section, FontWeight.Bold)
-                T(
-                    "这条规则包含只能在应用侧执行的动作：${blocked.joinToString("、")}。",
-                    Type.BodySm, color = C.OnSurfaceVar, lineHeight = 20.sp,
-                )
-                T(
-                    "这些动作无法在系统进程运行，规则会整条回退到应用侧；应用被划掉时按键不会触发。",
-                    Type.Caption, color = C.Bad, lineHeight = 18.sp,
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
-                            .editorAction("取消切换执行位置") { onCancel() }.padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { T("取消", Type.BodySm, FontWeight.SemiBold, maxLines = 1) }
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Bad)
-                            .editorAction("确认切换执行位置") { onConfirm() }.padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { T("仍然选择系统", Type.BodySm, FontWeight.SemiBold, C.OnBad, maxLines = 1) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ConditionPolicyControls(state: AppState, cmd: Cmd) {
-    val modes = listOf(
-        com.flowglass.engine.MatchMode.ALL,
-        com.flowglass.engine.MatchMode.ANY,
-        com.flowglass.engine.MatchMode.NONE,
-    )
-    val selected = modes.indexOf(cmd.conditionMatch.mode).coerceAtLeast(0)
-    val hint = when (cmd.conditionMatch.mode) {
-        com.flowglass.engine.MatchMode.ANY -> "任一条件满足就会执行"
-        com.flowglass.engine.MatchMode.NONE -> "所有条件都不满足才会执行"
-        com.flowglass.engine.MatchMode.ALL -> "多个条件全部满足才会执行"
-        com.flowglass.engine.MatchMode.CUSTOM -> "当前使用未支持的自定义组合，请重新选择"
-    }
-    if (AppStyle.current == UiStyle.MIUIX) {
-        val items = remember {
-            listOf(
-                DropdownItem(text = "全部满足", summary = "多个条件全部满足才会执行"),
-                DropdownItem(text = "任一满足", summary = "任一条件满足就会执行"),
-                DropdownItem(text = "都不满足", summary = "所有条件都不满足才会执行"),
-            )
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-        WindowSpinnerPreference(
-            items = items,
-            selectedIndex = selected,
-            title = "条件匹配",
-            summary = hint,
-            insideMargin = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-            onSelectedIndexChange = { index -> state.setConditionMatch(cmd.id, modes[index]) },
-        )
-        return
-    }
-    T("条件匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
-    PolicySegmented(listOf("全部满足", "任一满足", "都不满足"), selected) { index ->
-        state.setConditionMatch(cmd.id, modes[index])
-    }
-    T(hint, Type.Caption, color = C.Muted)
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
-    val all = cmd.triggerMatch.mode == com.flowglass.engine.MatchMode.ALL
-    val windows = listOf(30, 60, 300)
-    val windowIndex = windows.indexOf(cmd.triggerMatch.windowSeconds).coerceAtLeast(0)
-    val matchSummary = if (all) {
-        "状态按当前判断，事件需在窗口内发生"
-    } else {
-        "任一触发器命中即可执行"
-    }
-    val runModeSummary = when (cmd.runMode) {
-        com.flowglass.engine.RunMode.DROP -> "正在执行时忽略新的触发"
-        com.flowglass.engine.RunMode.QUEUE ->
-            "最多排队 ${com.flowglass.engine.trigger.MAX_QUEUED_RUNS} 次，结束后依次执行"
-        com.flowglass.engine.RunMode.RESTART -> "停止当前运行并重新开始"
-        com.flowglass.engine.RunMode.PARALLEL ->
-            "最多同时运行 ${com.flowglass.engine.trigger.MAX_PARALLEL_RUNS} 个实例，超出后丢弃"
-    }
-
-    if (AppStyle.current == UiStyle.MIUIX) {
-        val matchItems = remember {
-            listOf(
-                DropdownItem(text = "任一满足", summary = "任一触发器命中即可执行"),
-                DropdownItem(text = "全部满足", summary = "所有触发器均满足时才执行"),
-            )
-        }
-        val windowLabels = remember { listOf("30 秒", "60 秒", "5 分钟") }
-        val runModeItems = remember {
-            listOf(
-                DropdownItem(text = "丢弃", summary = "正在执行时忽略新的触发"),
-                DropdownItem(text = "排队", summary = "结束后依次执行，最多 ${com.flowglass.engine.trigger.MAX_QUEUED_RUNS} 次"),
-                DropdownItem(text = "重启", summary = "停止当前运行并重新开始"),
-                DropdownItem(text = "并行", summary = "最多同时运行 ${com.flowglass.engine.trigger.MAX_PARALLEL_RUNS} 个实例"),
-            )
-        }
-        WindowSpinnerPreference(
-            items = matchItems,
-            selectedIndex = if (all) 1 else 0,
-            title = "触发器匹配",
-            summary = matchSummary,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            onSelectedIndexChange = { index ->
-                state.setTriggerMatch(
-                    cmd.id,
-                    if (index == 1) com.flowglass.engine.MatchMode.ALL else com.flowglass.engine.MatchMode.ANY,
-                )
-            },
-        )
-        AnimatedVisibility(
-            visible = all,
-            enter = expandVertically(spatial()) + fadeIn(effect()),
-            exit = shrinkVertically(spatial()) + fadeOut(effect()),
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                AdvancedRowDivider()
-                WindowDropdownPreference(
-                    items = windowLabels,
-                    selectedIndex = windowIndex,
-                    title = "有效时间窗口",
-                    summary = "事件型触发器需在该窗口内都发生过",
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    onSelectedIndexChange = { index -> state.setTriggerWindow(cmd.id, windows[index]) },
-                )
-            }
-        }
-        AdvancedRowDivider()
-        WindowSpinnerPreference(
-            items = runModeItems,
-            selectedIndex = cmd.runMode.ordinal,
-            title = "重复触发策略",
-            summary = runModeSummary,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            onSelectedIndexChange = { index -> state.setRunMode(cmd.id, com.flowglass.engine.RunMode.entries[index]) },
-        )
-        return
-    }
-
-    T("触发器匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
-    PolicySegmented(listOf("任一满足", "全部满足"), if (all) 1 else 0) { index ->
-        state.setTriggerMatch(
-            cmd.id,
-            if (index == 1) com.flowglass.engine.MatchMode.ALL else com.flowglass.engine.MatchMode.ANY,
-        )
-    }
-    if (all) {
-        T("事件触发器的有效窗口", Type.Caption, color = C.Muted)
-        PolicySegmented(listOf("30 秒", "60 秒", "5 分钟"), windowIndex) {
-            state.setTriggerWindow(cmd.id, windows[it])
-        }
-    }
-    T("重复触发策略", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
-    PolicySegmented(
-        com.flowglass.engine.RunMode.entries.map { mode ->
-            when (mode) {
-                com.flowglass.engine.RunMode.DROP -> "丢弃"
-                com.flowglass.engine.RunMode.QUEUE -> "排队"
-                com.flowglass.engine.RunMode.RESTART -> "重启"
-                com.flowglass.engine.RunMode.PARALLEL -> "并行"
-            }
-        },
-        cmd.runMode.ordinal,
-    ) { state.setRunMode(cmd.id, com.flowglass.engine.RunMode.entries[it]) }
-    T(matchSummary, Type.Caption, color = C.Muted)
-    T(runModeSummary, Type.Caption, color = C.Muted)
-}
-
-/** Glass segmented control when a backdrop is available, plain chips otherwise (previews/tests). */
-@Composable
-private fun PolicySegmented(
-    options: List<String>,
-    selected: Int,
-    modifier: Modifier = Modifier,
-    onSelect: (Int) -> Unit,
-) {
-    val backdrop = LocalGlassBackdrop.current
-    if (backdrop != null) {
-        GlassSegmented(options, selected, backdrop, modifier, onSelect)
-    } else {
-        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            options.forEachIndexed { index, label ->
-                PolicyChip(label, index == selected, Modifier.weight(1f)) { onSelect(index) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PolicyChip(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier.heightIn(min = 48.dp).clip(Capsule()).background(if (selected) C.PrimarySoft else C.Tonal)
-            .semantics { this.selected = selected }
-            .pressable { onClick() }.padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        T(label, Type.Caption, FontWeight.SemiBold, if (selected) C.Primary else C.OnSurfaceVar)
     }
 }

@@ -12,7 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -39,10 +38,10 @@ internal fun BluetoothNameField(current: String, tag: String, onValue: (String) 
         message = result.exceptionOrNull()?.let { "读取已配对设备失败，仍可手动输入。" }
     }
     ParameterTextField(current, tag, onValue)
-    T("留空匹配任意设备；名称按包含匹配，仍可直接输入。", 12.sp, color = C.OnSurfaceVar)
-    message?.let { T(it, 12.sp, color = if (devices.isEmpty()) C.Bad else C.OnSurfaceVar) }
+    T("留空匹配任意设备；名称按包含匹配，仍可直接输入。", Type.Caption, color = C.OnSurfaceVar)
+    message?.let { T(it, Type.Caption, color = if (devices.isEmpty()) C.Bad else C.OnSurfaceVar) }
     if (devices.isNotEmpty()) {
-        T("已配对设备", 13.sp)
+        T("已配对设备", Type.Label)
         FilterChips(devices, devices.indexOf(current), onSelect = { onValue(devices[it]) })
     }
 }
@@ -73,10 +72,10 @@ internal fun WifiNameField(current: String, tag: String, onValue: (String) -> Un
         message = result.exceptionOrNull()?.let { "读取 WiFi 列表失败，仍可手动输入。" }
     }
     ParameterTextField(current, tag, onValue)
-    T("留空匹配任意 WiFi；仍可直接输入网络名称。", 12.sp, color = C.OnSurfaceVar)
-    message?.let { T(it, 12.sp, color = if (networks.isEmpty()) C.Bad else C.OnSurfaceVar) }
+    T("留空匹配任意 WiFi；仍可直接输入网络名称。", Type.Caption, color = C.OnSurfaceVar)
+    message?.let { T(it, Type.Caption, color = if (networks.isEmpty()) C.Bad else C.OnSurfaceVar) }
     if (networks.isNotEmpty()) {
-        T("附近网络", 13.sp)
+        T("附近网络", Type.Label)
         FilterChips(networks, networks.indexOf(current), onSelect = { onValue(networks[it]) })
     }
 }

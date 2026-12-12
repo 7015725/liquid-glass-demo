@@ -94,5 +94,8 @@ class SystemRulePublishNotifyTest {
         val snapshot = com.flowglass.engine.trigger.SystemRuleSnapshotCodec.decode(raw.orEmpty())
         assertEquals("system", snapshot?.rules?.single()?.executionSide)
         assertEquals("system", state().autoCmds.single().toSystemRuleEntry().executionSide)
+        val broadcast = Shadows.shadowOf(app).broadcastIntents
+            .last { it.action == SystemHookProtocol.ACTION_RULES_UPDATED }
+        assertEquals(snapshot?.version, broadcast.getLongExtra(SystemHookProtocol.EXTRA_RULES_VERSION, -1L))
     }
 }

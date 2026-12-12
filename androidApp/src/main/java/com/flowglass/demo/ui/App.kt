@@ -116,9 +116,10 @@ fun FlowGlassApp() {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
+    // Synchronize palette dark flag during composition so the first frame uses the matching palette.
+    C.dark = dark
     val view = LocalView.current
     SideEffect {
-        C.dark = dark
         val window = (localContext as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = !dark
@@ -195,15 +196,24 @@ fun FlowGlassApp() {
     if (authorizationPage != null) {
         val closeAuthorization = { state.componentAuthorizationPage = null }
         BackHandler(onBack = closeAuthorization)
-        Box(Modifier.fillMaxSize().background(C.Bg)) {
-            PageColumn(
-                scrollOf(30 + authorizationPage), statusTop, navBottom, SettingsPage.title(authorizationPage),
-                collapse = { 0f },
-                onBack = closeAuthorization,
-            ) {
-                SettingsHost(state, authorizationPage)
+        val authContent: @Composable () -> Unit = {
+            Box(Modifier.fillMaxSize().background(C.Bg)) {
+                PageColumn(
+                    scrollOf(30 + authorizationPage), statusTop, navBottom, SettingsPage.title(authorizationPage),
+                    collapse = { 0f },
+                    onBack = closeAuthorization,
+                ) {
+                    SettingsHost(state, authorizationPage)
+                }
+                PermissionPromptHost(state)
             }
-            PermissionPromptHost(state)
+        }
+        if (AppStyle.current == UiStyle.MIUIX) {
+            MiuixTheme(colors = miuixColorScheme(C.palette, dark), textStyles = MiuixTextStyles) {
+                authContent()
+            }
+        } else {
+            authContent()
         }
         return
     }

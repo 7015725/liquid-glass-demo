@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.demo.system.trigger.canScheduleExactAlarms
 import com.flowglass.engine.ComponentMeta
 import com.flowglass.engine.ParameterCodec
@@ -79,8 +78,8 @@ internal fun ActionParameterEditor(
         return
     }
     if (section == CommandSection.TRIGGERS) {
-        T("触发器参数不支持变量；这里只按固定值匹配。", 12.sp, color = C.OnSurfaceVar,
-            lineHeight = 18.sp, modifier = Modifier.testTag("trigger-parameter-hint"))
+        T("触发器参数不支持变量；这里只按固定值匹配。", Type.Caption, color = C.OnSurfaceVar,
+            lineHeight = LineHeight.Label, modifier = Modifier.testTag("trigger-parameter-hint"))
     }
 
     if (meta.params.size > 1) {
@@ -115,14 +114,14 @@ internal fun ActionParameterEditor(
             canConfigureOutputs = canConfigureOutputs,
             onConfigureOutputs = onConfigureOutputs,
         )
-        problem?.let { T(it, 12.sp, color = C.Bad) }
+        problem?.let { T(it, Type.Caption, color = C.Bad) }
         if (spec.hint.isNotBlank()) {
-            T(spec.hint, 13.sp, color = C.OnSurfaceVar, lineHeight = 20.sp,
+            T(spec.hint, Type.Label, color = C.OnSurfaceVar, lineHeight = LineHeight.BodySm,
                 modifier = Modifier.testTag("parameter-help"))
         } else {
             val default = runCatching { ParameterCodec.format(spec, spec.defaultValue) }.getOrDefault("")
             if (default.isNotEmpty()) {
-                T("示例：$default", 13.sp, color = C.OnSurfaceVar, lineHeight = 20.sp,
+                T("示例：$default", Type.Label, color = C.OnSurfaceVar, lineHeight = LineHeight.BodySm,
                     modifier = Modifier.testTag("parameter-help"))
             }
         }
@@ -200,39 +199,39 @@ private fun SetVariableEditor(
         ?: if (!exists && variables.any { it.name == name }) "名字已被占用：$name" else null
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        T("变量名", 14.sp, FontWeight.SemiBold)
+        T("变量名", Type.BodySm, FontWeight.SemiBold)
         ParameterTextField(name, "param-name") { update("name", it) }
-        T("只填名字，例如 城市。已有变量直接改名即可；新变量会自动创建。", 12.sp,
-            color = C.OnSurfaceVar, lineHeight = 18.sp)
-        nameError?.let { T(it, 12.sp, color = C.Bad) }
-        if (error != null) T("参数无效：$error", 12.sp, color = C.Bad)
+        T("只填名字，例如 城市。已有变量直接改名即可；新变量会自动创建。", Type.Caption,
+            color = C.OnSurfaceVar, lineHeight = LineHeight.Label)
+        nameError?.let { T(it, Type.Caption, color = C.Bad) }
+        if (error != null) T("参数无效：$error", Type.Caption, color = C.Bad)
 
         for (spec in meta.params) {
             if (spec.key == "name") continue
             if (exists && (spec.key == "scope" || spec.key == "retain")) continue
             if (spec.key == "retain" && scope != "local") continue
             if (spec.key == "op" && type != com.flowglass.engine.VariableType.INT) {
-                T("操作", 14.sp, FontWeight.SemiBold)
-                T("设为", 14.sp, color = C.OnSurfaceVar)
+                T("操作", Type.BodySm, FontWeight.SemiBold)
+                T("设为", Type.BodySm, color = C.OnSurfaceVar)
                 continue
             }
             if (spec.key == "type") {
-                T("类型", 14.sp, FontWeight.SemiBold)
+                T("类型", Type.BodySm, FontWeight.SemiBold)
                 VariableTypePicker(type, onSelect = { selectType(it) }, tagPrefix = "set-var-type")
                 continue
             }
             if (spec.key == "value") {
-                T("内容", 14.sp, FontWeight.SemiBold)
+                T("内容", Type.BodySm, FontWeight.SemiBold)
                 VariableTextField(fields[spec.key].orEmpty(), "param-value", variables, multiline = type.isList,
                     onValue = { update(spec.key, it) })
                 T(
                     if (type.isList) "列表用英文逗号或换行分隔，也接受 [1,2,3]。" else "支持 {变量}。",
-                    12.sp, color = C.OnSurfaceVar,
+                    Type.Caption, color = C.OnSurfaceVar,
                 )
                 continue
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                T(ParameterForm.fieldLabel(spec), 14.sp, FontWeight.SemiBold)
+                T(ParameterForm.fieldLabel(spec), Type.BodySm, FontWeight.SemiBold)
                 ParamField(
                     spec = spec,
                     current = fields[spec.key].orEmpty(),
@@ -241,7 +240,7 @@ private fun SetVariableEditor(
                     targets = targets,
                     variables = variables,
                 )
-                if (spec.hint.isNotBlank()) T(spec.hint, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp)
+                if (spec.hint.isNotBlank()) T(spec.hint, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Label)
             }
         }
     }
@@ -286,15 +285,15 @@ private fun MultiParameterEditor(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            T("未授予「精确闹钟」权限，触发时间可能有几分钟误差。", 12.sp, color = C.OnSurfaceVar,
-                lineHeight = 18.sp)
+            T("未授予「精确闹钟」权限，触发时间可能有几分钟误差。", Type.Caption, color = C.OnSurfaceVar,
+                lineHeight = LineHeight.Label)
             Box(
                 Modifier.clip(Capsule()).background(C.Primary).pressable { onAuthorization(SettingsPage.Permissions) }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
-            ) { T("去授权", 12.sp, FontWeight.SemiBold, C.OnPrimary, maxLines = 1) }
+            ) { T("去授权", Type.Caption, FontWeight.SemiBold, C.OnPrimary, maxLines = 1) }
         }
     }
-    rawDraft.error?.let { T("参数无效：$it", 12.sp, color = C.Bad) }
+    rawDraft.error?.let { T("参数无效：$it", Type.Caption, color = C.Bad) }
 
     ScreenPickerHelperBar(
         typeId = meta.typeId,
@@ -364,7 +363,7 @@ private fun TriggerSection(
     if (params.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (title.isNotBlank()) {
-            T(title, 12.sp, FontWeight.SemiBold, color = C.OnSurfaceVar)
+            T(title, Type.Caption, FontWeight.SemiBold, color = C.OnSurfaceVar)
         }
         params.forEach { content(it) }
     }
@@ -381,7 +380,7 @@ private fun TriggerParamBlock(
     update: (String, String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        T(ParameterForm.fieldLabel(spec), 14.sp, FontWeight.SemiBold)
+        T(ParameterForm.fieldLabel(spec), Type.BodySm, FontWeight.SemiBold)
         ParamField(
             spec = spec,
             current = fields[spec.key].orEmpty(),
@@ -393,7 +392,7 @@ private fun TriggerParamBlock(
             onConfigureOutputs = onConfigureOutputs,
         )
         if (spec.hint.isNotBlank()) {
-            T(spec.hint, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp)
+            T(spec.hint, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Label)
         }
     }
 }
@@ -413,9 +412,9 @@ private fun TriggerMatchPreview(meta: ComponentMeta, fields: Map<String, String>
     val regex = mode == "regex" || mode == "正则表达式"
     val exact = mode == "exact" || mode == "精确"
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        T("测试匹配（本地预览）", 14.sp, FontWeight.SemiBold)
-        T("粘贴一段示例文本；只在本页计算，不读取真实通知、短信或设备名称。", 12.sp,
-            color = C.OnSurfaceVar, lineHeight = 18.sp)
+        T("测试匹配（本地预览）", Type.BodySm, FontWeight.SemiBold)
+        T("粘贴一段示例文本；只在本页计算，不读取真实通知、短信或设备名称。", Type.Caption,
+            color = C.OnSurfaceVar, lineHeight = LineHeight.Label)
         ParameterTextField(sample, "trigger-match-sample") { sample = it }
         val rows = keys.mapNotNull { key ->
             val pattern = fields[key].orEmpty().trim()
@@ -431,9 +430,9 @@ private fun TriggerMatchPreview(meta: ComponentMeta, fields: Map<String, String>
                 "$label：${if (hit) "命中" else "未命中"}"
             }
         }
-        T(if (rows.isEmpty()) "先填写一个关键字再测试。" else rows.joinToString(" · "), 12.sp,
+        T(if (rows.isEmpty()) "先填写一个关键字再测试。" else rows.joinToString(" · "), Type.Caption,
             color = if (rows.any { it.endsWith("：命中") }) C.Primary else C.OnSurfaceVar,
-            lineHeight = 18.sp)
+            lineHeight = LineHeight.Label)
     }
 }
 
@@ -447,7 +446,7 @@ internal fun ParameterTextField(value: String, tag: String, onValue: (String) ->
     BasicTextField(value, onValue,
         Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(tag).imeAutoScroll()
             .clip(RoundedRectangle(Corners.Md)).background(C.Card).insetWell().padding(16.dp),
-        textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
+        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field, lineHeight = LineHeight.Field),
         cursorBrush = SolidColor(C.Primary))
 }
 

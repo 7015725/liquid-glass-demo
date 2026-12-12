@@ -124,7 +124,16 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
         ): ActionOutcome {
             val target = ruleLookup?.invoke(ruleId)
                 ?: return ActionOutcome(EngineStepStatus.FAILURE, "找不到指令：$ruleId")
-            val nested = runInternal(target, "被「$ruleId」调用", variables, budget, depth)
+            activeCounts.compute(target.id) { _, current ->
+                (current ?: java.util.concurrent.atomic.AtomicInteger(0)).apply { incrementAndGet() }
+            }
+            val nested = try {
+                runInternal(target, "子任务调用", variables, budget, depth)
+            } finally {
+                activeCounts.computeIfPresent(target.id) { _, current ->
+                    if (current.decrementAndGet() <= 0) null else current
+                }
+            }
             return ActionOutcome(
                 if (nested.ok) EngineStepStatus.SUCCESS else EngineStepStatus.FAILURE,
                 nested.detail,
@@ -134,7 +143,7 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
         override fun launch(ruleId: String, depth: Int, variables: Map<String, Any?>): ActionOutcome {
             val launcher = ruleLauncher
                 ?: return ActionOutcome(EngineStepStatus.FAILURE, "当前环境不支持异步调用")
-            return launcher(ruleId, "被「$ruleId」调用", variables + (CHAIN_DEPTH to depth))
+            return launcher(ruleId, "异步子任务调用", variables + (CHAIN_DEPTH to depth))
         }
     }
 

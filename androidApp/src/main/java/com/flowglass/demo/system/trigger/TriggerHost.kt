@@ -491,6 +491,7 @@ internal class TriggerHost(
         var segments = 0
         for (rule in rules.asSequence().filter { it.enabled }) {
             for (trigger in rule.triggers) {
+                if (!trigger.enabled) continue
                 val intercept = (trigger.params["intercept"] as? kotlinx.serialization.json.JsonPrimitive)
                     ?.content == "on"
                 if (!intercept) continue
@@ -830,6 +831,7 @@ internal class TriggerHost(
         val blockedSources = input.rules.asSequence()
             .filter { it.enabled && !it.permissionsGranted(context) }
             .flatMap { it.triggers.asSequence() }
+            .filter { it.enabled }
             .mapNotNull { TriggerTypes.sourceOf(it.typeId.orEmpty()) }
             .toSet()
         (blockedSources - lastBlockedSources).forEach { source ->
@@ -872,7 +874,7 @@ internal class TriggerHost(
         SystemUiSettings.publish(context, families)
         dispatcher.prune(runnable)
         val listening = runnable.filter { rule ->
-            rule.triggers.any { TriggerTypes.sourceOf(it.typeId) != null }
+            rule.triggers.any { it.enabled && TriggerTypes.sourceOf(it.typeId) != null }
         }
         val systemListening = observable.asSequence()
             .filter { it.id in systemOwned }
@@ -905,7 +907,7 @@ internal class TriggerHost(
         TriggerStatus.systemListeningRuleIds = systemListening
         TriggerStatus.locationRulesActive = runnable.any { rule ->
             rule.triggers.any {
-                it.typeId == TriggerTypes.LOCATION_ENTER || it.typeId == TriggerTypes.LOCATION_EXIT
+                it.enabled && (it.typeId == TriggerTypes.LOCATION_ENTER || it.typeId == TriggerTypes.LOCATION_EXIT)
             }
         }
         onStatus(listeningCount, sourceRegistry.registered.size)
@@ -933,7 +935,7 @@ internal class TriggerHost(
 
     private fun hasCloneTarget(): Boolean = lastRules.any { rule ->
         rule.triggers.any { trigger ->
-            trigger.typeId == TriggerTypes.APP_FOREGROUND &&
+            trigger.enabled && trigger.typeId == TriggerTypes.APP_FOREGROUND &&
                 trigger.params["package"]?.toString()?.trim('"')?.contains('@') == true
         }
     }
@@ -1150,8 +1152,8 @@ internal class TriggerHost(
         /** Ordinary-event ceiling once the worker owns the rule snapshot. */
         const val MAX_QUEUED_EVENTS = 64
 
-        /** Startup/stopped ceiling, shared by warm-up producers and the service's cold queue. */
-        const val MAX_COLD_EVENTS = 16
+        /** Startup/stopped ceiling, aligned with [PendingSystemEvents.MAX] so cold replay never truncates. */
+        const val MAX_COLD_EVENTS = PendingSystemEvents.MAX
     }
 }
 

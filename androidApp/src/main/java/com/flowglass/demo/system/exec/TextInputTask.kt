@@ -40,9 +40,14 @@ internal object TextInputTask {
         if (hasFocusedEditable()) return true
         if (root == null) return false
         val probe = runCatching {
-            RootSessions.run(root, "dumpsys input_method", timeoutMs = 5_000, outputLimit = 64_000)
+            RootSessions.run(
+                root,
+                "dumpsys input_method | grep -E 'mServedView=' | head -n 4",
+                timeoutMs = 5_000,
+                outputLimit = 16 * 1024,
+            )
         }.getOrNull() ?: return false
-        if (probe.timedOut || probe.exitCode != 0) return false
+        if (probe.timedOut) return false
         return probe.output.lineSequence().any { "mServedView=" in it && "EditText" in it }
     }
 

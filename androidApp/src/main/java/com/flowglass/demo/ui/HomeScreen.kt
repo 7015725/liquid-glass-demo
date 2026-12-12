@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
@@ -342,10 +341,10 @@ private fun RecentRuns(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modi
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 T(log.title, Type.Body, FontWeight.SemiBold, maxLines = 1)
-                                T("${log.reason} · ${log.time}", Type.Caption, color = C.Muted, lineHeight = 17.sp)
+                                T("${log.reason} · ${log.time}", Type.Caption, color = C.Muted, lineHeight = LineHeight.Caption)
                                 if (!log.ok && log.detail.isNotBlank()) {
                                     T(log.detail, Type.Caption, color = if (log.skipped) C.Muted else C.Bad,
-                                        maxLines = 2, lineHeight = 17.sp)
+                                        maxLines = 2, lineHeight = LineHeight.Caption)
                                 }
                             }
                             Spacer(Modifier.width(8.dp))
@@ -444,8 +443,8 @@ private fun StatBlock(label: String, value: String, unit: String, hint: String, 
     Column(modifier.clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(14.dp)) {
         T(label, Type.Caption, color = C.OnSurfaceVar)
         Spacer(Modifier.height(6.dp))
-        BigValue(value, unit, 30.sp)
-        T(hint, Type.Caption, color = C.Muted, lineHeight = 16.sp)
+        BigValue(value, unit, Type.HeroCompact)
+        T(hint, Type.Caption, color = C.Muted, lineHeight = LineHeight.Tight)
     }
 }
 

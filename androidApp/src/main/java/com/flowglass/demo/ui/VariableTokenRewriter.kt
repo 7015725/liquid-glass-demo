@@ -1,5 +1,6 @@
 package com.flowglass.demo.ui
 
+import com.flowglass.engine.ShellQuoteLexer
 import com.flowglass.engine.VariableName
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -50,8 +51,6 @@ internal fun rewriteJsonStrings(parameter: String, fields: Map<String, (String) 
 
 internal enum class RenameTokenMode { PLAIN, JAVASCRIPT, SHELL }
 private enum class RenameJsState { CODE, SINGLE, DOUBLE, COMMENT, BLOCK_COMMENT, TEMPLATE }
-private data class RenameHeredoc(val delimiter: String, val stripTabs: Boolean, val quoted: Boolean)
-private val renameHeredoc = Regex("""<<(-)?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|([^\s;|&()<>]+))""")
 internal data class ScriptNameEdit(val start: Int, val end: Int, val source: String)
 private val jsVariableApis = setOf("get", "set")
 private val jsDynamicBindings = setOf("eval", "Function", "globalThis", "__parent__", "__proto__", "constructor", "Packages", "java", "context")
@@ -215,15 +214,38 @@ internal fun rewriteVariableTokens(
     edits: Map<Int, ScriptNameEdit> = emptyMap(),
 ): String {
     if ('{' !in text && edits.isEmpty()) return text
+    if (mode == RenameTokenMode.SHELL && edits.isEmpty()) {
+        return ShellQuoteLexer.scan(
+            text = text,
+            onToken = { index, _, out ->
+                val c = text[index]
+                val next = text.getOrNull(index + 1)
+                if (c == '{' && next == '{') {
+                    val end = variableNameEnd(text, index + 2)
+                    if (end != null && text.getOrNull(end + 1) == '}') {
+                        out.append(text, index, end + 2)
+                        return@scan end + 2
+                    }
+                }
+                val prev = text.getOrNull(index - 1)
+                val start = if (c == '{' && next != '{' && prev != '$' && prev != '%') index + 1 else null
+                val end = start?.let { variableNameEnd(text, it) }
+                if (start != null && end != null) {
+                    val replacement = resolve(text.substring(start, end))
+                    if (replacement == null) out.append(text, index, end + 1)
+                    else out.append(text, index, start).append(replacement).append('}')
+                    end + 1
+                } else null
+            },
+            onHeredocLine = { line, out ->
+                out.append(rewriteVariableTokens(line, resolve))
+            },
+        )
+    }
     val out = StringBuilder(text.length)
     var index = 0
     var js = RenameJsState.CODE
     val expressions = ArrayDeque<Int>()
-    var shellQuote: Char? = null
-    var heredoc: RenameHeredoc? = null
-    val shellQuotes = ArrayDeque<Char?>()
-    var parenDepth = 0
-    var backtick = false
 
     fun copy(count: Int) {
         val end = minOf(text.length, index + count)
@@ -302,65 +324,6 @@ internal fun rewriteVariableTokens(
                 val depth = expressions.removeLast() - 1
                 if (depth == 0) js = RenameJsState.TEMPLATE else expressions.addLast(depth)
             }
-        }
-        if (mode == RenameTokenMode.SHELL) {
-            if (shellQuote == null && c == '<' && next == '<' &&
-                (index == 0 || text[index - 1].isWhitespace() || text[index - 1] in ";|&()")) {
-                val match = renameHeredoc.matchAt(text, index)
-                if (match != null) {
-                    val quoted = match.groups[2]?.value ?: match.groups[3]?.value
-                    val delimiter = quoted ?: match.groups[4]?.value?.takeUnless { it.first() in "'\"" }
-                    if (delimiter != null) {
-                        heredoc = RenameHeredoc(delimiter, match.groups[1] != null, quoted != null)
-                        copy(match.value.length)
-                        continue
-                    }
-                }
-            }
-            val pending = heredoc
-            if (shellQuote == null && c == '\n' && pending != null) {
-                copy(1)
-                while (index < text.length) {
-                    val lineEnd = text.indexOf('\n', index).let { if (it < 0) text.length else it }
-                    val line = text.substring(index, lineEnd)
-                    if ((if (pending.stripTabs) line.trimStart('\t') else line) == pending.delimiter) {
-                        copy(lineEnd + 1 - index)
-                        break
-                    }
-                    if (pending.quoted) copy(lineEnd + 1 - index) else {
-                        out.append(rewriteVariableTokens(line, resolve))
-                        index = lineEnd
-                        if (index < text.length) copy(1)
-                    }
-                }
-                heredoc = null
-                continue
-            }
-            if (shellQuote != '\'') {
-                if (!backtick && c == '$' && next == '(') {
-                    shellQuotes.addLast(shellQuote)
-                    shellQuote = null
-                    parenDepth++
-                    copy(2)
-                    continue
-                }
-                if (c == '`') {
-                    if (backtick) shellQuote = shellQuotes.removeLast() else {
-                        shellQuotes.addLast(shellQuote)
-                        shellQuote = null
-                    }
-                    backtick = !backtick
-                    copy(1)
-                    continue
-                }
-                if (parenDepth > 0 && shellQuote == null) {
-                    if (c == '(') parenDepth++
-                    if (c == ')' && --parenDepth == 0) shellQuote = shellQuotes.removeLast()
-                }
-                if (c == '\\') { copy(2); continue }
-            }
-            if (c == shellQuote) shellQuote = null
-            else if (shellQuote == null && c in "'\"") shellQuote = c
         }
         copy(1)
     }

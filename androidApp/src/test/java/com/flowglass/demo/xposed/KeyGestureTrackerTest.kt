@@ -175,4 +175,29 @@ class KeyGestureTrackerTest {
         custom.onDeadline()
         assertEquals(listOf(KeyGestureTracker.Kind.DOUBLE), emitted.map { it.kind })
     }
+
+    @Test
+    fun chordSuppressesSingleAndLongPressOnRelease() {
+        masks = mapOf(
+            24 to (KeySubscriptionSpec.COMBINE or KeySubscriptionSpec.SINGLE or KeySubscriptionSpec.LONG),
+            25 to (KeySubscriptionSpec.COMBINE or KeySubscriptionSpec.SINGLE or KeySubscriptionSpec.LONG),
+        )
+        tracker.onKey(24, KeyGestureTracker.ACTION_DOWN, 0)
+        now += 50
+        tracker.onKey(25, KeyGestureTracker.ACTION_DOWN, 0)
+        assertEquals(listOf(KeyGestureTracker.Kind.COMBINE), kinds())
+
+        now += 50
+        tracker.onKey(25, KeyGestureTracker.ACTION_UP, 0)
+        now += 50
+        tracker.onKey(24, KeyGestureTracker.ACTION_UP, 0)
+        now += 1_000
+        tracker.onDeadline()
+
+        assertEquals(
+            "组合键触发后松开不应再补发单击或长按",
+            listOf(KeyGestureTracker.Kind.COMBINE),
+            kinds(),
+        )
+    }
 }

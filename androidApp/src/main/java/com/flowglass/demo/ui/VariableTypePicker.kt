@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.engine.VariableType
 
 /** ParameterForm renders enums with their Chinese labels; accept either label or storage key. */
@@ -32,14 +31,14 @@ internal fun VariableTypePicker(
     val basic = listOf(VariableType.INT, VariableType.BOOLEAN, VariableType.TEXT)
     val lists = listOf(VariableType.INT_LIST, VariableType.BOOLEAN_LIST, VariableType.TEXT_LIST)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        T("基本类型", 12.sp, color = C.Muted)
+        T("基本类型", Type.Caption, color = C.Muted)
         FilterChips(
             basic.map(VariableCatalog::typeLabel),
             if (selected in basic) basic.indexOf(selected) else -1,
             onSelect = { onSelect(basic[it]) },
             modifier = Modifier.testTag("$tagPrefix-basic"),
         )
-        T("列表类型", 12.sp, color = C.Muted)
+        T("列表类型", Type.Caption, color = C.Muted)
         FilterChips(
             lists.map(VariableCatalog::typeLabel),
             if (selected in lists) lists.indexOf(selected) else -1,

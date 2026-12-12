@@ -223,11 +223,20 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
             (bridge.callMethod(thisObject, "getTileLabel") as? CharSequence)?.toString()
         }.getOrNull()
         val text = label?.takeIf { it.isNotBlank() } ?: spec?.takeIf { it.isNotBlank() } ?: return
+        val tileState = runCatching {
+            val stateObj = bridge.callMethod(thisObject, "getState") ?: return@runCatching null
+            when (bridge.getObjectField(stateObj, "state") as? Int) {
+                2 -> "active"
+                1 -> "inactive"
+                0 -> "unavailable"
+                else -> null
+            }
+        }.getOrNull()
         emit(
             family = SystemHookFamily.QS_TILE,
             kind = SystemHookProtocol.EVENT_UI_QS_TILE,
             label = text,
-            payload = spec.orEmpty(),
+            payload = tileState ?: spec.orEmpty(),
         )
     }
 

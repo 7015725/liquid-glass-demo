@@ -22,7 +22,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kyant.shapes.RoundedRectangle
 
 /** Full-page reference for the three code actions. */
@@ -200,21 +199,21 @@ private fun JavaHelp() {
 @Composable
 private fun HelpSection(title: String, body: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        T(title, 15.sp, FontWeight.SemiBold)
+        T(title, Type.Body, FontWeight.SemiBold)
         body()
     }
 }
 
 @Composable
 private fun HelpBody(text: String) {
-    T(text, 13.sp, color = C.OnSurfaceVar, lineHeight = 20.sp)
+    T(text, Type.Label, color = C.OnSurfaceVar, lineHeight = LineHeight.BodySm)
 }
 
 @Composable
 private fun HelpBullet(text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        T("•", 13.sp, color = C.Primary, lineHeight = 20.sp)
-        T(text, 13.sp, color = C.OnSurfaceVar, lineHeight = 20.sp)
+        T("•", Type.Label, color = C.Primary, lineHeight = LineHeight.BodySm)
+        T(text, Type.Label, color = C.OnSurfaceVar, lineHeight = LineHeight.BodySm)
     }
 }
 
@@ -224,9 +223,9 @@ private fun HelpCode(code: String) {
         text = code,
         style = TextStyle(
             color = C.OnSurface,
-            fontSize = 12.sp,
+            fontSize = Type.Caption,
             fontFamily = FontFamily.Monospace,
-            lineHeight = 19.sp,
+            lineHeight = LineHeight.BodySm,
         ),
         modifier = Modifier.fillMaxWidth()
             .clip(RoundedRectangle(Corners.Md))

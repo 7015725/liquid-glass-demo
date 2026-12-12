@@ -133,4 +133,53 @@ class SystemActionWhitelistTest {
             ),
         )
     }
+
+    @Test
+    fun actionsWithVariableTemplatesStayOnTheApp() {
+        val entry = rule().copy(
+            actions = listOf(
+                SystemComponentEntry(
+                    "action.open_url",
+                    "打开网页",
+                    params = mapOf("url" to "\"https://example.com/{target}\""),
+                ),
+            ),
+        )
+        assertFalse(SystemActionWhitelist.canRunOnSystem(entry))
+    }
+
+    @Test
+    fun cloneLaunchAppTargetsStayOnTheApp() {
+        val normal = rule().copy(
+            actions = listOf(
+                SystemComponentEntry(
+                    "action.launch_app",
+                    "打开应用",
+                    params = mapOf("package" to "\"com.example.app\""),
+                ),
+            ),
+        )
+        val clone = rule().copy(
+            actions = listOf(
+                SystemComponentEntry(
+                    "action.launch_app",
+                    "打开应用",
+                    params = mapOf("package" to "\"com.example.app@999\""),
+                ),
+            ),
+        )
+        assertTrue(SystemActionWhitelist.canRunOnSystem(normal))
+        assertFalse(SystemActionWhitelist.canRunOnSystem(clone))
+    }
+
+    @Test
+    fun disabledUnsupportedActionDoesNotBlockSystemExecution() {
+        val entry = rule().copy(
+            actions = listOf(
+                SystemComponentEntry("action.delay", "延时", enabled = true),
+                SystemComponentEntry("action.post_notification", "通知", enabled = false),
+            ),
+        )
+        assertTrue(SystemActionWhitelist.canRunOnSystem(entry))
+    }
 }
