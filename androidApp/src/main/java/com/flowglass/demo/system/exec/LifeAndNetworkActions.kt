@@ -566,7 +566,7 @@ internal object LifeAndNetworkActions {
                 mapOf("biometric.passed" to false),
             )
         } finally {
-            BiometricBridge.pending.remove(requestId)
+            BiometricBridge.cancel(requestId)
             runCatching { notifManager?.cancel(notifId) }
         }
     }
@@ -728,11 +728,32 @@ internal fun decodeSampledBitmap(file: File, maxDim: Int): Bitmap? {
 internal object BiometricBridge {
     private val seq = AtomicLong(1L)
     val pending = ConcurrentHashMap<Long, CompletableDeferred<Pair<Boolean, String>>>()
+    private val cancelCallbacks = ConcurrentHashMap<Long, () -> Unit>()
 
     fun nextId(): Long = seq.getAndIncrement()
 
+    fun registerCancel(id: Long, onCancel: () -> Unit): Boolean {
+        if (!pending.containsKey(id)) return false
+        cancelCallbacks[id] = onCancel
+        if (!pending.containsKey(id)) {
+            cancelCallbacks.remove(id, onCancel)
+            return false
+        }
+        return true
+    }
+
+    fun unregisterCancel(id: Long) {
+        cancelCallbacks.remove(id)
+    }
+
     fun complete(id: Long, passed: Boolean, detail: String) {
+        cancelCallbacks.remove(id)
         pending.remove(id)?.complete(passed to detail)
+    }
+
+    fun cancel(id: Long) {
+        pending.remove(id)
+        cancelCallbacks.remove(id)?.invoke()
     }
 }
 
@@ -749,6 +770,11 @@ class BiometricPromptActivity : Activity() {
         requestId = intent.getLongExtra(EXTRA_REQUEST_ID, -1L)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || requestId < 0L) {
             finishWith(false, "当前系统不支持生物识别弹窗")
+            return
+        }
+        if (!BiometricBridge.registerCancel(requestId) { runOnUiThread { cancelFromHost() } }) {
+            completed = true
+            finish()
             return
         }
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "身份验证" }
@@ -784,10 +810,20 @@ class BiometricPromptActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (!completed && requestId >= 0L) {
-            BiometricBridge.complete(requestId, false, "生物识别界面已关闭")
+        if (requestId >= 0L) {
+            BiometricBridge.unregisterCancel(requestId)
+            if (!completed) {
+                BiometricBridge.complete(requestId, false, "生物识别界面已关闭")
+            }
         }
         super.onDestroy()
+    }
+
+    private fun cancelFromHost() {
+        if (completed) return
+        completed = true
+        runCatching { cancelSignal.cancel() }
+        if (!isFinishing && !isDestroyed) finish()
     }
 
     private fun finishWith(passed: Boolean, detail: String) {
@@ -795,7 +831,7 @@ class BiometricPromptActivity : Activity() {
             completed = true
             BiometricBridge.complete(requestId, passed, detail)
         }
-        finish()
+        if (!isFinishing && !isDestroyed) finish()
     }
 
     companion object {

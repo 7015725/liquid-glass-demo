@@ -77,6 +77,7 @@ internal class VariableStoreController(
                             initial = initial,
                             resetEachRun = definition.resetEachRun,
                             note = previous?.note.orEmpty(),
+                            secret = previous?.secret == true,
                         )
                         definitions = if (index >= 0) definitions.toMutableList().also { it[index] = next }
                         else definitions + next
@@ -194,12 +195,25 @@ internal class VariableStoreController(
         return true
     }
 
-    fun deleteVariable(ownerId: Long?, name: String, scope: VariableScope) {
+    fun deleteVariable(ownerId: Long?, name: String, scope: VariableScope, ownerRuleId: String? = null) {
         if (scope == VariableScope.LOCAL) {
-            val ruleId = ownerId?.let(doc::ruleIdFor)
-            doc.engineRules = doc.engineRules.map { rule ->
-                if (ruleId != null && rule.id != ruleId) rule
-                else rule.copy(locals = rule.locals.filterNot { it.name == name })
+            val targetRuleId = ownerRuleId ?: ownerId?.let(doc::ruleIdFor)
+            if (ownerId != null && targetRuleId == null) return
+            if (targetRuleId != null) {
+                doc.engineRules = doc.engineRules.map { rule ->
+                    if (rule.id != targetRuleId) rule
+                    else rule.copy(locals = rule.locals.filterNot { it.name == name })
+                }
+            } else {
+                // Only clean orphaned rules when any exist; avoid wiping live commands with the same local name.
+                val liveRuleIds = (doc.autoCmds + doc.oneTaps).mapNotNull { doc.ruleIdFor(it.id) }.toSet()
+                val hasOrphanMatch = doc.engineRules.any { rule ->
+                    rule.id !in liveRuleIds && rule.locals.any { it.name == name }
+                }
+                doc.engineRules = doc.engineRules.map { rule ->
+                    if (hasOrphanMatch && rule.id in liveRuleIds) rule
+                    else rule.copy(locals = rule.locals.filterNot { it.name == name })
+                }
             }
         } else if (scope == VariableScope.GLOBAL) {
             removeGlobal(name)
@@ -441,7 +455,11 @@ internal class VariableStoreController(
                 children = value.children.map(::item),
                 conditions = value.conditions.map(::item),
                 branches = value.branches.map { branch ->
-                    branch.copy(children = branch.children.map(::item), conditions = branch.conditions.map(::item))
+                    branch.copy(
+                        children = branch.children.map(::item),
+                        conditions = branch.conditions.map(::item),
+                        caseValue = rewriteVariableTokens(branch.caseValue, ::resolve),
+                    )
                 },
             )
         }
@@ -460,15 +478,18 @@ internal class VariableStoreController(
             doc.editorNotice = "这条指令还没有存档，先返回列表再进来就能编辑变量"
             return
         }
+        val variableType = VariableType.fromStorage(type) ?: VariableType.TEXT
+        val parsedJson = runCatching { VariableValues.toJson(VariableValues.parse(value, variableType)) }
+            .getOrNull() ?: return
         doc.engineRules = doc.engineRules.map { rule ->
             if (rule.id != id) rule else {
                 val index = rule.locals.indexOfFirst { it.name == name }
                 val previous = rule.locals.getOrNull(index)
                 val variable = if (previous != null) {
-                    previous.copy(type = type, initial = JsonPrimitive(value))
+                    previous.copy(type = type, initial = parsedJson)
                 } else {
                     LocalVariable(
-                        name = name, type = type, initial = JsonPrimitive(value),
+                        name = name, type = type, initial = parsedJson,
                     )
                 }
                 val locals = if (index >= 0) rule.locals.toMutableList().also { it[index] = variable }
@@ -486,8 +507,12 @@ internal class VariableStoreController(
     }
 
     fun setGlobal(name: String, value: String) {
-        doc.engineGlobals = doc.engineGlobals + (name to JsonPrimitive(value))
-        doc.engineGlobalMeta = doc.engineGlobalMeta + (name to (doc.engineGlobalMeta[name] ?: GlobalVariableMeta()))
+        val meta = doc.engineGlobalMeta[name] ?: GlobalVariableMeta()
+        val variableType = VariableType.fromStorage(meta.type) ?: VariableType.TEXT
+        val parsedJson = runCatching { VariableValues.toJson(VariableValues.parse(value, variableType)) }
+            .getOrNull() ?: return
+        doc.engineGlobals = doc.engineGlobals + (name to parsedJson)
+        doc.engineGlobalMeta = doc.engineGlobalMeta + (name to meta)
     }
 
     /** The quick-add buttons allocate at click time, not from the number of rows last drawn. */

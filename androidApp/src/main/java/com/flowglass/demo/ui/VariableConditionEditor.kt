@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.engine.ComponentMeta
@@ -84,7 +83,7 @@ internal fun VariableConditionEditor(
     var picker by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        T(if (isFile) "文件路径或变量" else "变量", 14.sp, FontWeight.SemiBold)
+        T(if (isFile) "文件路径或变量" else "变量", Type.BodySm, FontWeight.SemiBold)
         VariableSelectorField(
             value = left,
             onValue = { update("left", it) },
@@ -94,10 +93,10 @@ internal fun VariableConditionEditor(
         T(
             if (isFile) "路径不能包含换行或 NUL；有 Root 时优先用 Root 执行 test -e。" else
                 "可从内置、局部、全局变量中选择，也可以手动写 {名字}。",
-            12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp,
+            Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Label,
         )
 
-        T("判断方式", 14.sp, FontWeight.SemiBold)
+        T("判断方式", Type.BodySm, FontWeight.SemiBold)
         ConditionOperatorPicker(op) { update("op", it) }
 
         if (needsValue) {
@@ -106,17 +105,17 @@ internal fun VariableConditionEditor(
                 "regex", "not_regex" -> "正则表达式"
                 else -> "比较值"
             }
-            T(rightLabel, 14.sp, FontWeight.SemiBold)
+            T(rightLabel, Type.BodySm, FontWeight.SemiBold)
             VariableTextField(fields["right"].orEmpty(), "condition-right", variables, multiline = false,
                 onValue = { update("right", it) })
             T(
                 if (op == "regex" || op == "not_regex") "最多 512 个字符，无需加斜杠分隔符。"
                 else "文本比较不需要加引号。",
-                12.sp, color = C.OnSurfaceVar,
+                Type.Caption, color = C.OnSurfaceVar,
             )
         }
 
-        error?.let { T("参数无效：$it", 12.sp, color = C.Bad) }
+        error?.let { T("参数无效：$it", Type.Caption, color = C.Bad) }
     }
 
     if (picker) {
@@ -151,11 +150,11 @@ private fun VariableSelectorField(
                     value = value,
                     onValueChange = onValue,
                     modifier = Modifier.fillMaxWidth().testTag("condition-left"),
-                    textStyle = TextStyle(color = C.OnSurface, fontSize = 15.sp, lineHeight = 22.sp),
+                    textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Body, lineHeight = LineHeight.Body),
                     cursorBrush = SolidColor(C.Primary),
                     decorationBox = { inner ->
                         Box {
-                            if (value.isEmpty()) T(placeholder, 14.sp, color = C.Muted)
+                            if (value.isEmpty()) T(placeholder, Type.BodySm, color = C.Muted)
                             inner()
                         }
                     },
@@ -174,8 +173,8 @@ private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit)
             .testTag("condition-op").pressable { open = true }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(operatorLabels[current] ?: current, 15.sp, color = C.OnSurface, modifier = Modifier.weight(1f))
-        T("展开", 12.sp, color = C.Primary)
+        T(operatorLabels[current] ?: current, Type.Body, color = C.OnSurface, modifier = Modifier.weight(1f))
+        T("展开", Type.Caption, color = C.Primary)
     }
     if (open) {
         Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -185,9 +184,9 @@ private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit)
                         .background(C.Card).verticalScroll(rememberScrollState()).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    T("判断方式", 17.sp, FontWeight.SemiBold)
+                    T("判断方式", Type.CardTitle, FontWeight.SemiBold)
                     conditionGroups.forEach { group ->
-                        T(group.label, 12.sp, color = C.Muted, modifier = Modifier.padding(top = 6.dp))
+                        T(group.label, Type.Caption, color = C.Muted, modifier = Modifier.padding(top = 6.dp))
                         group.operators.forEach { (id, label) ->
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md))
@@ -197,9 +196,9 @@ private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit)
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                T(label, 14.sp, color = if (id == current) C.Primary else C.OnSurface,
+                                T(label, Type.BodySm, color = if (id == current) C.Primary else C.OnSurface,
                                     modifier = Modifier.weight(1f))
-                                if (id == current) T("已选", 11.sp, color = C.Primary)
+                                if (id == current) T("已选", Type.Caption, color = C.Primary)
                             }
                         }
                     }

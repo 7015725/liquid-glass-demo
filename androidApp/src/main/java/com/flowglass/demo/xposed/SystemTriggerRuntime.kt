@@ -160,7 +160,8 @@ internal class SystemTriggerRuntime(
                 return false
             }
             if (entry.executionSide != SystemActionWhitelist.EXECUTION_SYSTEM) return false
-            val unsupported = entry.actions.firstOrNull { !actions.supports(it.typeId) }
+            val activeActions = entry.actions.filter { it.enabled }
+            val unsupported = activeActions.firstOrNull { !actions.supports(it.typeId) }
             if (unsupported != null) {
                 val reason = "${unsupported.typeId} (${SystemActionCatalog.appOnlyReason(unsupported.typeId)})"
                 log("system runtime leaves ${rule.name} to the app: $reason")
@@ -183,7 +184,7 @@ internal class SystemTriggerRuntime(
                 val values = variables.toMutableMap()
                 var firstFailure: String? = null
                 var executed = 0
-                for ((index, action) in entry.actions.withIndex()) {
+                for ((index, action) in activeActions.withIndex()) {
                     val remaining = MAX_RULE_MS - durationMs()
                     if (remaining <= 0L ||
                         (action.typeId == "action.delay" && SystemActionCatalog.delayDurationMs(action) > remaining)
@@ -252,7 +253,9 @@ internal class SystemTriggerEnvironment(
         val context = contextProvider() ?: return null
         val notification = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE)
             as? android.app.NotificationManager ?: return null
-        notification.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+        val filter = notification.currentInterruptionFilter
+        if (filter == android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN) null
+        else filter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL
     }.getOrNull()
 
     override fun networkType(): NetworkType = NetworkType.NONE

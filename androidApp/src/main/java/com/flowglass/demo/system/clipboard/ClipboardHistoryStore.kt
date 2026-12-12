@@ -17,6 +17,18 @@ internal class ClipboardDatabase(
     context: Context,
     name: String = DB_NAME,
 ) : SQLiteOpenHelper(context.applicationContext, name, null, VERSION) {
+    init {
+        runCatching { setWriteAheadLoggingEnabled(true) }
+    }
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        if (!db.isReadOnly) {
+            runCatching { db.enableWriteAheadLogging() }
+            runCatching { db.execSQL("PRAGMA busy_timeout = 5000") }
+        }
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """

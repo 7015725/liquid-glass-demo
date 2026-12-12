@@ -176,7 +176,7 @@ internal class SystemBroadcastSource(
         val components = currentRules.asSequence()
             .filter { it.enabled }
             .flatMap { it.triggers.asSequence() }
-            .filter { it.typeId == TriggerTypes.USER_BROADCAST }
+            .filter { it.enabled && it.typeId == TriggerTypes.USER_BROADCAST }
             .toList()
         val actions = components.asSequence()
             .flatMap { component ->
@@ -441,8 +441,14 @@ internal class SystemBroadcastSource(
 
     private fun readVpnConnected(): Boolean? = runCatching {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching false
-        val network = manager.activeNetwork ?: return@runCatching false
-        manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        @Suppress("DEPRECATION")
+        val all = manager.allNetworks
+        if (all.isNotEmpty()) {
+            all.any { manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        } else {
+            val network = manager.activeNetwork ?: return@runCatching false
+            manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
     }.getOrNull()
 
     private fun readRotation(): Int? = runCatching {
@@ -531,7 +537,7 @@ internal class SystemBroadcastSource(
 
     private fun syncSettingObservers(currentRules: List<TriggerRule>) {
         val wanted = currentRules.any { rule ->
-            rule.triggers.any { it.typeId == TriggerTypes.SETTING_CHANGED }
+            rule.triggers.any { it.enabled && it.typeId == TriggerTypes.SETTING_CHANGED }
         }
         val targets = listOf("system" to Settings.System.CONTENT_URI) +
             listOf("secure" to Settings.Secure.CONTENT_URI) +
@@ -563,7 +569,7 @@ internal class SystemBroadcastSource(
 
     private fun syncAccessibilityObserver(currentRules: List<TriggerRule>) {
         val wanted = currentRules.any { rule ->
-            rule.triggers.any { it.typeId == TriggerTypes.ACCESSIBILITY_CHANGED }
+            rule.triggers.any { it.enabled && it.typeId == TriggerTypes.ACCESSIBILITY_CHANGED }
         }
         val uri = Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
         if (!wanted) {
@@ -609,7 +615,8 @@ internal class SystemBroadcastSource(
                 val ticks = live.filter { it.component.typeId == TriggerTypes.TICK }
                 val low = live.filter { it.component.typeId == TriggerTypes.STORAGE_LOW }
                 delay(if (ticks.isNotEmpty()) 1_000L else 60_000L)
-                val now = System.currentTimeMillis()
+                val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                val nowEpoch = System.currentTimeMillis()
                 for (binding in ticks) {
                     val seconds = runCatching {
                         binding.component.params["interval"]?.jsonPrimitive?.intOrNull
@@ -618,30 +625,30 @@ internal class SystemBroadcastSource(
                     val intervalMs = seconds * 1_000L
                     val previous = lastTickAt[binding.key]
                     if (previous == null) {
-                        lastTickAt[binding.key] = now
+                        lastTickAt[binding.key] = nowElapsed
                         continue
                     }
-                    if (now - previous < intervalMs) continue
-                    lastTickAt[binding.key] = now
+                    if (nowElapsed - previous < intervalMs) continue
+                    lastTickAt[binding.key] = nowElapsed
                     emit(
                         TriggerEvent(
                             kind = TriggerKinds.TICK,
                             source = TriggerSource.BROADCAST,
-                            atEpochMs = now,
+                            atEpochMs = nowEpoch,
                             data = mapOf("tick.interval" to seconds.toString()),
                             targetRuleId = binding.rule.id,
                             targetTriggerIndex = binding.triggerIndex,
                         ),
                     )
                 }
-                if (low.isNotEmpty() && now - lastStorageCheckAt >= STORAGE_CHECK_MS) {
-                    lastStorageCheckAt = now
+                if (low.isNotEmpty() && nowElapsed - lastStorageCheckAt >= STORAGE_CHECK_MS) {
+                    lastStorageCheckAt = nowElapsed
                     val free = freePercent() ?: continue
                     emit(
                         TriggerEvent(
                             kind = TriggerKinds.STORAGE_LOW,
                             source = TriggerSource.BROADCAST,
-                            atEpochMs = now,
+                            atEpochMs = nowEpoch,
                             data = mapOf("storage.freePercent" to free.toString()),
                         ),
                     )

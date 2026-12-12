@@ -76,4 +76,26 @@ class VariableRenameTest {
         assertEquals("{renamed} + {global.renamed}", s.autoCmds.first { it.id == 2L }.actions.single().parameter)
         assertEquals("renamed", s.engineGlobals.keys.single())
     }
+
+    @Test
+    fun variableRenameUpdatesSwitchBranchCaseValue() {
+        val switchBlock = CommandItem(
+            id = 10L, name = "多路分流", parameter = "exact|{shared}", ic = Ic.Bolt, typeId = "block.switch",
+            branches = listOf(
+                CommandBranch(caseValue = "{shared}", children = emptyList()),
+                CommandBranch(caseValue = "{rule.shared}", children = emptyList()),
+            ),
+        )
+        val c = Cmd(
+            id = 1L, auto = true, ic = Ic.Bolt, title = "甲", desc = "",
+            actions = listOf(switchBlock), enabled = false,
+        )
+        val s = state(c, locals = mapOf("甲" to listOf(local("shared"))))
+
+        s.renameVariable(1L, "shared", "renamed", VariableScope.LOCAL)
+
+        val updated = s.autoCmds.single().actions.single()
+        assertEquals("{renamed}", updated.branches[0].caseValue)
+        assertEquals("{rule.renamed}", updated.branches[1].caseValue)
+    }
 }

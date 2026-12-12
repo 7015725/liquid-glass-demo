@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.liquid.LiquidSlider
@@ -246,7 +245,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                 T(row.label, Type.CardTitle, FontWeight.Medium)
                 if (row.sub != null) {
                     Spacer(Modifier.height(2.dp))
-                    T(row.sub, Type.Caption, color = C.Muted, lineHeight = 16.sp)
+                    T(row.sub, Type.Caption, color = C.Muted, lineHeight = LineHeight.Tight)
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -343,7 +342,7 @@ internal fun StatusCard(
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 AnimatedContent(big, transitionSpec = { fadeIn(effect()) togetherWith fadeOut(effect()) }, label = "big") {
-                    T(it, 40.sp, FontWeight.Bold, tabular = true)
+                    T(it, Type.HeroMd, FontWeight.Bold, tabular = true)
                 }
                 Spacer(Modifier.width(6.dp))
                 T(unit, Type.Label, color = C.Muted, modifier = Modifier.padding(bottom = 8.dp))
@@ -365,7 +364,7 @@ internal fun NoteCard(index: Int, text: String) {
     ) {
         LineIcon(Ic.Info, C.OnSurfaceVar, 18.dp)
         Spacer(Modifier.width(10.dp))
-        T(text, Type.Label, color = C.OnSurfaceVar, lineHeight = 19.sp)
+        T(text, Type.Label, color = C.OnSurfaceVar, lineHeight = LineHeight.BodySm)
     }
 }
 
@@ -868,7 +867,7 @@ private fun RootGrantDialog(count: Int, busy: Boolean, onCancel: () -> Unit, onC
                         "每项执行后都会重新检查结果。此操作不会自动运行，也不会修改规则。",
                     Type.Label,
                     color = C.OnSurfaceVar,
-                    lineHeight = 19.sp,
+                    lineHeight = LineHeight.BodySm,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -955,7 +954,7 @@ private fun LSPosedPage() {
         ListRow(
             Row1(Ic.Puzzle, "系统框架", hookStatusText,
                 sub = "前台、进程、崩溃、媒体、按键等只读事件"),
-            false,
+            true,
         )
         ListRow(
             Row1(Ic.Grid, "SystemUI", systemUiStatusText,
@@ -1078,7 +1077,7 @@ private fun StepRow(n: Int, title: String, sub: String, done: Boolean, divider: 
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 T(title, Type.Body, FontWeight.SemiBold, if (done) C.OnSurface else C.OnSurfaceVar)
-                T(sub, Type.Caption, color = C.Muted, lineHeight = 16.sp)
+                T(sub, Type.Caption, color = C.Muted, lineHeight = LineHeight.Tight)
             }
         }
         if (divider) Box(Modifier.padding(start = 60.dp, end = 20.dp).fillMaxWidth().height(1.dp).background(C.Divider))
@@ -1186,13 +1185,14 @@ private fun BackupRestorePage(
         }
     }
     fun open(uri: android.net.Uri, expected: ImportKind) {
+        val previewState = AppState(state.snapshot())
         scope.launch {
             try {
                 val parsed = withContext(Dispatchers.IO) {
                     val text = context.contentResolver.openInputStream(uri)?.use { readImportText(it) }
                         ?: error("无法读取文件")
                     // 纯文本解析放到 IO 线程：2MB 的合法文件在低端机上也会压住主线程。
-                    parseImport(text, state)
+                    parseImport(text, previewState)
                 }
                 require(parsed.kind == expected) {
                     if (expected == ImportKind.BACKUP) "这不是完整备份文件" else "这是完整备份文件，请使用「从备份恢复」"
@@ -1242,11 +1242,14 @@ private fun BackupRestorePage(
                 if (text.isNullOrBlank()) {
                     notice = "剪贴板里没有可导入的文本"
                 } else {
+                    val previewState = AppState(state.snapshot())
                     scope.launch {
                         try {
-                            val parsed = parseImport(text, state)
+                            val parsed = withContext(Dispatchers.IO) { parseImport(text, previewState) }
                             require(parsed.kind == ImportKind.COMMAND) { "剪贴板是完整备份，请使用「从备份恢复」" }
                             pending = parsed
+                        } catch (cancel: CancellationException) {
+                            throw cancel
                         } catch (error: Exception) {
                             notice = "导入失败：${error.message.orEmpty()}"
                         }

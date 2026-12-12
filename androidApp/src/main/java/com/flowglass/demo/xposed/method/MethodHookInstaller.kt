@@ -16,9 +16,16 @@ import com.flowglass.demo.xposed.observeOnlySpec
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
-/** The one preference group shared by the App writer and both target-process readers. */
+/** Preference group names for the App private cache and per-package remote hook snapshots. */
 object MethodHookPrefs {
     const val NAME = "flowglass_method_hooks"
+    const val GROUP_PREFIX = "flowglass_method_hooks_"
+    const val KEY_PUBLISHED_PACKAGES = "published_packages"
+    private val unsafeChars = Regex("[^A-Za-z0-9._-]")
+
+    /** Per-target-package remote preference group so one target app cannot read another's tokens. */
+    fun groupForPackage(packageName: String): String =
+        GROUP_PREFIX + packageName.replace(unsafeChars, "_")
 }
 
 internal fun interface MethodHookEmitter {

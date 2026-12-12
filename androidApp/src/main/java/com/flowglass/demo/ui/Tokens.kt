@@ -356,6 +356,8 @@ object Corners {
 /** Shared typography scale (minimum 12sp for Chinese legibility). */
 object Type {
     val Hero = 44.sp
+    val HeroMd = 40.sp
+    val HeroCompact = 30.sp
     val PageTitle = 28.sp
     /** Miuix large title (its title1); used by the flat style's page header. */
     val MiuixPageTitle = 32.sp
@@ -367,6 +369,16 @@ object Type {
     val BodySm = 14.sp
     val Label = 13.sp
     val Caption = 12.sp
+}
+
+/** Shared line-height tokens paired with [Type], keeping UI files free of raw `.sp` literals. */
+object LineHeight {
+    val Field = 24.sp
+    val Body = 22.sp
+    val BodySm = 20.sp
+    val Label = 18.sp
+    val Caption = 17.sp
+    val Tight = 16.sp
 }
 
 /** Spatial springs (position / size / scale). */

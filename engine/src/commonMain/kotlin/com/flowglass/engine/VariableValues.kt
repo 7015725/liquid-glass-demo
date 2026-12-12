@@ -46,12 +46,14 @@ object VariableValues {
         is Boolean -> VariableType.BOOLEAN
         is Number -> if (isWhole(value)) VariableType.INT else VariableType.TEXT
         is List<*> -> when {
+            value.isEmpty() -> VariableType.TEXT_LIST
             value.all { it is Boolean } -> VariableType.BOOLEAN_LIST
             value.all { it is Number && isWhole(it) } -> VariableType.INT_LIST
             else -> VariableType.TEXT_LIST
         }
         is Array<*> -> inferType(value.toList())
         is JsonArray -> when {
+            value.isEmpty() -> VariableType.TEXT_LIST
             value.all { (it as? JsonPrimitive)?.contentOrNull in trueWords + falseWords } -> VariableType.BOOLEAN_LIST
             value.all { (it as? JsonPrimitive)?.contentOrNull?.toLongOrNull() != null } -> VariableType.INT_LIST
             else -> VariableType.TEXT_LIST

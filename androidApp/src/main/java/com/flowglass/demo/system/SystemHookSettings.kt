@@ -394,6 +394,7 @@ object SystemHookSettings {
         val mask = (store.getInt(KEY_SUBSCRIBED_FAMILIES, SystemHookFamily.defaultMask) or
             (next and knownFamilyMask())) and knownFamilyMask()
         val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
+        val watchAllProcess = store.getBoolean(KEY_WATCH_ALL_PROCESS, false)
         if (!send(
                 context,
                 SystemHookProtocol.ACTION_CONFIG,
@@ -401,6 +402,7 @@ object SystemHookSettings {
                 watched,
                 subscribedKeys(context),
                 store.getInt(KEY_SUBSCRIBED_FAMILIES, 0) and knownFamilyMask(),
+                watchAllProcess = watchAllProcess,
             )
         ) {
             scheduleConfigRetry(context)
@@ -423,6 +425,7 @@ object SystemHookSettings {
                     val mask = store.getInt(KEY_SUBSCRIBED_FAMILIES, 0) and knownFamilyMask()
                     val effective = (mask or (store.getInt(KEY_AUXILIARY_FAMILIES, 0) and knownFamilyMask())) and knownFamilyMask()
                     val watched = parseWatched(store.getString(KEY_WATCHED, "").orEmpty())
+                    val watchAllProcess = store.getBoolean(KEY_WATCH_ALL_PROCESS, false)
                     if (!send(
                             appContext,
                             SystemHookProtocol.ACTION_CONFIG,
@@ -430,6 +433,7 @@ object SystemHookSettings {
                             watched,
                             store.getString(KEY_KEYS, "").orEmpty(),
                             mask,
+                            watchAllProcess = watchAllProcess,
                         )
                     ) {
                         scheduleConfigRetry(appContext)
@@ -446,6 +450,7 @@ object SystemHookSettings {
         prefs(context).edit {
             putInt(KEY_SUBSCRIBED_FAMILIES, 0)
             putString(KEY_WATCHED, "")
+            putBoolean(KEY_WATCH_ALL_PROCESS, false)
             putString(KEY_KEYS, "")
             // A stopped engine must also release the input filter/chain. Without this the hook
             // keeps the last zone mask and the edge stays blocked while no rule can run.

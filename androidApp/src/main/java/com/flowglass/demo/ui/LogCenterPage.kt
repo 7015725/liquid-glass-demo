@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +41,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.log.AppLogStore
 import com.flowglass.demo.system.log.LogExport
@@ -262,7 +262,7 @@ internal fun LogCenterPage(
         ListRow(
             Row1(Ic.Message, "记录事件正文",
                 sub = "通知、短信、HTTP 等原文；token/密码仍会脱敏"),
-            false,
+            true,
         ) {
             LiquidToggle({ raw }, { next ->
                 val old = settings.includeRawEvents
@@ -455,12 +455,12 @@ private fun LogSearchField(value: String, onValueChange: (String) -> Unit) {
     ) {
         LineIcon(Ic.Search, C.Muted, 18.dp)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            if (value.isEmpty()) T("搜索消息、参数、规则或 trace", 14.sp, color = C.Muted)
+            if (value.isEmpty()) T("搜索消息、参数、规则或 trace", Type.BodySm, color = C.Muted)
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 14.sp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm),
                 cursorBrush = SolidColor(C.Primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 modifier = Modifier.fillMaxWidth().testTag("log-search"),
@@ -478,6 +478,7 @@ private fun LogSearchField(value: String, onValueChange: (String) -> Unit) {
 
 @Composable
 private fun LogTraceDetailPage(store: AppLogStore, traceId: String, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
     var events by remember(traceId) { mutableStateOf(emptyList<TraceEvent>()) }
     var loaded by remember(traceId) { mutableStateOf(false) }
 
@@ -508,7 +509,7 @@ private fun LogTraceDetailPage(store: AppLogStore, traceId: String, onBack: () -
     GroupTitle("时间线", k++)
     GroupCard(k++) {
         when {
-            !loaded -> Box(Modifier.fillMaxWidth().padding(18.dp)) { T("正在读取…", 13.sp, color = C.Muted) }
+            !loaded -> Box(Modifier.fillMaxWidth().padding(18.dp)) { T("正在读取…", Type.Label, color = C.Muted) }
             events.isEmpty() -> EmptyState(Ic.Info, "没有找到该链路", "日志可能已被清理。")
             else -> events.forEachIndexed { index, event ->
                 LogRow(event, expanded = true, onClick = null)
@@ -551,26 +552,26 @@ private fun LogRow(event: TraceEvent, expanded: Boolean, onClick: (() -> Unit)?)
         Spacer(Modifier.height(3.dp))
         T(
             event.message.ifBlank { event.detail }.ifBlank { event.status.name },
-            13.sp,
+            Type.Label,
             color = if (event.status == TraceStatus.FAILURE) C.Bad else C.OnSurfaceVar,
             maxLines = if (expanded) Int.MAX_VALUE else 2,
         )
         if (event.detail.isNotBlank() && event.detail != event.message) {
-            T(event.detail, 12.sp, color = C.Muted, maxLines = if (expanded) Int.MAX_VALUE else 2)
+            T(event.detail, Type.Caption, color = C.Muted, maxLines = if (expanded) Int.MAX_VALUE else 2)
         }
         T(
             "${event.traceId.take(8)} · ${event.status.name}${event.durationMs?.let { " · ${it}ms" }.orEmpty()}",
-            11.sp,
+            Type.Caption,
             color = C.Muted,
         )
         if (expanded) {
             LogMap("事件", event.eventData)
             LogMap("参数", event.params)
             LogMap("输出", event.outputs)
-            if (!event.errorCode.isNullOrBlank()) T("错误：${event.errorCode}", 12.sp, color = C.Bad)
+            if (!event.errorCode.isNullOrBlank()) T("错误：${event.errorCode}", Type.Caption, color = C.Bad)
             val stack = event.errorStack
             if (!stack.isNullOrBlank()) {
-                T(stack, 11.sp, color = C.Muted, maxLines = 12)
+                T(stack, Type.Caption, color = C.Muted, maxLines = 12)
             }
         }
     }
@@ -580,7 +581,7 @@ private fun LogRow(event: TraceEvent, expanded: Boolean, onClick: (() -> Unit)?)
 private fun LogMap(label: String, values: Map<String, String>) {
     if (values.isEmpty()) return
     Spacer(Modifier.height(4.dp))
-    T("$label：${values.entries.joinToString(" · ") { "${it.key}=${it.value}" }}", 11.sp, color = C.Muted)
+    T("$label：${values.entries.joinToString(" · ") { "${it.key}=${it.value}" }}", Type.Caption, color = C.Muted)
 }
 
 private fun levelColor(level: TraceLevel): Color = when (level) {

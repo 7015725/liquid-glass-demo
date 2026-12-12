@@ -150,4 +150,22 @@ class MoveActionToTest {
         state.undoDelete()
         assertEquals("撤销应恢复整棵树", before, requireNotNull(state.find(cmd.id)).actions)
     }
+
+    @Test
+    fun moveTargetsUsesCaseValuesForSwitchBranches() {
+        val switchBlock = CommandItem(
+            id = 50,
+            name = "分支匹配",
+            parameter = "",
+            ic = Ic.Layers,
+            typeId = "block.switch",
+            branches = listOf(
+                CommandBranch(caseValue = "WIFI"),
+                CommandBranch(caseValue = ""),
+            ),
+        )
+        val targets = moveTargets(listOf(switchBlock), sourceId = 999)
+        assertTrue(targets.any { it.parentId == 50L && it.branch == 0 && it.label == "WIFI" })
+        assertTrue(targets.any { it.parentId == 50L && it.branch == 1 && it.label == "默认分支" })
+    }
 }

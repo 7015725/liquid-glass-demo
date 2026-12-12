@@ -48,8 +48,23 @@ object SystemActionWhitelist {
 
     private fun supportsEntry(action: SystemComponentEntry): Boolean {
         if (!supports(action.typeId)) return false
+        val params = action.toTriggerComponent().params
+        // SystemActionExecutor does not perform template variable expansion; keep rules with
+        // variable references on the app side where the full engine evaluates them.
+        val hasTemplateRef = params.values.any { element ->
+            val primitive = element as? kotlinx.serialization.json.JsonPrimitive
+            primitive != null && primitive.isString &&
+                com.flowglass.engine.ParamTemplate.references(primitive.content).isNotEmpty()
+        }
+        if (hasTemplateRef) return false
+        if (action.typeId == "action.launch_app") {
+            val pkg = (params["package"] as? kotlinx.serialization.json.JsonPrimitive)
+                ?.takeIf { it.isString }?.content.orEmpty()
+            // Clone/work-profile suffix (`pkg@userId`) requires user-aware launch on the app side.
+            if ('@' in pkg) return false
+        }
         if (action.typeId != "action.global_action") return true
-        val selected = action.toTriggerComponent().params["action"] as? kotlinx.serialization.json.JsonPrimitive
+        val selected = params["action"] as? kotlinx.serialization.json.JsonPrimitive
             ?: return false
         return selected.isString && selected.content in systemNavigation
     }
@@ -58,15 +73,18 @@ object SystemActionWhitelist {
      * P2 scope: key triggers only. Moving other trigger families to the system side needs their
      * own event sources wired first; until then those rules stay on the app.
      */
-    fun canRunOnSystem(entry: SystemRuleEntry): Boolean =
-        entry.enabled &&
-            entry.triggers.isNotEmpty() &&
-            entry.triggers.all { it.typeId in keyTriggers } &&
+    fun canRunOnSystem(entry: SystemRuleEntry): Boolean {
+        val activeTriggers = entry.triggers.filter { it.enabled }
+        val activeActions = entry.actions.filter { it.enabled }
+        return entry.enabled &&
+            activeTriggers.isNotEmpty() &&
+            activeTriggers.all { it.typeId in keyTriggers } &&
             // Only conditions the system can evaluate accurately: the app-side runtimes own
             // network state, persisted variables, app-process state, and inverted/disabled overrides.
             entry.conditions.all { it.typeId in systemConditions && !it.invert && it.enabled } &&
-            entry.actions.isNotEmpty() &&
-            entry.actions.all(::supportsEntry)
+            activeActions.isNotEmpty() &&
+            activeActions.all(::supportsEntry)
+    }
 
     /**
      * Resolves the side for a rule. An explicit choice always wins; `auto` lets the whitelist

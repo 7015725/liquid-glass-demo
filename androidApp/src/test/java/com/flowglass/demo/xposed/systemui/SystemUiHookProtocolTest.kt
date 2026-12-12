@@ -193,6 +193,52 @@ class SystemUiHookProtocolTest {
         assertTrue(verifier.verify(envelope(duplicateHello)) is SystemUiVerification.Rejected)
     }
 
+    @Test
+    fun heartbeatPacketsAdvanceSeqAndKeepStatusFresh() {
+        val heartbeats = mutableListOf<Pair<Int, Int>>()
+        val verifier = SystemUiEventVerifier(
+            tokenProvider = { TOKEN },
+            onHello = { _, _ -> },
+            onHeartbeat = { hooks, families -> heartbeats += hooks to families },
+            onEvent = {},
+            clock = { now },
+        )
+        assertTrue(
+            verifier.verify(
+                envelope(
+                    packet(type = SystemUiProtocol.TYPE_HELLO, seq = 0L, session = "hb-session")
+                        .copy(hooks = 3, families = SystemHookFamily.SHADE.mask),
+                ),
+            ) is SystemUiVerification.Accepted,
+        )
+        assertTrue(
+            verifier.verify(
+                envelope(
+                    packet(type = SystemUiProtocol.TYPE_HEARTBEAT, seq = 1L, session = "hb-session")
+                        .copy(hooks = 3, families = SystemHookFamily.SHADE.mask),
+                ),
+            ) is SystemUiVerification.Accepted,
+        )
+        // Replayed heartbeat seq must be rejected.
+        assertTrue(
+            verifier.verify(
+                envelope(
+                    packet(type = SystemUiProtocol.TYPE_HEARTBEAT, seq = 1L, session = "hb-session")
+                        .copy(hooks = 3, families = SystemHookFamily.SHADE.mask),
+                ),
+            ) is SystemUiVerification.Rejected,
+        )
+        // Wrong session heartbeat must be rejected.
+        assertTrue(
+            verifier.verify(
+                envelope(
+                    packet(type = SystemUiProtocol.TYPE_HEARTBEAT, seq = 2L, session = "other-session"),
+                ),
+            ) is SystemUiVerification.Rejected,
+        )
+        assertEquals(listOf(3 to SystemHookFamily.SHADE.mask), heartbeats)
+    }
+
     private fun packet(
         type: String,
         seq: Long,

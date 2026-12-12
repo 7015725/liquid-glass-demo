@@ -53,7 +53,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.system.exec.ComponentAvailability
 import com.flowglass.demo.system.exec.LayerStatus
@@ -303,7 +302,7 @@ private fun PickerCategoryBar(
                     Box(
                         Modifier.size(28.dp).clip(Capsule()).background(surfaceColor),
                         contentAlignment = Alignment.Center,
-                    ) { T("›", 18.sp, FontWeight.Medium, C.Muted, maxLines = 1) }
+                    ) { T("›", Type.Section, FontWeight.Medium, C.Muted, maxLines = 1) }
                 }
             }
         }
@@ -333,7 +332,7 @@ private fun PickerCategoryTab(
     ) {
         LineIcon(icon, fg, 15.dp)
         T(
-            label, 13.sp, FontWeight.SemiBold, fg, maxLines = 1,
+            label, Type.Label, FontWeight.SemiBold, fg, maxLines = 1,
             modifier = Modifier.widthIn(max = 200.dp),
         )
     }
@@ -347,8 +346,8 @@ private fun CategoryHeader(name: String, count: Int, section: CommandSection) {
     ) {
         LineIcon(CommandCatalog.categoryIcon(name, section.kindOf()), C.Muted, 15.dp)
         Spacer(Modifier.width(6.dp))
-        T(name, 12.sp, FontWeight.Bold, C.Muted, modifier = Modifier.weight(1f))
-        T("$count", 12.sp, color = C.Muted)
+        T(name, Type.Caption, FontWeight.Bold, C.Muted, modifier = Modifier.weight(1f))
+        T("$count", Type.Caption, color = C.Muted)
     }
 }
 
@@ -389,12 +388,12 @@ private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
     ) {
         LineIcon(Ic.Search, C.Muted, 18.dp)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            if (query.isEmpty()) T("搜索组件名称或分类", 14.sp, color = C.Muted)
+            if (query.isEmpty()) T("搜索组件名称或分类", Type.BodySm, color = C.Muted)
             BasicTextField(
                 value = query,
                 onValueChange = onQuery,
                 singleLine = true,
-                textStyle = TextStyle(color = C.OnSurface, fontSize = 14.sp),
+                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm),
                 cursorBrush = SolidColor(C.Primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 modifier = Modifier.fillMaxWidth().testTag("component-search").imeAutoScroll(),
@@ -467,21 +466,21 @@ private fun ComponentRow(
         ) { LineIcon(option.ic, if (blocked) C.Muted else C.OnSurfaceVar, 20.dp) }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            T(option.name, 15.sp, FontWeight.SemiBold, if (blocked) C.OnSurfaceVar else C.OnSurface, maxLines = 1)
+            T(option.name, Type.Body, FontWeight.SemiBold, if (blocked) C.OnSurfaceVar else C.OnSurface, maxLines = 1)
             if (option.detail.isNotBlank()) {
-                T(option.detail, 12.sp, color = C.Muted, maxLines = 1)
+                T(option.detail, Type.Caption, color = C.Muted, maxLines = 1)
             }
         }
         Spacer(Modifier.width(8.dp))
         when {
             option.comingSoon -> BadgePill("即将支持", C.OnSurfaceVar, C.TonalStrong)
-            checking -> T("检查中…", 11.sp, FontWeight.Medium, C.Muted)
+            checking -> T("检查中…", Type.Caption, FontWeight.Medium, C.Muted)
             lock != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                 LineIcon(Ic.Lock, C.Muted, 14.dp)
                 Spacer(Modifier.width(4.dp))
-                T(lock.reason, 11.sp, FontWeight.Medium, C.Muted)
+                T(lock.reason, Type.Caption, FontWeight.Medium, C.Muted)
             }
-            hint != null -> T(hint, 11.sp, FontWeight.Medium, C.Muted)
+            hint != null -> T(hint, Type.Caption, FontWeight.Medium, C.Muted)
             option.minTier != Tier.NORMAL -> BadgePill(option.minTier.badgeLabel, C.Primary, C.PrimarySoft)
             else -> LineIcon(Ic.Plus, C.Primary, 20.dp)
         }

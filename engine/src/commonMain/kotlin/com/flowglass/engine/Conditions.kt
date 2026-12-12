@@ -115,6 +115,8 @@ interface ConditionEnvironment {
     ): ConditionEvaluation? = null
     /** Increments and returns the 1-based trigger count for a rule+condition in [periodKey]. */
     fun incrementAndReadCounter(counterKey: String, periodKey: String): Long? = null
+    /** Side-effect-free counter read used during polling (e.g. `block.wait_until`). */
+    fun readCounter(counterKey: String, periodKey: String): Long? = null
 
     // --- Phase 2: App / Notification / SystemUI / Hook Conditions ---
     /** Current foreground app `(packageName, userId)` using available execution layers. */
@@ -191,7 +193,8 @@ object Conditions {
         nowEpochMs: Long,
         layer: ExecutionLayer? = null,
         ruleId: String = "",
-    ): Boolean = evaluateDetailed(condition, variables, environment, nowEpochMs, layer, ruleId).passed
+        sideEffectFree: Boolean = false,
+    ): Boolean = evaluateDetailed(condition, variables, environment, nowEpochMs, layer, ruleId, sideEffectFree).passed
 
     fun evaluateDetailed(
         condition: RuleComponent,
@@ -200,8 +203,9 @@ object Conditions {
         nowEpochMs: Long,
         layer: ExecutionLayer? = null,
         ruleId: String = "",
+        sideEffectFree: Boolean = false,
     ): ConditionEvaluation {
-        val raw = evaluateRaw(condition, variables, environment, nowEpochMs, layer, ruleId)
+        val raw = evaluateRaw(condition, variables, environment, nowEpochMs, layer, ruleId, sideEffectFree)
         if (!condition.invert || !raw.invertible) {
             return ConditionEvaluation(raw.passed, raw.detail)
         }
@@ -219,6 +223,7 @@ object Conditions {
         nowEpochMs: Long,
         layer: ExecutionLayer?,
         ruleId: String,
+        sideEffectFree: Boolean = false,
     ): RawEval = when (condition.type) {
         "condition.time_range" -> {
             val range = condition.params["range"] as? JsonObject ?: return errorResult("时间范围无效")
@@ -476,8 +481,11 @@ object Conditions {
             val periodKey = counterPeriodKey(period, nowEpochMs, environment.zoneOffsetMinutes(nowEpochMs))
                 ?: return errorResult("统计周期无效")
             val counterKey = "${ruleId.ifBlank { "rule" }}:${condition.id ?: condition.hashCode()}:$period"
-            val current = environment.incrementAndReadCounter(counterKey, periodKey)
-                ?: return errorResult("计数存储不可用")
+            val current = (if (sideEffectFree) {
+                environment.readCounter(counterKey, periodKey)
+            } else {
+                environment.incrementAndReadCounter(counterKey, periodKey)
+            }) ?: return errorResult("计数存储不可用")
             val passed = when (op) {
                 "eq" -> current == target
                 "le" -> current <= target

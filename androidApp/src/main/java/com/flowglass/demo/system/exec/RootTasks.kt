@@ -49,7 +49,7 @@ internal object RootTasks {
             "action.screen_rotation" -> SystemControlActions.screenRotationRoot(task.parameter, root)
             "action.sensors_off" -> SystemControlActions.sensorsOffRoot(task.parameter, root)
             "action.wifi_connect" -> SystemControlActions.wifiConnectRoot(task.parameter, root)
-            "action.sim_network" -> SystemControlActions.simNetworkRoot(task.parameter, root)
+            "action.sim_network" -> SystemControlActions.simNetworkRoot(task.parameter, root, context)
             "action.start_activity" -> AppControlActions.startActivityRoot(task.parameter, root)
             "action.app_state" -> AppControlActions.appStateRoot(context, task.parameter, root)
             "action.service_control" -> AppControlActions.serviceControlRoot(context, task.parameter, root)

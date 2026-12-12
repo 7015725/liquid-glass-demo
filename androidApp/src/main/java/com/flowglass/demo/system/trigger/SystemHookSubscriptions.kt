@@ -29,6 +29,7 @@ internal object SystemHookSubscriptions {
         val fromTriggers = rules.asSequence()
             .filter { it.enabled }
             .flatMap { it.triggers.asSequence() }
+            .filter { it.enabled }
             .mapNotNull { familyOf(it.typeId) }
             .fold(0) { mask, family -> mask or family.mask }
         // Conditions that read SystemEventCache (rule-level or inside blocks) also require their
@@ -60,7 +61,7 @@ internal object SystemHookSubscriptions {
         // rule can evict a later rule's explicit target.
         val explicitTargets = enabled
             .flatMap { it.triggers.asSequence() }
-            .filter { it.typeId in packageScopedTriggers }
+            .filter { it.enabled && it.typeId in packageScopedTriggers }
             .mapNotNull { it.params["package"]?.toString()?.trim('"') }
             .filter { it.isNotBlank() }
         val conditionTargets = enabled
@@ -82,7 +83,7 @@ internal object SystemHookSubscriptions {
             .filter { it.enabled }
             .flatMap { it.triggers.asSequence() }
             .any { trigger ->
-                trigger.typeId == TriggerTypes.APP_PROCESS &&
+                trigger.enabled && trigger.typeId == TriggerTypes.APP_PROCESS &&
                     trigger.params["package"]?.toString()?.trim('"').isNullOrBlank()
             }
 
@@ -124,7 +125,7 @@ internal object SystemHookSubscriptions {
             .filter { it.enabled }
             .forEach { rule ->
                 val priority = rule.id in priorityRuleIds
-                rule.triggers.forEach { trigger ->
+                rule.triggers.filter { it.enabled }.forEach { trigger ->
                     when (trigger.typeId) {
                         TriggerTypes.KEY_EVENT ->
                             add(

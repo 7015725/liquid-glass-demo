@@ -8,6 +8,7 @@ import com.flowglass.engine.trigger.TriggerEnvironment
 import com.flowglass.engine.trigger.TriggerEvent
 import com.flowglass.engine.trigger.TriggerExecutor
 import com.flowglass.engine.trigger.TriggerKinds
+import com.flowglass.engine.trigger.TriggerPlan
 import com.flowglass.engine.trigger.TriggerRule
 import com.flowglass.engine.trigger.TriggerSkipRecorder
 import com.flowglass.engine.trigger.TriggerSource
@@ -186,5 +187,33 @@ class TriggerPolicyTest {
         executor.active = 0
         d.onRunFinished(r)
         assertEquals(1, executor.calls.size)
+    }
+
+    @Test
+    fun disabledTriggerIsExcludedFromBindingsAndDoesNotFire() {
+        val d = dispatcher(Clock(0), Env(), Executor())
+        val disabledScreen = trigger("trigger.screen_on").copy(enabled = false)
+        val r = rule("disabled-trigger", listOf(disabledScreen))
+
+        assertTrue(TriggerPlan.bindings(r).isEmpty())
+        assertTrue(TriggerPlan.requiredSources(listOf(r)).isEmpty())
+        assertTrue(d.dispatch(screen(true, 0), listOf(r)).executions.isEmpty())
+    }
+
+    @Test
+    fun allModeIgnoresDisabledTriggerInConjunction() {
+        val env = Env().apply { charging = false }
+        val d = dispatcher(Clock(0), env, Executor())
+        val r = rule(
+            "all-partial-disabled",
+            listOf(
+                trigger("trigger.screen_on"),
+                trigger("trigger.charging", "state" to "charging").copy(enabled = false),
+            ),
+            MatchSpec(mode = MatchMode.ALL, windowSeconds = 60),
+        )
+
+        assertEquals(1, TriggerPlan.bindings(r).size)
+        assertEquals(1, d.dispatch(screen(true, 0), listOf(r)).executions.size)
     }
 }

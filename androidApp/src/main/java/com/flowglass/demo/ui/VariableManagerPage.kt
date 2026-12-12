@@ -267,7 +267,7 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         EditorPill("取消", "取消删除变量", modifier = Modifier.weight(1f)) { confirmDelete = false }
                         EditorPill("确定删除", "确认删除变量", modifier = Modifier.weight(1f)) {
-                            state.deleteVariable(option.ownerId, option.name, option.scope)
+                            state.deleteVariable(option.ownerId, option.name, option.scope, option.ownerRuleId)
                             onDismiss()
                         }
                     }
@@ -327,7 +327,7 @@ private fun SecretToggleRow(secret: Boolean, onToggle: (Boolean) -> Unit) {
                 onCheckedChange = onToggle,
             )
         } else {
-            val backdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+            val backdrop = LocalGlassBackdrop.current ?: com.kyant.backdrop.backdrops.rememberLayerBackdrop()
             com.flowglass.demo.liquid.LiquidToggle(
                 selected = { secret },
                 onSelect = onToggle,

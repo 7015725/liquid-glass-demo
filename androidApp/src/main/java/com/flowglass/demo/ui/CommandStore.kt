@@ -4,6 +4,7 @@ import android.util.AtomicFile
 import java.io.File
 import java.io.InputStreamReader
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import com.flowglass.engine.LegacyFileMigration
 
 internal data class StoreLoad(val saved: PersistedAppState?, val error: String? = null) {
@@ -26,8 +27,8 @@ internal class CommandStore(private val file: File) {
     @Volatile private var loaded = false
     @Volatile private var blocked = false
     private val repairing = AtomicBoolean(false)
-    // Guarded by storeLock for writes; volatile so requestSave can capture it off the UI thread.
-    @Volatile private var epoch = 0L
+    // Atomic so beginCategoryEdit can bump without blocking the UI thread on storeLock.
+    private val epoch = AtomicLong(0L)
     // UI flushes must never wait for an ongoing disk transaction's lock.
     val canSave: Boolean get() = loaded && !blocked
 
@@ -74,7 +75,7 @@ internal class CommandStore(private val file: File) {
      * Returns false when the save is stale and was deliberately dropped.
      */
     fun save(snapshot: PersistedAppState, epochToken: Long = -1L): Boolean = synchronized(storeLock) {
-        if (epochToken >= 0L && epochToken != epoch) return@synchronized false
+        if (epochToken >= 0L && (epochToken != epoch.get() || repairing.get())) return@synchronized false
         check(loaded && !blocked) { "本地数据尚未安全恢复，已停止写入。" }
         writeAtomic(AppStateJson.encode(snapshot).toByteArray(Charsets.UTF_8))
         true
@@ -86,7 +87,7 @@ internal class CommandStore(private val file: File) {
         check(repairing.compareAndSet(false, true)) { "正在保存，请稍后重试" }
         // Mark before enqueueing. Do not wait for the disk lock on the UI thread.
         blocked = true
-        epoch += 1
+        epoch.incrementAndGet()
     }
 
     fun categoryPreimage(): ByteArray? = synchronized(storeLock) {
@@ -111,13 +112,13 @@ internal class CommandStore(private val file: File) {
     }
 
     fun endCategoryEdit(writable: Boolean = true) = synchronized(storeLock) {
-        epoch += 1
+        epoch.incrementAndGet()
         blocked = !writable
         repairing.set(false)
     }
 
     /** Monotonic token for saves; bumped whenever the store enters or leaves a restore. */
-    fun currentEpoch(): Long = epoch
+    fun currentEpoch(): Long = epoch.get()
 
     /**
      * First half of the restore transaction: validates and durably writes [candidate] while
@@ -151,7 +152,7 @@ internal class CommandStore(private val file: File) {
         check(repairing.compareAndSet(false, true)) { "正在恢复，请稍后重试。" }
         return synchronized(storeLock) {
             val couldSave = loaded && !blocked
-            epoch += 1
+            epoch.incrementAndGet()
             loaded = true
             blocked = true
             couldSave
@@ -160,7 +161,7 @@ internal class CommandStore(private val file: File) {
 
     /** Ends a restore that never became live and restores the previous writability. */
     fun abortRepair(couldSave: Boolean) = synchronized(storeLock) {
-        epoch += 1
+        epoch.incrementAndGet()
         loaded = true
         blocked = !couldSave
         repairing.set(false)
@@ -168,7 +169,7 @@ internal class CommandStore(private val file: File) {
 
     /** Second half of the restore transaction: resumes ordinary saving for the live document. */
     fun completeRepair() = synchronized(storeLock) {
-        epoch += 1
+        epoch.incrementAndGet()
         loaded = true
         blocked = false
         repairing.set(false)

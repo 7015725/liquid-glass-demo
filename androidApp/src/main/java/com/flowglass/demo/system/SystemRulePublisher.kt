@@ -88,7 +88,7 @@ internal object SystemRulePublisher {
                     .setPackage("android")
                     .putExtra(SystemHookProtocol.EXTRA_RULES_JSON, raw)
                     .putExtra(SystemHookProtocol.EXTRA_RULES_HASH, cache.hash.orEmpty())
-                    .putExtra(SystemHookProtocol.EXTRA_RULES_VERSION, version.toString()),
+                    .putExtra(SystemHookProtocol.EXTRA_RULES_VERSION, version),
             )
         }
     }
@@ -224,7 +224,7 @@ internal object SystemRulePublisher {
                     intent.putExtra(SystemHookProtocol.EXTRA_RULES_HASH, hash)
                     intent.putExtra(
                         SystemHookProtocol.EXTRA_RULES_VERSION,
-                        written.version.toString(),
+                        written.version,
                     )
                 } else {
                     Log.w(

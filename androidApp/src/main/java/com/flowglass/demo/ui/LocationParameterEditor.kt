@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.engine.ComponentMeta
 import com.flowglass.engine.ParameterCodec
 import java.text.SimpleDateFormat
@@ -63,9 +62,9 @@ internal fun LocationParameterEditor(
 
     meta.params.forEach { spec ->
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            T(ParameterForm.fieldLabel(spec), 14.sp, FontWeight.SemiBold)
+            T(ParameterForm.fieldLabel(spec), Type.BodySm, FontWeight.SemiBold)
             ParameterTextField(fields[spec.key].orEmpty(), "param-${spec.key}") { update(spec.key, it) }
-            if (spec.hint.isNotBlank()) T(spec.hint, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp)
+            if (spec.hint.isNotBlank()) T(spec.hint, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Label)
         }
     }
 
@@ -89,7 +88,7 @@ internal fun LocationParameterEditor(
             }
         }
     }
-    locationMessage?.let { T(it, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp) }
+    locationMessage?.let { T(it, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Label) }
     staleLocation?.let { cached ->
         EditorPill("使用上次位置（${locationSampleLabel(cached.time)}）", "使用上次位置") {
             val text = "${cached.latitude},${cached.longitude}"
@@ -98,7 +97,7 @@ internal fun LocationParameterEditor(
             update("location", text)
         }
     }
-    error?.let { T("参数无效：$it", 12.sp, color = C.Bad) }
+    error?.let { T("参数无效：$it", Type.Caption, color = C.Bad) }
     if (showDone) EditorPill("完成", "完成", action = onDone)
 }
 

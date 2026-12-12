@@ -32,7 +32,7 @@ internal class LogcatSource(
         }
         job = scope.launch(Dispatchers.IO) {
             val child = try {
-                ProcessBuilder(su, "-c", "logcat -v brief")
+                ProcessBuilder(su, "-c", "exec logcat -v brief")
                     .redirectErrorStream(true)
                     .start()
             } catch (failure: Throwable) {
@@ -40,14 +40,14 @@ internal class LogcatSource(
                 return@launch
             }
             process.set(child)
-            var windowStart = System.currentTimeMillis()
+            var windowStart = System.nanoTime()
             var windowCount = 0
             try {
                 child.inputStream.bufferedReader().useLines { lines ->
                     for (line in lines) {
                         if (!isActive) break
-                        val now = System.currentTimeMillis()
-                        if (now - windowStart >= 1_000) {
+                        val now = System.nanoTime()
+                        if (now - windowStart >= 1_000_000_000L) {
                             windowStart = now
                             windowCount = 0
                         }
@@ -71,6 +71,7 @@ internal class LogcatSource(
             } finally {
                 process.compareAndSet(child, null)
                 runCatching { child.destroy() }
+                runCatching { child.destroyForcibly() }
             }
         }
     }
@@ -78,7 +79,10 @@ internal class LogcatSource(
     fun stop() {
         job?.cancel()
         job = null
-        process.getAndSet(null)?.let { runCatching { it.destroy() } }
+        process.getAndSet(null)?.let {
+            runCatching { it.destroy() }
+            runCatching { it.destroyForcibly() }
+        }
     }
 
     fun isRunning(): Boolean = job?.isActive == true

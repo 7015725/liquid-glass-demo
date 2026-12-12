@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.engine.CommandCategory
 import com.kyant.shapes.Capsule
 
@@ -63,7 +62,7 @@ internal fun CommandCategoryBar(
                         .semantics { this.selected = selected; contentDescription = name; role = Role.Tab }
                         .pressable(0.95f) { onSelect(id) }.padding(horizontal = 8.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center) {
-                        T(name, 14.sp, if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        T(name, Type.BodySm, if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             if (selected) selectedForeground else C.OnSurfaceVar, maxLines = 1)
                     }
                 }

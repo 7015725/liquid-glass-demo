@@ -27,22 +27,38 @@ fun RuleComponent.normalizeElseIfBranches(): RuleComponent {
 }
 
 /**
- * If [branches] starts with one or more conditioned branches, wrap the first one as the body of
- * the new else branch and recurse into the remaining chain. A plain else (no conditions) stops the
- * conversion because it is already the terminal branch.
+ * Shared branch-chain normalization used by both the engine (`RuleBranch`/`RuleComponent`) and
+ * the UI (`CommandBranch`/`CommandItem`). If [this] starts with one or more conditioned branches,
+ * wraps the first one as the body of a new plain-else branch and recurses into the remaining chain.
+ * An invalid ordering (plain `else` before a later `else-if`) is preserved untouched rather than
+ * silently dropping the conditioned branch.
  */
-private fun List<RuleBranch>.normalizedIfChain(): List<RuleBranch> {
-    val firstElseIf = indexOfFirst { it.conditions.isNotEmpty() }
+fun <B, N> List<B>.normalizeElseIfBranchChain(
+    hasConditions: (B) -> Boolean,
+    makeNestedIf: (B, List<B>) -> N,
+    makeElseBranch: (N) -> B,
+): List<B> {
+    val firstElseIf = indexOfFirst(hasConditions)
     if (firstElseIf < 0) return this
-    // Invalid ordering: an else before a later else-if. Keep the original tree rather than
-    // silently deleting the conditioned branch.
-    if (take(firstElseIf).any { it.conditions.isEmpty() }) return this
+    if (take(firstElseIf).any { !hasConditions(it) }) return this
     val first = this[firstElseIf]
-    val nested = RuleComponent(
-        type = "block.if",
-        children = first.children,
-        branches = drop(firstElseIf + 1).normalizedIfChain(),
-        conditions = first.conditions,
+    val nested = makeNestedIf(
+        first,
+        drop(firstElseIf + 1).normalizeElseIfBranchChain(hasConditions, makeNestedIf, makeElseBranch),
     )
-    return take(firstElseIf) + RuleBranch(children = listOf(nested))
+    return take(firstElseIf) + makeElseBranch(nested)
 }
+
+private fun List<RuleBranch>.normalizedIfChain(): List<RuleBranch> =
+    normalizeElseIfBranchChain(
+        hasConditions = { it.conditions.isNotEmpty() },
+        makeNestedIf = { first, tail ->
+            RuleComponent(
+                type = "block.if",
+                children = first.children,
+                branches = tail,
+                conditions = first.conditions,
+            )
+        },
+        makeElseBranch = { nested -> RuleBranch(children = listOf(nested)) },
+    )

@@ -41,6 +41,10 @@ class EditorDragRowTest {
             ui.pump(24)
             Thread.sleep(700)
             ui.pump(8)
+            // Compose's PointerInput.withTimeout uses a two-stage delay (timeout - 8ms, then 8ms);
+            // wait for the second micro-delay to fire before sending drag move events.
+            Thread.sleep(30)
+            ui.pump(4)
             repeat(12) { step ->
                 ui.sendTouch(down, MotionEvent.ACTION_MOVE, start + (end - start) * ((step + 1) / 12f))
                 ui.pump(2)
@@ -84,6 +88,8 @@ class EditorDragRowTest {
             ui.pump(24)
             Thread.sleep(700)
             ui.pump(8)
+            Thread.sleep(30)
+            ui.pump(4)
             repeat(6) { step ->
                 ui.sendTouch(down, MotionEvent.ACTION_MOVE, start + (end - start) * ((step + 1) / 6f))
                 ui.pump(2)

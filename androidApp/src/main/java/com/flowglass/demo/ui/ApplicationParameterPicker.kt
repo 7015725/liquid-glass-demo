@@ -20,7 +20,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.system.SysTick
@@ -66,10 +65,10 @@ internal fun ApplicationParameterPicker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                T(display, 15.sp, FontWeight.Medium, maxLines = 1)
-                T(current.ifBlank { "未选择" }, 12.sp, color = C.OnSurfaceVar, maxLines = 1)
+                T(display, Type.Body, FontWeight.Medium, maxLines = 1)
+                T(current.ifBlank { "未选择" }, Type.Caption, color = C.OnSurfaceVar, maxLines = 1)
             }
-            T("选择", 13.sp, FontWeight.SemiBold, C.Primary)
+            T("选择", Type.Label, FontWeight.SemiBold, C.Primary)
         }
         T(
             if (spec.applicationScope == com.flowglass.engine.ApplicationScope.CURRENT_PROFILE) {
@@ -77,9 +76,9 @@ internal fun ApplicationParameterPicker(
             } else {
                 "主应用和分身分别显示；分身保存为 package@userId。"
             },
-            12.sp,
+            Type.Caption,
             color = C.OnSurfaceVar,
-            lineHeight = 18.sp,
+            lineHeight = LineHeight.Label,
         )
     }
 

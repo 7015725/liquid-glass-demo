@@ -48,15 +48,16 @@ internal class HttpTriggerServer(
         val job: Job,
     )
 
+    private val syncLock = Any()
     private val servers = ConcurrentHashMap<Int, Running>()
     private val concurrency = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     private val rate = mutableMapOf<String, ArrayDeque<Long>>()
 
-    fun sync() {
+    fun sync() = synchronized(syncLock) {
         val configs = linkedMapOf<Int, Config>()
         for (rule in rules()) {
             for (trigger in rule.triggers) {
-                if (trigger.typeId != TriggerTypes.HTTP_REQUEST) continue
+                if (!trigger.enabled || trigger.typeId != TriggerTypes.HTTP_REQUEST) continue
                 // Preserve the listener fallback; a malformed explicit port cannot match a rule.
                 val port = trigger.httpListenerPort() ?: DEFAULT_HTTP_TRIGGER_PORT
                 val lan = trigger.params["bind"]?.toString()?.trim('"') == "lan"
@@ -85,7 +86,7 @@ internal class HttpTriggerServer(
         }
     }
 
-    fun stop() {
+    fun stop() = synchronized(syncLock) {
         servers.values.toList().forEach(::close)
         servers.clear()
         synchronized(rate) { rate.clear() }
@@ -157,6 +158,14 @@ internal class HttpTriggerServer(
         client.soTimeout = READ_TIMEOUT_MS
         val input = BufferedInputStream(client.getInputStream())
         val output = BufferedOutputStream(client.getOutputStream())
+        if (servers[port] == null) {
+            respond(output, 503, "listener stopped")
+            return
+        }
+        if (!allowClient(client.inetAddress?.hostAddress ?: "local")) {
+            respond(output, 429, "too many requests")
+            return
+        }
         val request = readRequest(input)
         if (request == null) {
             respond(output, 400, "bad request")
@@ -166,26 +175,19 @@ internal class HttpTriggerServer(
             respond(output, 405, "method not allowed")
             return
         }
-        val running = servers[port] ?: run {
-            respond(output, 503, "listener stopped")
-            return
-        }
-        if (!allowClient(client.inetAddress?.hostAddress ?: "local")) {
-            respond(output, 429, "too many requests")
-            return
-        }
         emit(request.toEvent(client.localPort, client.inetAddress?.hostAddress.orEmpty()))
         respond(output, 202, "accepted")
     }
 
     private fun allowClient(key: String): Boolean {
-        val now = System.currentTimeMillis()
+        val now = System.nanoTime()
+        val windowNanos = RATE_WINDOW_MS * 1_000_000L
         synchronized(rate) {
             if (rate.size >= MAX_RATE_KEYS && key !in rate) {
                 val iter = rate.entries.iterator()
                 while (iter.hasNext()) {
                     val window = iter.next().value
-                    while (window.isNotEmpty() && now - window.first() >= RATE_WINDOW_MS) window.removeFirst()
+                    while (window.isNotEmpty() && now - window.first() >= windowNanos) window.removeFirst()
                     if (window.isEmpty()) iter.remove()
                 }
                 if (rate.size >= MAX_RATE_KEYS) {
@@ -193,7 +195,7 @@ internal class HttpTriggerServer(
                 }
             }
             val window = rate.getOrPut(key) { ArrayDeque() }
-            while (window.isNotEmpty() && now - window.first() >= RATE_WINDOW_MS) window.removeFirst()
+            while (window.isNotEmpty() && now - window.first() >= windowNanos) window.removeFirst()
             if (window.size >= RATE_MAX) return false
             window.addLast(now)
             return true

@@ -130,9 +130,6 @@ internal fun ScriptActionEditorPage(
         !confirmed && JavaCodeGate.isPending(appContext, controller.currentText.trim())
     var runResult by remember(item.id) { mutableStateOf<RunInfo?>(null) }
     var copied by remember(item.id) { mutableStateOf(false) }
-    // Saved locals/globals are visible read-only-ish; writes stay in this map and are dropped.
-    val trial = remember(item.id, variables) { TrialVariables.from(variables) }
-
     fun runNow() {
         if (running) return
         val parameter = ParameterForm.compose(meta, fields + (codeKey to controller.currentText)).getOrElse { error ->
@@ -140,6 +137,8 @@ internal fun ScriptActionEditorPage(
             return
         }
         val probe = item.copy(parameter = parameter)
+        // Fresh isolated snapshot per trial run so writes never leak across consecutive previews.
+        val trial = TrialVariables.from(variables)
         running = true
         runResult = null
         copied = false
@@ -148,7 +147,8 @@ internal fun ScriptActionEditorPage(
             val outcome = runCatching {
                 when (meta.typeId) {
                     "action.root_shell" -> {
-                        val authorized = root ?: error("需要 Root 授权，请先在设置里授权 Root")
+                        val authorized = root?.takeIf { it.granted }
+                            ?: error("需要 Root 授权，请先在设置里授权 Root")
                         val expanded = probe.copy(
                             parameter = ParamTemplate.expand(
                                 probe.parameter,
@@ -175,7 +175,8 @@ internal fun ScriptActionEditorPage(
         }
     }
 
-    val headerSubtitle = hint.ifBlank { languageKind.displayName }
+    val baseSubtitle = hint.ifBlank { languageKind.displayName }
+    val headerSubtitle = if (item.enabled) baseSubtitle else "已停用 · $baseSubtitle"
 
     Column(
         Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding()

@@ -32,7 +32,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import android.location.Location
 import com.flowglass.engine.ParamEditor
 import com.flowglass.engine.ParamSource
@@ -133,19 +132,19 @@ private fun TokenField(current: String, tag: String, onValue: (String) -> Unit) 
                         current,
                         { next -> onValue(next); message = null },
                         Modifier.weight(1f).testTag(tag).imeAutoScroll().padding(vertical = 12.dp),
-                        textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
+                        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field, lineHeight = LineHeight.Field),
                         cursorBrush = SolidColor(C.Primary),
                     )
                 }
             } else {
                 T(
                     "•".repeat(current.length.coerceIn(8, 32)),
-                    16.sp,
+                    Type.Field,
                     color = C.OnSurface,
                     modifier = Modifier.weight(1f).testTag(tag),
                 )
             }
-            T(if (current.isBlank()) "未设置" else "${current.length} 字符", 11.sp, color = C.Muted)
+            T(if (current.isBlank()) "未设置" else "${current.length} 字符", Type.Caption, color = C.Muted)
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -177,9 +176,9 @@ private fun TokenField(current: String, tag: String, onValue: (String) -> Unit) 
             }
         }
         if (current.isBlank()) {
-            T("当前完全开放：任何应用或请求都能触发。", 12.sp, color = C.Bad, lineHeight = 18.sp)
+            T("当前完全开放：任何应用或请求都能触发。", Type.Caption, color = C.Bad, lineHeight = LineHeight.Label)
         }
-        message?.let { T(it, 12.sp, color = C.OnSurfaceVar) }
+        message?.let { T(it, Type.Caption, color = C.OnSurfaceVar) }
     }
 }
 
@@ -205,7 +204,7 @@ private fun ExtractionEditorField(
         "提取数据",
     ) { expanded = !expanded }
     if (!expanded) {
-        T("默认不提取；点上面的按钮可把参数或返回值复制到 {变量名}。", 12.sp, color = C.OnSurfaceVar)
+        T("默认不提取；点上面的按钮可把参数或返回值复制到 {变量名}。", Type.Caption, color = C.OnSurfaceVar)
     } else {
         rows.forEachIndexed { index, row ->
             Column(
@@ -213,14 +212,14 @@ private fun ExtractionEditorField(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                T("提取项 ${index + 1}", 13.sp, FontWeight.SemiBold)
-                T("变量名（规则里写 {变量名}）", 12.sp, color = C.OnSurfaceVar)
+                T("提取项 ${index + 1}", Type.Label, FontWeight.SemiBold)
+                T("变量名（规则里写 {变量名}）", Type.Caption, color = C.OnSurfaceVar)
                 ParameterTextField(row.name, "$tag-$index-name") { value ->
                     publish(rows.toMutableList().also {
                         it[index] = it[index].copy(name = value)
                     })
                 }
-                T("来源", 12.sp, color = C.OnSurfaceVar)
+                T("来源", Type.Caption, color = C.OnSurfaceVar)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EditorPill(
                         if (row.source == MethodExtractionSource.ARGUMENT) "第 N 个参数" else "返回值",
@@ -243,14 +242,14 @@ private fun ExtractionEditorField(
                     }
                 }
                 if (row.source == MethodExtractionSource.ARGUMENT) {
-                    T("参数序号（从 0 开始）", 12.sp, color = C.OnSurfaceVar)
+                    T("参数序号（从 0 开始）", Type.Caption, color = C.OnSurfaceVar)
                     ParameterTextField((row.argIndex ?: 0).toString(), "$tag-$index-arg") { value ->
                         publish(rows.toMutableList().also {
                             it[index] = it[index].copy(argIndex = value.toIntOrNull())
                         })
                     }
                 }
-                T("字段路径（可选，用点分字段名）", 12.sp, color = C.OnSurfaceVar)
+                T("字段路径（可选，用点分字段名）", Type.Caption, color = C.OnSurfaceVar)
                 ParameterTextField(row.path, "$tag-$index-path") { value ->
                     publish(rows.toMutableList().also {
                         it[index] = it[index].copy(path = value)
@@ -266,7 +265,7 @@ private fun ExtractionEditorField(
                         "变量名已被其他提取项使用"
                     else -> null
                 }
-                error?.let { T(it, 12.sp, color = C.Bad) }
+                error?.let { T(it, Type.Caption, color = C.Bad) }
                 EditorPill("删除提取项", "删除") {
                     publish(rows.toMutableList().also { it.removeAt(index) })
                 }
@@ -293,7 +292,7 @@ private fun SegmentedField(spec: ParamSpec, current: String, onValue: (String) -
 @Composable
 private fun PercentageField(current: String, onValue: (String) -> Unit) {
     val percent = current.trim().removeSuffix("%").trim().toIntOrNull()?.takeIf { it in 0..100 }
-    T(percent?.let { "$it%" } ?: current.ifBlank { "未设置百分比" }, 20.sp, FontWeight.SemiBold, tabular = true)
+    T(percent?.let { "$it%" } ?: current.ifBlank { "未设置百分比" }, Type.Title, FontWeight.SemiBold, tabular = true)
     PercentSlider((percent ?: 0).toFloat()) { onValue("${it.roundToInt().coerceIn(0, 100)}%") }
 }
 
@@ -317,7 +316,7 @@ private fun WeekdayField(current: String, onValue: (String) -> Unit) {
                     .pressable(0.94f) { onValue(ParameterCodec.weekdayLabel(selectedDays.sorted().joinToString(","))) }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { T(label, 12.sp, color = if (on) C.Primary else C.OnSurfaceVar) }
+            ) { T(label, Type.Caption, color = if (on) C.Primary else C.OnSurfaceVar) }
         }
     }
     FlowRow(
@@ -337,7 +336,7 @@ private fun WeekdayField(current: String, onValue: (String) -> Unit) {
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                T(label.takeLast(1), 13.sp, FontWeight.SemiBold,
+                T(label.takeLast(1), Type.Label, FontWeight.SemiBold,
                     if (on) C.OnPrimary else C.OnSurfaceVar, maxLines = 1)
             }
         }
@@ -359,7 +358,7 @@ private fun NumberTextField(value: String, tag: String, onValue: (String) -> Uni
     BasicTextField(value, onValue,
         Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(tag).imeAutoScroll()
             .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(16.dp),
-        textStyle = TextStyle(color = C.OnSurface, fontSize = 16.sp, lineHeight = 24.sp),
+        textStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field, lineHeight = LineHeight.Field),
         cursorBrush = SolidColor(C.Primary),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
 }
@@ -368,9 +367,9 @@ private fun NumberTextField(value: String, tag: String, onValue: (String) -> Uni
 private fun RuleField(targets: List<String>, current: String, tag: String, onValue: (String) -> Unit) {
     var query by rememberSaveable(tag) { mutableStateOf("") }
     ParameterTextField(query, "$tag-search", { query = it })
-    T("点选后保存指令名称；返回不会清空原选择。", 12.sp, color = C.OnSurfaceVar)
+    T("点选后保存指令名称；返回不会清空原选择。", Type.Caption, color = C.OnSurfaceVar)
     if (current.isNotBlank() && targets.none { it == current }) {
-        T("当前目标「$current」已不存在，重新选一个", 12.sp, color = C.Bad)
+        T("当前目标「$current」已不存在，重新选一个", Type.Caption, color = C.Bad)
     }
     val filtered = targets.filter { it.contains(query.trim(), ignoreCase = true) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -382,12 +381,12 @@ private fun RuleField(targets: List<String>, current: String, tag: String, onVal
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                T(name, 14.sp, color = if (name == current) C.Primary else C.OnSurface,
+                T(name, Type.BodySm, color = if (name == current) C.Primary else C.OnSurface,
                     modifier = Modifier.weight(1f))
-                if (name == current) T("已选", 11.sp, color = C.Primary)
+                if (name == current) T("已选", Type.Caption, color = C.Primary)
             }
         }
-        if (filtered.isEmpty()) T("没有匹配的指令", 12.sp, color = C.Muted)
+        if (filtered.isEmpty()) T("没有匹配的指令", Type.Caption, color = C.Muted)
     }
 }
 
@@ -419,7 +418,7 @@ private fun LocationField(current: String, tag: String, onValue: (String) -> Uni
             }
         }
     }
-    message?.let { T(it, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp) }
+    message?.let { T(it, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Label) }
     staleLocation?.let { cached ->
         EditorPill("使用上次位置（${locationSampleLabel(cached.time)}）", "使用上次位置") {
             val text = "${cached.latitude},${cached.longitude}"
@@ -435,14 +434,14 @@ private fun KeyCodeField(current: String, tag: String, onValue: (String) -> Unit
     val code = current.trim().toIntOrNull()
     var open by rememberSaveable(tag) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        T(code?.let { "${KeyCodeNames.label(it)}（$it）" } ?: "未设置按键", 17.sp, FontWeight.SemiBold)
+        T(code?.let { "${KeyCodeNames.label(it)}（$it）" } ?: "未设置按键", Type.CardTitle, FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             EditorPill("选择常用按键", "选择按键") { open = true }
             EditorPill("清空", "清空按键") { onValue("") }
         }
         T(
             "也可以直接填 Android 键码（1–1023）；用 adb shell getevent -l 可查未知键。",
-            12.sp,
+            Type.Caption,
             color = C.OnSurfaceVar,
         )
         NumberTextField(current, tag) { onValue(it.filter(Char::isDigit).take(4)) }
@@ -457,7 +456,7 @@ private fun KeyCodeField(current: String, tag: String, onValue: (String) -> Unit
                 .background(C.Card).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            T("选择按键", 17.sp, FontWeight.SemiBold)
+            T("选择按键", Type.CardTitle, FontWeight.SemiBold)
             FilterChips(
                 items = KeyCodeNames.picker.map { "${it.second} ${it.first}" },
                 selected = KeyCodeNames.picker.indexOfFirst { it.first == code },

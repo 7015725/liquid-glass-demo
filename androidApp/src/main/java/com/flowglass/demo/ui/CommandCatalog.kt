@@ -30,8 +30,10 @@ data class CommandItem(
     val outputs: List<com.flowglass.engine.OutputBinding> = emptyList(),
     /** 仅条件使用：结果取反（不满足时通过）。 */
     val invert: Boolean = false,
-    /** 条件或动作临时停用时跳过执行。 */
+    /** 触发器、条件或动作临时停用时跳过执行。 */
     val enabled: Boolean = true,
+    /** 可选步骤备注，用于长流程与结构大纲快速辨识。 */
+    val note: String = "",
 ) {
     val display: String get() {
         val text = when (typeId) {
@@ -638,6 +640,54 @@ fun List<CommandItem>.moveActionTo(
             parent.copy(branches = parent.branches.mapIndexed { index, branch ->
                 if (index != targetBranch) branch else {
                     val children = branch.children.toMutableList().apply { add(insertAt, source) }
+                    branch.copy(children = children)
+                }
+            })
+        }
+    }
+}
+
+/**
+ * Moves a batch of sibling action steps into [targetParentId]/[targetBranch] at [targetIndex],
+ * preserving their relative order. [targetIndex] is interpreted against the target list AFTER
+ * removing the moving items.
+ */
+fun List<CommandItem>.moveActionsTo(
+    sourceIds: List<Long>,
+    targetParentId: Long?,
+    targetBranch: Int?,
+    targetIndex: Int,
+    canHost: (CommandItem) -> Boolean = { it.canHostSteps() },
+): List<CommandItem>? {
+    val idSet = sourceIds.toSet()
+    if (idSet.isEmpty()) return null
+    val sources = actionNodes().filter { it.id in idSet }
+    if (sources.size != idSet.size) return null
+    if (targetParentId != null) {
+        if (targetParentId in idSet) return null
+        val parent = findActionNode(targetParentId) ?: return null
+        if (!canHost(parent)) return null
+        if (targetBranch != null && targetBranch !in parent.branches.indices) return null
+        if (sources.any { it.containsActionNode(targetParentId) }) return null
+    } else if (targetBranch != null) {
+        return null
+    }
+    var removed = this
+    for (id in idSet) {
+        removed = removed.removeItem(id)
+    }
+    val remaining = removed.actionChildrenOf(targetParentId, targetBranch) ?: return null
+    val insertAt = targetIndex.coerceIn(0, remaining.size)
+    return when {
+        targetParentId == null -> removed.toMutableList().apply { addAll(insertAt, sources) }
+        targetBranch == null -> removed.updateItem(targetParentId) { parent ->
+            val children = parent.children.toMutableList().apply { addAll(insertAt, sources) }
+            parent.copy(children = children)
+        }
+        else -> removed.updateItem(targetParentId) { parent ->
+            parent.copy(branches = parent.branches.mapIndexed { index, branch ->
+                if (index != targetBranch) branch else {
+                    val children = branch.children.toMutableList().apply { addAll(insertAt, sources) }
                     branch.copy(children = children)
                 }
             })

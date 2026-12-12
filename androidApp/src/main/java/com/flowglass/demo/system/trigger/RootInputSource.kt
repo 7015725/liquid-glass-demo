@@ -97,7 +97,7 @@ internal class RootInputSource(
                 return@launch
             }
             val child = try {
-                ProcessBuilder(su, "-c", "getevent -lt").redirectErrorStream(true).start()
+                ProcessBuilder(su, "-c", "exec getevent -lt").redirectErrorStream(true).start()
             } catch (failure: Throwable) {
                 Log.w(TAG, "cannot start getevent through su", failure)
                 return@launch
@@ -118,6 +118,7 @@ internal class RootInputSource(
                 Log.i(TAG, "getevent -lt stopped")
                 process.compareAndSet(child, null)
                 runCatching { child.destroy() }
+                runCatching { child.destroyForcibly() }
             }
         }
     }
@@ -125,7 +126,10 @@ internal class RootInputSource(
     fun stop() {
         job?.cancel()
         job = null
-        process.getAndSet(null)?.let { runCatching { it.destroy() } }
+        process.getAndSet(null)?.let {
+            runCatching { it.destroy() }
+            runCatching { it.destroyForcibly() }
+        }
     }
 
     fun isRunning(): Boolean = job?.isActive == true
@@ -134,10 +138,23 @@ internal class RootInputSource(
     private fun readRanges(su: String): Map<String, InputRange> {
         val ranges = mutableMapOf<String, InputRange>()
         val child = try {
-            ProcessBuilder(su, "-c", "getevent -lp").redirectErrorStream(true).start()
+            ProcessBuilder(su, "-c", "exec getevent -lp").redirectErrorStream(true).start()
         } catch (failure: Throwable) {
             Log.w(TAG, "cannot list input devices", failure)
             return ranges
+        }
+        val watchdog = Thread({
+            try {
+                if (!child.waitFor(3, TimeUnit.SECONDS)) {
+                    Log.w(TAG, "getevent -lp timed out; destroying")
+                    child.destroy()
+                    child.destroyForcibly()
+                }
+            } catch (_: InterruptedException) {
+            }
+        }, "flowglass-getevent-lp-timeout").apply {
+            isDaemon = true
+            start()
         }
         try {
             var count = 0
@@ -148,7 +165,9 @@ internal class RootInputSource(
         } catch (failure: Throwable) {
             Log.w(TAG, "cannot parse input device ranges", failure)
         } finally {
+            watchdog.interrupt()
             runCatching { child.destroy() }
+            runCatching { child.destroyForcibly() }
         }
         return ranges
     }

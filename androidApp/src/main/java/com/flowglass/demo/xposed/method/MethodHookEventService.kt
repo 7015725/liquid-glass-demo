@@ -58,10 +58,11 @@ class MethodHookEventService : Service() {
             if (packet == null || packet.length > MAX_PACKET_CHARS) return true
             return try {
                 val callingUid = Binder.getCallingUid()
+                val helloPacket = isHello(packet)
                 // 预算在解析/配置解码之前扣：超量包直接出队，不再消耗宿主 CPU。
                 // hello 单独走控制桶并允许重试（false），否则目标端会把唯一的 hello 出队后永久失联；
                 // 数据包超量返回 true，让客户端出队而不是卡在队首重试。
-                if (isHello(packet)) {
+                if (helloPacket) {
                     if (!controlLimiter.tryAcquire("ctl:$callingUid")) return false
                 } else if (!uidLimiter.tryAcquire("uid:$callingUid")) {
                     return true
@@ -75,10 +76,10 @@ class MethodHookEventService : Service() {
                 if (result is MethodHookVerification.Rejected) {
                     Log.w(TAG, "rejected method-hook packet: ${result.reason.take(120)}")
                 }
-                // 永久性拒绝（含入口限流）返回 true，让目标端把包出队；返回 false 会被当成
-                // 传输失败无限重试，队首过期后还会卡住整个队列。
+                // 永久性拒绝（含入口限流）返回 true，让目标端把数据包出队；但 hello 被拒绝时绝不能返回 true，
+                // 否则目标端会误认为握手已成功并把该 hook 记为 greeted，导致后续数据包永久被重放保护拒绝。
                 result is MethodHookVerification.Accepted ||
-                    (result is MethodHookVerification.Rejected && !result.retryable)
+                    (!helloPacket && result is MethodHookVerification.Rejected && !result.retryable)
             } catch (failure: Throwable) {
                 Log.w(TAG, "method-hook packet failed: ${failure.javaClass.simpleName}")
                 false

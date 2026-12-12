@@ -316,6 +316,9 @@ internal class AndroidConditionProvider(
     override fun incrementAndReadCounter(counterKey: String, periodKey: String): Long =
         ConditionCounterStore.incrementAndRead(context, counterKey, periodKey)
 
+    override fun readCounter(counterKey: String, periodKey: String): Long =
+        ConditionCounterStore.read(context, counterKey, periodKey)
+
     // --- Phase 2: App / Notification / SystemUI / Hook ---
     override fun foregroundApp(layer: ExecutionLayer?): Pair<String, Int>? {
         return when (layer) {
@@ -413,7 +416,12 @@ internal class AndroidConditionProvider(
         if (!root.granted) return null
         val res = runCatching {
             kotlinx.coroutines.runBlocking {
-                RootSessions.run(root, "dumpsys activity activities", timeoutMs = 4_000, outputLimit = 128 * 1024)
+                RootSessions.run(
+                    root,
+                    "dumpsys activity activities | grep -E 'topResumedActivity=|mResumedActivity:' | head -n 4",
+                    timeoutMs = 4_000,
+                    outputLimit = 16 * 1024,
+                )
             }
         }.getOrNull() ?: return null
         if (res.timedOut) return null

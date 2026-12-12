@@ -21,7 +21,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -135,6 +134,6 @@ private fun EditorPillStyled(
     // Ordinary actions are neutral; blue is reserved for selection and the single primary action.
     Box(modifier.heightIn(min = 48.dp).clip(Capsule()).background(if (primary) C.Primary else C.TonalStrong)
         .editorAction(label, action).padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-        T(text, 14.sp, FontWeight.SemiBold, if (primary) C.OnPrimary else C.OnSurface, maxLines = 1)
+        T(text, Type.BodySm, FontWeight.SemiBold, if (primary) C.OnPrimary else C.OnSurface, maxLines = 1)
     }
 }

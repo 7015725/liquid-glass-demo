@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
@@ -61,7 +60,7 @@ internal fun A11yManagerPage() {
     val moduleAction = remember { A11yRootAction() }
     val selfAction = remember { A11yRootAction() }
     var selfNote by remember { mutableStateOf("") }
-    var rowBusy by remember { mutableStateOf("") }
+    var busyRows by remember { mutableStateOf(emptySet<String>()) }
     var actionNote by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     // Derived from the class rather than a string constant: a rename must not leave the script
@@ -125,21 +124,24 @@ internal fun A11yManagerPage() {
         targets = A11yKeepAliveSettings.targets(ctx)
         scope.launch { runCatching { syncRootConfig() } }
         // 勾选一个还没开启的服务 = 立即用 Root 打开它；取消勾选不碰系统里的服务。
-        if (selectedNow && !row.enabled && rowBusy != row.component) {
+        if (selectedNow && !row.enabled && row.component !in busyRows) {
             actionNote = ""
-            rowBusy = row.component
+            busyRows = busyRows + row.component
             scope.launch {
-                runCatching {
-                    val info = Root.check(request = true)
-                    if (!info.granted) {
-                        actionNote = "已加入保活列表；未获得 Root，暂时无法打开"
-                    } else {
-                        val verdict = enableViaRoot(info, row.component)
-                        actionNote = A11yServiceEnabler.describe(verdict)
-                        revision++
-                    }
-                }.onFailure { actionNote = "打开失败：${it.javaClass.simpleName}" }
-                rowBusy = ""
+                try {
+                    runCatching {
+                        val info = Root.check(request = true)
+                        if (!info.granted) {
+                            actionNote = "已加入保活列表；未获得 Root，暂时无法打开"
+                        } else {
+                            val verdict = enableViaRoot(info, row.component)
+                            actionNote = A11yServiceEnabler.describe(verdict)
+                            revision++
+                        }
+                    }.onFailure { actionNote = "打开失败：${it.javaClass.simpleName}" }
+                } finally {
+                    busyRows = busyRows - row.component
+                }
             }
         }
     }
@@ -240,7 +242,7 @@ internal fun A11yManagerPage() {
             ListRow(Row1(Ic.Info, "没有找到无障碍服务", sub = "请先在系统设置里开启至少一个无障碍服务"), false)
         }
         rows.forEachIndexed { index, row ->
-            val shown = if (rowBusy == row.component) "正在启用…" else row.stateText
+            val shown = if (row.component in busyRows) "正在启用…" else row.stateText
             ListRow(
                 Row1(
                     Ic.Accessibility,
@@ -258,7 +260,7 @@ internal fun A11yManagerPage() {
                     if (shown.isNotEmpty()) {
                         T(
                             shown,
-                            13.sp,
+                            Type.Label,
                             color = if (row.ok) C.GoodText else C.Muted,
                             maxLines = 1,
                         )
@@ -277,7 +279,7 @@ internal fun A11yManagerPage() {
                 Ic.Shield,
                 if (ksu) "Root 模块已安装" else "Root 模块未安装",
                 sub = rootNote.ifEmpty {
-                    "LSPosed 钩子不可用时的兜底：service.sh 每 30 秒巡检一次"
+                    "LSPosed 钩子不可用时的兜底：service.sh 每 10 秒巡检一次"
                 },
                 value = if (ksu) "已安装" else "未安装",
                 valueColor = if (ksu) C.GoodText else C.Muted,

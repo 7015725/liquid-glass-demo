@@ -67,7 +67,7 @@ internal fun ClipboardSettingsPage() = ClipboardSettingsPage(Dispatchers.IO)
 internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now: () -> Long = System::currentTimeMillis) {
     val ctx = LocalContext.current
     val settings = remember { ClipboardSettings(ctx) }
-    val store = remember { ClipboardHistoryStore(ctx) }
+    val store = remember { ClipboardArchive.sharedStore(ctx) }
     var enabled by remember { mutableStateOf(settings.enabled) }
     var mergeDuplicates by remember { mutableStateOf(settings.mergeDuplicates) }
     var ignoredPackages by remember { mutableStateOf(settings.ignoredPackages) }
@@ -114,9 +114,6 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
     DisposableEffect(settings) {
         onDispose(settings.observeRetention { retention = it })
     }
-    DisposableEffect(store) {
-        onDispose { store.close() }
-    }
     LaunchedEffect(store) {
         ClipboardArchive.changes.collect {
             val latestCount = withContext(Dispatchers.IO) { runCatching { store.count() }.getOrNull() }
@@ -125,9 +122,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
     }
 
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(20.dp),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         GroupTitle("记录", 0)

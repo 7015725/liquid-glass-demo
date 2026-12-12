@@ -78,7 +78,12 @@ internal class RootForegroundWatcher(
         val root = runCatching { Root.check(request = false) }.getOrNull() ?: return null
         if (!root.granted) return null
         val result = runCatching {
-            RootSessions.run(root, "dumpsys activity activities", timeoutMs = 8_000, outputLimit = 128 * 1024)
+            RootSessions.run(
+                root,
+                "dumpsys activity activities | grep -E 'topResumedActivity=|mResumedActivity:' | head -n 4",
+                timeoutMs = 8_000,
+                outputLimit = 16 * 1024,
+            )
         }.getOrNull() ?: return null
         return result.takeUnless { it.timedOut || it.truncated }?.output
     }

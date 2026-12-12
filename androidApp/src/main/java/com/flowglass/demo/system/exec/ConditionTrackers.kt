@@ -199,6 +199,12 @@ internal object ConditionCounterStore {
             .apply()
         next
     }
+
+    fun read(context: Context, counterKey: String, periodKey: String): Long = synchronized(lock) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val lastPeriod = prefs.getString("p:$counterKey", null)
+        if (lastPeriod == periodKey) prefs.getLong("c:$counterKey", 0L) else 0L
+    }
 }
 
 /**

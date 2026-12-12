@@ -88,7 +88,7 @@ internal fun AppState.hasEligibleLocationTrigger(context: android.content.Contex
     running && autoCmds.any { cmd ->
         cmd.enabled && cmd.toTriggerRule().let { rule ->
             rule.permissionsGranted(context) && rule.triggers.any {
-                it.typeId == TriggerTypes.LOCATION_ENTER || it.typeId == TriggerTypes.LOCATION_EXIT
+                it.enabled && (it.typeId == TriggerTypes.LOCATION_ENTER || it.typeId == TriggerTypes.LOCATION_EXIT)
             }
         }
     }

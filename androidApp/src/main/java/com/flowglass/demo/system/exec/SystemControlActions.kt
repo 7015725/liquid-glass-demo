@@ -164,7 +164,12 @@ internal object SystemControlActions {
             SwitchMode.ON -> true
             SwitchMode.OFF -> false
             SwitchMode.TOGGLE -> {
-                val tether = RootSessions.run(root, "dumpsys tethering", timeoutMs = 5_000, outputLimit = 4_000)
+                val tether = RootSessions.run(
+                    root,
+                    "dumpsys tethering | grep -i -m 1 TetheredState || true",
+                    timeoutMs = 5_000,
+                    outputLimit = 4_000,
+                )
                 val activeByTether = tether.output.contains("TetheredState", ignoreCase = true)
                 if (activeByTether) {
                     false
@@ -216,13 +221,30 @@ internal object SystemControlActions {
         val direct = masterSyncNormal(raw)
         if (direct.status == StepStatus.SUCCESS) return direct
         val mode = TaskParameters.mode(raw)
-        val enable = mode != SwitchMode.OFF
-        val res = RootSessions.run(
+        val enable = when (mode) {
+            SwitchMode.ON -> true
+            SwitchMode.OFF -> false
+            SwitchMode.TOGGLE -> runCatching { !ContentResolver.getMasterSyncAutomatically() }.getOrElse {
+                return TaskOutcome(StepStatus.FAILURE, "读取当前自动同步状态失败：${it.message.orEmpty()}")
+            }
+        }
+        // WRITE_SYNC_SETTINGS is declared in AndroidManifest.xml; if OEM policy revoked or
+        // restricted direct setting, retry via ContentResolver after ensuring app-op access.
+        RootSessions.run(
             root,
-            "content call --uri content://settings/global --method SET_MASTER_SYNC_AUTOMATICALLY --arg $enable",
-            timeoutMs = 8_000,
+            "cmd appops set com.flowglass.demo WRITE_SETTINGS allow 2>/dev/null; true",
+            timeoutMs = 5_000,
         )
-        return rootResult(res, if (enable) "已开启自动同步（Root）" else "已关闭自动同步（Root）", "切换自动同步失败")
+        return runCatching {
+            ContentResolver.setMasterSyncAutomatically(enable)
+        }.fold(
+            onSuccess = {
+                TaskOutcome(StepStatus.SUCCESS, if (enable) "已开启自动同步（Root）" else "已关闭自动同步（Root）")
+            },
+            onFailure = {
+                TaskOutcome(StepStatus.FAILURE, "切换自动同步失败：${it.message.orEmpty()}")
+            },
+        )
     }
 
     // ── Screen Power ──────────────────────────────────────────────────────
@@ -531,7 +553,7 @@ internal object SystemControlActions {
         }
         val state = if (enable) "enable" else "disable"
         val flag = if (enable) 1 else 0
-        val cmd = "cmd sensor_privacy $state 0 microphone; cmd sensor_privacy $state 0 camera; " +
+        val cmd = "cmd sensor_privacy $state 0 microphone && cmd sensor_privacy $state 0 camera && " +
             "settings put global sensor_privacy_enabled $flag"
         val res = RootSessions.run(root, cmd, timeoutMs = 8_000)
         return rootResult(res, if (enable) "已停用传感器隐私开关（Root）" else "已恢复传感器隐私开关（Root）", "切换传感器状态失败")
@@ -564,26 +586,36 @@ internal object SystemControlActions {
     }
 
     // ── SIM & 5G Control (Root, Experimental) ─────────────────────────────
-    suspend fun simNetworkRoot(raw: String, root: RootInfo): TaskOutcome {
+    suspend fun simNetworkRoot(raw: String, root: RootInfo, context: Context? = null): TaskOutcome {
         val params = parseActionParams("action.sim_network", raw)
         val op = params.str("operation", "toggle_five_g")
         val slot = (params.intVal("slot", 1) - 1).coerceIn(0, 1)
+        val subId = resolveSubId(context, slot)
         val cmd = when (op) {
-            "enable_five_g" -> "cmd phone set-allowed-network-types-for-users -s $slot 524287"
-            "disable_five_g" -> "cmd phone set-allowed-network-types-for-users -s $slot 32767"
+            "enable_five_g" -> "cmd phone set-allowed-network-types-for-users -s $subId 524287"
+            "disable_five_g" -> "cmd phone set-allowed-network-types-for-users -s $subId 32767"
             "toggle_five_g" -> {
-                val cur = RootSessions.run(root, "settings get global preferred_network_mode$slot", timeoutMs = 5_000)
+                val cur = RootSessions.run(root, "settings get global preferred_network_mode$subId", timeoutMs = 5_000)
                 val enable = cur.output.trim() != "26"
-                if (enable) "cmd phone set-allowed-network-types-for-users -s $slot 524287"
-                else "cmd phone set-allowed-network-types-for-users -s $slot 32767"
+                if (enable) "cmd phone set-allowed-network-types-for-users -s $subId 524287"
+                else "cmd phone set-allowed-network-types-for-users -s $subId 32767"
             }
-            "switch_data_sim" -> "cmd phone set-default-data-sub-id ${slot + 1}"
+            "switch_data_sim" -> "cmd phone set-default-data-sub-id $subId"
             "enable_slot" -> "cmd phone set-sim-power-state-for-slot $slot 1"
             "disable_slot" -> "cmd phone set-sim-power-state-for-slot $slot 0"
             else -> return TaskOutcome(StepStatus.FAILURE, "未知 SIM 与网络操作：$op")
         }
         val res = RootSessions.run(root, cmd, timeoutMs = 10_000)
         return rootResult(res, "已执行 SIM/网络控制命令（卡槽 ${slot + 1}）", "SIM/网络控制失败（部分 ROM 可能不支持）")
+    }
+
+    private fun resolveSubId(context: Context?, slot: Int): Int {
+        if (context == null) return slot + 1
+        return runCatching {
+            val sm = context.getSystemService(android.telephony.SubscriptionManager::class.java)
+            @Suppress("MissingPermission")
+            sm?.getActiveSubscriptionInfoForSimSlotIndex(slot)?.subscriptionId
+        }.getOrNull()?.takeIf { it > 0 } ?: (slot + 1)
     }
 
     private suspend fun openSettingsPage(context: Context, action: String, okText: String): TaskOutcome =

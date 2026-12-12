@@ -12,6 +12,7 @@ data class ComponentDraft(
     val parentId: Long? = null,
     val branch: Int? = null,
     val category: Int? = null,
+    val insertAfterId: Long? = null,
 ) {
     val isNew: Boolean get() = original == null
     val dirty: Boolean
@@ -19,5 +20,6 @@ data class ComponentDraft(
             item.outputs != original?.outputs ||
             item.enabled != original?.enabled ||
             item.invert != original?.invert ||
-            item.onError != original?.onError
+            item.onError != original?.onError ||
+            item.note != original?.note
 }

@@ -44,7 +44,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
@@ -179,9 +178,9 @@ internal fun ApplicationListPage(
         if (scope == ApplicationScope.CURRENT_PROFILE) {
             T(
                 "应用前台触发器只能识别当前资料的应用；分身应用不会列在这里。",
-                12.sp,
+                Type.Caption,
                 color = C.OnSurfaceVar,
-                lineHeight = 18.sp,
+                lineHeight = LineHeight.Label,
             )
         } else if (Root.findSu() != null) {
             RootScanStatus(
@@ -196,18 +195,18 @@ internal fun ApplicationListPage(
 
         when {
             normalApps == null -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                T("正在读取应用…", 14.sp, color = C.Muted)
+                T("正在读取应用…", Type.BodySm, color = C.Muted)
             }
             normalError != null && merged.isEmpty() -> Box(
                 Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center,
             ) {
-                T("读取应用失败：$normalError", 13.sp, color = C.Bad, lineHeight = 19.sp)
+                T("读取应用失败：$normalError", Type.Label, color = C.Bad, lineHeight = LineHeight.BodySm)
             }
             filtered.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    T(if (query.isBlank()) "没有可选应用" else "未找到匹配应用", 14.sp, color = C.Muted)
+                    T(if (query.isBlank()) "没有可选应用" else "未找到匹配应用", Type.BodySm, color = C.Muted)
                     if (query.isNotBlank()) {
-                        T("可换一个关键词，或手动输入包名。", 12.sp, color = C.Muted)
+                        T("可换一个关键词，或手动输入包名。", Type.Caption, color = C.Muted)
                     }
                 }
             }
@@ -221,9 +220,9 @@ internal fun ApplicationListPage(
                             Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            T(group.title, 13.sp, FontWeight.SemiBold, color = C.OnSurfaceVar,
+                            T(group.title, Type.Label, FontWeight.SemiBold, color = C.OnSurfaceVar,
                                 modifier = Modifier.weight(1f))
-                            T("${group.apps.size}", 12.sp, color = C.Muted, tabular = true)
+                            T("${group.apps.size}", Type.Caption, color = C.Muted, tabular = true)
                         }
                     }
                     items(group.apps, key = { it.id }) { app ->
@@ -317,24 +316,24 @@ private fun RootScanStatus(
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         when {
-            loading -> T("正在扫描分身应用…", 12.sp, color = C.OnSurfaceVar)
+            loading -> T("正在扫描分身应用…", Type.Caption, color = C.OnSurfaceVar)
             error != null -> {
-                T(error, 12.sp, color = C.Bad, lineHeight = 18.sp)
+                T(error, Type.Caption, color = C.Bad, lineHeight = LineHeight.Label)
                 EditorPill("重试 Root 扫描", "重试 Root 扫描", modifier = Modifier.testTag("application-root-scan")) {
                     onScan()
                 }
             }
             apps.isNotEmpty() -> {
                 val clones = apps.count { it.userId != 0 }
-                T("Root 扫描完成：共 ${apps.size} 个可启动应用，其中 $clones 个分身/其他资料。", 12.sp,
-                    color = C.OnSurfaceVar, lineHeight = 18.sp)
+                T("Root 扫描完成：共 ${apps.size} 个可启动应用，其中 $clones 个分身/其他资料。", Type.Caption,
+                    color = C.OnSurfaceVar, lineHeight = LineHeight.Label)
             }
-            attempted && granted -> T("Root 扫描没有返回可启动应用。", 12.sp, color = C.OnSurfaceVar)
+            attempted && granted -> T("Root 扫描没有返回可启动应用。", Type.Caption, color = C.OnSurfaceVar)
             else -> {
                 EditorPill("Root 扫描分身应用", "Root 扫描分身应用",
                     modifier = Modifier.testTag("application-root-scan")) { onScan() }
-                T("首次扫描需要 Root 授权；之后进入本页会自动扫描。", 12.sp, color = C.Muted,
-                    lineHeight = 18.sp)
+                T("首次扫描需要 Root 授权；之后进入本页会自动扫描。", Type.Caption, color = C.Muted,
+                    lineHeight = LineHeight.Label)
             }
         }
     }
@@ -354,19 +353,19 @@ private fun ApplicationRow(app: LaunchableApp, selected: Boolean, onClick: () ->
         Image(icon, "应用图标：${app.label}", Modifier.width(40.dp).height(40.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            T(app.label, 15.sp, FontWeight.Medium, maxLines = 1)
+            T(app.label, Type.Body, FontWeight.Medium, maxLines = 1)
             T(
                 if (app.userId == 0) app.id else "${app.id} · ${profileName(app)}",
-                12.sp,
+                Type.Caption,
                 color = C.OnSurfaceVar,
                 maxLines = 1,
             )
         }
         if (app.userId != 0) {
-            T("分身", 11.sp, color = C.Primary, modifier = Modifier.padding(start = 8.dp))
+            T("分身", Type.Caption, color = C.Primary, modifier = Modifier.padding(start = 8.dp))
         }
         if (selected) {
-            T("已选", 11.sp, color = C.Primary, modifier = Modifier.padding(start = 8.dp))
+            T("已选", Type.Caption, color = C.Primary, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }

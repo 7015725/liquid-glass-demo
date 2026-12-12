@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import com.flowglass.demo.system.SystemUiSettings
 import com.flowglass.demo.system.trigger.SystemHookReceiver
@@ -26,6 +27,7 @@ class SystemUiEventService : Service() {
             tokenProvider = { SystemUiSettings.token(this) },
             onHello = { hooks, families ->
                 SystemUiSettings.markLoaded(this, hooks, families)
+                SystemUiSettings.markHeartbeat(this, hooks, families)
             },
             onHeartbeat = { hooks, families ->
                 SystemUiSettings.markHeartbeat(this, hooks, families)
@@ -135,6 +137,15 @@ internal class SystemUiEventVerifier(
                 onHello(packet.hooks.coerceIn(0, 64), packet.families)
                 SystemUiVerification.Accepted
             }
+            SystemUiProtocol.TYPE_HEARTBEAT -> {
+                if (session != packet.session) {
+                    return SystemUiVerification.Rejected("session 不匹配")
+                }
+                if (packet.seq <= lastSeq) return SystemUiVerification.Rejected("seq 重复或倒退")
+                lastSeq = packet.seq
+                onHeartbeat(packet.hooks.coerceIn(0, 64), packet.families)
+                SystemUiVerification.Accepted
+            }
             SystemUiProtocol.TYPE_EVENT -> {
                 if (session != packet.session) {
                     return SystemUiVerification.Rejected("session 不匹配")
@@ -147,7 +158,7 @@ internal class SystemUiEventVerifier(
                     return SystemUiVerification.Rejected("字段过长")
                 }
                 lastSeq = packet.seq
-                onHeartbeat(packet.hooks, packet.families)
+                onHeartbeat(packet.hooks.coerceIn(0, 64), packet.families)
                 onEvent(packet)
                 SystemUiVerification.Accepted
             }
@@ -177,6 +188,14 @@ internal object SystemUiEventSink {
                 if (!hasFamily(context, SystemHookFamily.QS_TILE)) return
                 val label = packet.label.trim()
                 if (label.isEmpty()) return
+                val state = packet.state.trim()
+                if (state in setOf("active", "inactive", "unavailable")) {
+                    com.flowglass.demo.system.trigger.SystemEventCache.recordSystemUi(
+                        SystemHookProtocol.EVENT_UI_QS_TILE,
+                        "$label|$state",
+                        packet.atEpochMs,
+                    )
+                }
                 send(context, SystemHookProtocol.EVENT_UI_QS_TILE, packet.atEpochMs) {
                     putExtra(SystemHookProtocol.EXTRA_PAYLOAD, label)
                     putExtra(SystemHookProtocol.EXTRA_TIME, packet.atEpochMs)
@@ -235,7 +254,7 @@ internal object SystemUiEventSink {
 /** Crude per-process budget; a broken SystemUI hook must not flood the app's Binder. */
 internal class SystemUiIngressLimiter(
     private val maxPerMinute: Int = 300,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val timestamps = ArrayDeque<Long>()
 

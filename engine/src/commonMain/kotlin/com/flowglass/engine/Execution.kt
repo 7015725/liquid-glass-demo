@@ -244,9 +244,26 @@ internal class RunScopes(
         return when {
             trimmed.startsWith("global.") -> globalMeta[trimmed.removePrefix("global.")]?.secret == true
             trimmed.startsWith("rule.") -> localMeta[trimmed.removePrefix("rule.")]?.secret == true
+            trimmed.startsWith("run.") || trimmed.startsWith("event.") -> false
             else -> localMeta[trimmed]?.secret == true ||
                 (trimmed !in ruleVars && globalMeta[trimmed]?.secret == true)
         }
+    }
+
+    /** Current non-empty string values of all variables marked `secret = true`, longest first. */
+    fun secretValues(): List<String> {
+        val values = linkedSetOf<String>()
+        for ((name, meta) in localMeta) {
+            if (!meta.secret) continue
+            val text = VariableValues.text(ruleVars[name])
+            if (text.isNotEmpty()) values += text
+        }
+        for ((name, meta) in globalMeta) {
+            if (!meta.secret) continue
+            val text = VariableValues.text(global[name])
+            if (text.isNotEmpty()) values += text
+        }
+        return values.sortedByDescending { it.length }
     }
 
     /**
@@ -263,21 +280,37 @@ internal class RunScopes(
     ): String {
         val trimmed = clean(rawName)
         require(trimmed.isNotEmpty()) { "变量名不能为空" }
+        if (trimmed.startsWith("event.")) {
+            throw IllegalArgumentException("事件变量「$trimmed」只读，不能修改")
+        }
+        val isRunScope = trimmed.startsWith("run.")
         val prefix = when {
             trimmed.startsWith("global.") -> VariableScope.GLOBAL
             trimmed.startsWith("rule.") -> VariableScope.LOCAL
-            trimmed.startsWith("run.") -> null
             else -> null
         }
-        val key = when (prefix) {
-            VariableScope.GLOBAL -> trimmed.removePrefix("global.")
-            VariableScope.LOCAL -> trimmed.removePrefix("rule.")
-            else -> trimmed.removePrefix("run.")
+        val key = when {
+            prefix == VariableScope.GLOBAL -> trimmed.removePrefix("global.")
+            prefix == VariableScope.LOCAL -> trimmed.removePrefix("rule.")
+            isRunScope -> trimmed.removePrefix("run.")
+            else -> trimmed
         }
         require(key.isNotEmpty()) { "变量名不能为空" }
         if (key in outputNames) throw IllegalArgumentException("输出变量「$key」只读，不能修改")
-        if (prefix == null && (key in builtins || BuiltInVariables.byName.containsKey(key))) {
+        if (prefix == null && !isRunScope && (key in builtins || BuiltInVariables.byName.containsKey(key))) {
             throw IllegalArgumentException("内置变量「$key」只读，不能修改")
+        }
+        if (isRunScope) {
+            val existing = run.containsKey(key)
+            val next = applyOperation(
+                current = if (existing) run[key] else null,
+                raw = rawValue,
+                type = type,
+                op = op,
+                hasCurrent = existing,
+            )
+            run[key] = next
+            return VariableValues.text(next)
         }
 
         val isLocal = when {
@@ -311,6 +344,7 @@ internal class RunScopes(
                     initial = VariableValues.toJson(next),
                     resetEachRun = reset,
                     note = previous?.note.orEmpty(),
+                    secret = previous?.secret == true,
                 )
                 createdLocals[key] = VariableDefinition(key, VariableScope.LOCAL, nextType, reset, next)
             }
@@ -319,7 +353,12 @@ internal class RunScopes(
             globalDeleted.remove(key)
             // A script later in this same run must convert with the definition just created or
             // type-changed here, not with the startup snapshot.
-            globalMeta[key] = GlobalVariableMeta(nextType.storageKey, globalMeta[key]?.note.orEmpty())
+            val previous = globalMeta[key]
+            globalMeta[key] = GlobalVariableMeta(
+                type = nextType.storageKey,
+                note = previous?.note.orEmpty(),
+                secret = previous?.secret == true,
+            )
             createdGlobals[key] = VariableDefinition(key, VariableScope.GLOBAL, nextType, false, next)
         }
         return VariableValues.text(next)
@@ -393,7 +432,12 @@ internal class RunScopes(
             global[key] = converted
             globalDirty += key
             globalDeleted.remove(key)
-            globalMeta[key] = GlobalVariableMeta(type.storageKey, globalMeta[key]?.note.orEmpty())
+            val previous = globalMeta[key]
+            globalMeta[key] = GlobalVariableMeta(
+                type = type.storageKey,
+                note = previous?.note.orEmpty(),
+                secret = previous?.secret == true,
+            )
             createdGlobals[key] = VariableDefinition(key, VariableScope.GLOBAL, type, false, converted)
             return converted
         }
@@ -420,7 +464,12 @@ internal class RunScopes(
             global[trimmed] = converted
             globalDirty += trimmed
             globalDeleted.remove(trimmed)
-            globalMeta[trimmed] = GlobalVariableMeta(type.storageKey, globalMeta[trimmed]?.note.orEmpty())
+            val previous = globalMeta[trimmed]
+            globalMeta[trimmed] = GlobalVariableMeta(
+                type = type.storageKey,
+                note = previous?.note.orEmpty(),
+                secret = previous?.secret == true,
+            )
             createdGlobals[trimmed] = VariableDefinition(trimmed, VariableScope.GLOBAL, type, false, converted)
             return converted
         }
@@ -750,8 +799,18 @@ class RuleExecutor(
             return SequenceOutcome(StepStatus.FAILURE, detail)
         }
         val variables = scopes.flattened()
+        val secretParamKeys = node.params.entries.mapNotNullTo(mutableSetOf()) { (key, element) ->
+            val raw = (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNullTo null
+            val referencesSecret = ParamTemplate.references(raw).any { ref ->
+                val fullName = if (ref.scope != null) "${ref.scope}.${ref.name}" else ref.name
+                scopes.isSecret(fullName)
+            }
+            if (referencesSecret) key else null
+        }
+        val secretValues = scopes.secretValues()
         val expanded = ParamTemplate.expand(node.params, meta.params, variables)
         val resolved = if (expanded == node.params) node else node.copy(params = expanded)
+        val redactedParams = TraceRedaction.params(meta, resolved.params, secretParamKeys, secretValues)
         val spanId = newTraceId()
         val started = kotlin.time.TimeSource.Monotonic.markNow()
         trace.record(
@@ -768,7 +827,7 @@ class RuleExecutor(
                 componentTypeId = node.type,
                 componentPath = path,
                 message = "开始执行 ${meta.name}",
-                params = TraceRedaction.params(meta, resolved.params),
+                params = redactedParams,
             ),
         )
         // Exceptions propagate: the host owns the "internal error" wording and its log row.
@@ -794,11 +853,14 @@ class RuleExecutor(
                     componentTypeId = node.type,
                     componentPath = path,
                     message = meta.name,
-                    detail = cancelled.message.orEmpty().ifBlank { "执行已取消" },
+                    detail = TraceRedaction.maskSecrets(
+                        cancelled.message.orEmpty().ifBlank { "执行已取消" },
+                        secretValues,
+                    ),
                     durationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
                         started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0),
                     ),
-                    params = TraceRedaction.params(meta, resolved.params),
+                    params = redactedParams,
                 ),
             )
             throw cancelled
@@ -818,19 +880,23 @@ class RuleExecutor(
                     componentTypeId = node.type,
                     componentPath = path,
                     message = meta.name,
-                    detail = failure.message.orEmpty(),
+                    detail = TraceRedaction.maskSecrets(failure.message.orEmpty(), secretValues),
                     durationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
                         started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0),
                     ),
-                    params = TraceRedaction.params(meta, resolved.params),
+                    params = redactedParams,
                     errorCode = "action_exception",
-                    errorStack = failure.stackTraceToString().take(16_384),
+                    errorStack = TraceRedaction.maskSecrets(
+                        failure.stackTraceToString().take(16_384),
+                        secretValues,
+                    ),
                 ),
             )
             throw failure
         }
         cancellationCheckpoint.ensureActive()
         val duration = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0))
+        val maskedDetail = TraceRedaction.maskSecrets(result.detail, secretValues)
         trace.record(
             TraceEvent(
                 traceId = traceId,
@@ -846,13 +912,13 @@ class RuleExecutor(
                 componentTypeId = node.type,
                 componentPath = path,
                 message = meta.name,
-                detail = result.detail,
+                detail = maskedDetail,
                 durationMs = duration,
-                params = TraceRedaction.params(meta, resolved.params),
-                outputs = TraceRedaction.values(result.outputs),
+                params = redactedParams,
+                outputs = TraceRedaction.values(result.outputs, secretValues),
             ),
         )
-        steps += StepResult(node.type, result.status, result.detail, duration, path, result.layer)
+        steps += StepResult(node.type, result.status, maskedDetail, duration, path, result.layer)
         scopes.run[LAST_DETAIL] = result.detail
         scopes.builtins["上一步结果"] = result.detail
         publishOutputs(node, meta, result.detail, result.outputs, scopes, path)
@@ -1031,7 +1097,7 @@ class RuleExecutor(
         while (true) {
             cancellationCheckpoint.ensureActive()
             val variables = scopes.flattened()
-            val evaluated = activeConditions.map { evaluate(it, variables, context) }
+            val evaluated = activeConditions.map { evaluate(it, variables, context, sideEffectFree = true) }
             if (evaluated.all { it.passed }) {
                 record(StepStatus.SUCCESS, "条件已成立")
                 return SequenceOutcome(StepStatus.SUCCESS, "条件已成立")
@@ -1066,9 +1132,10 @@ class RuleExecutor(
                 else -> throw IllegalArgumentException("未知保存范围")
             }
             val retain = (node.params["retain"]?.stringValue() ?: "false") == "true"
+            val wasSecret = scopes.isSecret(name)
             val before = scopes.read(name)
             val stored = scopes.setNamed(name, value, type, op, scope, retain)
-            val secret = scopes.isSecret(name)
+            val secret = wasSecret || scopes.isSecret(name)
             val maskedAfter = TraceRedaction.text(name, stored, force = secret)
             trace.record(
                 TraceEvent(
@@ -1322,6 +1389,7 @@ class RuleExecutor(
         condition: RuleComponent,
         variables: Map<String, Any?>,
         context: RunContext,
+        sideEffectFree: Boolean = false,
     ): ConditionEvaluation {
         val meta = registry.find(condition.type)
         val layer = meta?.let { conditionLayerSelector?.invoke(it) }
@@ -1333,6 +1401,7 @@ class RuleExecutor(
             clock.nowEpochMs(),
             layer,
             ruleId = context.rule.id,
+            sideEffectFree = sideEffectFree,
         )
         trace.record(
             TraceEvent(

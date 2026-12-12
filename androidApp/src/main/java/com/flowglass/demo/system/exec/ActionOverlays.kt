@@ -108,6 +108,7 @@ internal object ActionOverlays {
         } else emptyList()
 
         val deferred = CompletableDeferred<DialogResult>()
+        var shown = false
         val host = withContext(Dispatchers.Main.immediate) {
             OverlayHost(
                 context = app,
@@ -133,7 +134,18 @@ internal object ActionOverlays {
                         dismiss()
                     },
                 )
-            }.also { it.show() }
+            }.also { shown = it.show() }
+        }
+        if (!shown) {
+            return TaskOutcome(
+                status = StepStatus.FAILURE,
+                detail = "无法显示悬浮弹窗（系统拒绝或窗口初始化失败）",
+                outputs = mapOf(
+                    "dialog.confirmed" to false,
+                    "dialog.value" to "",
+                    "dialog.index" to -1L,
+                ),
+            )
         }
 
         val result = try {
@@ -170,6 +182,7 @@ internal object ActionOverlays {
         if (text.isEmpty()) return TaskOutcome(StepStatus.FAILURE, "弹幕内容不能为空")
         val durationMs = params.longVal("duration", 3_000L).coerceIn(500L, 30_000L)
 
+        var shown = false
         val host = withContext(Dispatchers.Main.immediate) {
             OverlayHost(
                 context = app,
@@ -182,7 +195,10 @@ internal object ActionOverlays {
                 yOffset = 120,
             ) { _ ->
                 DanmuOverlayContent(text)
-            }.also { it.show() }
+            }.also { shown = it.show() }
+        }
+        if (!shown) {
+            return TaskOutcome(StepStatus.FAILURE, "无法显示悬浮弹幕")
         }
         try {
             delay(durationMs)
@@ -206,6 +222,7 @@ internal object ActionOverlays {
         val times = params.intVal("times", 2).coerceIn(1, 10)
         val totalMs = times * 440L
 
+        var shown = false
         val host = withContext(Dispatchers.Main.immediate) {
             OverlayHost(
                 context = app,
@@ -217,7 +234,10 @@ internal object ActionOverlays {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             ) { _ ->
                 FlashOverlayContent(parsedColor, times)
-            }.also { it.show() }
+            }.also { shown = it.show() }
+        }
+        if (!shown) {
+            return TaskOutcome(StepStatus.FAILURE, "无法显示屏幕闪光提醒")
         }
         try {
             delay(totalMs)
@@ -245,6 +265,7 @@ internal object ActionOverlays {
             ?: return TaskOutcome(StepStatus.FAILURE, "无法解码图片：$path")
 
         val closed = CompletableDeferred<Unit>()
+        var shown = false
         val host = withContext(Dispatchers.Main.immediate) {
             OverlayHost(
                 context = app,
@@ -259,7 +280,11 @@ internal object ActionOverlays {
                     closed.complete(Unit)
                     dismiss()
                 }
-            }.also { it.show() }
+            }.also { shown = it.show() }
+        }
+        if (!shown) {
+            bitmap.recycle()
+            return TaskOutcome(StepStatus.FAILURE, "无法显示悬浮图片预览")
         }
         try {
             if (durationMs > 0L) {

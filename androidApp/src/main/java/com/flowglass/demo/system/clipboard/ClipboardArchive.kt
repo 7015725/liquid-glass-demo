@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal object ClipboardArchive {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val appContext = AtomicReference<Context?>(null)
-    private val storeRef = AtomicReference<ClipboardHistoryStore?>(null)
+    private val storeRef = AtomicReference<Pair<Context, ClipboardHistoryStore>?>(null)
     private val suppressed = AtomicReference<Pair<String, Long>?>(null)
     private val _changes = MutableStateFlow(0L)
     val changes: StateFlow<Long> = _changes
@@ -170,12 +170,29 @@ internal object ClipboardArchive {
     internal fun suppressNextForTest(text: String) = suppressNext(text)
 
     fun latestContent(context: Context): String? =
-        runCatching { store(context).query(ClipboardQuery(limit = 1)).rows.firstOrNull()?.content }.getOrNull()
+        runCatching { sharedStore(context).query(ClipboardQuery(limit = 1)).rows.firstOrNull()?.content }.getOrNull()
 
-    private fun store(context: Context): ClipboardHistoryStore {
-        storeRef.get()?.let { return it }
+    /**
+     * Returns the process-wide [ClipboardHistoryStore] bound to [context]'s application context.
+     * Re-binds automatically if the application context changes (e.g., across Robolectric tests).
+     */
+    internal fun sharedStore(context: Context): ClipboardHistoryStore {
+        val app = context.applicationContext ?: context
+        storeRef.get()?.let { cached ->
+            if (cached.first === app) return cached.second
+        }
         return synchronized(this) {
-            storeRef.get() ?: ClipboardHistoryStore(context.applicationContext).also { storeRef.set(it) }
+            val current = storeRef.get()
+            if (current != null && current.first === app) {
+                current.second
+            } else {
+                val created = ClipboardHistoryStore(app)
+                storeRef.set(app to created)
+                runCatching { current?.second?.close() }
+                created
+            }
         }
     }
+
+    private fun store(context: Context): ClipboardHistoryStore = sharedStore(context)
 }

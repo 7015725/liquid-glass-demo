@@ -222,11 +222,14 @@ class TriggerService : Service() {
                 pending.clear()
                 created.start()
             } catch (t: Throwable) {
+                host = null
                 triggerServiceTrace(
                     TraceStatus.FAILURE,
                     "触发器服务初始化失败",
                     error = t,
                 )
+                RunningNotification.stop(this@TriggerService, RunningNotification.OWNER_TRIGGER)
+                stopSelf(lastStartId)
             } finally {
                 starting = false
             }

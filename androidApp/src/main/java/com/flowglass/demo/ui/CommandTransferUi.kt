@@ -29,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kyant.shapes.Capsule
@@ -76,8 +75,8 @@ internal fun ShareCommandDialog(state: AppState, cmd: Cmd, onDismiss: () -> Unit
                 .background(C.Card).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            T("分享「${cmd.title}」", 19.sp, FontWeight.Bold)
-            T("可以把可读文本发给朋友，或导出带格式版本的 JSON 文件。", 13.sp, color = C.Muted)
+            T("分享「${cmd.title}」", Type.Title, FontWeight.Bold)
+            T("可以把可读文本发给朋友，或导出带格式版本的 JSON 文件。", Type.Label, color = C.Muted)
             DialogAction("分享文本", "把指令摘要发送到其他应用") {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_TEXT, commandShareText(cmd))
@@ -97,7 +96,7 @@ internal fun ShareCommandDialog(state: AppState, cmd: Cmd, onDismiss: () -> Unit
                         .onFailure { error -> notice = "无法打开文件选择器：${error.message.orEmpty()}" }
                 }
             }
-            notice?.let { T(it, 12.sp, color = C.Muted) }
+            notice?.let { T(it, Type.Caption, color = C.Muted) }
             DialogAction("取消", null, onClick = onDismiss)
         }
     }
@@ -109,10 +108,10 @@ private fun DialogAction(title: String, subtitle: String?, onClick: () -> Unit) 
         Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
             .pressable { onClick() }.padding(14.dp),
     ) {
-        T(title, 15.sp, FontWeight.SemiBold)
+        T(title, Type.Body, FontWeight.SemiBold)
         if (subtitle != null) {
             Spacer(Modifier.height(2.dp))
-            T(subtitle, 12.sp, color = C.Muted)
+            T(subtitle, Type.Caption, color = C.Muted)
         }
     }
 }
@@ -139,13 +138,13 @@ internal fun ImportPreviewDialog(
                 .background(C.Card).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            T(if (isBackup) "恢复备份" else "导入预览", 20.sp, FontWeight.Bold)
+            T(if (isBackup) "恢复备份" else "导入预览", Type.Title, FontWeight.Bold)
             T(
                 if (isBackup) "恢复会替换当前全部指令、变量和设置；恢复前会自动备份当前数据。恢复后自动指令与引擎默认关闭，后台能力需手动开启。"
                 else "以下内容来自不可信文件，确认前不会写入。",
-                13.sp, color = C.Muted, lineHeight = 19.sp,
+                Type.Label, color = C.Muted, lineHeight = LineHeight.BodySm,
             )
-            statusMessage?.let { T(it, 12.sp, color = C.Bad, lineHeight = 18.sp) }
+            statusMessage?.let { T(it, Type.Caption, color = C.Bad, lineHeight = LineHeight.Label) }
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -156,11 +155,11 @@ internal fun ImportPreviewDialog(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        T(command.title, 15.sp, FontWeight.SemiBold)
+                        T(command.title, Type.Body, FontWeight.SemiBold)
                         T(
                             (if (command.auto) "自动指令" else "一键指令") +
                                 " · 触发器 ${command.triggerCount} · 条件 ${command.conditionCount} · 任务 ${command.actionCount}",
-                            12.sp, color = C.Muted,
+                            Type.Caption, color = C.Muted,
                         )
                         previewLine("触发器", command.triggers)
                         previewLine("条件", command.conditions)
@@ -168,7 +167,7 @@ internal fun ImportPreviewDialog(
                         if (command.rootRequired.isNotEmpty()) {
                             T(
                                 "需要 Root：${command.rootRequired.joinToString("、")}",
-                                12.sp, color = C.Bad, lineHeight = 17.sp,
+                                Type.Caption, color = C.Bad, lineHeight = LineHeight.Caption,
                             )
                         }
                         if (command.secretVariables.isNotEmpty()) {
@@ -180,9 +179,9 @@ internal fun ImportPreviewDialog(
                         if (command.sensitive.isNotEmpty()) {
                             T(
                                 "敏感动作：${command.sensitive.joinToString("、")}",
-                                12.sp, color = C.Bad, lineHeight = 17.sp,
+                                Type.Caption, color = C.Bad, lineHeight = LineHeight.Caption,
                             )
-                            T("导入后请检查参数，自动指令默认关闭。", 11.sp, color = C.Bad)
+                            T("导入后请检查参数，自动指令默认关闭。", Type.Caption, color = C.Bad)
                         }
                     }
                 }
@@ -207,7 +206,7 @@ private fun previewLine(label: String, values: List<String>) {
     T(
         "$label：${values.take(6).joinToString("、")}" +
             if (values.size > 6) " 等 ${values.size} 项" else "",
-        12.sp, color = C.OnSurfaceVar, lineHeight = 17.sp,
+        Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Caption,
     )
 }
 

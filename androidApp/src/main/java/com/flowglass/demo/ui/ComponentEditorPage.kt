@@ -39,7 +39,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.xposed.ModernModuleStatus
@@ -300,8 +299,8 @@ private fun AppMethodCallStatus(cmd: Cmd, item: CommandItem) {
         Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        T("状态", 14.sp, FontWeight.SemiBold)
-        T("LSPosed：${if (active) "已激活" else "未激活"}", 13.sp,
+        T("状态", Type.BodySm, FontWeight.SemiBold)
+        T("LSPosed：${if (active) "已激活" else "未激活"}", Type.Label,
             color = if (active) C.GoodText else C.Bad)
         T(
             "目标作用域：" + when {
@@ -310,7 +309,7 @@ private fun AppMethodCallStatus(cmd: Cmd, item: CommandItem) {
                 modern -> "未包含"
                 else -> "旧版接口无法读取，请手动确认"
             },
-            13.sp, color = if (inScope) C.GoodText else C.OnSurfaceVar,
+            Type.Label, color = if (inScope) C.GoodText else C.OnSurfaceVar,
         )
         T(
             "方法：" + when {
@@ -321,9 +320,9 @@ private fun AppMethodCallStatus(cmd: Cmd, item: CommandItem) {
                 installed.status == MethodHookStatus.AMBIGUOUS -> "有多个重载，请补充参数类型"
                 else -> "挂载失败${installed.detail?.takeIf { it.isNotBlank() }?.let { "：$it" } ?: ""}"
             },
-            13.sp, color = if (installed?.status == MethodHookStatus.INSTALLED) C.GoodText else C.OnSurfaceVar,
+            Type.Label, color = if (installed?.status == MethodHookStatus.INSTALLED) C.GoodText else C.OnSurfaceVar,
         )
-        message?.let { T(it, 12.sp, color = C.OnSurfaceVar, lineHeight = 18.sp) }
+        message?.let { T(it, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Label) }
         if (target != null && !inScope) {
             val pkg = target.first
             if (modern) {
@@ -353,8 +352,8 @@ private fun AppMethodCallStatus(cmd: Cmd, item: CommandItem) {
                     }
                 }
             } else {
-                T("请在 LSPosed 里为本模块勾选『$pkg』，然后重启该应用", 12.sp,
-                    color = C.OnSurfaceVar, lineHeight = 18.sp)
+                T("请在 LSPosed 里为本模块勾选『$pkg』，然后重启该应用", Type.Caption,
+                    color = C.OnSurfaceVar, lineHeight = LineHeight.Label)
             }
         }
     }
@@ -538,8 +537,8 @@ private fun DiscardDraftDialog(
                 Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                T(title, 18.sp, FontWeight.Bold)
-                T(message, 13.sp, color = C.OnSurfaceVar, lineHeight = 19.sp)
+                T(title, Type.Section, FontWeight.Bold)
+                T(message, Type.Label, color = C.OnSurfaceVar, lineHeight = LineHeight.BodySm)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     EditorPill("继续编辑", "继续编辑", action = onKeep, modifier = Modifier.weight(1f))
                     EditorPill("放弃", "放弃修改", action = onDiscard, modifier = Modifier.weight(1f))

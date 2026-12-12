@@ -85,6 +85,7 @@ internal class SoraEditorController(
 ) {
     private var editor: CodeEditor? = null
     private var language: FlowglassScriptLanguage? = null
+    private var appliedKind: ScriptLanguageKind? = null
     private var fallbackCallback: ((String) -> Unit)? = null
 
     internal var lastSyncedText: String = initialText
@@ -112,10 +113,12 @@ internal class SoraEditorController(
     internal fun attach(
         view: CodeEditor,
         lang: FlowglassScriptLanguage?,
+        kind: ScriptLanguageKind? = null,
         onTextChange: (String) -> Unit,
     ) {
         editor = view
         language = lang
+        appliedKind = kind
         fallbackCallback = onTextChange
         syncMetrics(view)
     }
@@ -124,7 +127,22 @@ internal class SoraEditorController(
         if (editor === view) {
             editor = null
             language = null
+            appliedKind = null
         }
+    }
+
+    internal fun applyLanguage(
+        context: Context,
+        kind: ScriptLanguageKind,
+        variables: List<VariableOption>,
+    ) {
+        val view = editor ?: return
+        if (appliedKind == kind) return
+        val next = FlowglassScriptLanguage.create(context, kind, variables)
+        view.tabWidth = kind.tabWidth
+        view.setEditorLanguage(next)
+        language = next as? FlowglassScriptLanguage
+        appliedKind = kind
     }
 
     internal fun updateVariables(variables: List<VariableOption>) {
@@ -347,6 +365,10 @@ internal fun SoraCodeEditor(
         controller.updateVariables(variables)
     }
 
+    LaunchedEffect(kind) {
+        controller.applyLanguage(context, kind, variables)
+    }
+
     LaunchedEffect(dark, style) {
         controller.applyTheme(context, dark, palette)
     }
@@ -423,6 +445,7 @@ internal fun SoraCodeEditor(
                 controller.attach(
                     view = this,
                     lang = language as? FlowglassScriptLanguage,
+                    kind = kind,
                     onTextChange = { updated -> currentOnTextChange(updated) },
                 )
             }
