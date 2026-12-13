@@ -26,7 +26,7 @@ internal object RootTasks {
             "action.wifi_switch" -> RadioTask.runRoot(context, "开关 WiFi", task.parameter, root)
             "action.bluetooth_switch" -> RadioTask.runRoot(context, "开关蓝牙", task.parameter, root)
             "action.dnd_switch" -> RootActions.dnd(task.parameter, root)
-            "action.set_brightness" -> RootActions.brightness(task.parameter, root)
+            "action.set_brightness" -> RootActions.brightness(context, task.parameter, root)
             "action.screen_timeout" -> RootActions.screenTimeout(task.parameter, root)
             "action.auto_rotate" -> RootActions.autoRotate(task.parameter, root)
             "action.global_action" -> RootActions.globalAction(task.parameter, root)
