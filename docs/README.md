@@ -1,6 +1,6 @@
 # 文档索引
 
-本目录仅保留**现行有效**的工程规范（共 16 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、模拟器验证与速查映射），再按领域查阅。
+本目录仅保留**现行有效**的工程规范（共 17 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、模拟器验证与速查映射），再按领域查阅。
 
 > **状态**：`强制` = 由单元测试或 CI 门禁断言，违反即构建失败；`现行` = 与当前代码一致的权威规范。
 
@@ -42,5 +42,6 @@
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
 | [a11y-keepalive.md](a11y-keepalive.md) | 多目标无障碍保活：三层后端（LSPosed / 应用巡查 / Root 模块）与限制 | 现行 |
+| [logging-architecture.md](logging-architecture.md) | 双层日志架构：SQLite 执行追踪 + 5 条异步诊断文件通道、轮转预算、脱敏、仅存本机与流式 ZIP 导出 | 现行 |
 | [restore-and-background-boundaries.md](restore-and-background-boundaries.md) | 备份恢复不继承授权、未保存草稿、后台钩子队列与 `occurredAt` 时间语义 | 现行 |
 | [release-version-check.md](release-version-check.md) | 发布版本基线门禁：`output-metadata.json` 与 `.github/release-baseline.json` 比对 | 现行 |
