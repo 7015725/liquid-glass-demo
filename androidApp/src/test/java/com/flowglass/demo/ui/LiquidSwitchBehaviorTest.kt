@@ -36,8 +36,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.flowglass.demo.liquid.LiquidToggle
-import com.flowglass.demo.system.KeepAlive
-import com.flowglass.demo.system.a11y.A11yKeepAliveSettings
+import com.flowglass.demo.system.clipboard.ClipboardSettings
 import com.flowglass.demo.system.trigger.missingPermissionItems
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.lang.reflect.Proxy
@@ -102,20 +101,21 @@ class LiquidSwitchBehaviorTest {
     }
 
     @Test fun settingsNamedSwitchTogglesPersistedValueExactlyOnceAndSupportsKeyboard() {
-        KeepAlive.set(context, KeepAlive.KEY_FGS, false)
-        show { SettingsHost(state, SettingsPage.KeepAlive, ThemeMode.SYSTEM) }
+        val settings = ClipboardSettings(context)
+        settings.enabled = false
+        show { SettingsHost(state, SettingsPage.Clipboard, ThemeMode.SYSTEM) }
         fun named(): SemanticsNode {
             val matches = nodes().filter { it.role() == Role.Switch &&
-                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("前台服务常驻") == true }
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("记录剪贴板变化") == true }
             assertEquals("设置中的命名开关必须是唯一的可执行 Switch 节点", 1, matches.size)
-            assertEquals("常驻页只有一个开关，不应另暴露拇指角色", 1, nodes().count { it.role() == Role.Switch })
+            assertEquals("剪贴板设置页只有一个开关，不应另暴露拇指角色", 1, nodes().count { it.role() == Role.Switch })
             return matches.single()
         }
         val off = named()
         assertEquals(ToggleableState.Off, off.toggleState())
         assertTrue("语义动作未消费", off.click())
         settle()
-        assertTrue("设置未写入真实偏好", KeepAlive.isOn(context, KeepAlive.KEY_FGS))
+        assertTrue("设置未写入真实偏好", settings.enabled)
         val on = named()
         assertEquals(off.id, on.id)
         assertEquals(ToggleableState.On, on.toggleState())
@@ -125,7 +125,7 @@ class LiquidSwitchBehaviorTest {
         key(press, KeyEvent.ACTION_DOWN)
         key(press, KeyEvent.ACTION_UP)
         settle()
-        assertFalse("键盘空格应切回关闭", KeepAlive.isOn(context, KeepAlive.KEY_FGS))
+        assertFalse("键盘空格应切回关闭", settings.enabled)
         assertEquals(ToggleableState.Off, named().toggleState())
     }
 
@@ -251,11 +251,10 @@ class LiquidSwitchBehaviorTest {
         assertKeepAliveChecked()
         assertTrue(key(press, KeyEvent.ACTION_UP, deviceId = 22))
         settle()
-        assertFalse("单条完整配对必须关闭保活，重复 DOWN 不得产生额外动作", A11yKeepAliveSettings.isEnabled(context))
-        assertEquals(emptySet<String>(), A11yKeepAliveSettings.targets(context))
+        assertFalse("单条完整配对必须关闭开关，重复 DOWN 不得产生额外动作", ClipboardSettings(context).enabled)
         key(press, KeyEvent.ACTION_UP, deviceId = 22)
         settle()
-        assertFalse("重复 UP 不得再切换", A11yKeepAliveSettings.isEnabled(context))
+        assertFalse("重复 UP 不得再切换", ClipboardSettings(context).enabled)
         assertEquals(0, parentClicks)
     }
 
@@ -506,21 +505,17 @@ class LiquidSwitchBehaviorTest {
     private fun SemanticsNode.toggleState() = config.getOrNull(SemanticsProperties.ToggleableState)
     private fun SemanticsNode.click() = config[SemanticsActions.OnClick].action!!.invoke()
 
-    private val checkedTargets = setOf("example.reader/.Reader", "example.speech/.Speech")
-
     private fun showCheckedKeepAlive(parent: Modifier = Modifier, sibling: Modifier = Modifier): SemanticsNode {
-        A11yKeepAliveSettings.setTargets(context, checkedTargets)
-        A11yKeepAliveSettings.setEnabled(context, true, seed = false)
-        show { Column(parent) { otherFocus(sibling); A11yManagerPage() } }
+        ClipboardSettings(context).enabled = true
+        show { Column(parent) { otherFocus(sibling); ClipboardSettingsPage() } }
         windowFocus(true) // Robolectric's visible Activity is not necessarily window-focused.
         assertKeepAliveChecked()
         return nodes().single { it.role() == Role.Switch &&
-            it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("启用无障碍保活") }
+            it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("记录剪贴板变化") }
     }
 
     private fun assertKeepAliveChecked() {
-        assertEquals("无效按压不得清空已勾选服务", checkedTargets, A11yKeepAliveSettings.targets(context))
-        assertTrue("无效按压不得关闭保活", A11yKeepAliveSettings.isEnabled(context))
+        assertTrue("无效按压不得关闭设置开关", ClipboardSettings(context).enabled)
     }
 
     @Composable private fun otherFocus(modifier: Modifier = Modifier) {

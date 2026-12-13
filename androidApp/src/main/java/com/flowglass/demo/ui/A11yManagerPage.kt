@@ -22,7 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.flowglass.demo.liquid.LiquidToggle
+import android.os.Build
+import com.flowglass.demo.system.KeepAlive
+import com.flowglass.demo.system.Perms
+import com.flowglass.demo.system.SysTick
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.RootInfo
@@ -42,16 +45,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings → 无障碍管理. The scrolling container and horizontal padding come from PageColumn in
- * App.kt; this page only emits its sections, exactly like the other settings pages.
+ * Settings → 运行环境 → 后台与无障碍保活.
+ *
+ * Consolidates background keep-alive whitelist and accessibility service keep-alive without
+ * redundant master switches: foreground keep-alive is enabled by default, and the checked
+ * accessibility service list itself is the single source of truth for accessibility keep-alive.
  */
 @Composable
-internal fun A11yManagerPage() {
+internal fun A11yManagerPage() = KeepAliveAndA11yPage()
+
+@Composable
+internal fun KeepAliveAndA11yPage() {
     val ctx = LocalContext.current
+    val t = SysTick.tick
     var revision by remember { mutableIntStateOf(0) }
     var entries by remember { mutableStateOf<List<A11yServiceEntry>>(emptyList()) }
     var master by remember { mutableStateOf(false) }
-    var enabled by remember { mutableStateOf(A11yKeepAliveSettings.isEnabled(ctx)) }
     var targets by remember { mutableStateOf(A11yKeepAliveSettings.targets(ctx)) }
     var statuses by remember { mutableStateOf(A11yKeepAliveSettings.statuses(ctx)) }
     var backend by remember { mutableStateOf(A11yKeepAliveSettings.backendLabel(ctx)) }
@@ -63,6 +72,9 @@ internal fun A11yManagerPage() {
     var busyRows by remember { mutableStateOf(emptySet<String>()) }
     var actionNote by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val battery = remember(t) { KeepAlive.isIgnoringBattery(ctx) }
+    val notify = remember(t) { Perms.all.first { it.key == "notify" }.check(ctx) }
+    val whitelistReady = listOf(battery, notify).count { it }
     // Derived from the class rather than a string constant: a rename must not leave the script
     // writing a component the framework never resolves.
     val selfComponent = remember(ctx) {
@@ -97,7 +109,6 @@ internal fun A11yManagerPage() {
     LaunchedEffect(revision) {
         entries = withContext(Dispatchers.IO) { A11yServiceCatalog.load(ctx, ctx.packageName) }
         master = A11yServiceCatalog.masterEnabled(ctx)
-        enabled = A11yKeepAliveSettings.isEnabled(ctx)
         targets = A11yKeepAliveSettings.targets(ctx)
     }
     // The page polls while it is composed: the hook reports asynchronously and there is no push
@@ -117,11 +128,10 @@ internal fun A11yManagerPage() {
     // in-flight root request, and unchecking must not try to open the service again.
     fun toggleRow(row: A11yRow) {
         val selectedNow = A11yKeepAliveSettings.toggleTarget(ctx, row.component)
-        if (!enabled) {
-            enabled = true
-            A11yKeepAliveSettings.setEnabled(ctx, true, seed = false)
-        }
-        targets = A11yKeepAliveSettings.targets(ctx)
+        val updatedTargets = A11yKeepAliveSettings.targets(ctx)
+        A11yKeepAliveSettings.setEnabled(ctx, updatedTargets.isNotEmpty(), seed = false)
+        targets = updatedTargets
+        backend = A11yKeepAliveSettings.backendLabel(ctx)
         scope.launch { runCatching { syncRootConfig() } }
         // 勾选一个还没开启的服务 = 立即用 Root 打开它；取消勾选不碰系统里的服务。
         if (selectedNow && !row.enabled && row.component !in busyRows) {
@@ -145,54 +155,42 @@ internal fun A11yManagerPage() {
             }
         }
     }
+
+    fun clearAllTargets() {
+        A11yKeepAliveSettings.setTargets(ctx, emptySet())
+        A11yKeepAliveSettings.setEnabled(ctx, false, seed = false)
+        targets = emptySet()
+        backend = A11yKeepAliveSettings.backendLabel(ctx)
+        com.flowglass.demo.system.a11y.A11yWatchdog.sync(ctx)
+        A11yKeepAliveSettings.broadcastConfig(ctx)
+        scope.launch { runCatching { syncRootConfig() } }
+    }
+
     var k = 0
     StatusCard(
-        k++, Ic.Accessibility, "无障碍保活",
-        backend, backend != "未启用",
-        "${targets.size}", "个服务已选",
+        k++, Ic.Shield, "保活状态",
+        if (whitelistReady == 2) "常驻就绪" else "待配置", whitelistReady == 2,
+        "$whitelistReady/2", "系统项就绪",
         listOf(
-            if (master) "系统无障碍已开启" else "系统无障碍已关闭",
-            when {
-                A11yKeepAliveSettings.isHookLoaded(ctx) && !A11yKeepAliveSettings.isHookSupported(ctx) ->
-                    "钩子已加载，但本 ROM 找不到连接点"
-                A11yKeepAliveSettings.isHookLoaded(ctx) ->
-                    "钩子已加载 · ${A11yKeepAliveSettings.hookCount(ctx).coerceAtLeast(0)} 个检测点"
-                else -> "钩子未加载"
-            },
-            "应用内巡查：每 10 秒检查一次勾选的服务（需 Root 或「修改安全设置」）",
+            "前台服务默认常驻",
+            "${KeepAlive.vendorName()} · Android ${Build.VERSION.RELEASE}",
+            if (targets.isNotEmpty()) "无障碍保活：${targets.size} 项（$backend）"
+            else if (master) "系统无障碍已开启" else "系统无障碍未开启",
         ),
         action = {
-            PrimaryButton("刷新列表", Ic.Refresh, { revision++ }, Modifier.fillMaxWidth())
+            PrimaryButton("刷新状态", Ic.Refresh, { revision++ }, Modifier.fillMaxWidth())
         },
     )
-    GroupTitle("总开关", k++)
-    GroupCard(k++) { bd ->
-        ListRow(
-            Row1(
-                Ic.Shield,
-                "启用无障碍保活",
-                if (enabled) "已开启" else "默认关闭",
-                sub = "列表勾选即保活；关闭会取消全部勾选，但不会关闭系统里已开启的服务",
-            ),
-            true,
-        ) {
-            LiquidToggle({ enabled }, { on ->
-                enabled = on
-                // The checked list is the switch: turning off clears every check; turning on never
-                // invents a selection.
-                if (!on) A11yKeepAliveSettings.setTargets(ctx, emptySet())
-                A11yKeepAliveSettings.setEnabled(ctx, on, seed = false)
-                targets = A11yKeepAliveSettings.targets(ctx)
-                // setTargets/setEnabled already asked the single coordinator to reconcile the
-                // patrol with the checked list; only the immediate first pass is page-specific.
-                com.flowglass.demo.system.a11y.A11yWatchdog.sync(ctx)
-                if (on && A11yKeepAliveSettings.targets(ctx).isNotEmpty()) {
-                    com.flowglass.demo.system.a11y.A11yWatchdog.enforceOnceAsync(ctx)
-                }
-                A11yKeepAliveSettings.broadcastConfig(ctx)
-                scope.launch { runCatching { syncRootConfig() } }
-            }, bd, label = "启用无障碍保活")
+    GroupTitle("系统白名单", k++)
+    GroupCard(k++) {
+        ListRow(Row1(Ic.Battery, "忽略电池优化", sub = "避免省电策略冻结后台"), true) {
+            StatusPillButton(if (battery) "已允许" else "去设置", !battery) { Perms.open(ctx, KeepAlive.batteryIntent(ctx)) }
         }
+        ListRow(Row1(Ic.Rocket, "自启动管理", KeepAlive.vendorName(), sub = "在系统管家里允许自启动 / 关联启动") {
+            KeepAlive.openAutoStart(ctx)
+        }, true)
+        ListRow(Row1(Ic.Phone, "后台运行权限", sub = "应用详情 → 耗电 → 允许后台运行") { KeepAlive.openAppDetails(ctx) }, true)
+        ListRow(Row1(Ic.Lock, "锁定最近任务", sub = "在多任务界面长按或下拉本应用卡片，选择「锁定」"), false)
     }
     // Sideloaded builds cannot flip this switch in Settings ("restricted settings") and every
     // update reinstates the block, so offer the root write right where the problem shows up.
@@ -236,7 +234,7 @@ internal fun A11yManagerPage() {
             )
         }
     }
-    GroupTitle("已安装的无障碍服务", k++)
+    GroupTitle("无障碍服务保活", k++)
     GroupCard(k++) {
         if (rows.isEmpty()) {
             ListRow(Row1(Ic.Info, "没有找到无障碍服务", sub = "请先在系统设置里开启至少一个无障碍服务"), false)
@@ -252,7 +250,7 @@ internal fun A11yManagerPage() {
                     valueColor = if (row.ok) C.GoodText else C.Muted,
                     onClick = { toggleRow(row) },
                 ),
-                divider = index < rows.lastIndex,
+                divider = index < rows.lastIndex || targets.isNotEmpty(),
             ) {
                 // ListRow hides `value` whenever a trailing slot is supplied, so the state text has
                 // to live in the slot; otherwise 已恢复/运行中/已断开 never render.
@@ -270,10 +268,22 @@ internal fun A11yManagerPage() {
                 }
             }
         }
+        if (targets.isNotEmpty()) {
+            ListRow(
+                Row1(
+                    Ic.Close,
+                    "清空全部保活勾选",
+                    value = "${targets.size} 项",
+                    sub = "仅取消保活，不会关闭系统里已开启的无障碍服务",
+                    onClick = { clearAllTargets() },
+                ),
+                divider = false,
+            )
+        }
     }
     if (actionNote.isNotEmpty()) NoteCard(k++, actionNote)
-    GroupTitle("Root 模块（KernelSU / Magisk）", k++)
-    GroupCard(k++) { bd ->
+    GroupTitle("Root 兜底模块（KernelSU / Magisk）", k++)
+    GroupCard(k++) {
         ListRow(
             Row1(
                 Ic.Shield,
@@ -343,10 +353,14 @@ internal fun A11yManagerPage() {
     }
     NoteCard(
         k,
-        "列表只读取系统已安装的无障碍服务。勾选尚未开启的服务会用 Root 立即打开它；取消勾选只取消保活，" +
-            "不会关闭系统里已经开启的服务。以列表勾选为准：应用内巡查每 10 秒、Root 模块开机及每 10 秒、" +
-            "LSPosed 在服务被关闭时立即检查，勾选的服务被关闭会重新打开（包括系统无障碍总开关被连带关掉的情况）；" +
-            "关闭上面的保活开关会取消全部勾选。应用被强行停止或卸载后无法恢复。",
+        "前台服务默认常驻；无障碍保活以勾选列表为准，勾选即保活并尝试用 Root 开启，取消勾选只停保活不关系统服务。" +
+            "LSPosed 钩子状态：" + when {
+                A11yKeepAliveSettings.isHookLoaded(ctx) && !A11yKeepAliveSettings.isHookSupported(ctx) ->
+                    "已加载但本 ROM 无连接点"
+                A11yKeepAliveSettings.isHookLoaded(ctx) ->
+                    "已加载（${A11yKeepAliveSettings.hookCount(ctx).coerceAtLeast(0)} 个检测点）"
+                else -> "未加载，将使用应用内 10 秒巡查或 Root 模块兜底"
+            } + "。",
     )
 }
 

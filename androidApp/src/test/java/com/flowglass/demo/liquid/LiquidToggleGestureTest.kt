@@ -29,8 +29,8 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
-import com.flowglass.demo.system.a11y.A11yKeepAliveSettings
-import com.flowglass.demo.ui.A11yManagerPage
+import com.flowglass.demo.system.clipboard.ClipboardSettings
+import com.flowglass.demo.ui.ClipboardSettingsPage
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.time.Duration
 import org.junit.After
@@ -48,8 +48,8 @@ import org.robolectric.shadows.ShadowChoreographer
 
 /**
  * FG-VIS-01: a cancelled gesture or a release that never became a horizontal drag must not
- * commit the switch. The keep-alive master switch is the real entry point: committing "off"
- * clears the checked service list through A11yKeepAliveSettings.setTargets(emptySet()).
+ * commit the switch. The clipboard recording switch is the real settings entry point backed by
+ * persisted SharedPreferences through ClipboardSettings.enabled.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -59,7 +59,6 @@ class LiquidToggleGestureTest {
     private val activity = controller.get()
     private val slop = ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
     private val callbacks = mutableListOf<Boolean>()
-    private val targets = setOf("example.reader/.Reader", "example.speech/.Speech")
     private var origin = Offset.Zero
     private var downTime = 0L
 
@@ -73,31 +72,28 @@ class LiquidToggleGestureTest {
         controller.pause().stop().destroy()
     }
 
-    // ---------------------------------------------------------- keep-alive page
+    // ---------------------------------------------------------- settings page
 
-    @Test fun actionCancelKeepsCheckedTargetsUntilARealTap() {
+    @Test fun actionCancelKeepsPersistedSettingUntilARealTap() {
         showSettings()
         down()
         send(MotionEvent.ACTION_CANCEL)
         settle()
-        assertEquals("取消手势不得改动勾选列表", targets, A11yKeepAliveSettings.targets(activity))
-        assertTrue("取消手势不得关闭保活开关", A11yKeepAliveSettings.isEnabled(activity))
+        assertTrue("取消手势不得关闭剪贴板开关", ClipboardSettings(activity).enabled)
 
         down()
         send(MotionEvent.ACTION_UP)
         settle()
-        assertEquals("真实点按才提交关闭", emptySet<String>(), A11yKeepAliveSettings.targets(activity))
-        assertFalse(A11yKeepAliveSettings.isEnabled(activity))
+        assertFalse("真实点按才提交关闭", ClipboardSettings(activity).enabled)
     }
 
-    @Test fun verticalDragOnKeepAliveSwitchKeepsCheckedTargets() {
+    @Test fun verticalDragOnSettingsSwitchKeepsPersistedSetting() {
         showSettings()
         down()
         for (i in 1..4) send(MotionEvent.ACTION_MOVE, y = -i * slop)
         send(MotionEvent.ACTION_UP, y = -4 * slop)
         settle()
-        assertEquals("纵滑不得改动勾选列表", targets, A11yKeepAliveSettings.targets(activity))
-        assertTrue("纵滑不得关闭保活开关", A11yKeepAliveSettings.isEnabled(activity))
+        assertTrue("纵滑不得关闭剪贴板开关", ClipboardSettings(activity).enabled)
     }
 
     // ---------------------------------------------------------- switch callbacks
@@ -196,16 +192,15 @@ class LiquidToggleGestureTest {
     }
 
     private fun showSettings() {
-        A11yKeepAliveSettings.setTargets(activity, targets)
-        A11yKeepAliveSettings.setEnabled(activity, true, seed = false)
+        val settings = ClipboardSettings(activity)
+        settings.enabled = true
         activity.setContent {
             Column(Modifier.height(700.dp).verticalScroll(ScrollState(0))) {
-                A11yManagerPage()
+                ClipboardSettingsPage()
             }
         }
         settle()
-        assertEquals(targets, A11yKeepAliveSettings.targets(activity))
-        assertTrue(A11yKeepAliveSettings.isEnabled(activity))
+        assertTrue(settings.enabled)
     }
 
     private fun settle() = repeat(50) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }

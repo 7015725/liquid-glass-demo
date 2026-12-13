@@ -69,7 +69,6 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
     val settings = remember { ClipboardSettings(ctx) }
     val store = remember { ClipboardArchive.sharedStore(ctx) }
     var enabled by remember { mutableStateOf(settings.enabled) }
-    var mergeDuplicates by remember { mutableStateOf(settings.mergeDuplicates) }
     var ignoredPackages by remember { mutableStateOf(settings.ignoredPackages) }
     var retention by remember { mutableStateOf(settings.retentionDays) }
     var count by remember { mutableStateOf(0) }
@@ -132,7 +131,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     Ic.Copy,
                     "记录剪贴板变化",
                     value = if (enabled) "开启" else "关闭",
-                    sub = "全局监听需要 LSPosed 系统钩子；无钩子时只在应用可见时记录",
+                    sub = "全局监听需要 LSPosed 系统钩子；无钩子时只在应用可见时记录，重复内容默认自动合并置顶",
                     valueColor = if (enabled) C.GoodText else C.Muted,
                 ),
                 true,
@@ -142,33 +141,6 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     settings.enabled = it
                     ClipboardArchive.sync(ctx)
                 }, bd, label = "记录剪贴板变化")
-            }
-            ListRow(
-                Row1(
-                    Ic.Refresh,
-                    "合并重复记录",
-                    sub = "重复复制相同内容时合并为一条并置顶到最新",
-                ),
-                true,
-            ) {
-                LiquidToggle({ mergeDuplicates }, { on ->
-                    mergeDuplicates = on
-                    settings.mergeDuplicates = on
-                    if (on) {
-                        scope.launch {
-                            val latest = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    store.deduplicateExisting()
-                                    store.count()
-                                }.getOrNull()
-                            }
-                            if (latest != null) {
-                                count = latest
-                                ClipboardArchive.notifyChanged()
-                            }
-                        }
-                    }
-                }, bd, label = "合并重复记录")
             }
             ListRow(
                 Row1(

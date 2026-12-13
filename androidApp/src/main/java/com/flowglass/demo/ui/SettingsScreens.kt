@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.liquid.LiquidSlider
-import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.Grant
 import com.flowglass.demo.system.KeepAlive
 import com.flowglass.demo.system.PermItem
@@ -110,16 +109,17 @@ object SettingsPage {
     const val LicenseLucide = 15
     const val Gesture = 16
     const val QuickTiles = 17
+    const val Runtime = 18
+    const val Privileged = 19
+
     fun title(p: Int) = when (p) {
-        KeepAlive -> "App 保活"
-        Root -> "Root 激活"
-        LSPosed -> "LSPosed 激活"
-        Permissions -> "权限声明管理"
+        Runtime, Layers -> "运行环境"
+        KeepAlive, A11yManager -> "后台与无障碍保活"
+        Privileged, Root, LSPosed -> "Root 与 LSPosed"
+        Permissions -> "权限管理"
         Appearance -> "外观"
-        Layers -> "执行层级"
         Backup -> "备份与恢复"
         Variables -> "变量"
-        A11yManager -> "无障碍管理"
         Logs -> "日志记录"
         Clipboard -> "全局剪贴板"
         UiStyle -> "界面风格"
@@ -130,6 +130,21 @@ object SettingsPage {
         QuickTiles -> "快捷磁贴配置"
         else -> "设置"
     }
+
+    fun parentOf(page: Int): Int = when (page) {
+        Permissions, KeepAlive, A11yManager, Privileged, Root, LSPosed -> Runtime
+        LicenseTabler, LicenseLucide -> Licenses
+        else -> Main
+    }
+
+    fun depth(page: Int): Int = when (page) {
+        Main -> 0
+        Permissions, KeepAlive, A11yManager, Privileged, Root, LSPosed,
+        LicenseTabler, LicenseLucide -> 2
+        else -> 1
+    }
+
+    fun isRestorable(page: Int): Boolean = page in KeepAlive..Privileged
 }
 
 @Composable
@@ -140,15 +155,13 @@ fun SettingsHost(
     onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     when (page) {
-        SettingsPage.KeepAlive -> KeepAlivePage()
-        SettingsPage.Root -> RootPage(state)
-        SettingsPage.LSPosed -> LSPosedPage()
-        SettingsPage.Permissions -> PermissionsPage()
+        SettingsPage.Runtime, SettingsPage.Layers -> RuntimeEnvironmentPage(state)
+        SettingsPage.KeepAlive, SettingsPage.A11yManager -> KeepAliveAndA11yPage()
+        SettingsPage.Privileged, SettingsPage.Root, SettingsPage.LSPosed -> PrivilegedAccessPage(state)
+        SettingsPage.Permissions -> PermissionsPage(state)
         SettingsPage.Appearance -> AppearancePage(themeMode, onThemeModeChange)
-        SettingsPage.Layers -> LayersPage()
         SettingsPage.Backup -> BackupRestorePage(state, themeMode, onThemeModeChange)
         SettingsPage.Variables -> VariableManagerPage(state)
-        SettingsPage.A11yManager -> A11yManagerPage()
         SettingsPage.Logs -> {
             val runtime = AppRuntime.of(LocalContext.current)
             LogCenterPage(runtime.logStore, state, diagnostics = runtime.diagnosticLogs)
@@ -269,7 +282,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
 }
 
 @Composable
-private fun StatusPillButton(text: String, primary: Boolean, onClick: () -> Unit) {
+internal fun StatusPillButton(text: String, primary: Boolean, onClick: () -> Unit) {
     val bg by animateColorAsState(if (primary) C.Primary else C.GoodSoft, effect(), label = "pbBg")
     val fg by animateColorAsState(if (primary) C.OnPrimary else C.GoodText, effect(), label = "pbFg")
     Box(
@@ -382,11 +395,10 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
     val t = tick()
     val keepReady = remember(t) { keepAliveReady(ctx) }
     val granted = remember(t) { Perms.all.count { it.check(ctx) } }
-    val lsposed = remember(t) { ModuleStatus.isActive() }
-    val masterA11y = remember(t) { com.flowglass.demo.system.a11y.A11yServiceCatalog.masterEnabled(ctx) }
+    val a11yTargets = remember(t) { com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(ctx).size }
     // LayerStatus is a plain process-wide snapshot, not Compose state. Keep a local state copy so
     // the row updates as soon as the passive probe below finishes instead of showing "普通" until
-    // the user opens the execution-layer page and comes back.
+    // the user opens the runtime environment page and comes back.
     var layers by remember { mutableStateOf(LayerStatus.current()) }
     LaunchedEffect(t) {
         val info = Root.check(request = false)
@@ -396,40 +408,35 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
         LayerStatus.updateLsposed(active, systemHookReady = SystemHookSettings.isAlive(ctx))
         layers = LayerStatus.current()
     }
-    val root = state.root
     val modes = listOf("省电", "均衡", "极速")
 
     var k = 0
     // Grouped sections:
-    // 1. 运行环境 — all runtime readiness & capability activation items ordered from overview/basic
-    //    permissions up to privileged layers (A11y / Root / LSPosed).
-    // 2. 功能设置 — standalone feature configuration (gestures, global clipboard).
+    // 1. 运行环境 — single consolidated entry summarizing execution layer, permissions, and keep-alive.
+    // 2. 功能设置 — standalone feature configuration (gestures, global clipboard, quick tiles).
     // 3. 数据与日志 — variables, logs, backup & restore.
     // 4. 外观 — UI style & theme.
     // 5. 关于 — version & open-source licenses.
-    GroupTitle("运行环境", k++)
+    GroupTitle("系统", k++)
     GroupCard(k++) {
         val layersHeadline = LayerHeadline.of(layers)
-        // Only repeat the action/event split when it differs from the headline; "普通" twice is noise.
-        val layersDetail = "动作：${layersHeadline.actionLabel} · 事件：${layersHeadline.eventLabel}"
-            .takeIf { layersHeadline.actionLabel != layersHeadline.big || layersHeadline.eventLabel != layersHeadline.big }
-        ListRow(Row1(Ic.Layers, "执行层级", layersHeadline.big,
-            sub = layersDetail,
-            valueColor = if (layersHeadline.ok) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Layers }, true)
-        ListRow(Row1(Ic.Lock, "权限声明管理", "$granted/${Perms.all.size} 已授权", sub = "查看每项权限的用途",
-            valueColor = if (granted == Perms.all.size) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Permissions }, true)
-        ListRow(Row1(Ic.Shield, "App 保活", "$keepReady/3 项就绪", sub = "前台服务、电池优化、通知",
-            valueColor = if (keepReady >= 3) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.KeepAlive }, true)
-        ListRow(Row1(Ic.Accessibility, "无障碍管理",
-            if (masterA11y) "系统已开启" else "系统未开启",
-            sub = "选择要保活的无障碍服务",
-            valueColor = if (masterA11y) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.A11yManager }, true)
-        ListRow(Row1(Ic.Key, "Root 激活",
-            when { root?.granted == true -> "已授权"; root?.suFound == true -> "待授权"; else -> "未检测到" },
-            sub = "执行 Shell 类指令",
-            valueColor = if (root?.granted == true) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.Root }, true)
-        ListRow(Row1(Ic.Puzzle, "LSPosed 激活", if (lsposed) "已激活" else "未激活", sub = "Xposed 模块增强",
-            valueColor = if (lsposed) C.GoodText else C.Muted) { state.settingsPage = SettingsPage.LSPosed }, false)
+        val envSummary = buildString {
+            append("权限 $granted/${Perms.all.size}")
+            append(" · ")
+            append(if (keepReady >= 2) "保活就绪" else "保活待配置")
+            if (a11yTargets > 0) append(" · 无障碍 $a11yTargets 项")
+        }
+        val envReady = layersHeadline.ok && granted == Perms.all.size && keepReady >= 2
+        ListRow(
+            Row1(
+                Ic.Layers,
+                "运行环境",
+                layersHeadline.big,
+                sub = envSummary,
+                valueColor = if (envReady) C.GoodText else C.Muted,
+            ) { state.settingsPage = SettingsPage.Runtime },
+            false,
+        )
     }
     GroupTitle("功能设置", k++)
     GroupCard(k++) {
@@ -445,7 +452,7 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
         }
         ListRow(Row1(Ic.Grid, "快捷磁贴配置",
             if (boundTileCount > 0) "$boundTileCount/3 已绑定" else "3 个槽位",
-            sub = "将一键或自动指令绑定到控制中心磁贴") {
+            sub = "绑定指令到控制中心磁贴") {
             state.settingsPage = SettingsPage.QuickTiles
         }, false)
     }
@@ -698,72 +705,194 @@ internal fun appVersionName(ctx: Context): String = runCatching {
 
 private fun keepAliveReady(ctx: Context): Int {
     var n = 0
-    if (KeepAlive.isOn(ctx, KeepAlive.KEY_FGS)) n++
     if (KeepAlive.isIgnoringBattery(ctx)) n++
     if (Perms.all.first { it.key == "notify" }.check(ctx)) n++
     return n
 }
 
-// ================================================================ App keep-alive
+// ================================================================ Runtime environment hub
 
 @Composable
-private fun KeepAlivePage() {
+private fun RuntimeEnvironmentPage(state: AppState) {
     val ctx = LocalContext.current
     val t = tick()
-    var fgs by remember(t) { mutableStateOf(KeepAlive.isOn(ctx, KeepAlive.KEY_FGS)) }
-    val battery = remember(t) { KeepAlive.isIgnoringBattery(ctx) }
-    val notify = remember(t) { Perms.all.first { it.key == "notify" }.check(ctx) }
-    val ready = listOf(fgs, battery, notify).count { it }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var snapshot by remember { mutableStateOf(LayerStatus.current()) }
+    val headline = LayerHeadline.of(snapshot)
+    val granted = remember(t) { Perms.all.count { it.check(ctx) } }
+    val keepReady = remember(t) { keepAliveReady(ctx) }
+    val a11yTargets = remember(t) { com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(ctx).size }
+    val lsposed = remember(t) { ModuleStatus.isActive() }
+
+    LaunchedEffect(Unit) {
+        // Entering this page must not depend on FlowApp.onCreate: if the hook loaded while the
+        // process was already alive, this state broadcast lets it replay its loaded announcement.
+        SystemHookSettings.broadcastState(ctx)
+        val info = Root.check(request = false)
+        state.root = if (state.root?.granted == true) state.root else info
+        snapshot = LayerStatus.refresh(requestRoot = false, systemHookReady = SystemHookSettings.isAlive(ctx))
+    }
+
+    val root = state.root
+    val rootGranted = root?.granted == true
+    val rootLabel = when {
+        rootGranted -> "已授权"
+        root?.suFound == true -> "待授权"
+        else -> "未检测到"
+    }
+    val lsposedLabel = if (lsposed) "已激活" else "未激活"
+    val privilegedValue = when {
+        rootGranted && lsposed -> "已就绪"
+        rootGranted -> "Root 已授权"
+        lsposed -> "LSPosed 已激活"
+        else -> "未启用"
+    }
+    val keepSummary = buildString {
+        append(if (keepReady >= 2) "白名单就绪" else "白名单 $keepReady/2")
+        if (a11yTargets > 0) append(" · 无障碍 $a11yTargets 项")
+    }
 
     var k = 0
     StatusCard(
-        k++, Ic.Shield, "保活状态",
-        if (fgs) "常驻中" else "未常驻", fgs,
-        "$ready/3", "项已就绪",
-        listOf(KeepAlive.vendorName(), "Android ${Build.VERSION.RELEASE}")
+        k++, Ic.Layers, "当前层级",
+        headline.pill,
+        headline.ok,
+        headline.big, headline.unit,
+        listOf("动作：${headline.actionLabel}", "事件：${headline.eventLabel}"),
+        busy = busy,
+        action = {
+            EditorPill("刷新状态", "重新检测各层状态") {
+                if (!busy) {
+                    SystemHookSettings.broadcastState(ctx)
+                    scope.launch {
+                        busy = true
+                        val info = Root.check(request = false)
+                        state.root = if (state.root?.granted == true) state.root else info
+                        snapshot = LayerStatus.refresh(requestRoot = false, systemHookReady = SystemHookSettings.isAlive(ctx))
+                        busy = false
+                    }
+                }
+            }
+        },
     )
-    GroupTitle("常驻策略", k++)
-    GroupCard(k++) { bd ->
-        ListRow(Row1(Ic.Bell, "前台服务常驻", sub = "显示常驻通知，提升进程优先级"), false) {
-            LiquidToggle({ fgs }, { fgs = it; KeepAlive.set(ctx, KeepAlive.KEY_FGS, it) }, bd, label = "前台服务常驻")
-        }
-    }
-    GroupTitle("系统白名单", k++)
+    GroupTitle("环境配置", k++)
     GroupCard(k++) {
-        ListRow(Row1(Ic.Battery, "忽略电池优化", sub = "避免省电策略冻结后台"), true) {
-            StatusPillButton(if (battery) "已允许" else "去设置", !battery) { Perms.open(ctx, KeepAlive.batteryIntent(ctx)) }
-        }
-        ListRow(Row1(Ic.Rocket, "自启动管理", KeepAlive.vendorName(), sub = "在系统管家里允许自启动 / 关联启动") {
-            KeepAlive.openAutoStart(ctx)
-        }, true)
-        ListRow(Row1(Ic.Phone, "后台运行权限", sub = "应用详情 → 耗电 → 允许后台运行") { KeepAlive.openAppDetails(ctx) }, true)
-        ListRow(Row1(Ic.Lock, "锁定最近任务", sub = "在多任务界面长按或下拉本应用卡片，选择「锁定」"), false)
+        ListRow(
+            Row1(
+                Ic.Lock,
+                "权限管理",
+                "$granted/${Perms.all.size} 已授权",
+                sub = "查看每项权限用途，已授 Root 时可一键补齐",
+                valueColor = if (granted == Perms.all.size) C.GoodText else C.Muted,
+            ) { state.settingsPage = SettingsPage.Permissions },
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Shield,
+                "后台与无障碍保活",
+                keepSummary,
+                sub = "电池优化、自启动白名单与无障碍服务保活",
+                valueColor = if (keepReady >= 2) C.GoodText else C.Muted,
+            ) { state.settingsPage = SettingsPage.KeepAlive },
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Key,
+                "Root 与 LSPosed",
+                privilegedValue,
+                sub = "Root：$rootLabel · LSPosed：$lsposedLabel",
+                valueColor = if (rootGranted || lsposed) C.GoodText else C.Muted,
+            ) { state.settingsPage = SettingsPage.Privileged },
+            false,
+        )
+    }
+    GroupTitle("各层状态", k++)
+    GroupCard(k++) {
+        ListRow(
+            Row1(
+                Ic.Shield,
+                "普通",
+                snapshot.normal.label(),
+                sub = "应用进程内实现；具体权限按组件声明检查",
+                valueColor = if (snapshot.normal == LayerState.READY) C.GoodText else C.Muted,
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Key,
+                "Root",
+                snapshot.stateOf(ExecutionLayer.ROOT).label(),
+                sub = snapshot.details[ExecutionLayer.ROOT] ?: "未检测",
+                valueColor = if (snapshot.stateOf(ExecutionLayer.ROOT) == LayerState.READY) C.GoodText else C.Muted,
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Puzzle,
+                "LSPosed",
+                snapshot.stateOf(ExecutionLayer.XPOSED).label(),
+                sub = snapshot.details[ExecutionLayer.XPOSED] ?: "未检测",
+                valueColor = if (snapshot.stateOf(ExecutionLayer.XPOSED) == LayerState.READY) C.GoodText else C.Muted,
+            ),
+            false,
+        )
     }
     NoteCard(
-        k++,
-        "参考 KeepLiveService 的策略分级，这里只用了系统允许的低侵入方式。1 像素界面、无声音乐、防强停、后台弹界面等高侵入手段没有采用，它们耗电且容易被系统或应用商店判为违规。"
+        k,
+        "动作按 Root → 普通选择，事件触发器按 LSPosed → Root → 普通选择。Root 自动路径只复用已有授权，不主动弹授权框；LSPosed 只有在系统前台钩子就绪后才算可用。",
     )
 }
 
-// ================================================================ Root
+// ================================================================ Root & LSPosed (merged)
 
 @Composable
-private fun RootPage(state: AppState) {
+private fun PrivilegedAccessPage(state: AppState) {
     val ctx = LocalContext.current
+    val t = tick()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var grantConfirm by remember { mutableStateOf(false) }
-    var grantBusy by remember { mutableStateOf(false) }
-    var grantResults by remember { mutableStateOf<List<RootGrantResult>>(emptyList()) }
-    LaunchedEffect(Unit) { if (state.root == null) state.root = Root.check(request = false) }
+
+    val active = remember(t) { ModuleStatus.isActive() }
+    val version = remember(t) { ModuleStatus.frameworkVersion() }
+    val hookStatus = remember(t) { SystemHookSettings.status(ctx) }
+    val systemUiStatus = remember(t) { SystemUiSettings.status(ctx) }
+    val managerInstalled = remember(t) { ModuleStatus.managerPackage(ctx) != null }
+
+    LaunchedEffect(Unit) {
+        if (state.root == null) state.root = Root.check(request = false)
+        SystemHookSettings.broadcastState(ctx)
+        SystemUiSettings.broadcastConfig(ctx)
+    }
+
     val r = state.root
     val granted = r?.granted == true
+    val hookStatusText = when (hookStatus) {
+        SystemHookSettings.Status.NOT_LOADED -> "未加载"
+        SystemHookSettings.Status.LOADED_DISABLED -> "已加载"
+        SystemHookSettings.Status.LOADED_WAITING -> "等待心跳"
+        SystemHookSettings.Status.NO_HOOKS -> "检测点缺失"
+        SystemHookSettings.Status.FAMILY_UNAVAILABLE -> "事件族缺失"
+        SystemHookSettings.Status.READY -> "正常"
+    }
+    val systemUiStatusText = when (systemUiStatus) {
+        SystemUiSettings.Status.NOT_LOADED -> "未连接"
+        SystemUiSettings.Status.LOADED_DISABLED -> "已连接"
+        SystemUiSettings.Status.LOADED_WAITING -> "等待心跳"
+        SystemUiSettings.Status.NO_HOOKS -> "检测点不可用"
+        SystemUiSettings.Status.READY -> "正常"
+    }
+
     var k = 0
     StatusCard(
         k++, Ic.Key, "Root 状态",
         when { granted -> "已授权"; r?.suFound == true -> "待授权"; else -> "未检测到" }, granted,
         if (granted) "已授权" else if (r?.suFound == true) "未授权" else "无 Root",
-        if (granted) r?.uidLine ?: "" else "",
+        if (granted) r.uidLine else "",
         listOf(r?.manager ?: "检测中…").filter { it != "—" }.ifEmpty { listOf("未安装 Root 管理器") },
         busy = busy,
         action = {
@@ -772,84 +901,82 @@ private fun RootPage(state: AppState) {
                 {
                     if (!busy) scope.launch {
                         busy = true
-                        state.root = Root.check(request = true, refresh = true)
+                        val refreshed = Root.check(request = true, refresh = true)
+                        state.root = refreshed
+                        LayerStatus.updateRoot(refreshed)
                         busy = false
                     }
                 },
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxWidth(),
             )
-        }
+        },
     )
-    if (granted) {
-        PrimaryButton(
-            "用 Root 一键授予所需权限",
-            Ic.Shield,
-            { if (!grantBusy) grantConfirm = true },
-            Modifier.fillMaxWidth().padding(top = 12.dp),
-        )
-    }
-    if (grantResults.isNotEmpty()) {
-        GroupTitle("上次授予结果", k++)
-        GroupCard(k++) {
-            grantResults.forEachIndexed { i, result ->
-                ListRow(
-                    Row1(
-                        Ic.Shield,
-                        result.label,
-                        value = if (result.success) "成功" else "失败",
-                        sub = result.detail,
-                        valueColor = if (result.success) C.GoodText else C.Bad,
-                    ),
-                    divider = i < grantResults.lastIndex,
-                )
-            }
-        }
-    }
-    GroupTitle("检测详情", k++)
+    GroupTitle("Root 详情", k++)
     GroupCard(k++) {
         ListRow(Row1(Ic.Puzzle, "Root 管理器", r?.manager ?: "—"), true)
         ListRow(Row1(Ic.Terminal, "su 路径", r?.suPath ?: "—"), true)
         ListRow(Row1(Ic.Shield, "当前身份", if (granted) "uid=0 (root)" else "普通应用"), false)
     }
-    NoteCard(
-        k++,
-        if (granted) {
-            "辅助授权只会执行固定命令，并在执行后逐项重新检查权限；不会自动运行，必须点击确认。"
-        } else {
-            "Root 只用于「执行 Shell(Root)」这类需要 Shell 权限的指令。点击申请后，Magisk / KernelSU / APatch 会弹出授权框，请选择允许。"
-        }
+
+    StatusCard(
+        k++, Ic.Puzzle, "LSPosed 模块",
+        if (active) "已激活" else "未激活", active,
+        if (active) "已激活" else "未激活", "",
+        if (active) {
+            listOf(
+                "Xposed API $version",
+                if (ModuleStatus.isModern()) "作用域：本应用 + 系统框架（system）+ 系统界面"
+                else "作用域：本应用 + 系统框架（android）+ 系统界面",
+            )
+        } else listOf("需要 LSPosed 框架"),
+        action = {
+            PrimaryButton("打开 LSPosed 管理器", Ic.Puzzle, {
+                val manager = ModuleStatus.managerPackage(ctx)
+                val i = manager?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
+                if (i != null) Perms.open(ctx, i) else state_toast(ctx)
+            }, Modifier.fillMaxWidth())
+        },
     )
-    if (grantConfirm) {
-        RootGrantDialog(
-            count = RootGrants.specs(ctx).size,
-            busy = grantBusy,
-            onCancel = { if (!grantBusy) grantConfirm = false },
-            onConfirm = {
-                if (!grantBusy) {
-                    grantConfirm = false
-                    scope.launch {
-                        grantBusy = true
-                        grantResults = runCatching {
-                            RootGrants.grant(ctx, checkNotNull(r))
-                        }.getOrElse { error ->
-                            listOf(
-                                RootGrantResult(
-                                    key = "root_grants",
-                                    label = "Root 辅助授权",
-                                    success = false,
-                                    detail = error.message ?: "执行失败",
-                                )
-                            )
-                        }
-                        grantBusy = false
-                        // Force the trigger host to re-check blocked rules after the grants land.
-                        AppRuntime.of(ctx).state?.permissionsEpoch =
-                            (AppRuntime.of(ctx).state?.permissionsEpoch ?: 0) + 1
-                    }
-                }
-            },
+    GroupTitle("钩子状态", k++)
+    GroupCard(k++) {
+        ListRow(
+            Row1(
+                Ic.Puzzle,
+                "系统框架",
+                hookStatusText,
+                sub = "前台、进程、崩溃、媒体、按键等只读事件",
+                valueColor = if (hookStatus == SystemHookSettings.Status.READY) C.GoodText else C.Muted,
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Grid,
+                "SystemUI",
+                systemUiStatusText,
+                sub = "快速设置磁贴、状态栏拉出、锁屏；需「系统界面」作用域",
+                valueColor = if (systemUiStatus == SystemUiSettings.Status.READY) C.GoodText else C.Muted,
+            ),
+            false,
         )
     }
+    if (!active) {
+        GroupTitle("激活步骤", k++)
+        GroupCard(k++) {
+            val steps = listOf(
+                Triple("安装并启用模块", "LSPosed 管理器 → 模块 → 流光自动化", managerInstalled || active),
+                Triple("勾选作用域", "勾选「流光自动化」「系统框架」和「系统界面」", active),
+                Triple("重启设备", "作用域变更后重启；钩子自动生效，无需应用内开关", active),
+            )
+            steps.forEachIndexed { i, (title, sub, done) ->
+                StepRow(i + 1, title, sub, done, i < steps.lastIndex)
+            }
+        }
+    }
+    NoteCard(
+        k,
+        "Root 用于执行 Shell 及系统级动作（一键授予系统权限已整合到「权限管理」页）。LSPosed 作用域勾选并重启后自动生效，应用内没有开关；钩子只读观察系统事件，不读取通知内容。",
+    )
 }
 
 @Composable
@@ -889,179 +1016,8 @@ private fun RootGrantDialog(count: Int, busy: Boolean, onCancel: () -> Unit, onC
     }
 }
 
-// ================================================================ LSPosed
-
-@Composable
-private fun LSPosedPage() {
-    val ctx = LocalContext.current
-    val t = tick()
-    val active = remember(t) { ModuleStatus.isActive() }
-    val version = remember(t) { ModuleStatus.frameworkVersion() }
-    val hookStatus = remember(t) { SystemHookSettings.status(ctx) }
-    val systemUiStatus = remember(t) { SystemUiSettings.status(ctx) }
-    val hookStatusText = when (hookStatus) {
-        SystemHookSettings.Status.NOT_LOADED -> "未加载"
-        SystemHookSettings.Status.LOADED_DISABLED -> "已加载"
-        SystemHookSettings.Status.LOADED_WAITING -> "等待心跳"
-        SystemHookSettings.Status.NO_HOOKS -> "检测点缺失"
-        SystemHookSettings.Status.FAMILY_UNAVAILABLE -> "事件族缺失"
-        SystemHookSettings.Status.READY -> "正常"
-    }
-    val systemUiStatusText = when (systemUiStatus) {
-        SystemUiSettings.Status.NOT_LOADED -> "未连接"
-        SystemUiSettings.Status.LOADED_DISABLED -> "已连接"
-        SystemUiSettings.Status.LOADED_WAITING -> "等待心跳"
-        SystemUiSettings.Status.NO_HOOKS -> "检测点不可用"
-        SystemUiSettings.Status.READY -> "正常"
-    }
-    // Entering the page is also a state-sync opportunity: if the app process was already alive
-    // when a hook loaded, these replies tell it the current rule-derived subscriptions.
-    LaunchedEffect(Unit) {
-        SystemHookSettings.broadcastState(ctx)
-        SystemUiSettings.broadcastConfig(ctx)
-    }
-    val managerInstalled = remember(t) { ModuleStatus.managerPackage(ctx) != null }
-    var k = 0
-    StatusCard(
-        k++, Ic.Puzzle, "模块状态",
-        if (active) "已激活" else "未激活", active,
-        if (active) "已激活" else "未激活", "",
-        if (active) {
-            listOf(
-                "Xposed API $version",
-                if (ModuleStatus.isModern()) "作用域：本应用 + 系统框架（system）+ 系统界面"
-                else "作用域：本应用 + 系统框架（android）+ 系统界面",
-            )
-        } else listOf("需要 LSPosed 框架"),
-        action = {
-            PrimaryButton("打开 LSPosed 管理器", Ic.Puzzle, {
-                val manager = ModuleStatus.managerPackage(ctx)
-                val i = manager?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
-                if (i != null) Perms.open(ctx, i) else state_toast(ctx)
-            }, Modifier.fillMaxWidth())
-        }
-    )
-    GroupTitle("激活步骤", k++)
-    GroupCard(k++) {
-        val steps = listOf(
-            Triple("安装并启用模块", "LSPosed 管理器 → 模块 → 流光自动化", managerInstalled || active),
-            Triple("勾选作用域", "勾选「流光自动化」「系统框架」和「系统界面」", active),
-            Triple("重启设备", "作用域变更后重启；钩子自动生效，无需应用内开关", active),
-        )
-        steps.forEachIndexed { i, (title, sub, done) ->
-            StepRow(i + 1, title, sub, done, i < steps.lastIndex)
-        }
-    }
-    GroupTitle("钩子状态", k++)
-    GroupCard(k++) {
-        ListRow(
-            Row1(Ic.Puzzle, "系统框架", hookStatusText,
-                sub = "前台、进程、崩溃、媒体、按键等只读事件"),
-            true,
-        )
-        ListRow(
-            Row1(Ic.Grid, "SystemUI", systemUiStatusText,
-                sub = "快速设置磁贴、状态栏拉出、锁屏；需「系统界面」作用域"),
-            false,
-        )
-    }
-    NoteCard(
-        k++,
-        "作用域勾选并重启后自动生效，应用内没有开关。未连接 / 未加载时，请在 LSPosed 勾选对应作用域并重启设备。钩子只读：系统框架观察系统事件，SystemUI 观察磁贴、状态栏拉出和锁屏；不修改系统行为，不读取通知内容。",
-    )
-}
-
-private object KeyTimingPresets {
-    val long = listOf(300, 400, 500, 600, 800, 1_000)
-    val multi = listOf(150, 200, 250, 300, 400, 500)
-}
-
-@Composable
-private fun KeyTimingDialog(
-    title: String,
-    presets: List<Int>,
-    current: Int,
-    onPick: (Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Column(
-            Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
-                .clip(RoundedRectangle(Corners.Card))
-                .background(C.Card).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            T(title, Type.CardTitle, FontWeight.SemiBold)
-            T("毫秒；越大越不容易误触，手感也越慢。", Type.Caption, color = C.OnSurfaceVar)
-            FilterChips(
-                items = presets.map { "$it 毫秒" },
-                selected = presets.indexOf(current),
-                onSelect = { onPick(presets[it]) },
-            )
-            EditorPill("取消", "取消按键时长选择", action = onDismiss)
-        }
-    }
-}
-
 private fun state_toast(ctx: Context) {
     android.widget.Toast.makeText(ctx, "未找到 LSPosed 管理器，请从通知栏进入", android.widget.Toast.LENGTH_SHORT).show()
-}
-
-// ================================================================ execution layers
-
-@Composable
-private fun LayersPage() {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var snapshot by remember { mutableStateOf(LayerStatus.current()) }
-    val headline = LayerHeadline.of(snapshot)
-    LaunchedEffect(Unit) {
-        // Entering this page must not depend on FlowApp.onCreate: if the hook loaded while the
-        // process was already alive, this state broadcast lets it replay its loaded announcement.
-        SystemHookSettings.broadcastState(ctx)
-        snapshot = LayerStatus.refresh(requestRoot = false, systemHookReady = SystemHookSettings.isAlive(ctx))
-    }
-    var k = 0
-    StatusCard(
-        k++, Ic.Layers, "当前层级",
-        headline.pill,
-        headline.ok,
-        headline.big, headline.unit,
-        emptyList(),
-        busy = busy,
-        action = {
-            EditorPill("刷新状态", "重新检测各层状态") {
-                if (!busy) {
-                    SystemHookSettings.broadcastState(ctx)
-                    scope.launch {
-                        busy = true
-                        snapshot = LayerStatus.refresh(requestRoot = false, systemHookReady = SystemHookSettings.isAlive(ctx))
-                        busy = false
-                    }
-                }
-            }
-        },
-    )
-    GroupTitle("各层状态", k++)
-    GroupCard(k++) {
-        ListRow(Row1(Ic.Shield, "普通", snapshot.normal.label(),
-            sub = "应用进程内实现；具体权限按组件声明检查",
-            valueColor = if (snapshot.normal == LayerState.READY) C.GoodText else C.Muted), true)
-        ListRow(Row1(Ic.Key, "Root", snapshot.stateOf(ExecutionLayer.ROOT).label(),
-            sub = snapshot.details[ExecutionLayer.ROOT] ?: "未检测",
-            valueColor = if (snapshot.stateOf(ExecutionLayer.ROOT) == LayerState.READY) C.GoodText else C.Muted), true)
-        ListRow(Row1(Ic.Puzzle, "LSPosed", snapshot.stateOf(ExecutionLayer.XPOSED).label(),
-            sub = snapshot.details[ExecutionLayer.XPOSED] ?: "未检测",
-            valueColor = if (snapshot.stateOf(ExecutionLayer.XPOSED) == LayerState.READY) C.GoodText else C.Muted), false)
-    }
-    NoteCard(
-        k++,
-        "动作按 Root → 普通选择，事件触发器按 LSPosed → Root → 普通选择。Root 自动路径只复用已有授权，不主动弹授权框；LSPosed 只有在系统前台钩子就绪后才算可用。",
-    )
 }
 
 @Composable
@@ -1090,15 +1046,25 @@ private fun StepRow(n: Int, title: String, sub: String, done: Boolean, divider: 
 // ================================================================ Permissions
 
 @Composable
-private fun PermissionsPage() {
+private fun PermissionsPage(state: AppState) {
     val ctx = LocalContext.current
     val t = tick()
+    val scope = rememberCoroutineScope()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { SysTick.tick++ }
     val status = remember(t) { Perms.all.associate { it.key to it.check(ctx) } }
     val granted = status.values.count { it }
     val total = Perms.all.size
     val requiredMissing = Perms.all.count { it.required && status[it.key] != true }
     val progress by animateFloatAsState(granted / total.toFloat(), spatial(), label = "permProgress")
+    var grantConfirm by remember { mutableStateOf(false) }
+    var grantBusy by remember { mutableStateOf(false) }
+    var grantResults by remember { mutableStateOf<List<RootGrantResult>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        if (state.root == null) state.root = Root.check(request = false)
+    }
+    val rootInfo = state.root
+    val rootGranted = rootInfo?.granted == true
 
     fun request(p: PermItem) {
         if (p.key == "notify" && (Build.VERSION.SDK_INT < 33 ||
@@ -1119,12 +1085,40 @@ private fun PermissionsPage() {
         if (requiredMissing == 0) "必需项已齐" else "缺 $requiredMissing 项必需", requiredMissing == 0,
         "$granted/$total", "项已授予",
         listOf("必需 ${Perms.all.count { it.required }} 项", "可选 ${Perms.all.count { !it.required }} 项"),
+        busy = grantBusy,
         action = {
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(Capsule()).background(C.Tonal)) {
-                Box(Modifier.fillMaxWidth(progress).height(8.dp).clip(Capsule()).background(C.Primary))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.fillMaxWidth().height(8.dp).clip(Capsule()).background(C.Tonal)) {
+                    Box(Modifier.fillMaxWidth(progress).height(8.dp).clip(Capsule()).background(C.Primary))
+                }
+                if (rootGranted) {
+                    PrimaryButton(
+                        if (granted < total) "用 Root 一键授予缺失权限" else "用 Root 重新校对权限",
+                        Ic.Shield,
+                        { if (!grantBusy) grantConfirm = true },
+                        Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+    )
+    if (grantResults.isNotEmpty()) {
+        GroupTitle("上次授予结果", k++)
+        GroupCard(k++) {
+            grantResults.forEachIndexed { i, result ->
+                ListRow(
+                    Row1(
+                        Ic.Shield,
+                        result.label,
+                        value = if (result.success) "成功" else "失败",
+                        sub = result.detail,
+                        valueColor = if (result.success) C.GoodText else C.Bad,
+                    ),
+                    divider = i < grantResults.lastIndex,
+                )
             }
         }
-    )
+    }
     listOf(true to "必需权限", false to "可选权限").forEach { (req, title) ->
         val items = Perms.all.filter { it.required == req }
         GroupTitle(title, k++)
@@ -1138,6 +1132,37 @@ private fun PermissionsPage() {
         }
     }
     NoteCard(k++, "每项权限都只用于上面写明的用途，不收集、不上传任何数据。授权后返回本页会自动刷新状态。")
+    if (grantConfirm && rootInfo != null) {
+        RootGrantDialog(
+            count = RootGrants.specs(ctx).size,
+            busy = grantBusy,
+            onCancel = { if (!grantBusy) grantConfirm = false },
+            onConfirm = {
+                if (!grantBusy) {
+                    grantConfirm = false
+                    scope.launch {
+                        grantBusy = true
+                        grantResults = runCatching {
+                            RootGrants.grant(ctx, rootInfo)
+                        }.getOrElse { error ->
+                            listOf(
+                                RootGrantResult(
+                                    key = "root_grants",
+                                    label = "Root 辅助授权",
+                                    success = false,
+                                    detail = error.message ?: "执行失败",
+                                ),
+                            )
+                        }
+                        grantBusy = false
+                        SysTick.tick++
+                        AppRuntime.of(ctx).state?.permissionsEpoch =
+                            (AppRuntime.of(ctx).state?.permissionsEpoch ?: 0) + 1
+                    }
+                }
+            },
+        )
+    }
 }
 
 

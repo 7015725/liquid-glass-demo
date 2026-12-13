@@ -227,8 +227,8 @@ fun FlowGlassApp() {
         state.renaming = null
     }
     val settingsBackModifier = rememberPredictiveBackModifier(
-        enabled = tab == 3 && state.settingsPage != 0,
-        onBack = { state.settingsPage = 0 },
+        enabled = tab == 3 && state.settingsPage != SettingsPage.Main,
+        onBack = { state.settingsPage = SettingsPage.parentOf(state.settingsPage) },
     )
     val density = LocalDensity.current
 
@@ -273,7 +273,13 @@ fun FlowGlassApp() {
             AnimatedContent(
                 targetState = pageKey,
                 transitionSpec = {
-                    val forward = targetState > initialState
+                    val targetDepth = if (targetState >= 30) SettingsPage.depth(targetState - 30) else 0
+                    val initialDepth = if (initialState >= 30) SettingsPage.depth(initialState - 30) else 0
+                    val forward = if (targetState >= 30 && initialState >= 30 && targetDepth != initialDepth) {
+                        targetDepth > initialDepth
+                    } else {
+                        targetState > initialState
+                    }
                     val motion = tween<androidx.compose.ui.unit.IntOffset>(
                         durationMillis = 220,
                         easing = FastOutSlowInEasing,
@@ -292,7 +298,7 @@ fun FlowGlassApp() {
                     PageColumn(
                         scrollOf(page), statusTop, navBottom, titleOf(page),
                         collapse = { if (page == pageKey) collapse else 0f },
-                        onBack = if (page > 30) ({ state.settingsPage = 0 }) else null,
+                        onBack = if (page > 30) ({ state.settingsPage = SettingsPage.parentOf(state.settingsPage) }) else null,
                         modifier = settingsBackModifier,
                     ) {
                         StorageErrorNotice(state.storageError)

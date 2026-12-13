@@ -35,7 +35,7 @@ object KeepAlive {
     @Volatile var serviceRunning = false
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    fun isOn(ctx: Context, key: String) = prefs(ctx).getBoolean(key, false)
+    fun isOn(ctx: Context, key: String) = prefs(ctx).getBoolean(key, key == KEY_FGS)
 
     fun set(ctx: Context, key: String, on: Boolean) {
         prefs(ctx).edit().putBoolean(key, on).apply()

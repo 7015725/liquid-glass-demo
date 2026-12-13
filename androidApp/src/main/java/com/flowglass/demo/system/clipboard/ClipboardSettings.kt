@@ -55,9 +55,9 @@ internal class ClipboardSettings(context: Context) {
         get() = prefs.getInt(KEY_MAX_ENTRIES, DEFAULT_MAX_ENTRIES)
         set(value) = prefs.edit().putInt(KEY_MAX_ENTRIES, value.coerceIn(100, 5_000)).apply()
 
-    var mergeDuplicates: Boolean
-        get() = prefs.getBoolean(KEY_MERGE_DUPLICATES, true)
-        set(value) = prefs.edit().putBoolean(KEY_MERGE_DUPLICATES, value).apply()
+    /** Duplicate clipboard entries are always merged and promoted to the top. */
+    val mergeDuplicates: Boolean
+        get() = true
 
     var ignoredPackages: Set<String>
         get() = prefs.getStringSet(KEY_IGNORED_PACKAGES, emptySet())
@@ -82,7 +82,6 @@ internal class ClipboardSettings(context: Context) {
         private const val KEY_ENABLED = "enabled"
         private const val KEY_RETENTION_DAYS = "retention_days"
         private const val KEY_MAX_ENTRIES = "max_entries"
-        private const val KEY_MERGE_DUPLICATES = "merge_duplicates"
         private const val KEY_IGNORED_PACKAGES = "ignored_packages"
 
         fun isEnabled(context: Context): Boolean = ClipboardSettings(context).enabled
