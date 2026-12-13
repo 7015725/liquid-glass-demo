@@ -21,6 +21,10 @@ import android.os.CancellationSignal
 import android.os.Environment
 import android.telephony.SmsManager
 import androidx.core.content.FileProvider
+import com.flowglass.demo.system.log.DiagnosticChannel
+import com.flowglass.demo.system.log.FlowLog
+import com.flowglass.demo.system.log.HttpDirection
+import com.flowglass.demo.system.log.HttpLogEntry
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
@@ -90,8 +94,13 @@ internal object LifeAndNetworkActions {
             return@withContext TaskOutcome(StepStatus.FAILURE, "下载文件名不合法")
         }
         var conn: HttpURLConnection? = null
+        val startedAt = System.nanoTime()
+        var lastUrl = urlText
+        var finalCode: Int? = null
+        var finalHeaders: Map<String, String> = emptyMap()
         try {
             var currentUrl = URL(urlText)
+            lastUrl = currentUrl.toString()
             var redirects = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -103,28 +112,49 @@ internal object LifeAndNetworkActions {
                     requestMethod = "GET"
                 }
                 val code = conn.responseCode
+                finalCode = code
                 if (code in setOf(301, 302, 303, 307, 308)) {
                     if (redirects >= MAX_DOWNLOAD_REDIRECTS) {
+                        recordDownloadHttp(lastUrl, startedAt, statusCode = code, error = "下载重定向次数过多")
                         return@withContext TaskOutcome(StepStatus.FAILURE, "下载重定向次数过多")
                     }
                     val location = conn.getHeaderField("Location")?.trim().orEmpty()
                     if (location.isEmpty()) {
+                        recordDownloadHttp(lastUrl, startedAt, statusCode = code, error = "下载失败：重定向缺少目标地址")
                         return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：重定向缺少目标地址")
                     }
                     val nextUrl = runCatching { URL(currentUrl, location) }.getOrNull()
-                        ?: return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：重定向地址无效")
+                        ?: run {
+                            recordDownloadHttp(lastUrl, startedAt, statusCode = code, error = "下载失败：重定向地址无效")
+                            return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：重定向地址无效")
+                        }
                     val nextProto = nextUrl.protocol.lowercase()
                     if (nextProto != "http" && nextProto != "https") {
+                        recordDownloadHttp(
+                            lastUrl,
+                            startedAt,
+                            statusCode = code,
+                            error = "下载失败：不支持重定向协议 $nextProto",
+                        )
                         return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：不支持重定向协议 $nextProto")
                     }
                     if (currentUrl.protocol.equals("https", ignoreCase = true) && nextProto != "https") {
+                        recordDownloadHttp(
+                            lastUrl,
+                            startedAt,
+                            statusCode = code,
+                            error = "下载失败：禁止从 HTTPS 降级重定向至 HTTP",
+                        )
                         return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：禁止从 HTTPS 降级重定向至 HTTP")
                     }
                     currentUrl = nextUrl
+                    lastUrl = currentUrl.toString()
                     redirects++
                     continue
                 }
+                finalHeaders = captureDownloadResponseHeaders(conn)
                 if (code !in 200..299) {
+                    recordDownloadHttp(lastUrl, startedAt, statusCode = code, responseHeaders = finalHeaders)
                     return@withContext TaskOutcome(StepStatus.FAILURE, "下载失败：HTTP $code")
                 }
                 break
@@ -140,12 +170,25 @@ internal object LifeAndNetworkActions {
                         total += read
                         if (total > MAX_DOWNLOAD_BYTES) {
                             runCatching { outFile.delete() }
+                            recordDownloadHttp(
+                                lastUrl,
+                                startedAt,
+                                statusCode = finalCode,
+                                responseHeaders = finalHeaders,
+                                error = "文件超过 64 MB 下载上限",
+                            )
                             return@withContext TaskOutcome(StepStatus.FAILURE, "文件超过 64 MB 下载上限")
                         }
                         output.write(buffer, 0, read)
                     }
                 }
             }
+            recordDownloadHttp(
+                lastUrl,
+                startedAt,
+                statusCode = finalCode,
+                responseHeaders = finalHeaders,
+            )
             TaskOutcome(
                 status = StepStatus.SUCCESS,
                 detail = "已下载 ${outFile.name}（${total} 字节）",
@@ -159,10 +202,55 @@ internal object LifeAndNetworkActions {
             throw cancelled
         } catch (error: Throwable) {
             runCatching { outFile.delete() }
+            recordDownloadHttp(
+                lastUrl,
+                startedAt,
+                statusCode = finalCode,
+                responseHeaders = finalHeaders,
+                error = error.message ?: error.javaClass.simpleName,
+            )
             TaskOutcome(StepStatus.FAILURE, "下载失败：${error.message.orEmpty()}")
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun captureDownloadResponseHeaders(connection: HttpURLConnection): Map<String, String> {
+        if (!FlowLog.isChannelEnabled(DiagnosticChannel.HTTP)) return emptyMap()
+        if (FlowLog.storeOrNull()?.settings?.httpLogIncludeBodyAndHeaders != true) return emptyMap()
+        return runCatching {
+            val raw = connection.headerFields ?: return emptyMap()
+            buildMap {
+                for ((key, values) in raw) {
+                    if (!key.isNullOrBlank() && !values.isNullOrEmpty()) {
+                        put(key, values.filterNotNull().joinToString(", "))
+                    }
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun recordDownloadHttp(
+        url: String,
+        startedAt: Long,
+        statusCode: Int? = null,
+        responseHeaders: Map<String, String> = emptyMap(),
+        error: String? = null,
+    ) {
+        if (!FlowLog.isChannelEnabled(DiagnosticChannel.HTTP)) return
+        val includeDetails = FlowLog.storeOrNull()?.settings?.httpLogIncludeBodyAndHeaders == true
+        val durationMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L)
+        FlowLog.http(
+            HttpLogEntry(
+                direction = HttpDirection.OUTBOUND,
+                method = "GET",
+                url = url,
+                statusCode = statusCode,
+                durationMs = durationMs,
+                responseHeaders = if (includeDetails) responseHeaders else emptyMap(),
+                error = error,
+            ),
+        )
     }
 
     // ── Share Content ─────────────────────────────────────────────────────
