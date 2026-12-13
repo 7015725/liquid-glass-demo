@@ -159,4 +159,47 @@ class TraceCoreTest {
             TraceRedaction.event(mapOf("body" to "通知正文"), includeRaw = false).getValue("body"),
         )
     }
+
+    @Test
+    fun redactUrlMasksUserInfoAndSensitiveQueryParams() {
+        val redacted = TraceRedaction.redactUrl(
+            "https://alice:s3cr3t@api.example.com/v1/items?page=2&token=tok_12345&api_key=k999&q=hello#frag",
+            secretValues = listOf("tok_12345"),
+        )
+        assertEquals(
+            "https://***@api.example.com/v1/items?page=2&token=***&api_key=***&q=hello#frag",
+            redacted,
+        )
+    }
+
+    @Test
+    fun redactHeadersMasksSensitiveHeaderValues() {
+        val headers = linkedMapOf(
+            "Content-Type" to "application/json",
+            "Authorization" to "Bearer abcdef",
+            "Cookie" to "sid=123456",
+            "Set-Cookie" to "sid=999; HttpOnly",
+            "X-Api-Key" to "my-key",
+            "X-Request-Id" to "req-42",
+        )
+        val masked = TraceRedaction.redactHeaders(headers)
+        assertEquals("application/json", masked["Content-Type"])
+        assertEquals("***", masked["Authorization"])
+        assertEquals("***", masked["Cookie"])
+        assertEquals("***", masked["Set-Cookie"])
+        assertEquals("***", masked["X-Api-Key"])
+        assertEquals("req-42", masked["X-Request-Id"])
+    }
+
+    @Test
+    fun redactFreeTextMasksInlineSecretsAndTruncates() {
+        val raw = "Authorization: Bearer secret_token_xyz Cookie: a=1 password=mypwd " + "a".repeat(300)
+        val masked = TraceRedaction.redactFreeText(raw, secretValues = listOf("mypwd"), maxChars = 120)
+        assertTrue(masked.contains("Authorization: ***"))
+        assertTrue(masked.contains("Cookie: ***"))
+        assertTrue(!masked.contains("secret_token_xyz"))
+        assertTrue(!masked.contains("mypwd"))
+        assertTrue(masked.length <= 121)
+        assertTrue(masked.endsWith("…"))
+    }
 }
