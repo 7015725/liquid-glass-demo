@@ -84,7 +84,7 @@ internal object BrightnessControl {
             append(" && settings put system screen_brightness ").append(value)
             append(" && settings put system screen_brightness_float ").append(floatText)
             if (sdkInt >= Build.VERSION_CODES.S) {
-                append(" ; (cmd display set-brightness ").append(floatText).append(" >/dev/null 2>&1 || true)")
+                append(" && (cmd display set-brightness ").append(floatText).append(" >/dev/null 2>&1 || true)")
             }
         }
     }
@@ -115,7 +115,7 @@ internal object BrightnessControl {
                 "screen_brightness_float",
                 (percent / 100.0).toFloat().coerceIn(0f, 1f),
             )
-        }
+        }.getOrNull()
         val label = if (percent % 1.0 == 0.0) "${percent.toInt()}%" else "$percent%"
         return TaskOutcome(StepStatus.SUCCESS, "亮度已设为 $label")
     }
