@@ -41,4 +41,29 @@ class LogSettingsTest {
         settings.enabled = false
         assertFalse(settings.accepts(TraceLevel.ERROR))
     }
+
+    @Test
+    fun diagnosticChannelDefaultsAndSwitchesPersistCleanly() {
+        val settings = LogSettings(context)
+        assertFalse(settings.debugFileLogEnabled)
+        assertFalse(settings.httpLogEnabled)
+        assertFalse(settings.httpLogIncludeBodyAndHeaders)
+        assertFalse(settings.scriptLogEnabled)
+        assertFalse(settings.hookLogEnabled)
+        assertTrue(settings.crashLogEnabled)
+
+        assertFalse(settings.isChannelEnabled(DiagnosticChannel.APP))
+        assertFalse(settings.isChannelEnabled(DiagnosticChannel.HTTP))
+        assertFalse(settings.isChannelEnabled(DiagnosticChannel.SCRIPT))
+        assertFalse(settings.isChannelEnabled(DiagnosticChannel.HOOK))
+        assertTrue(settings.isChannelEnabled(DiagnosticChannel.CRASH))
+
+        settings.setChannelEnabled(DiagnosticChannel.HTTP, true)
+        settings.httpLogIncludeBodyAndHeaders = true
+        settings.setChannelRetentionDays(DiagnosticChannel.HTTP, 0)
+        assertTrue(settings.httpLogEnabled)
+        assertTrue(settings.httpLogIncludeBodyAndHeaders)
+        assertEquals(1, settings.channelRetentionDays(DiagnosticChannel.HTTP))
+        assertEquals(DiagnosticLevel.INFO, settings.diagnosticLevel)
+    }
 }
