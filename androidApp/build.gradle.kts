@@ -56,8 +56,8 @@ android {
         applicationId = "com.flowglass.demo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 262
-        versionName = "0.8.0-alpha224"
+        versionCode = 263
+        versionName = "0.8.0-alpha225"
         androidResources.localeFilters += arrayOf("zh", "en")
     }
 
@@ -162,7 +162,6 @@ dependencies {
     implementation(platform(libs.sora.editor.bom))
     implementation(libs.sora.editor)
     implementation(libs.sora.language.textmate)
-    implementation(libs.sora.oniguruma.native)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.libxposed.service)
     compileOnly("de.robv.android.xposed:api:82")

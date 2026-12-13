@@ -86,6 +86,7 @@ internal class SoraEditorController(
     private var editor: CodeEditor? = null
     private var language: FlowglassScriptLanguage? = null
     private var appliedKind: ScriptLanguageKind? = null
+    private var appliedThemeKey: Pair<Boolean, Any>? = null
     private var fallbackCallback: ((String) -> Unit)? = null
 
     internal var lastSyncedText: String = initialText
@@ -114,11 +115,13 @@ internal class SoraEditorController(
         view: CodeEditor,
         lang: FlowglassScriptLanguage?,
         kind: ScriptLanguageKind? = null,
+        themeKey: Pair<Boolean, Any>? = null,
         onTextChange: (String) -> Unit,
     ) {
         editor = view
         language = lang
         appliedKind = kind
+        appliedThemeKey = themeKey
         fallbackCallback = onTextChange
         syncMetrics(view)
     }
@@ -128,6 +131,7 @@ internal class SoraEditorController(
             editor = null
             language = null
             appliedKind = null
+            appliedThemeKey = null
         }
     }
 
@@ -322,11 +326,19 @@ internal class SoraEditorController(
         }
     }
 
-    internal fun applyTheme(context: Context, dark: Boolean, palette: com.flowglass.demo.ui.Palette) {
+    internal fun applyTheme(
+        context: Context,
+        dark: Boolean,
+        styleKey: Any,
+        palette: com.flowglass.demo.ui.Palette,
+    ) {
         val view = editor ?: return
+        val key = dark to styleKey
+        if (appliedThemeKey == key) return
         val scheme = SoraTextMateRegistry.createColorScheme(context, dark)
         SoraThemeBridge.applyPalette(scheme, palette)
         view.colorScheme = scheme
+        appliedThemeKey = key
         view.invalidate()
     }
 }
@@ -370,7 +382,7 @@ internal fun SoraCodeEditor(
     }
 
     LaunchedEffect(dark, style) {
-        controller.applyTheme(context, dark, palette)
+        controller.applyTheme(context, dark, style, palette)
     }
 
     AndroidView(
@@ -420,8 +432,8 @@ internal fun SoraCodeEditor(
                 getComponent<EditorAutoCompletion>().setEnabledAnimation(true)
 
                 colorScheme = scheme
-                setEditorLanguage(language)
                 setText(text)
+                setEditorLanguage(language)
                 controller.lastSyncedText = text
 
                 subscribeAlways<ContentChangeEvent> {
@@ -446,6 +458,7 @@ internal fun SoraCodeEditor(
                     view = this,
                     lang = language as? FlowglassScriptLanguage,
                     kind = kind,
+                    themeKey = dark to style,
                     onTextChange = { updated -> currentOnTextChange(updated) },
                 )
             }
