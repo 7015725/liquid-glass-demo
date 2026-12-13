@@ -166,6 +166,23 @@ class JavaCodeTaskTest {
     }
 
     @Test
+    fun parseErrorStripsInlineScriptDumpAndExplainsJava14SyntaxLimit() {
+        val item = task(
+            """
+            // secret-header-comment
+            Class<?> c = String.class;
+            return c.getName();
+            """.trimIndent(),
+        )
+        val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
+        assertEquals(StepStatus.FAILURE, result.status)
+        assertTrue("应包含出错行号：${result.detail}", result.detail.contains("第 2 行"))
+        assertTrue("应提示 BeanShell 语法限制：${result.detail}", result.detail.contains("Java 1.4"))
+        assertFalse("不应把原始源码片段泄漏到报错摘要：${result.detail}", result.detail.contains("inline evaluation"))
+        assertFalse("不应把注释源码泄漏到报错摘要：${result.detail}", result.detail.contains("secret-header-comment"))
+    }
+
+    @Test
     fun readsAndWritesTaskVariables() {
         val (access, map) = variables()
         val item = task("""host.setVariable("flag", "on"); return host.getVariable("flag");""")
