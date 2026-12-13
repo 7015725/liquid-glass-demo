@@ -107,7 +107,7 @@ class JavaCodeHost(
     }
 
     private companion object {
-        const val MAX_LOG_CHARS = 4_000
+        const val MAX_LOG_CHARS = 64 * 1024
         const val MAX_SCRIPT_CHANNEL_LINES = 64
         const val MAX_SLEEP_MS = 5_000L
     }

@@ -211,11 +211,11 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
     private fun snapshot(writes: Map<String, Any?>): Map<String, Any?> =
         synchronized(writes) { writes.toMap() }
 
-    private companion object {
-        const val MAX_RESULT_CHARS = 4_000
-        const val MAX_LOG_CHARS = 4_000
+    internal companion object {
+        const val MAX_RESULT_CHARS = 256 * 1024
+        const val MAX_LOG_CHARS = 64 * 1024
         const val MAX_CONSOLE_BYTES = MAX_LOG_CHARS * 4 // Leave room for multibyte UTF-8.
-        const val MAX_DETAIL_CHARS = 900
+        const val MAX_DETAIL_CHARS = 16_000
     }
 }
 

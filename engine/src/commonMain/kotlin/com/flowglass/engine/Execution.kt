@@ -649,7 +649,7 @@ class RuleExecutor(
             stopped != null && !stopped.success -> "任务按失败结束"
             failed != null -> failed.detail
             else -> steps.joinToString("；") { it.detail }.ifEmpty { "没有可执行动作" }
-                .let { if (it.length <= 600) it else it.take(600) + "…" }
+                .let { if (it.length <= 4_000) it else it.take(4_000) + "…" }
         }
         val elapsed = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
             monotonicStart.elapsedNow().inWholeNanoseconds.coerceAtLeast(0),
