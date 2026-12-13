@@ -1,12 +1,18 @@
 package com.flowglass.demo.system.clipboard
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
@@ -115,6 +121,63 @@ internal object ClipboardOverlay {
     }
 }
 
+internal class OverlayBackContainer(
+    context: Context,
+    private val backDispatcher: OnBackPressedDispatcher,
+) : FrameLayout(context) {
+    private var backCallback: Any? = null
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        setBackgroundColor(Color.TRANSPARENT)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
+            val dispatcher = findOnBackInvokedDispatcher() ?: return
+            val callback = OnBackInvokedCallback { backDispatcher.onBackPressed() }
+            dispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback,
+            )
+            backCallback = callback
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = backCallback as? OnBackInvokedCallback
+            if (callback != null) {
+                runCatching { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(callback) }
+                backCallback = null
+            }
+        }
+        super.onDetachedFromWindow()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            val state = keyDispatcherState
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                state?.startTracking(event, this)
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                backDispatcher.onBackPressed()
+                return true
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    internal fun invokeSystemBackForTest() {
+        backDispatcher.onBackPressed()
+    }
+}
+
 private class OverlayWindow(
     private val context: Context,
     private val canInsert: Boolean,
@@ -122,9 +185,9 @@ private class OverlayWindow(
     LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
-    private val backDispatcher = OnBackPressedDispatcher()
+    private val backDispatcher = OnBackPressedDispatcher { ClipboardOverlay.hide() }
     private val windowManager = context.getSystemService(WindowManager::class.java)
-    private var view: ComposeView? = null
+    private var view: View? = null
     private var params: WindowManager.LayoutParams? = null
     private val refreshTick = mutableStateOf(0)
 
@@ -170,6 +233,7 @@ private class OverlayWindow(
                     android.content.res.Configuration.UI_MODE_NIGHT_YES,
             )
         val compose = ComposeView(context).apply {
+            setBackgroundColor(Color.TRANSPARENT)
             setViewTreeLifecycleOwner(this@OverlayWindow)
             setViewTreeSavedStateRegistryOwner(this@OverlayWindow)
             setViewTreeOnBackPressedDispatcherOwner(this@OverlayWindow)
@@ -208,10 +272,23 @@ private class OverlayWindow(
                 }
             }
         }
+        val container = OverlayBackContainer(context, backDispatcher).apply {
+            setViewTreeLifecycleOwner(this@OverlayWindow)
+            setViewTreeSavedStateRegistryOwner(this@OverlayWindow)
+            setViewTreeOnBackPressedDispatcherOwner(this@OverlayWindow)
+            addView(
+                compose,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
         return try {
             lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-            wm.addView(compose, layout)
-            view = compose
+            wm.addView(container, layout)
+            container.requestFocus()
+            view = container
             params = layout
             true
         } catch (_: Throwable) {
