@@ -42,5 +42,9 @@ class LogExportFilesTest {
             }
         }
         assertTrue(names.containsAll(setOf("logs.txt", "logs.json")))
+        assertTrue(names.contains("meta.json"))
+        val exportDir = java.io.File(context.cacheDir, "log-exports")
+        val leftovers = exportDir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty()
+        assertTrue("导出后不得残留 .tmp 文件", leftovers.isEmpty())
     }
 }
