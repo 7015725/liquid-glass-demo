@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import androidx.annotation.RequiresApi
 import com.flowglass.demo.system.exec.ScriptOperationSnapshot
 import com.flowglass.engine.log.TraceRedaction
 import java.io.ByteArrayOutputStream
@@ -145,6 +146,7 @@ internal object ProcessExitReasonRecorder {
         return list.map { info -> snapshotOf(info) }
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun snapshotOf(info: ApplicationExitInfo): ProcessExitSnapshot {
         val traceBytes = if (shouldReadTrace(info.reason)) {
             runCatching {
