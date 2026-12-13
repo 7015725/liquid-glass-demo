@@ -426,13 +426,17 @@ private fun LogRetentionPicker(
 }
 
 @Composable
-private fun LogSearchField(value: String, onValueChange: (String) -> Unit) {
+internal fun LogSearchField(
+    value: String,
+    placeholder: String = "搜索消息、参数、规则或 trace",
+    onValueChange: (String) -> Unit,
+) {
     if (AppStyle.current == UiStyle.MIUIX) {
         MiuixTextField(
             value, onValueChange,
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).testTag("log-search"),
             singleLine = true,
-            placeholder = "搜索消息、参数、规则或 trace",
+            placeholder = placeholder,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             leadingIcon = { LineIcon(Ic.Search, C.Muted, 20.dp) },
             trailingIcon = if (value.isNotEmpty()) {
@@ -455,7 +459,7 @@ private fun LogSearchField(value: String, onValueChange: (String) -> Unit) {
     ) {
         LineIcon(Ic.Search, C.Muted, 18.dp)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            if (value.isEmpty()) T("搜索消息、参数、规则或 trace", Type.BodySm, color = C.Muted)
+            if (value.isEmpty()) T(placeholder, Type.BodySm, color = C.Muted)
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
