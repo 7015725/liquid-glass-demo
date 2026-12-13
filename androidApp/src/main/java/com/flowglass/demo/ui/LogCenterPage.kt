@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +45,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.log.AppLogStore
+import com.flowglass.demo.system.log.ChannelStatus
+import com.flowglass.demo.system.log.DiagnosticChannel
+import com.flowglass.demo.system.log.DiagnosticLogStore
 import com.flowglass.demo.system.log.LogExport
 import com.flowglass.demo.system.log.LogExportFiles
 import com.flowglass.demo.system.log.LogFilter
@@ -51,11 +56,13 @@ import com.flowglass.engine.log.TraceEvent
 import com.flowglass.engine.log.TraceKind
 import com.flowglass.engine.log.TraceLevel
 import com.flowglass.engine.log.TraceStatus
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -91,18 +98,35 @@ internal fun LogCenterPage(
         { days, onSelect -> LogRetentionPicker(days, onSelect) },
     exportFile: (Context, List<TraceEvent>, LogFilter) -> Uri =
         { ctx, events, filter -> LogExportFiles.write(ctx, events, filter) },
+    diagnostics: DiagnosticLogStore? = null,
 ) {
     val context = LocalContext.current
     val settings = remember { LogSettings(context) }
     val scope = rememberCoroutineScope()
+    var activeTab by remember { mutableIntStateOf(0) }
+    var activeChannel by remember { mutableStateOf<DiagnosticChannel?>(null) }
+    var auditEnabled by remember { mutableStateOf(settings.enabled) }
+    var auditLevel by remember { mutableStateOf(settings.level) }
+    var retentionDays by remember { mutableIntStateOf(settings.retentionDays) }
     var filter by remember { mutableStateOf(LogFilter(limit = pageSize, minLevel = settings.level)) }
     var search by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<LogResults?>(null) }
     var pagingFrom by remember { mutableStateOf<LogResults?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var diagRefresh by remember { mutableIntStateOf(0) }
     var raw by remember { mutableStateOf(settings.includeRawEvents) }
     var detailTraceId by remember { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
+    var confirmClearAudit by remember { mutableStateOf(false) }
+    var confirmClearAllChannels by remember { mutableStateOf(false) }
+    var pendingShorterRetention by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var channelEnabled by remember {
+        mutableStateOf(DiagnosticChannel.entries.associateWith { settings.isChannelEnabled(it) })
+    }
+    var httpIncludeBody by remember { mutableStateOf(settings.httpLogIncludeBodyAndHeaders) }
+    var channelStatuses by remember { mutableStateOf<List<ChannelStatus>>(emptyList()) }
+    var pendingSafFilter by remember { mutableStateOf<LogFilter?>(null) }
+    var pendingSafTotal by remember { mutableIntStateOf(LogExport.MAX_ROWS) }
 
     fun isCurrent(page: LogResults): Boolean =
         results === page && page.filter == filter && page.generation == refresh
@@ -111,27 +135,72 @@ internal fun LogCenterPage(
     fun currentCompletedResults(): LogResults? =
         results?.takeIf { isCurrent(it) && it.filter.search == search }
 
-    fun exportLogs() {
-        // An already dispatched click can outlive the enabled row. Re-read the live snapshot.
-        val completed = currentCompletedResults() ?: return
+    suspend fun collectExportEvents(exportFilter: LogFilter, maxCount: Int): List<TraceEvent> {
+        val rows = mutableListOf<TraceEvent>()
+        var offset = 0
+        val cap = minOf(maxCount.coerceAtLeast(0), LogExport.MAX_ROWS)
+        while (rows.size < cap) {
+            val page = queryLogs(exportFilter.copy(offset = offset, limit = 500))
+            if (page.isEmpty()) break
+            rows += page
+            offset += page.size
+            if (rows.size >= cap) break
+        }
+        return rows
+    }
+
+    val saveZipLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        val exportFilter = pendingSafFilter ?: filter
+        val exportLimit = pendingSafTotal
+        pendingSafFilter = null
+        if (uri == null || exporting) return@rememberLauncherForActivityResult
+        exporting = true
+        scope.launch {
+            try {
+                val events = withContext(Dispatchers.IO) {
+                    collectExportEvents(exportFilter, exportLimit)
+                }
+                withContext(Dispatchers.IO) {
+                    val resolvedDiagnostics = diagnostics
+                        ?: runCatching { AppRuntime.of(context).diagnosticLogs }.getOrNull()
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("无法打开目标文件")
+                    out.use { stream ->
+                        LogExportFiles.writeToStream(
+                            context = context,
+                            output = stream,
+                            events = events,
+                            filter = exportFilter,
+                            diagnostics = resolvedDiagnostics,
+                            store = store,
+                        )
+                    }
+                }
+                Toast.makeText(context, "已保存日志 ZIP", Toast.LENGTH_SHORT).show()
+            } catch (t: Throwable) {
+                Toast.makeText(
+                    context,
+                    "保存失败：${t.message ?: t.javaClass.simpleName}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } finally {
+                exporting = false
+            }
+        }
+    }
+
+    fun launchExport(exportFilter: LogFilter, totalRows: Int) {
         if (exporting) return
         exporting = true
         scope.launch {
             try {
                 val events = withContext(Dispatchers.IO) {
-                    val rows = mutableListOf<TraceEvent>()
-                    var offset = 0
-                    while (rows.size < LogExport.MAX_ROWS) {
-                        val page = queryLogs(completed.filter.copy(offset = offset, limit = 500))
-                        if (page.isEmpty()) break
-                        rows += page
-                        offset += page.size
-                        if (rows.size >= completed.total) break
-                    }
-                    rows
+                    collectExportEvents(exportFilter, totalRows)
                 }
                 val uri = withContext(Dispatchers.IO) {
-                    exportFile(context, events, completed.filter)
+                    exportFile(context, events, exportFilter)
                 }
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "application/zip"
@@ -150,6 +219,43 @@ internal fun LogCenterPage(
                 exporting = false
             }
         }
+    }
+
+    fun exportLogs() {
+        // An already dispatched click can outlive the enabled row. Re-read the live snapshot.
+        val completed = currentCompletedResults() ?: return
+        launchExport(completed.filter, completed.total)
+    }
+
+    fun launchSafExportForCurrentTab() {
+        if (exporting) return
+        val completed = currentCompletedResults()
+        if (activeTab == 0 && completed == null) return
+        pendingSafFilter = completed?.filter ?: filter
+        pendingSafTotal = completed?.total ?: LogExport.MAX_ROWS
+        saveZipLauncher.launch(LogExport.fileName(System.currentTimeMillis()))
+    }
+
+    fun exportLogsFromDiagnosticsTab() {
+        val completed = currentCompletedResults()
+        launchExport(completed?.filter ?: filter, completed?.total ?: LogExport.MAX_ROWS)
+    }
+
+    fun toggleChannel(channel: DiagnosticChannel, next: Boolean) {
+        val old = channelEnabled[channel] ?: settings.isChannelEnabled(channel)
+        if (old == next) return
+        channelEnabled = channelEnabled + (channel to next)
+        settings.setChannelEnabled(channel, next)
+        store.recordConfig(channel.title, old, next)
+        diagRefresh++
+    }
+
+    fun toggleHttpBody(next: Boolean) {
+        val old = httpIncludeBody
+        if (old == next) return
+        httpIncludeBody = next
+        settings.httpLogIncludeBodyAndHeaders = next
+        store.recordConfig("HTTP请求头与正文", old, next)
     }
 
     val firstPage = filter
@@ -171,175 +277,409 @@ internal fun LogCenterPage(
         }
     }
 
+    LaunchedEffect(activeTab, activeChannel, diagRefresh) {
+        if (activeTab == 1 && activeChannel == null) {
+            channelEnabled = DiagnosticChannel.entries.associateWith { settings.isChannelEnabled(it) }
+            httpIncludeBody = settings.httpLogIncludeBodyAndHeaders
+            channelStatuses = withContext(Dispatchers.IO) {
+                diagnostics?.channelStatuses() ?: DiagnosticChannel.entries.map { ch ->
+                    ChannelStatus(
+                        channel = ch,
+                        enabled = settings.isChannelEnabled(ch),
+                        fileCount = 0,
+                        totalBytes = 0L,
+                        droppedCount = 0L,
+                        activeFile = File(ch.dirName, "empty.log"),
+                    )
+                }
+            }
+        }
+    }
+
     val traceId = detailTraceId
     if (traceId != null) {
         LogTraceDetailPage(store, traceId) { detailTraceId = null }
         return
     }
 
-    val visibleResults = currentCompletedResults()
-    val rows = visibleResults?.rows.orEmpty()
-    val total = visibleResults?.total
-    val loadingMore = visibleResults != null && pagingFrom === visibleResults
-    var k = 0
-    StatusCard(
-        k++,
-        Ic.Timer,
-        "日志记录",
-        if (settings.enabled) "记录中" else "已关闭",
-        settings.enabled,
-        total?.toString() ?: "—",
-        "条匹配日志",
-        listOf(
-            "保留 ${settings.retentionDays} 天",
-            "级别 ${settings.level.name}",
-            when {
-                total == null -> "查询中"
-                rows.size < total -> "已加载 ${rows.size}"
-                else -> "全部已加载"
+    val selectedChannel = activeChannel
+    if (selectedChannel != null && diagnostics != null) {
+        LogChannelViewerPage(
+            channel = selectedChannel,
+            diagnostics = diagnostics,
+            settings = settings,
+            onConfigChange = { key, oldVal, newVal -> store.recordConfig(key, oldVal, newVal) },
+            onBack = {
+                activeChannel = null
+                diagRefresh++
             },
-        ),
+        )
+        return
+    }
+
+    val tabBackdrop = LocalGlassBackdrop.current ?: rememberLayerBackdrop()
+    GlassSegmented(
+        options = listOf("执行追踪", "诊断通道"),
+        selected = activeTab,
+        backdrop = tabBackdrop,
+        modifier = Modifier.testTag("log-center-tabs"),
+        onSelect = { activeTab = it },
     )
 
-    GroupTitle("筛选", k++)
-    GroupCard(k++) {
-        LogSearchField(search) { search = it }
-        levelPicker(settings.level) { next ->
-            val old = settings.level
-            // Record before lowering the accepted level, otherwise the CONFIG trace
-            // itself can be filtered out by the new threshold.
-            store.recordConfig("日志级别", old.name, next.name)
-            settings.level = next
-            filter = filter.copy(minLevel = next, offset = 0)
-            refresh++
-        }
-        val triggerFailuresOnly =
-            filter.kinds == TRIGGER_KINDS && filter.statuses == TRIGGER_FAILURES
-        ListRow(
-            Row1(
-                Ic.Info,
-                "只看触发器异常",
-                if (triggerFailuresOnly) "已开启" else null,
-                sub = "仅显示触发、匹配、条件中的失败记录",
-                onClick = {
-                    filter = if (triggerFailuresOnly) {
-                        filter.copy(kinds = emptySet(), statuses = emptySet(), offset = 0)
-                    } else {
-                        filter.copy(
-                            kinds = TRIGGER_KINDS,
-                            statuses = TRIGGER_FAILURES,
-                            offset = 0,
-                        )
-                    }
-                    refresh++
-                },
-            ),
-            false,
-        )
-    }
+    var k = 0
+    if (activeTab == 0) {
+        val visibleResults = currentCompletedResults()
+        val rows = visibleResults?.rows.orEmpty()
+        val total = visibleResults?.total
+        val loadingMore = visibleResults != null && pagingFrom === visibleResults
+        val dropped = store.droppedCount()
 
-    GroupTitle("记录策略", k++)
-    GroupCard(k++) { bd ->
-        ListRow(
-            Row1(Ic.Timer, "启用日志记录", sub = "关闭后只保留已有日志"),
-            true,
-        ) {
-            LiquidToggle({ settings.enabled }, { next ->
-                val old = settings.enabled
-                // Disabling is recorded before the sink starts rejecting every new event.
-                if (old && !next) store.recordConfig("启用日志记录", old, next)
-                settings.enabled = next
-                if (!old && next) store.recordConfig("启用日志记录", old, next)
-                refresh++
-            }, bd, label = "启用日志记录")
-        }
-        retentionPicker(settings.retentionDays) { next ->
-            val old = settings.retentionDays
-            settings.retentionDays = next
-            store.recordConfig("保留天数", old, next)
-            refresh++
-        }
-        ListRow(
-            Row1(Ic.Message, "记录事件正文",
-                sub = "通知、短信、HTTP 等原文；token/密码仍会脱敏"),
-            true,
-        ) {
-            LiquidToggle({ raw }, { next ->
-                val old = settings.includeRawEvents
-                raw = next
-                settings.includeRawEvents = next
-                store.recordConfig("记录事件正文", old, next)
-            }, bd, label = "记录事件正文")
-        }
-        ListRow(
-            Row1(
-                Ic.Share, "导出日志",
-                sub = when {
-                    visibleResults == null -> "查询完成后可导出"
-                    exporting -> "正在生成 ZIP…"
-                    else -> "导出当前筛选的全部日志（ZIP：logs.txt + logs.json）"
-                },
-                onClick = if (visibleResults == null || exporting) null else ::exportLogs,
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                Ic.Trash, "清空日志", sub = "只清空全局日志，不影响执行记录",
-                onClick = {
-                    store.clear()
-                    refresh++
-                },
-            ),
-            false,
-        )
-    }
-
-    GroupTitle("日志结果", k++)
-    GroupCard(k++) {
-        if (visibleResults == null) {
-            EmptyState(Ic.Timer, "正在加载日志…", "正在查询当前筛选。")
-        } else if (rows.isEmpty()) {
-            EmptyState(
-                Ic.Info,
-                "暂无日志",
-                if (search.isNotBlank()) "没有匹配「$search」的日志。" else "触发器或手动运行后，这里会出现完整链路。",
-            )
-        } else {
-            rows.forEachIndexed { index, event ->
-                LogRow(
-                    event,
-                    expanded = false,
-                    onClick = { detailTraceId = event.traceId },
+        StatusCard(
+            k++,
+            Ic.Timer,
+            "日志记录",
+            if (auditEnabled) "记录中" else "已关闭",
+            auditEnabled,
+            total?.toString() ?: "—",
+            "条匹配日志",
+            buildList {
+                add("保留 $retentionDays 天")
+                add("级别 ${auditLevel.name}")
+                add(
+                    when {
+                        total == null -> "查询中"
+                        rows.size < total -> "已加载 ${rows.size}"
+                        else -> "全部已加载"
+                    },
                 )
-                if (index < rows.lastIndex) LogDivider()
+                if (dropped > 0L) add("已丢弃 $dropped 条")
+            },
+        )
+
+        GroupTitle("筛选", k++)
+        GroupCard(k++) {
+            LogSearchField(search) { search = it }
+            levelPicker(auditLevel) { next ->
+                val old = auditLevel
+                // Record before lowering the accepted level, otherwise the CONFIG trace
+                // itself can be filtered out by the new threshold.
+                store.recordConfig("日志级别", old.name, next.name)
+                auditLevel = next
+                settings.level = next
+                filter = filter.copy(minLevel = next, offset = 0)
+                refresh++
             }
+            val triggerFailuresOnly =
+                filter.kinds == TRIGGER_KINDS && filter.statuses == TRIGGER_FAILURES
+            ListRow(
+                Row1(
+                    Ic.Info,
+                    "只看触发器异常",
+                    if (triggerFailuresOnly) "已开启" else null,
+                    sub = "仅显示触发、匹配、条件中的失败记录",
+                    onClick = {
+                        filter = if (triggerFailuresOnly) {
+                            filter.copy(kinds = emptySet(), statuses = emptySet(), offset = 0)
+                        } else {
+                            filter.copy(
+                                kinds = TRIGGER_KINDS,
+                                statuses = TRIGGER_FAILURES,
+                                offset = 0,
+                            )
+                        }
+                        refresh++
+                    },
+                ),
+                false,
+            )
         }
-    }
-    if (total != null && rows.size < total) {
-        Spacer(Modifier.height(10.dp))
-        EditorPill(
-            if (loadingMore) "正在加载…" else "加载更多（已显示 ${rows.size} / $total）",
-            "加载更多日志",
-        ) {
-            val page = visibleResults ?: return@EditorPill
-            if (!isCurrent(page) || pagingFrom === page) return@EditorPill
-            val pageFilter = page.filter.copy(offset = page.rows.size)
-            pagingFrom = page
-            scope.launch {
-                try {
-                    val more = queryLogs(pageFilter)
-                    // Snapshot identity also pins the cursor to the rows that requested this page.
-                    if (isCurrent(page)) results = page.copy(rows = page.rows + more)
-                } finally {
-                    if (pagingFrom === page) pagingFrom = null
+
+        GroupTitle("记录策略", k++)
+        GroupCard(k++) { bd ->
+            ListRow(
+                Row1(Ic.Timer, "启用日志记录", sub = "关闭后只保留已有日志"),
+                true,
+            ) {
+                LiquidToggle({ auditEnabled }, { next ->
+                    val old = auditEnabled
+                    // Disabling is recorded before the sink starts rejecting every new event.
+                    if (old && !next) store.recordConfig("启用日志记录", old, next)
+                    auditEnabled = next
+                    settings.enabled = next
+                    if (!old && next) store.recordConfig("启用日志记录", old, next)
+                    refresh++
+                }, bd, label = "启用日志记录")
+            }
+            retentionPicker(retentionDays) { next ->
+                val old = retentionDays
+                if (next < old) {
+                    pendingShorterRetention = old to next
+                } else {
+                    retentionDays = next
+                    settings.retentionDays = next
+                    store.recordConfig("保留天数", old, next)
+                    refresh++
+                }
+            }
+            ListRow(
+                Row1(
+                    Ic.Message,
+                    "记录事件正文",
+                    sub = "通知、短信、HTTP 等原文；token/密码仍会脱敏",
+                ),
+                true,
+            ) {
+                LiquidToggle({ raw }, { next ->
+                    val old = settings.includeRawEvents
+                    raw = next
+                    settings.includeRawEvents = next
+                    store.recordConfig("记录事件正文", old, next)
+                }, bd, label = "记录事件正文")
+            }
+            ListRow(
+                Row1(
+                    Ic.Share,
+                    "导出日志",
+                    sub = when {
+                        visibleResults == null -> "查询完成后可导出"
+                        exporting -> "正在生成 ZIP…"
+                        else -> "分享当前筛选与全部诊断通道（ZIP：logs.txt + logs.json + channels/* + meta.json）"
+                    },
+                    onClick = if (visibleResults == null || exporting) null else ::exportLogs,
+                ),
+                true,
+            )
+            ListRow(
+                Row1(
+                    Ic.Archive,
+                    "保存 ZIP 到文件",
+                    sub = when {
+                        visibleResults == null -> "查询完成后可保存"
+                        exporting -> "正在保存 ZIP…"
+                        else -> "通过系统文件选择器将全量日志 ZIP 保存到本机"
+                    },
+                    onClick = if (visibleResults == null || exporting) null else ::launchSafExportForCurrentTab,
+                ),
+                true,
+            )
+            ListRow(
+                Row1(
+                    Ic.Trash,
+                    "清空日志",
+                    sub = "只清空执行追踪日志，不影响指令执行历史与诊断通道",
+                    onClick = { confirmClearAudit = true },
+                ),
+                false,
+            )
+        }
+
+        GroupTitle("日志结果", k++)
+        GroupCard(k++) {
+            if (visibleResults == null) {
+                EmptyState(Ic.Timer, "正在加载日志…", "正在查询当前筛选。")
+            } else if (rows.isEmpty()) {
+                EmptyState(
+                    Ic.Info,
+                    "暂无日志",
+                    if (search.isNotBlank()) "没有匹配「$search」的日志。" else "触发器或手动运行后，这里会出现完整链路。",
+                )
+            } else {
+                rows.forEachIndexed { index, event ->
+                    LogRow(
+                        event,
+                        expanded = false,
+                        onClick = { detailTraceId = event.traceId },
+                    )
+                    if (index < rows.lastIndex) LogDivider()
                 }
             }
         }
+        if (visibleResults != null && total != null && rows.size < total) {
+            Spacer(Modifier.height(10.dp))
+            EditorPill(
+                if (loadingMore) "正在加载…" else "加载更多（已显示 ${rows.size} / $total）",
+                "加载更多日志",
+            ) {
+                if (!isCurrent(visibleResults) || pagingFrom === visibleResults) return@EditorPill
+                val pageFilter = visibleResults.filter.copy(offset = visibleResults.rows.size)
+                pagingFrom = visibleResults
+                scope.launch {
+                    try {
+                        val more = queryLogs(pageFilter)
+                        // Snapshot identity also pins the cursor to the rows that requested this page.
+                        if (isCurrent(visibleResults)) {
+                            results = visibleResults.copy(rows = visibleResults.rows + more)
+                        }
+                    } finally {
+                        if (pagingFrom === visibleResults) pagingFrom = null
+                    }
+                }
+            }
+        }
+        NoteCard(k++, "执行追踪（SQLite）与诊断通道文件均仅保存在本机应用私有目录，不随系统云备份或换机迁移。")
+    } else {
+        val enabledCount = channelEnabled.values.count { it }
+        val totalFiles = channelStatuses.sumOf { it.fileCount }
+        val totalBytes = channelStatuses.sumOf { it.totalBytes }
+        val totalDropped = channelStatuses.sumOf { it.droppedCount }
+
+        StatusCard(
+            k++,
+            Ic.Layers,
+            "诊断通道",
+            if (enabledCount > 0) "运行中" else "未开启",
+            enabledCount > 0,
+            "$enabledCount/${DiagnosticChannel.entries.size}",
+            "个通道已开启",
+            buildList {
+                add("共 $totalFiles 个文件")
+                add("占用 ${formatLogBytes(totalBytes)}")
+                if (totalDropped > 0L) add("已丢弃 $totalDropped 条")
+                add("仅存本机")
+            },
+        )
+
+        GroupTitle("通道列表", k++)
+        GroupCard(k++) { bd ->
+            DiagnosticChannel.entries.forEachIndexed { index, channel ->
+                val st = channelStatuses.firstOrNull { it.channel == channel }
+                val isOn = channelEnabled[channel] ?: settings.isChannelEnabled(channel)
+                val statusLabel = if (isOn) "已开启" else "已关闭"
+                val fileCount = st?.fileCount ?: 0
+                val bytesText = formatLogBytes(st?.totalBytes ?: 0L)
+                val dropText = st?.droppedCount?.takeIf { it > 0L }?.let { " · 已丢弃 $it 条" }.orEmpty()
+                val summary = "$statusLabel · $fileCount 个文件 · $bytesText$dropText\n${channel.subtitle}"
+                ListRow(
+                    Row1(
+                        channel.icon(),
+                        channel.title,
+                        sub = summary,
+                        onClick = if (diagnostics != null) ({ activeChannel = channel }) else null,
+                    ),
+                    divider = index < DiagnosticChannel.entries.lastIndex,
+                ) {
+                    LiquidToggle(
+                        selected = { isOn },
+                        onSelect = { next -> toggleChannel(channel, next) },
+                        backdrop = bd,
+                        label = "启用${channel.title}",
+                    )
+                }
+            }
+        }
+
+        GroupTitle("隐私与维护", k++)
+        GroupCard(k++) { bd ->
+            ListRow(
+                Row1(
+                    Ic.Message,
+                    "记录 HTTP 请求头与正文",
+                    sub = "隐私提示：可能包含业务请求与响应内容；默认关闭，开启后仍对凭据与敏感键脱敏",
+                    onClick = { toggleHttpBody(!httpIncludeBody) },
+                ),
+                true,
+            ) {
+                LiquidToggle(
+                    selected = { httpIncludeBody },
+                    onSelect = ::toggleHttpBody,
+                    backdrop = bd,
+                    label = "记录 HTTP 请求头与正文",
+                )
+            }
+            ListRow(
+                Row1(
+                    Ic.Share,
+                    "导出日志",
+                    sub = if (exporting) "正在生成 ZIP…" else "分享执行追踪与全部诊断通道 ZIP",
+                    onClick = if (exporting) null else ::exportLogsFromDiagnosticsTab,
+                ),
+                true,
+            )
+            ListRow(
+                Row1(
+                    Ic.Archive,
+                    "保存 ZIP 到文件",
+                    sub = if (exporting) "正在保存 ZIP…" else "通过系统文件选择器将全量日志 ZIP 保存到本机",
+                    onClick = if (exporting) null else ::launchSafExportForCurrentTab,
+                ),
+                true,
+            )
+            ListRow(
+                Row1(
+                    Ic.Trash,
+                    "清空所有诊断通道",
+                    sub = "清空 5 条诊断通道文件并写入新段首，不影响执行追踪",
+                    onClick = if (diagnostics != null) ({ confirmClearAllChannels = true }) else null,
+                ),
+                false,
+            )
+        }
+
+        NoteCard(
+            k++,
+            "全部日志（SQLite 执行追踪与 5 条诊断通道文件）仅保存在本机应用私有目录（files/logs/），不随系统云备份或换机迁移。各通道按天轮转、单文件上限 5 MiB（崩溃 2 MiB）并保留 .bak，超出目录预算自动淘汰旧文件；HTTP/脚本/参数在写入前脱敏；Logcat 触发器仅监听实时系统日志流，与此处的诊断文件相互独立。",
+        )
     }
+
     if (onBack != null) {
         Spacer(Modifier.height(10.dp))
         PrimaryButton("返回", Ic.Back, onBack)
+    }
+
+    if (confirmClearAudit) {
+        LogConfirmDialog(
+            title = "清空执行追踪日志？",
+            body = "会清空本地 SQLite 中的全部执行追踪记录，不影响指令执行历史与诊断通道文件。此操作无法撤销。",
+            confirmLabel = "确认清空",
+            destructive = true,
+            onDismiss = { confirmClearAudit = false },
+            onConfirm = {
+                confirmClearAudit = false
+                store.clear()
+                refresh++
+            },
+        )
+    }
+
+    if (confirmClearAllChannels) {
+        LogConfirmDialog(
+            title = "清空所有诊断通道？",
+            body = "会清空 5 条诊断通道的全部日志文件并写入新的段首标记，不影响执行追踪。此操作无法撤销。",
+            confirmLabel = "确认清空",
+            destructive = true,
+            onDismiss = { confirmClearAllChannels = false },
+            onConfirm = {
+                confirmClearAllChannels = false
+                scope.launch {
+                    withContext(Dispatchers.IO) { diagnostics?.clearAll() }
+                    diagRefresh++
+                }
+            },
+        )
+    }
+
+    pendingShorterRetention?.let { (oldDays, nextDays) ->
+        LogConfirmDialog(
+            title = "缩短保留天数？",
+            body = "保留天数将从 $oldDays 天缩短到 $nextDays 天。确认后会立即清理超期的执行追踪记录与过期诊断日志文件，且无法撤销。",
+            confirmLabel = "确认缩短",
+            destructive = true,
+            onDismiss = { pendingShorterRetention = null },
+            onConfirm = {
+                pendingShorterRetention = null
+                retentionDays = nextDays
+                settings.retentionDays = nextDays
+                store.recordConfig("保留天数", oldDays, nextDays)
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        store.trimNow()
+                        diagnostics?.trimAll()
+                    }
+                    refresh++
+                    diagRefresh++
+                }
+            },
+        )
     }
 }
 
@@ -483,6 +823,7 @@ internal fun LogSearchField(
 @Composable
 private fun LogTraceDetailPage(store: AppLogStore, traceId: String, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
     var events by remember(traceId) { mutableStateOf(emptyList<TraceEvent>()) }
     var loaded by remember(traceId) { mutableStateOf(false) }
 
@@ -516,15 +857,53 @@ private fun LogTraceDetailPage(store: AppLogStore, traceId: String, onBack: () -
             !loaded -> Box(Modifier.fillMaxWidth().padding(18.dp)) { T("正在读取…", Type.Label, color = C.Muted) }
             events.isEmpty() -> EmptyState(Ic.Info, "没有找到该链路", "日志可能已被清理。")
             else -> events.forEachIndexed { index, event ->
-                LogRow(event, expanded = true, onClick = null)
+                LogRow(
+                    event,
+                    expanded = true,
+                    onClick = {
+                        copyTextToClipboard(context, "追踪事件", formatSingleTraceEvent(event))
+                    },
+                )
                 if (index < events.lastIndex) LogDivider()
             }
+        }
+    }
+
+    if (events.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        EditorPill("复制链路", "复制链路") {
+            copyTextToClipboard(context, "链路 $traceId", formatTraceEventsForCopy(traceId, events))
         }
     }
 
     Spacer(Modifier.height(10.dp))
     PrimaryButton("返回日志列表", Ic.Back, onBack)
 }
+
+private fun formatSingleTraceEvent(event: TraceEvent): String {
+    val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(event.atEpochMs))
+    return buildString {
+        append('[').append(time).append("] ")
+        append(event.level.name).append(' ').append(event.kind.name).append('/').append(event.status.name)
+        append(' ').append(event.ruleName ?: event.componentTypeId ?: event.source ?: "系统")
+        append(" trace=").append(event.traceId)
+        if (event.message.isNotBlank()) append('\n').append(event.message)
+        if (event.detail.isNotBlank() && event.detail != event.message) append('\n').append(event.detail)
+        if (event.eventData.isNotEmpty()) append("\n事件：").append(event.eventData)
+        if (event.params.isNotEmpty()) append("\n参数：").append(event.params)
+        if (event.outputs.isNotEmpty()) append("\n输出：").append(event.outputs)
+        if (!event.errorCode.isNullOrBlank()) append("\n错误：").append(event.errorCode)
+        if (!event.errorStack.isNullOrBlank()) append('\n').append(event.errorStack)
+    }
+}
+
+private fun formatTraceEventsForCopy(traceId: String, events: List<TraceEvent>): String = buildString {
+    appendLine("Flowglass 执行链路 trace=$traceId（共 ${events.size} 个事件）")
+    events.forEach { event ->
+        appendLine()
+        appendLine(formatSingleTraceEvent(event))
+    }
+}.trimEnd()
 
 @Composable
 private fun LogRow(event: TraceEvent, expanded: Boolean, onClick: (() -> Unit)?) {
@@ -548,7 +927,7 @@ private fun LogRow(event: TraceEvent, expanded: Boolean, onClick: (() -> Unit)?)
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
-            if (onClick != null) {
+            if (onClick != null && !expanded) {
                 Spacer(Modifier.width(8.dp))
                 LineIcon(Ic.ChevronRight, C.Muted, 16.dp)
             }
