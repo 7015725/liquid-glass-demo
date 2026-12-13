@@ -122,7 +122,7 @@ object Perms {
         ))
         add(PermItem(
             "usage", Ic.Gauge, "使用情况访问",
-            "感知前台应用切换，作为指令触发条件", false,
+            "感知前台应用切换与统计今日亮屏时长", false,
             { c -> hasUsageAccess(c) },
             Grant.Page { Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS) }
         ))

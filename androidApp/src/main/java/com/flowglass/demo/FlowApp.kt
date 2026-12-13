@@ -91,6 +91,7 @@ class FlowApp : Application() {
         // The hook may have loaded before this process existed and holds no rules yet.
         SystemRulePublisher.announce(this)
         com.flowglass.demo.system.clipboard.ClipboardArchive.sync(this)
+        com.flowglass.demo.system.exec.ScreenOnTimeTracker.ensureStarted(this)
         // A reboot, an alarm or a plain launch all end here; the service itself decides whether
         // the engine switch and the enabled-rule set still justify listening.
         TriggerService.ensureStarted(this)

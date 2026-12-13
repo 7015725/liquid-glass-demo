@@ -603,10 +603,17 @@ internal object LifeAndNetworkActions {
 
     // ── Get Screen On Time ────────────────────────────────────────────────
     fun getScreenOnTime(context: Context): TaskOutcome {
-        val minutes = ScreenOnTimeTracker.todayDurationMinutes(context)
+        val snapshot = ScreenOnTimeTracker.todaySnapshot(context)
+        val minutes = snapshot.minutes
+        val formatted = if (minutes >= 60L) {
+            "${minutes / 60L} 小时 ${minutes % 60L} 分钟（共 $minutes 分钟）"
+        } else {
+            "$minutes 分钟"
+        }
+        val suffix = if (snapshot.fromUsageStats) "" else "（未授予使用情况访问权限，当前仅统计应用运行期间）"
         return TaskOutcome(
             status = StepStatus.SUCCESS,
-            detail = "今日累计亮屏 $minutes 分钟",
+            detail = "今日累计亮屏 $formatted$suffix",
             outputs = mapOf("screen.on_minutes" to minutes),
         )
     }
