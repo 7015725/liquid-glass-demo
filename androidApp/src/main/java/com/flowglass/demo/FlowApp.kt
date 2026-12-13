@@ -105,7 +105,8 @@ class FlowApp : Application() {
             com.flowglass.demo.system.a11y.A11yKeepAliveSettings.broadcastConfig(this)
         }
         // A leftover run marker means the last Java Code action took the process down.
-        if (JavaCodeCrashMarker.consumeCrash(this)) {
+        val javaCodeCrashed = JavaCodeCrashMarker.consumeCrash(this)
+        if (javaCodeCrashed) {
             FlowLog.recordCrash(
                 source = "JavaCodeCrashMarker",
                 summary = "上次 Java 代码运行异常结束（进程在执行期间退出）",
@@ -116,6 +117,12 @@ class FlowApp : Application() {
                 ).show()
             }
         }
+        val leftoverScriptBreadcrumb = com.flowglass.demo.system.exec.ScriptCrashBreadcrumb.consumeLeftover(this)
+        com.flowglass.demo.system.log.ProcessExitReasonRecorder.collectAndRecordAsync(
+            context = this,
+            leftoverBreadcrumb = leftoverScriptBreadcrumb,
+            javaCodeMarkerAlreadyRecorded = javaCodeCrashed,
+        )
     }
 }
 

@@ -31,6 +31,7 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
         var failure: Throwable? = null
 
         JavaCodeCrashMarker.markRunning(context)
+        ScriptCrashBreadcrumb.markEnter(context, "action.java_code", request.taskName, request.code.length)
         try {
             val worker = Thread({
                 try {
@@ -75,6 +76,7 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
                 return failureResult(request.taskName, it, writes, startedAt)
             }
         } finally {
+            ScriptCrashBreadcrumb.markExit(context)
             JavaCodeCrashMarker.clear(context)
         }
 

@@ -75,9 +75,20 @@ internal object FlowLog {
         )
     }
 
-    fun recordCrash(source: String, summary: String, throwable: Throwable? = null) {
-        crashRef.get()?.recordCrashEvent(source, summary, throwable)
-            ?: storeRef.get()?.log(DiagnosticChannel.CRASH, DiagnosticLevel.ERROR, source, summary, throwable)
+    fun recordCrash(
+        source: String,
+        summary: String,
+        throwable: Throwable? = null,
+        extraTrace: String? = null,
+    ) {
+        crashRef.get()?.recordCrashEvent(source, summary, throwable, extraTrace)
+            ?: storeRef.get()?.log(
+                DiagnosticChannel.CRASH,
+                DiagnosticLevel.ERROR,
+                source,
+                if (extraTrace.isNullOrBlank()) summary else "$summary\n$extraTrace",
+                throwable,
+            )
     }
 
     fun resetForTest() {

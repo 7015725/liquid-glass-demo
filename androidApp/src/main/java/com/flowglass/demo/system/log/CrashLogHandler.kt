@@ -2,6 +2,7 @@ package com.flowglass.demo.system.log
 
 import android.content.Context
 import android.os.Build
+import com.flowglass.demo.system.exec.ScriptCrashBreadcrumb
 import com.flowglass.engine.log.TraceRedaction
 import java.io.File
 import java.io.FileOutputStream
@@ -26,9 +27,12 @@ internal class CrashLogHandler(
         if (handling.compareAndSet(false, true)) {
             runCatching {
                 if (enabledProvider()) {
+                    val breadcrumb = ScriptCrashBreadcrumb.peekActive()
+                        ?.let { " | breadcrumb=${it.formatTag()}" }
+                        .orEmpty()
                     writeSync(
                         tag = "CRASH",
-                        summary = "Uncaught exception on thread=${thread.name} (id=${thread.id})",
+                        summary = "Uncaught exception on thread=${thread.name} (id=${thread.id})$breadcrumb",
                         throwable = throwable,
                     )
                 }
@@ -37,29 +41,46 @@ internal class CrashLogHandler(
         previous?.uncaughtException(thread, throwable)
     }
 
-    fun recordCrashEvent(source: String, summary: String, throwable: Throwable? = null) {
+    fun recordCrashEvent(
+        source: String,
+        summary: String,
+        throwable: Throwable? = null,
+        extraTrace: String? = null,
+    ) {
         if (!enabledProvider()) return
         runCatching {
-            writeSync(tag = source, summary = summary, throwable = throwable)
+            writeSync(tag = source, summary = summary, throwable = throwable, extraTrace = extraTrace)
         }
     }
 
     @Synchronized
-    private fun writeSync(tag: String, summary: String, throwable: Throwable?) {
+    private fun writeSync(
+        tag: String,
+        summary: String,
+        throwable: Throwable?,
+        extraTrace: String? = null,
+    ) {
         val now = clock()
         if (!crashDir.exists()) crashDir.mkdirs()
         val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }.format(Date(now))
         val file = File(crashDir, "$dateKey.log")
         val existed = file.isFile && file.length() > 0L
         val safeSummary = TraceRedaction.redactFreeText(summary, maxChars = 2_048)
-        val stack = DiagnosticLogFormatter.formatThrowable(throwable)
+        val combinedStack = buildString {
+            DiagnosticLogFormatter.formatThrowable(throwable)?.let { append(it) }
+            val trimmedExtra = extraTrace?.trim().orEmpty()
+            if (trimmedExtra.isNotEmpty()) {
+                if (isNotEmpty()) append('\n')
+                append(trimmedExtra)
+            }
+        }.takeIf { it.isNotEmpty() }
             ?.let { TraceRedaction.redactFreeText(it, maxChars = 12_288) }
         val record = DiagnosticRecord(
             atEpochMs = now,
             level = DiagnosticLevel.ERROR,
             tag = tag,
             message = "$safeSummary | version=$appVersion | sdk=${Build.VERSION.SDK_INT}",
-            throwableStack = stack,
+            throwableStack = combinedStack,
         )
         val formatted = DiagnosticLogFormatter.format(record, zone) + "\n"
         FileOutputStream(file, true).use { fos ->

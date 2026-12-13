@@ -79,6 +79,7 @@ internal object ScriptTask {
         }
         val prepared = JavaScriptLanguage.prepare(script, bindings)
 
+        ScriptCrashBreadcrumb.markEnter(context, "action.script", cmd.title, script.length)
         return try {
             val text = DeadlineFactory(deadline).call { cx ->
                 val scope = cx.initStandardObjects()
@@ -132,6 +133,8 @@ internal object ScriptTask {
             val message = "脚本执行失败：${error.message?.take(500) ?: error.javaClass.simpleName}"
             logScriptError(cmd.title, message, error)
             TaskOutcome(StepStatus.FAILURE, message)
+        } finally {
+            ScriptCrashBreadcrumb.markExit(context)
         }
     }
 

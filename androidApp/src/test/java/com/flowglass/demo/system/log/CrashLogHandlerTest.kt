@@ -51,9 +51,16 @@ class CrashLogHandlerTest {
             clock = { 1_700_000_000_000L },
             zone = TimeZone.getTimeZone("UTC"),
         )
-        handler.recordCrashEvent(source = "JavaCodeCrashMarker", summary = "上次 Java 脚本运行期间进程异常退出")
+        handler.recordCrashEvent(
+            source = "JavaCodeCrashMarker",
+            summary = "上次 Java 脚本运行期间进程异常退出",
+            extraTrace = "at com.flowglass.demo.Test.run(Test.kt:12)\nAuthorization: Bearer top-secret-token",
+        )
         val file = File(crashDir, "2023-11-14.log")
         assertTrue(file.isFile)
-        assertTrue(file.readText().contains("JavaCodeCrashMarker"))
+        val content = file.readText()
+        assertTrue(content.contains("JavaCodeCrashMarker"))
+        assertTrue(content.contains("Test.kt:12"))
+        assertTrue("扩展堆栈中的凭据必须脱敏", !content.contains("top-secret-token"))
     }
 }

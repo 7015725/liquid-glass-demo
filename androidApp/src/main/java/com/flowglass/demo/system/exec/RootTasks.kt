@@ -20,7 +20,14 @@ internal object RootTasks {
         val typeId = task.typeId ?: com.flowglass.engine.BuiltInActions.metadata
             .firstOrNull { it.name == task.name }?.typeId
         return when (typeId) {
-            "action.root_shell" -> rootShell(root, task.parameter)
+            "action.root_shell" -> {
+                ScriptCrashBreadcrumb.markEnter(context, "action.root_shell", cmd.title, task.parameter.length)
+                try {
+                    rootShell(root, task.parameter)
+                } finally {
+                    ScriptCrashBreadcrumb.markExit(context)
+                }
+            }
             "action.airplane_mode" -> RootActions.airplaneMode(context, task.parameter, root)
             "action.mobile_data" -> RootActions.mobileData(context, task.parameter, root)
             "action.wifi_switch" -> RadioTask.runRoot(context, "开关 WiFi", task.parameter, root)
