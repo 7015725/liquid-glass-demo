@@ -58,6 +58,15 @@ import java.util.Locale
 
 private const val MAX_EXPANDED_LINES = 2_000
 
+private fun spacedPrefix(prefix: String, title: String): String {
+    val first = title.firstOrNull()
+    return if (first != null && first.code < 128 && first.isLetterOrDigit()) {
+        "$prefix $title"
+    } else {
+        "$prefix$title"
+    }
+}
+
 @Composable
 internal fun LogChannelViewerPage(
     channel: DiagnosticChannel,
@@ -138,7 +147,7 @@ internal fun LogChannelViewerPage(
         ListRow(
             Row1(
                 channel.icon(),
-                "启用${channel.title}",
+                spacedPrefix("启用", channel.title),
                 sub = channel.subtitle,
                 onClick = { toggleChannel(!enabled) },
             ),
@@ -148,7 +157,7 @@ internal fun LogChannelViewerPage(
                 selected = { enabled },
                 onSelect = ::toggleChannel,
                 backdrop = bd,
-                label = "启用${channel.title}",
+                label = spacedPrefix("启用", channel.title),
             )
         }
         if (channel == DiagnosticChannel.HTTP) {
@@ -240,7 +249,7 @@ internal fun LogChannelViewerPage(
 
     if (confirmClear) {
         LogConfirmDialog(
-            title = "清空${channel.title}？",
+            title = "${spacedPrefix("清空", channel.title)}？",
             body = "会清空该通道当前和已轮转的日志文件，并写入新的段首标记。此操作无法撤销。",
             confirmLabel = "确认清空",
             destructive = true,

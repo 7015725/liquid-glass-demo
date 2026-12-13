@@ -141,6 +141,7 @@ class LogChannelViewerUiTest {
                 h.await("HTTP 通道应展示结构化摘要与丢弃徽章") {
                     h.hasTextContaining("出站 POST · 201 · 84ms") &&
                         h.hasTextContaining("已丢弃 7 条") &&
+                        h.hasTextContaining("启用 HTTP 请求") &&
                         h.hasTextContaining("记录 HTTP 请求头与正文")
                 }
 
