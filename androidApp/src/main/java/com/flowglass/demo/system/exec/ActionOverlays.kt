@@ -248,6 +248,23 @@ internal object ActionOverlays {
     }
 
     // ── Display Image ─────────────────────────────────────────────────────
+    internal data class ImageOverlaySpec(
+        val width: Int,
+        val height: Int,
+        val gravity: Int,
+        val flags: Int,
+        val dimAmount: Float,
+    )
+
+    internal fun imageOverlaySpec(): ImageOverlaySpec = ImageOverlaySpec(
+        width = WindowManager.LayoutParams.WRAP_CONTENT,
+        height = WindowManager.LayoutParams.WRAP_CONTENT,
+        gravity = Gravity.CENTER,
+        flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        dimAmount = 0f,
+    )
+
     suspend fun displayImage(context: Context, raw: String): TaskOutcome {
         val app = context.applicationContext
         if (!Settings.canDrawOverlays(app)) {
@@ -264,17 +281,17 @@ internal object ActionOverlays {
         val bitmap = withContext(Dispatchers.IO) { decodeSampledBitmap(file, maxDim = 2048) }
             ?: return TaskOutcome(StepStatus.FAILURE, "无法解码图片：$path")
 
+        val spec = imageOverlaySpec()
         val closed = CompletableDeferred<Unit>()
         var shown = false
         val host = withContext(Dispatchers.Main.immediate) {
             OverlayHost(
                 context = app,
-                width = WindowManager.LayoutParams.MATCH_PARENT,
-                height = WindowManager.LayoutParams.MATCH_PARENT,
-                gravity = Gravity.CENTER,
-                flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_DIM_BEHIND,
-                dimAmount = 0.55f,
+                width = spec.width,
+                height = spec.height,
+                gravity = spec.gravity,
+                flags = spec.flags,
+                dimAmount = spec.dimAmount,
             ) { dismiss ->
                 ImageOverlayContent(bitmap) {
                     closed.complete(Unit)
@@ -504,40 +521,16 @@ private fun FlashOverlayContent(customColor: Color?, times: Int) {
 
 @Composable
 private fun ImageOverlayContent(bitmap: android.graphics.Bitmap, onDismiss: () -> Unit) {
-    val shape = RoundedCornerShape(Corners.Sheet)
-    val surfaceColor = if (AppStyle.current == UiStyle.MIUIX) C.Card else C.GlassStrong
-    Box(
+    Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = "悬浮预览图片",
+        contentScale = ContentScale.Fit,
         modifier = Modifier
-            .fillMaxSize()
+            .widthIn(max = 320.dp)
+            .heightIn(max = 460.dp)
+            .clip(RoundedCornerShape(Corners.Card))
             .clickable(onClick = onDismiss),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(24.dp)
-                .clip(shape)
-                .background(surfaceColor)
-                .border(1.dp, C.Divider, shape)
-                .padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = "悬浮预览图片",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .heightIn(max = 460.dp)
-                    .clip(RoundedCornerShape(Corners.Card)),
-            )
-            Text(
-                text = "点击任意处关闭",
-                color = C.OnSurfaceVar,
-                fontSize = Type.Caption,
-            )
-        }
-    }
+    )
 }
 
 internal class OverlayHost(
@@ -557,7 +550,7 @@ internal class OverlayHost(
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
     override val onBackPressedDispatcher = OnBackPressedDispatcher { hide() }
 
-    private var composeView: ComposeView? = null
+    private var rootView: android.view.View? = null
 
     fun show(): Boolean {
         val wm = windowManager ?: return false
@@ -569,7 +562,8 @@ internal class OverlayHost(
             (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES,
         )
-        val view = ComposeView(context).apply {
+        val compose = ComposeView(context).apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
             setViewTreeLifecycleOwner(this@OverlayHost)
             setViewTreeSavedStateRegistryOwner(this@OverlayHost)
             setViewTreeOnBackPressedDispatcherOwner(this@OverlayHost)
@@ -578,6 +572,31 @@ internal class OverlayHost(
                     content { hide() }
                 }
             }
+        }
+        val focusable = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0
+        val attachedView: android.view.View = if (focusable) {
+            com.flowglass.demo.system.clipboard.OverlayBackContainer(context, onBackPressedDispatcher).apply {
+                setViewTreeLifecycleOwner(this@OverlayHost)
+                setViewTreeSavedStateRegistryOwner(this@OverlayHost)
+                setViewTreeOnBackPressedDispatcherOwner(this@OverlayHost)
+                addView(
+                    compose,
+                    android.widget.FrameLayout.LayoutParams(
+                        if (width == WindowManager.LayoutParams.WRAP_CONTENT) {
+                            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+                        } else {
+                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                        },
+                        if (height == WindowManager.LayoutParams.WRAP_CONTENT) {
+                            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+                        } else {
+                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                        },
+                    ),
+                )
+            }
+        } else {
+            compose
         }
         val params = WindowManager.LayoutParams(
             width,
@@ -596,8 +615,9 @@ internal class OverlayHost(
             if (dimAmount > 0f) this.dimAmount = dimAmount
         }
         return runCatching {
-            wm.addView(view, params)
-            composeView = view
+            wm.addView(attachedView, params)
+            if (focusable) attachedView.requestFocus()
+            rootView = attachedView
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
             true
@@ -605,8 +625,8 @@ internal class OverlayHost(
     }
 
     fun hide() {
-        val view = composeView ?: return
-        composeView = null
+        val view = rootView ?: return
+        rootView = null
         runCatching {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
