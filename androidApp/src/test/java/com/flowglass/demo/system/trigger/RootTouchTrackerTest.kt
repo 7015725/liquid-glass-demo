@@ -159,4 +159,18 @@ class RootTouchTrackerTest {
         assertTrue(!RootInputSource.shouldEmitEdgeGesture(edge = "left", durationMs = 2_200))
         assertTrue(!RootInputSource.shouldEmitEdgeGesture(edge = "", durationMs = 200))
     }
+
+    @Test
+    fun parsesFirstAbsLineWithSectionPrefixFromRealGeteventOutput() {
+        val lines = sequenceOf(
+            "add device 3: /dev/input/event2",
+            "  name:     \"touchscreen\"",
+            "    ABS (0003): ABS_MT_POSITION_X     : value 0, min 0, max 1263, fuzz 0, flat 0, resolution 0",
+            "                ABS_MT_POSITION_Y     : value 0, min 0, max 2779, fuzz 0, flat 0, resolution 0",
+        )
+        val parsed = parseInputRanges(lines)
+        val range = requireNotNull(parsed["/dev/input/event2"])
+        assertEquals(1263f, range.maxX, 0.01f)
+        assertEquals(2779f, range.maxY, 0.01f)
+    }
 }

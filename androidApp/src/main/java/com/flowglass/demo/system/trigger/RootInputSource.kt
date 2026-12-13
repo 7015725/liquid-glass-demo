@@ -45,7 +45,7 @@ internal data class CompletedTouch(
 )
 
 private val RANGE_DEVICE = Regex("""^add device \d+: (\S+)$""")
-private val RANGE_ABS = Regex("""^(ABS_MT_POSITION_[XY]|ABS_[XY])\s*:\s*value\s+-?\d+,\s*min\s+(-?\d+),\s*max\s+(\d+)""")
+private val RANGE_ABS = Regex("""\b(ABS_MT_POSITION_[XY]|ABS_[XY])\s*:\s*value\s+-?\d+,\s*min\s+(-?\d+),\s*max\s+(\d+)""")
 
 /** Parses `getevent -lp` output into coordinate ranges for touch devices. */
 internal fun parseInputRanges(lines: Sequence<String>): Map<String, InputRange> {
@@ -416,7 +416,7 @@ internal class RootInputSource(
             durationMs = touch.durationMs,
             edgeThickness = SystemHookSettings.gestureThickness(context),
             activeLength = SystemHookSettings.gestureActiveLength(context),
-            aspectRatio = touch.aspectRatio,
+            aspectRatio = displayAspectRatio(fallback = touch.aspectRatio),
         ) ?: return
         val data = mapOf(
             "gesture.direction" to geometry.direction,
@@ -453,7 +453,7 @@ internal class RootInputSource(
     private fun rotation(): Int =
         runCatching {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                context.display?.rotation
+                context.display.rotation
             } else {
                 null
             }
@@ -462,6 +462,29 @@ internal class RootInputSource(
                 context.getSystemService(android.view.WindowManager::class.java)?.defaultDisplay?.rotation
             }.getOrNull()
             ?: 0
+
+    /**
+     * Natural portrait aspect ratio (longEdge / shortEdge) of the real display.
+     * Touch controllers often report square raw ranges (e.g. 0..32767 on both X and Y) even on
+     * 20:9 displays, so the display metrics are authoritative over raw ABS max ratios.
+     */
+    @Suppress("DEPRECATION")
+    private fun displayAspectRatio(fallback: Float): Float {
+        val bounds = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val b = context.getSystemService(android.view.WindowManager::class.java)
+                    ?.maximumWindowMetrics?.bounds
+                if (b != null && b.width() > 0 && b.height() > 0) b.width() to b.height() else null
+            } else null
+        }.getOrNull() ?: runCatching {
+            val dm = context.resources.displayMetrics
+            if (dm.widthPixels > 0 && dm.heightPixels > 0) dm.widthPixels to dm.heightPixels else null
+        }.getOrNull()
+        if (bounds == null) return fallback
+        val longEdge = maxOf(bounds.first, bounds.second).toFloat()
+        val shortEdge = minOf(bounds.first, bounds.second).toFloat().coerceAtLeast(1f)
+        return (longEdge / shortEdge).coerceIn(0.25f, 4f)
+    }
 
     internal companion object {
         const val TAG = "FlowGlass/RootInput"
