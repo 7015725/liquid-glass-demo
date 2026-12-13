@@ -102,6 +102,9 @@ object SettingsPage {
     const val QuickTiles = 17
     const val Runtime = 18
     const val Privileged = 19
+    const val LogTrace = 20
+    const val LogChannel = 21
+    const val LogTraceDetail = 22
 
     fun title(p: Int) = when (p) {
         Runtime, Layers, KeepAlive -> "运行环境"
@@ -112,6 +115,9 @@ object SettingsPage {
         Backup -> "备份与恢复"
         Variables -> "变量"
         Logs -> "日志记录"
+        LogTrace -> "执行追踪"
+        LogChannel -> "分类日志"
+        LogTraceDetail -> "链路详情"
         Clipboard -> "全局剪贴板"
         UiStyle -> "界面风格"
         Licenses -> "开源组件"
@@ -125,13 +131,17 @@ object SettingsPage {
     fun parentOf(page: Int): Int = when (page) {
         Permissions, Privileged, Root, LSPosed -> Runtime
         LicenseTabler, LicenseLucide -> Licenses
+        LogTrace, LogChannel -> Logs
+        LogTraceDetail -> LogTrace
         else -> Main
     }
 
     fun depth(page: Int): Int = when (page) {
         Main -> 0
         Permissions, Privileged, Root, LSPosed,
-        LicenseTabler, LicenseLucide -> 2
+        LicenseTabler, LicenseLucide,
+        LogTrace, LogChannel -> 2
+        LogTraceDetail -> 3
         else -> 1
     }
 
@@ -155,7 +165,47 @@ fun SettingsHost(
         SettingsPage.Variables -> VariableManagerPage(state)
         SettingsPage.Logs -> {
             val runtime = AppRuntime.of(LocalContext.current)
-            LogCenterPage(runtime.logStore, state, diagnostics = runtime.diagnosticLogs)
+            LogCenterPage(
+                store = runtime.logStore,
+                state = state,
+                diagnostics = runtime.diagnosticLogs,
+                onOpenExecutionTrace = { state.settingsPage = SettingsPage.LogTrace },
+                onOpenChannel = { ch ->
+                    state.activeLogChannelId = ch.id
+                    state.settingsPage = SettingsPage.LogChannel
+                },
+            )
+        }
+        SettingsPage.LogTrace -> {
+            val runtime = AppRuntime.of(LocalContext.current)
+            ExecutionTracePage(
+                store = runtime.logStore,
+                onOpenTraceDetail = { traceId ->
+                    state.activeLogTraceId = traceId
+                    state.settingsPage = SettingsPage.LogTraceDetail
+                },
+            )
+        }
+        SettingsPage.LogChannel -> {
+            val ctx = LocalContext.current
+            val runtime = AppRuntime.of(ctx)
+            val channel = com.flowglass.demo.system.log.DiagnosticChannel.entries
+                .firstOrNull { it.id == state.activeLogChannelId }
+                ?: com.flowglass.demo.system.log.DiagnosticChannel.APP
+            LogChannelViewerPage(
+                channel = channel,
+                diagnostics = runtime.diagnosticLogs,
+                settings = com.flowglass.demo.system.log.LogSettings(ctx),
+                onBack = { state.settingsPage = SettingsPage.Logs },
+            )
+        }
+        SettingsPage.LogTraceDetail -> {
+            val runtime = AppRuntime.of(LocalContext.current)
+            LogTraceDetailPage(
+                store = runtime.logStore,
+                traceId = state.activeLogTraceId.orEmpty(),
+                onBack = { state.settingsPage = SettingsPage.LogTrace },
+            )
         }
         SettingsPage.Clipboard -> ClipboardSettingsPage()
         SettingsPage.UiStyle -> UiStylePage()
@@ -727,7 +777,7 @@ private fun RuntimeEnvironmentPage(state: AppState) {
     }
     GroupTitle("后台保活", k++)
     GroupCard(k++) {
-        ListRow(Row1(Ic.Battery, "忽略电池优化", sub = "避免省电策略冻结后台；前台服务默认常驻"), true) {
+        ListRow(Row1(Ic.Battery, "忽略电池优化", sub = "防止省电策略冻结后台"), true) {
             StatusPillButton(if (battery) "已允许" else "去设置", !battery) { Perms.open(ctx, KeepAlive.batteryIntent(ctx)) }
         }
         ListRow(Row1(Ic.Rocket, "自启动管理", KeepAlive.vendorName(), sub = "在系统管家里允许自启动 / 关联启动") {

@@ -36,6 +36,9 @@ class SettingsRuntimeHierarchyTest {
         assertEquals(SettingsPage.Runtime, SettingsPage.parentOf(SettingsPage.LSPosed))
         assertEquals(SettingsPage.Licenses, SettingsPage.parentOf(SettingsPage.LicenseTabler))
         assertEquals(SettingsPage.Licenses, SettingsPage.parentOf(SettingsPage.LicenseLucide))
+        assertEquals(SettingsPage.Logs, SettingsPage.parentOf(SettingsPage.LogTrace))
+        assertEquals(SettingsPage.Logs, SettingsPage.parentOf(SettingsPage.LogChannel))
+        assertEquals(SettingsPage.LogTrace, SettingsPage.parentOf(SettingsPage.LogTraceDetail))
         assertEquals(SettingsPage.Main, SettingsPage.parentOf(SettingsPage.Appearance))
 
         assertEquals(0, SettingsPage.depth(SettingsPage.Main))
@@ -44,6 +47,9 @@ class SettingsRuntimeHierarchyTest {
         assertEquals(2, SettingsPage.depth(SettingsPage.Permissions))
         assertEquals(2, SettingsPage.depth(SettingsPage.Privileged))
         assertEquals(2, SettingsPage.depth(SettingsPage.LicenseTabler))
+        assertEquals(2, SettingsPage.depth(SettingsPage.LogTrace))
+        assertEquals(2, SettingsPage.depth(SettingsPage.LogChannel))
+        assertEquals(3, SettingsPage.depth(SettingsPage.LogTraceDetail))
 
         assertTrue(SettingsPage.isRestorable(SettingsPage.Runtime))
         assertTrue(SettingsPage.isRestorable(SettingsPage.A11yManager))

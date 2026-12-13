@@ -35,11 +35,15 @@ class LogCenterMenuUiTest {
                     },
                 )
             }.use { h ->
-                assertTrue(h.waitFor { h.hasLabel("只看触发器异常") })
+                assertTrue(h.waitFor { h.hasLabel("启用日志记录") })
                 assertTrue(h.hasLabel("导出日志"))
+                assertTrue(h.hasLabel("清空全部日志"))
+                assertTrue(h.hasLabel("执行追踪"))
                 assertTrue(h.hasLabel("选择十四天"))
                 h.click("选择十四天")
                 assertEquals(14, LogSettings(app).retentionDays)
+                h.click("执行追踪")
+                assertTrue(h.waitFor { h.hasLabel("只看触发器异常") })
             }
         } finally {
             store.close()

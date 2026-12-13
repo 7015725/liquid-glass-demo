@@ -138,12 +138,12 @@ class LogChannelViewerUiTest {
                     onBack = {},
                 )
             }.use { h ->
-                h.await("HTTP 通道应展示结构化摘要与丢弃徽章") {
+                h.await("HTTP 通道应展示结构化摘要与丢弃徽章，且不含独立开关") {
                     h.hasTextContaining("出站 POST · 201 · 84ms") &&
-                        h.hasTextContaining("已丢弃 7 条") &&
-                        h.hasTextContaining("启用 HTTP 请求") &&
-                        h.hasTextContaining("记录 HTTP 请求头与正文")
+                        h.hasTextContaining("已丢弃 7 条")
                 }
+                assertFalse("通道查看页不应再有独立开关", h.hasTextContaining("启用 HTTP 请求"))
+                assertFalse("通道查看页不应再有 HTTP 正文开关", h.hasTextContaining("记录 HTTP 请求头与正文"))
 
                 // Clicking the HTTP line opens structured detail dialog with redacted URL & headers.
                 h.click("出站 POST · 201 · 84ms")
@@ -161,10 +161,6 @@ class LogChannelViewerUiTest {
                 val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
                 assertTrue("复制的日志行应包含脱敏后的地址", copied.contains("token=***"))
                 assertFalse("复制的日志行不得包含原文凭据", copied.contains("secret-header-jwt"))
-
-                // Toggling secondary HTTP body/headers switch persists to LogSettings.
-                h.click("记录 HTTP 请求头与正文")
-                assertFalse(LogSettings(app).httpLogIncludeBodyAndHeaders)
             }
         } finally {
             store.close()
@@ -172,9 +168,9 @@ class LogChannelViewerUiTest {
     }
 
     @Test
-    fun miuixStyleRendersChannelViewerAndTogglesChannelSwitch() {
+    fun miuixStyleRendersPureChannelViewerWithoutSwitches() {
         val app = RuntimeEnvironment.getApplication()
-        val settings = LogSettings(app).apply { hookLogEnabled = false }
+        val settings = LogSettings(app).apply { setAllLoggingEnabled(false) }
         val store = DiagnosticLogStore(
             rootDir = temp.newFolder("viewer-miuix"),
             settings = settings,
@@ -196,12 +192,12 @@ class LogChannelViewerUiTest {
                     )
                 }
             }.use { h ->
-                h.await("Miuix 风格应展示通道标题与本地存储说明") {
+                h.await("Miuix 风格应展示通道标题与总开关提示") {
                     h.hasTextContaining("方法钩子") &&
+                        h.hasTextContaining("开启总开关后") &&
                         h.hasTextContaining("不参与系统云备份")
                 }
-                h.click("启用方法钩子")
-                assertEquals(true, LogSettings(app).hookLogEnabled)
+                assertFalse("Miuix 通道页不应有独立开关", h.hasTextContaining("启用方法钩子"))
             }
         } finally {
             AppStyle.current = beforeStyle

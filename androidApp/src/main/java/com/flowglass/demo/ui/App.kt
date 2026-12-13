@@ -202,6 +202,7 @@ fun FlowGlassApp() {
                     scrollOf(30 + authorizationPage), statusTop, navBottom, SettingsPage.title(authorizationPage),
                     collapse = { 0f },
                     onBack = closeAuthorization,
+                    flat = true,
                 ) {
                     SettingsHost(state, authorizationPage)
                 }
@@ -220,7 +221,14 @@ fun FlowGlassApp() {
 
     // settings sub pages get their own page key so each keeps its own scroll position
     val pageKey = if (tab == 3) 30 + state.settingsPage else tab
-    fun titleOf(key: Int) = if (key >= 30) SettingsPage.title(key - 30) else Dests[key].title
+    fun titleOf(key: Int) = when {
+        key == 30 + SettingsPage.LogChannel ->
+            com.flowglass.demo.system.log.DiagnosticChannel.entries
+                .firstOrNull { it.id == state.activeLogChannelId }?.title
+                ?: SettingsPage.title(SettingsPage.LogChannel)
+        key >= 30 -> SettingsPage.title(key - 30)
+        else -> Dests[key].title
+    }
     BackHandler(enabled = state.query != null) { state.query = null }
     BackHandler(enabled = state.menu != null || state.renaming != null) {
         state.menu = null

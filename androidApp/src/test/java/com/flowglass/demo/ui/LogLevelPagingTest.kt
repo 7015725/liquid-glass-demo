@@ -50,6 +50,7 @@ class LogLevelPagingTest {
                     countLogs = source::count,
                     pageSize = 2,
                     exportFile = ::testExportFile,
+                    initialShowExecutionTrace = true,
                     levelPicker = { _, onSelect ->
                         EditorPill("选择错误级别", "测试选择错误级别") {
                             onSelect(TraceLevel.ERROR)
@@ -100,6 +101,7 @@ class LogLevelPagingTest {
                     countLogs = source::count,
                     pageSize = 2,
                     exportFile = ::testExportFile,
+                    initialShowExecutionTrace = true,
                     levelPicker = { _, onSelect ->
                         EditorPill("选择错误级别", "测试选择错误级别") {
                             onSelect(TraceLevel.ERROR)
@@ -130,6 +132,7 @@ class LogLevelPagingTest {
                     countLogs = source::count,
                     pageSize = 2,
                     exportFile = ::testExportFile,
+                    initialShowExecutionTrace = true,
                     levelPicker = { _, onSelect ->
                         EditorPill("选择错误级别", "测试选择错误级别") {
                             onSelect(TraceLevel.ERROR)
@@ -170,6 +173,7 @@ class LogLevelPagingTest {
                     countLogs = source::count,
                     pageSize = 2,
                     exportFile = ::testExportFile,
+                    initialShowExecutionTrace = true,
                     levelPicker = { _, onSelect ->
                         EditorPill("选择错误级别", "测试选择错误级别") {
                             onSelect(TraceLevel.ERROR)

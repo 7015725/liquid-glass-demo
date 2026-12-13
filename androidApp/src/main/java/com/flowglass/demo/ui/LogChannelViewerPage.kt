@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.log.ChannelStatus
 import com.flowglass.demo.system.log.DiagnosticChannel
 import com.flowglass.demo.system.log.DiagnosticLevel
@@ -72,7 +71,6 @@ internal fun LogChannelViewerPage(
     channel: DiagnosticChannel,
     diagnostics: DiagnosticLogStore,
     settings: LogSettings,
-    onConfigChange: (String, Any?, Any?) -> Unit = { _, _, _ -> },
     readStatus: () -> ChannelStatus? = {
         diagnostics.channelStatuses().firstOrNull { it.channel == channel }
     },
@@ -81,43 +79,22 @@ internal fun LogChannelViewerPage(
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var enabled by remember(channel) { mutableStateOf(settings.isChannelEnabled(channel)) }
-    var includeBody by remember(channel) { mutableStateOf(settings.httpLogIncludeBodyAndHeaders) }
     var search by remember(channel) { mutableStateOf("") }
     var maxLines by remember(channel) { mutableIntStateOf(TailLogReader.DEFAULT_MAX_LINES) }
     var refresh by remember(channel) { mutableIntStateOf(0) }
     var result by remember(channel) { mutableStateOf<TailReadResult?>(null) }
     var dropped by remember(channel) { mutableLongStateOf(0L) }
-    var activeFileName by remember(channel) { mutableStateOf<String?>(null) }
     var selectedLine by remember(channel) { mutableStateOf<LogLineItem?>(null) }
     var confirmClear by remember(channel) { mutableStateOf(false) }
-
-    fun toggleChannel(next: Boolean) {
-        val old = enabled
-        if (old == next) return
-        enabled = next
-        settings.setChannelEnabled(channel, next)
-        onConfigChange(channel.title, old, next)
-    }
-
-    fun toggleHttpBody(next: Boolean) {
-        val old = includeBody
-        if (old == next) return
-        includeBody = next
-        settings.httpLogIncludeBodyAndHeaders = next
-        onConfigChange("HTTP请求头与正文", old, next)
-    }
 
     LaunchedEffect(channel, maxLines, refresh) {
         val loaded = withContext(Dispatchers.IO) {
             val tail = diagnostics.readChannelTail(channel, maxLines = maxLines)
             val status = readStatus()
-            val name = status?.takeIf { it.fileCount > 0 }?.activeFile?.name
-            Triple(tail, status?.droppedCount ?: 0L, name)
+            tail to (status?.droppedCount ?: 0L)
         }
         result = loaded.first
         dropped = loaded.second
-        activeFileName = loaded.third
     }
 
     val allLines = result?.lines.orEmpty()
@@ -128,74 +105,19 @@ internal fun LogChannelViewerPage(
 
     var k = 0
     val channelSummary = buildList {
-        add("${filtered.size} 行可见日志")
+        add("${filtered.size} 行")
         add(formatLogBytes(result?.fileBytes ?: 0L))
         add("保留 ${settings.channelRetentionDays(channel)} 天")
         if (dropped > 0L) add("已丢弃 $dropped 条")
     }.joinToString(" · ")
 
-    GroupTitle("通道控制", k++)
-    GroupCard(k++) { bd ->
-        ListRow(
-            Row1(
-                channel.icon(),
-                channel.title,
-                value = if (enabled) "记录中" else "已关闭",
-                sub = channelSummary,
-                valueColor = if (enabled) C.GoodText else C.Muted,
-            ),
-            true,
-        )
-        ListRow(
-            Row1(
-                channel.icon(),
-                spacedPrefix("启用", channel.title),
-                sub = channel.subtitle,
-                onClick = { toggleChannel(!enabled) },
-            ),
-            true,
-        ) {
-            LiquidToggle(
-                selected = { enabled },
-                onSelect = ::toggleChannel,
-                backdrop = bd,
-                label = spacedPrefix("启用", channel.title),
-            )
-        }
-        if (channel == DiagnosticChannel.HTTP) {
-            ListRow(
-                Row1(
-                    Ic.Message,
-                    "记录 HTTP 请求头与正文",
-                    sub = "隐私提示：可能包含业务请求与响应内容；默认关闭，开启后仍对凭据与敏感键脱敏",
-                    onClick = { toggleHttpBody(!includeBody) },
-                ),
-                true,
-            ) {
-                LiquidToggle(
-                    selected = { includeBody },
-                    onSelect = ::toggleHttpBody,
-                    backdrop = bd,
-                    label = "记录 HTTP 请求头与正文",
-                )
-            }
-        }
-        LogSearchField(search, placeholder = "搜索通道日志关键词") { search = it }
-        ListRow(
-            Row1(
-                Ic.Refresh,
-                "刷新",
-                sub = activeFileName?.let { "当前文件：$it" } ?: "读取最新尾部日志",
-            ) {
-                refresh++
-            },
-            true,
-        )
+    GroupCard(k++) {
+        LogSearchField(search, placeholder = "搜索${channel.title}日志") { search = it }
         ListRow(
             Row1(
                 Ic.Copy,
                 "复制全部可见行",
-                sub = "将当前 ${filtered.size} 行复制到剪贴板",
+                sub = channelSummary,
             ) {
                 if (filtered.isNotEmpty()) {
                     copyTextToClipboard(context, channel.title, filtered.joinToString("\n") { it.text })
@@ -207,7 +129,7 @@ internal fun LogChannelViewerPage(
             Row1(
                 Ic.Trash,
                 "清空该通道",
-                sub = "清空该通道日志文件并写入新段首，不影响其它通道",
+                sub = "清空当前通道日志并写入新段首",
             ) {
                 confirmClear = true
             },
@@ -225,7 +147,7 @@ internal fun LogChannelViewerPage(
                 "暂无日志内容",
                 when {
                     search.isNotBlank() -> "没有匹配「$search」的行。"
-                    !enabled -> "开启上方开关后，新的${channel.title}会写入这里。"
+                    !settings.enabled -> "在「日志记录」开启总开关后，新的${channel.title}会写入这里。"
                     else -> "尚未产生新的${channel.title}。"
                 },
             )
@@ -246,10 +168,7 @@ internal fun LogChannelViewerPage(
         }
     }
 
-    NoteCard(k++, "该通道日志仅保存在本机应用私有目录，不参与系统云备份或换机迁移。")
-    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        PrimaryButton("返回日志中心", Ic.Back, onBack, Modifier.fillMaxWidth())
-    }
+    NoteCard(k, "该通道日志仅保存在本机应用私有目录，不参与系统云备份或换机迁移。")
 
     if (confirmClear) {
         LogConfirmDialog(
