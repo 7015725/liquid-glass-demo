@@ -4,9 +4,13 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import com.flowglass.demo.system.log.DiagnosticChannel
+import com.flowglass.demo.system.log.DiagnosticLevel
+import com.flowglass.demo.system.log.FlowLog
 import com.flowglass.engine.ScriptVariableAccess
 import kotlinx.coroutines.runBlocking
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Object exposed to Java Code scripts as `host`.
@@ -23,6 +27,8 @@ class JavaCodeHost(
     private val logs: StringBuilder,
     private val deadlineNanos: Long,
 ) {
+    private val emittedChannelLines = AtomicInteger(0)
+
     fun getVariable(name: String): Any? = variables.read(name)
 
     fun setVariable(name: String, value: Any?) {
@@ -34,7 +40,17 @@ class JavaCodeHost(
     }
 
     fun log(message: Any?) {
-        if (logs.length < MAX_LOG_CHARS) logs.append(message?.toString().orEmpty()).append('\n')
+        val text = message?.toString().orEmpty()
+        if (logs.length < MAX_LOG_CHARS) logs.append(text).append('\n')
+        if (FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT) &&
+            emittedChannelLines.incrementAndGet() <= MAX_SCRIPT_CHANNEL_LINES
+        ) {
+            FlowLog.script(
+                level = DiagnosticLevel.INFO,
+                tag = "Java",
+                message = "[$taskName] $text",
+            )
+        }
     }
 
     fun showToast(text: String) {
@@ -92,6 +108,7 @@ class JavaCodeHost(
 
     private companion object {
         const val MAX_LOG_CHARS = 4_000
+        const val MAX_SCRIPT_CHANNEL_LINES = 64
         const val MAX_SLEEP_MS = 5_000L
     }
 }

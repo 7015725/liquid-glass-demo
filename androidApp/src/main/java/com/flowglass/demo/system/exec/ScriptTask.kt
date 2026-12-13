@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import com.flowglass.demo.system.log.DiagnosticChannel
+import com.flowglass.demo.system.log.DiagnosticLevel
+import com.flowglass.demo.system.log.FlowLog
 import com.flowglass.demo.ui.Cmd
 import com.flowglass.demo.ui.CommandItem
 import com.flowglass.engine.JavaScriptLanguage
@@ -19,6 +22,7 @@ import org.mozilla.javascript.NativeArray
 import org.mozilla.javascript.Scriptable
 import org.mozilla.javascript.ScriptableObject
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * JavaScript action. Rhino is interpreted (no bytecode generation) and exposes the app Context
@@ -29,6 +33,7 @@ internal object ScriptTask {
     private const val MAX_SCRIPT_CHARS = 64 * 1024
     private const val MAX_RESULT_CHARS = 4_000
     private const val MAX_LOG_CHARS = 4_000
+    private const val MAX_SCRIPT_CHANNEL_LINES = 64
     private const val MAX_INSTRUCTIONS = 2_000_000
     private const val MAX_STACK_DEPTH = 256
     private const val MAX_SLEEP_MS = 5_000L
@@ -65,7 +70,9 @@ internal object ScriptTask {
         require(script.length <= MAX_SCRIPT_CHARS) { "脚本过长（最多 ${MAX_SCRIPT_CHARS / 1024} KiB）" }
         val timeoutSeconds = parseTimeout(task.parameter)
         val logs = StringBuilder()
-        val deadline = System.nanoTime() + timeoutSeconds * 1_000_000_000L
+        val channelLines = AtomicInteger(0)
+        val startedAt = System.nanoTime()
+        val deadline = startedAt + timeoutSeconds * 1_000_000_000L
         val bindings = variables?.names().orEmpty().sorted().map { name ->
             LanguageBinding(name, variables?.read(name))
         }
@@ -74,7 +81,7 @@ internal object ScriptTask {
         return try {
             val text = DeadlineFactory(deadline).call { cx ->
                 val scope = cx.initStandardObjects()
-                installApi(cx, scope, context, cmd, variables, prepared, logs, deadline)
+                installApi(cx, scope, context, cmd, variables, prepared, logs, channelLines, deadline)
                 val result = cx.evaluateString(scope, prepared.source, "script.js", 1, null)
                 // Convert while Rhino's Context is still current. NativeArray.toString()
                 // and other wrapped values need the active context; doing this after call()
@@ -83,24 +90,51 @@ internal object ScriptTask {
             }
             val logText = logs.toString().take(MAX_LOG_CHARS)
             val output = text.take(MAX_RESULT_CHARS)
+            if (FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT)) {
+                val durationMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L)
+                val summary = if (output.isBlank()) "done (${durationMs}ms)" else "result (${durationMs}ms): $output"
+                FlowLog.script(
+                    level = DiagnosticLevel.INFO,
+                    tag = "JS",
+                    message = "[${cmd.title}] $summary",
+                )
+            }
             val detail = buildString {
                 if (logText.isNotBlank()) append(logText).append('\n')
                 append(if (output.isBlank()) "脚本执行完成" else "脚本返回：$output")
             }
             TaskOutcome(StepStatus.SUCCESS, detail.take(900), mapOf("script.result" to output))
         } catch (timeout: ScriptTimeoutException) {
-            TaskOutcome(StepStatus.FAILURE, "${timeout.message}（上限 ${timeoutSeconds} 秒）")
+            val message = "${timeout.message}（上限 ${timeoutSeconds} 秒）"
+            logScriptError(cmd.title, message)
+            TaskOutcome(StepStatus.FAILURE, message)
         } catch (memory: ScriptMemoryException) {
-            TaskOutcome(StepStatus.FAILURE, memory.message ?: "脚本资源超过保护上限")
+            val message = memory.message ?: "脚本资源超过保护上限"
+            logScriptError(cmd.title, message)
+            TaskOutcome(StepStatus.FAILURE, message)
         } catch (error: EvaluatorException) {
-            TaskOutcome(StepStatus.FAILURE, "脚本第 ${error.lineNumber} 行：${error.details()}")
+            val message = "脚本第 ${error.lineNumber} 行：${error.details()}"
+            logScriptError(cmd.title, message)
+            TaskOutcome(StepStatus.FAILURE, message)
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: InterruptedException) {
             throw error
         } catch (error: Throwable) {
-            TaskOutcome(StepStatus.FAILURE, "脚本执行失败：${error.message?.take(500) ?: error.javaClass.simpleName}")
+            val message = "脚本执行失败：${error.message?.take(500) ?: error.javaClass.simpleName}"
+            logScriptError(cmd.title, message, error)
+            TaskOutcome(StepStatus.FAILURE, message)
         }
+    }
+
+    private fun logScriptError(title: String, message: String, throwable: Throwable? = null) {
+        if (!FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT)) return
+        FlowLog.script(
+            level = DiagnosticLevel.ERROR,
+            tag = "JS",
+            message = "[$title] $message",
+            throwable = throwable,
+        )
     }
 
     /**
@@ -198,6 +232,7 @@ internal object ScriptTask {
         variables: ScriptVariableAccess?,
         prepared: PreparedLanguageScript,
         logs: StringBuilder,
+        channelLines: AtomicInteger,
         deadline: Long,
     ) {
         val scriptable = scope as? ScriptableObject
@@ -230,6 +265,15 @@ internal object ScriptTask {
         put("log") { args ->
             val line = args.joinToString(" ") { RhinoContext.toString(it) }
             if (logs.length < MAX_LOG_CHARS) logs.append(line).append('\n')
+            if (FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT) &&
+                channelLines.incrementAndGet() <= MAX_SCRIPT_CHANNEL_LINES
+            ) {
+                FlowLog.script(
+                    level = DiagnosticLevel.INFO,
+                    tag = "JS",
+                    message = "[${cmd.title}] $line",
+                )
+            }
             null
         }
         put("get") { args -> readVariable(cx, scope, variables, RhinoContext.toString(args.firstOrNull())) }
