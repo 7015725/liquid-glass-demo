@@ -220,4 +220,82 @@ class ProcessExitReasonRecorderTest {
         assertEquals(128, leftover?.scriptLength)
         assertEquals(null, ScriptCrashBreadcrumb.consumeLeftover(app))
     }
+
+    @Test
+    fun tombstoneProtoDecoderSurfacesCrashingThreadAndAbortMessageFirst() {
+        // Build a valid Tombstone protobuf where 10 idle threads appear BEFORE the crashing thread.
+        val out = java.io.ByteArrayOutputStream()
+        fun writeVarint(buf: java.io.ByteArrayOutputStream, value: Long) {
+            var v = value
+            while (true) {
+                if ((v and 0x7FL.inv()) == 0L) {
+                    buf.write(v.toInt())
+                    return
+                }
+                buf.write(((v and 0x7FL) or 0x80L).toInt())
+                v = v ushr 7
+            }
+        }
+        fun writeVarintField(buf: java.io.ByteArrayOutputStream, field: Int, value: Long) {
+            writeVarint(buf, ((field shl 3) or 0).toLong())
+            writeVarint(buf, value)
+        }
+        fun writeBytesField(buf: java.io.ByteArrayOutputStream, field: Int, data: ByteArray) {
+            writeVarint(buf, ((field shl 3) or 2).toLong())
+            writeVarint(buf, data.size.toLong())
+            buf.write(data)
+        }
+        fun encodeFrame(relPc: Long, func: String, offset: Long, file: String): ByteArray {
+            val f = java.io.ByteArrayOutputStream()
+            writeVarintField(f, 1, relPc)
+            writeBytesField(f, 4, func.toByteArray())
+            writeVarintField(f, 5, offset)
+            writeBytesField(f, 6, file.toByteArray())
+            return f.toByteArray()
+        }
+        fun encodeThreadMapEntry(tid: Long, name: String, frames: List<ByteArray>): ByteArray {
+            val t = java.io.ByteArrayOutputStream()
+            writeVarintField(t, 1, tid)
+            writeBytesField(t, 2, name.toByteArray())
+            frames.forEach { writeBytesField(t, 4, it) }
+            val entry = java.io.ByteArrayOutputStream()
+            writeVarintField(entry, 1, tid)
+            writeBytesField(entry, 2, t.toByteArray())
+            return entry.toByteArray()
+        }
+
+        writeVarintField(out, 5, 2199L) // pid
+        writeVarintField(out, 6, 2835L) // crashing tid
+        val signal = java.io.ByteArrayOutputStream().apply {
+            writeBytesField(this, 2, "SIGABRT".toByteArray())
+            writeBytesField(this, 4, "SI_QUEUE".toByteArray())
+        }.toByteArray()
+        writeBytesField(out, 10, signal)
+        writeBytesField(out, 14, "FORTIFY: pthread_mutex_lock called on a destroyed mutex".toByteArray())
+        // 10 distractor threads before the crashing thread
+        for (i in 1..10) {
+            val filler = List(15) { encodeFrame(0x1000L + it, "idle_wait_$i", 8L, "/system/lib64/libc.so") }
+            writeBytesField(out, 16, encodeThreadMapEntry(100L + i, "idle-$i", filler))
+        }
+        // Crashing thread placed last
+        writeBytesField(
+            out,
+            16,
+            encodeThreadMapEntry(
+                2835L,
+                "AsyncAnalyzer-5",
+                listOf(
+                    encodeFrame(0x2786fL, "Java_io_github_rosemoe_oniguruma_OnigNative_nRegexSearchBatch", 239L, "liboniguruma-binding.so"),
+                ),
+            ),
+        )
+
+        val summary = ProcessExitReasonRecorder.extractTraceSummary(out.toByteArray())!!
+        assertTrue("应解析为 tombstone 摘要：$summary", summary.contains("[native tombstone]"))
+        assertTrue("应包含信号：$summary", summary.contains("SIGABRT (SI_QUEUE)"))
+        assertTrue("应包含 abort message：$summary", summary.contains("destroyed mutex"))
+        assertTrue("应优先输出崩溃线程：$summary", summary.contains("crashing thread: AsyncAnalyzer-5 (tid=2835)"))
+        assertTrue("应包含崩溃帧：$summary", summary.contains("nRegexSearchBatch+239"))
+        assertFalse("不应被无关线程淹没：$summary", summary.contains("idle_wait_1"))
+    }
 }

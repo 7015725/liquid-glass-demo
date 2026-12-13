@@ -36,7 +36,7 @@ internal object ProcessExitReasonRecorder {
     private const val PREFS = "flowglass_crash_exit_state"
     private const val KEY_LAST_EXIT_TS = "last_recorded_exit_ts"
     private const val MAX_QUERY_EXITS = 10
-    private const val MAX_TRACE_READ_BYTES = 64 * 1024
+    private const val MAX_TRACE_READ_BYTES = 512 * 1024
     private const val MAX_TRACE_CHARS = 8_000
     private const val IMPORTANCE_VISIBLE_THRESHOLD = 200 // RunningAppProcessInfo.IMPORTANCE_VISIBLE
 
@@ -234,11 +234,205 @@ internal object ProcessExitReasonRecorder {
         val text = if (looksLikeText(bytes)) {
             String(bytes, Charsets.UTF_8).trim()
         } else {
-            extractPrintableTombstoneStrings(bytes)
+            parseTombstoneProto(bytes) ?: extractPrintableTombstoneStrings(bytes)
         }
         if (text.isBlank()) return null
         return TraceRedaction.redactFreeText(text, maxChars = MAX_TRACE_CHARS)
     }
+
+    /**
+     * Decodes Android 12+ `system/core/debuggerd/proto/tombstone.proto` directly from wire bytes
+     * without external protobuf dependencies so the crashing thread (`threads[tid]`), signal info,
+     * abort message, and causes are surfaced first instead of being drowned by idle threads.
+     */
+    private fun parseTombstoneProto(bytes: ByteArray): String? {
+        var pid = 0L
+        var tid = 0L
+        var fingerprint = ""
+        var signalName = ""
+        var signalCode = ""
+        var faultAddr: Long? = null
+        var abortMessage = ""
+        val causes = ArrayList<String>()
+        var crashingThread: DecodedThread? = null
+        var mainThread: DecodedThread? = null
+
+        val valid = readProtoMessage(bytes, 0, bytes.size) { fieldNum, wireType, start, end, varint ->
+            when {
+                fieldNum == 2 && wireType == 2 -> fingerprint = utf8(bytes, start, end)
+                fieldNum == 5 && wireType == 0 -> pid = varint
+                fieldNum == 6 && wireType == 0 -> tid = varint
+                fieldNum == 10 && wireType == 2 -> {
+                    var hasFault = false
+                    var addr = 0L
+                    readProtoMessage(bytes, start, end) { sf, sw, ss, se, sv ->
+                        when {
+                            sf == 2 && sw == 2 -> signalName = utf8(bytes, ss, se)
+                            sf == 4 && sw == 2 -> signalCode = utf8(bytes, ss, se)
+                            sf == 8 && sw == 0 -> hasFault = sv != 0L
+                            sf == 9 && sw == 0 -> addr = sv
+                        }
+                    }
+                    if (hasFault) faultAddr = addr
+                }
+                fieldNum == 14 && wireType == 2 -> abortMessage = utf8(bytes, start, end)
+                fieldNum == 15 && wireType == 2 -> {
+                    readProtoMessage(bytes, start, end) { cf, cw, cs, ce, _ ->
+                        if (cf == 1 && cw == 2) {
+                            val cause = utf8(bytes, cs, ce).trim()
+                            if (cause.isNotEmpty()) causes += cause
+                        }
+                    }
+                }
+                fieldNum == 16 && wireType == 2 -> {
+                    var key = -1L
+                    var tStart = -1
+                    var tEnd = -1
+                    readProtoMessage(bytes, start, end) { mf, mw, ms, me, mv ->
+                        if (mf == 1 && mw == 0) key = mv
+                        else if (mf == 2 && mw == 2) {
+                            tStart = ms
+                            tEnd = me
+                        }
+                    }
+                    if (tStart >= 0 && (key == tid || (pid > 0L && key == pid))) {
+                        val decoded = decodeThread(bytes, tStart, tEnd, key)
+                        if (key == tid) crashingThread = decoded
+                        if (pid > 0L && key == pid) mainThread = decoded
+                    }
+                }
+            }
+        }
+
+        if (!valid) return null
+        if (signalName.isBlank() && abortMessage.isBlank() && crashingThread == null) return null
+
+        return buildString {
+            append("[native tombstone]\n")
+            if (fingerprint.isNotBlank()) append("build: ").append(fingerprint).append('\n')
+            if (pid > 0L || tid > 0L) append("pid=").append(pid).append(" tid=").append(tid).append('\n')
+            if (signalName.isNotBlank()) {
+                append("signal: ").append(signalName)
+                if (signalCode.isNotBlank()) append(" (").append(signalCode).append(')')
+                faultAddr?.let { append(" fault=0x").append(it.toULong().toString(16)) }
+                append('\n')
+            }
+            if (abortMessage.isNotBlank()) append("abort: ").append(abortMessage).append('\n')
+            for (cause in causes) {
+                append("cause: ").append(cause).append('\n')
+            }
+            crashingThread?.let { t ->
+                append("crashing thread: ").append(t.name.ifBlank { "tid=${t.id}" })
+                    .append(" (tid=").append(t.id).append(")\n")
+                t.frames.take(40).forEachIndexed { idx, frame ->
+                    append("  #").append(idx.toString().padStart(2, '0')).append(' ').append(frame).append('\n')
+                }
+            }
+            val main = mainThread
+            if (main != null && main.id != crashingThread?.id && main.frames.isNotEmpty()) {
+                append("main thread: ").append(main.name.ifBlank { "main" })
+                    .append(" (tid=").append(main.id).append(")\n")
+                main.frames.take(20).forEachIndexed { idx, frame ->
+                    append("  #").append(idx.toString().padStart(2, '0')).append(' ').append(frame).append('\n')
+                }
+            }
+        }.trimEnd()
+    }
+
+    private data class DecodedThread(val id: Long, val name: String, val frames: List<String>)
+
+    private fun decodeThread(bytes: ByteArray, start: Int, end: Int, fallbackId: Long): DecodedThread {
+        var id = fallbackId
+        var name = ""
+        val frames = ArrayList<String>()
+        readProtoMessage(bytes, start, end) { tf, tw, ts, te, tv ->
+            when {
+                tf == 1 && tw == 0 -> id = tv
+                tf == 2 && tw == 2 -> name = utf8(bytes, ts, te)
+                tf == 4 && tw == 2 && frames.size < 48 -> {
+                    var relPc = 0L
+                    var func = ""
+                    var funcOff = 0L
+                    var file = ""
+                    readProtoMessage(bytes, ts, te) { ff, fw, fs, fe, fv ->
+                        when {
+                            ff == 1 && fw == 0 -> relPc = fv
+                            ff == 4 && fw == 2 -> func = utf8(bytes, fs, fe)
+                            ff == 5 && fw == 0 -> funcOff = fv
+                            ff == 6 && fw == 2 -> file = utf8(bytes, fs, fe)
+                        }
+                    }
+                    val pcHex = relPc.toULong().toString(16).padStart(16, '0')
+                    val symbol = if (func.isNotBlank()) " ($func+$funcOff)" else ""
+                    frames += "pc $pcHex ${file.ifBlank { "<unknown>" }}$symbol"
+                }
+            }
+        }
+        return DecodedThread(id = id, name = name, frames = frames)
+    }
+
+    private inline fun readProtoMessage(
+        bytes: ByteArray,
+        start: Int,
+        end: Int,
+        onField: (fieldNum: Int, wireType: Int, sliceStart: Int, sliceEnd: Int, varint: Long) -> Unit,
+    ): Boolean {
+        var pos = start
+        while (pos < end) {
+            val tag = readVarint(bytes, pos, end) ?: return false
+            val tagVal = tag.first
+            pos = tag.second
+            val fieldNum = (tagVal ushr 3).toInt()
+            val wireType = (tagVal and 0x7L).toInt()
+            if (fieldNum <= 0) return false
+            when (wireType) {
+                0 -> {
+                    val v = readVarint(bytes, pos, end) ?: return false
+                    pos = v.second
+                    onField(fieldNum, 0, pos, pos, v.first)
+                }
+                1 -> {
+                    if (pos + 8 > end) return false
+                    val s = pos
+                    pos += 8
+                    onField(fieldNum, 1, s, pos, 0L)
+                }
+                2 -> {
+                    val lenPair = readVarint(bytes, pos, end) ?: return false
+                    val len = lenPair.first
+                    pos = lenPair.second
+                    if (len < 0L || len > (end - pos).toLong()) return false
+                    val s = pos
+                    pos += len.toInt()
+                    onField(fieldNum, 2, s, pos, 0L)
+                }
+                5 -> {
+                    if (pos + 4 > end) return false
+                    val s = pos
+                    pos += 4
+                    onField(fieldNum, 5, s, pos, 0L)
+                }
+                else -> return false
+            }
+        }
+        return true
+    }
+
+    private fun readVarint(bytes: ByteArray, start: Int, end: Int): Pair<Long, Int>? {
+        var pos = start
+        var result = 0L
+        var shift = 0
+        while (pos < end && shift < 64) {
+            val b = bytes[pos++].toInt() and 0xFF
+            result = result or ((b and 0x7F).toLong() shl shift)
+            if ((b and 0x80) == 0) return result to pos
+            shift += 7
+        }
+        return null
+    }
+
+    private fun utf8(bytes: ByteArray, start: Int, end: Int): String =
+        if (end > start) String(bytes, start, end - start, Charsets.UTF_8) else ""
 
     private fun looksLikeText(bytes: ByteArray): Boolean {
         val sampleLen = minOf(bytes.size, 512)
