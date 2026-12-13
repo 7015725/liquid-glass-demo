@@ -299,9 +299,16 @@ fun FlowGlassApp() {
                         scrollOf(page), statusTop, navBottom, titleOf(page),
                         collapse = { if (page == pageKey) collapse else 0f },
                         onBack = if (page > 30) ({ state.settingsPage = SettingsPage.parentOf(state.settingsPage) }) else null,
+                        flat = page >= 30,
                         modifier = settingsBackModifier,
                     ) {
-                        StorageErrorNotice(state.storageError)
+                        if (page >= 30 && state.storageError != null) {
+                            Box(Modifier.padding(horizontal = TopBarPageInset, vertical = 8.dp)) {
+                                StorageErrorNotice(state.storageError)
+                            }
+                        } else {
+                            StorageErrorNotice(state.storageError)
+                        }
                         when {
                             page == 0 -> HomeScreen(state) { setTab(it) }
                             page == 1 -> AutoCommandsScreen(state)
@@ -608,6 +615,7 @@ private fun PageColumn(
     title: String,
     collapse: () -> Float,
     onBack: (() -> Unit)?,
+    flat: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -626,20 +634,24 @@ private fun PageColumn(
                 // Root pages share the top of the floating actions (8dp). Detail pages use the
                 // same 16dp inset as every other detail page, so back headers line up.
                 .padding(
-                    start = 16.dp,
-                    end = 16.dp,
+                    start = if (flat) 0.dp else 16.dp,
+                    end = if (flat) 0.dp else 16.dp,
                     top = statusTop + (if (onBack == null) 8.dp else TopBarPageInset),
                 ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(if (flat) 0.dp else 16.dp)
         ) {
-            if (onBack == null) {
-                LargePageHeader(title = title, collapse = collapse)
-            } else {
-                DetailTopBar(
-                    onBack = onBack,
-                    title = { T(title, Type.Title, FontWeight.Bold, maxLines = 1) },
-                )
+            val headerMod = if (flat) Modifier.padding(horizontal = TopBarPageInset) else Modifier
+            Box(headerMod) {
+                if (onBack == null) {
+                    LargePageHeader(title = title, collapse = collapse)
+                } else {
+                    DetailTopBar(
+                        onBack = onBack,
+                        title = { T(title, Type.Title, FontWeight.Bold, maxLines = 1) },
+                    )
+                }
             }
+            if (flat) Spacer(Modifier.height(8.dp))
             content()
             Spacer(Modifier.height(navBottom + 100.dp))
         }

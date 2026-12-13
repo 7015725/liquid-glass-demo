@@ -48,15 +48,9 @@ internal fun QuickTilesPage(state: AppState) {
         state.engineGlobals.keys.sorted()
     }
 
-    NoteCard(
-        index = 0,
-        text = "在系统下拉控制中心编辑面板中添加「流光」「流光 2」「流光 3」磁贴，即可随时一键触发绑定指令。未绑定指令时，点击磁贴会发出「快捷设置磁贴」触发事件。",
-    )
-
     configs.forEachIndexed { idx, config ->
-        Spacer(Modifier.height(4.dp))
-        GroupTitle("磁贴槽位 ${config.slot}", idx * 2 + 1)
-        GroupCard(idx * 2 + 2) {
+        GroupTitle("磁贴槽位 ${config.slot}", idx * 2)
+        GroupCard(idx * 2 + 1) {
             QuickTileSlotCardBody(
                 config = config,
                 commands = allCommands,
@@ -68,6 +62,11 @@ internal fun QuickTilesPage(state: AppState) {
             )
         }
     }
+
+    NoteCard(
+        index = configs.size * 2,
+        text = "在系统下拉控制中心编辑面板中添加「流光」「流光 2」「流光 3」磁贴，即可随时一键触发绑定指令。未绑定指令时，点击磁贴会发出「快捷设置磁贴」触发事件。",
+    )
 }
 
 @Composable

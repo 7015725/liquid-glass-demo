@@ -6,12 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,8 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,7 +62,6 @@ import com.flowglass.demo.system.exec.label
 import com.flowglass.engine.ExecutionLayer
 import com.flowglass.demo.xposed.ModuleStatus
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -77,7 +69,6 @@ import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -113,8 +104,8 @@ object SettingsPage {
     const val Privileged = 19
 
     fun title(p: Int) = when (p) {
-        Runtime, Layers -> "运行环境"
-        KeepAlive, A11yManager -> "后台与无障碍保活"
+        Runtime, Layers, KeepAlive -> "运行环境"
+        A11yManager -> "无障碍管理"
         Privileged, Root, LSPosed -> "Root 与 LSPosed"
         Permissions -> "权限管理"
         Appearance -> "外观"
@@ -132,14 +123,14 @@ object SettingsPage {
     }
 
     fun parentOf(page: Int): Int = when (page) {
-        Permissions, KeepAlive, A11yManager, Privileged, Root, LSPosed -> Runtime
+        Permissions, Privileged, Root, LSPosed -> Runtime
         LicenseTabler, LicenseLucide -> Licenses
         else -> Main
     }
 
     fun depth(page: Int): Int = when (page) {
         Main -> 0
-        Permissions, KeepAlive, A11yManager, Privileged, Root, LSPosed,
+        Permissions, Privileged, Root, LSPosed,
         LicenseTabler, LicenseLucide -> 2
         else -> 1
     }
@@ -155,8 +146,8 @@ fun SettingsHost(
     onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     when (page) {
-        SettingsPage.Runtime, SettingsPage.Layers -> RuntimeEnvironmentPage(state)
-        SettingsPage.KeepAlive, SettingsPage.A11yManager -> KeepAliveAndA11yPage()
+        SettingsPage.Runtime, SettingsPage.Layers, SettingsPage.KeepAlive -> RuntimeEnvironmentPage(state)
+        SettingsPage.A11yManager -> A11yManagerPage()
         SettingsPage.Privileged, SettingsPage.Root, SettingsPage.LSPosed -> PrivilegedAccessPage(state)
         SettingsPage.Permissions -> PermissionsPage(state)
         SettingsPage.Appearance -> AppearancePage(themeMode, onThemeModeChange)
@@ -191,31 +182,33 @@ internal data class Row1(
 
 @Composable
 internal fun GroupTitle(text: String, index: Int) {
-    T(text, Type.Label, FontWeight.SemiBold, C.Muted, Modifier.padding(start = 8.dp, top = 10.dp).staggerIn(index))
+    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    Column(Modifier.fillMaxWidth().staggerIn(index)) {
+        if (index > 0) {
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(C.Divider))
+        }
+        T(
+            text,
+            Type.Label,
+            FontWeight.SemiBold,
+            C.Muted,
+            Modifier.padding(start = inset, end = inset, top = if (index == 0) 6.dp else 14.dp, bottom = 4.dp),
+        )
+    }
 }
 
-/** A grouped card; its background doubles as a backdrop so glass toggles inside can refract it. */
+/** Flat full-width settings section container (no card frame, edge-to-edge rows on page surface). */
 @Composable
 internal fun GroupCard(index: Int, content: @Composable ColumnScope.(Backdrop) -> Unit) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        // Miuix card: flat surface, no exported backdrop needed because controls are native.
-        Card(Modifier.fillMaxWidth().staggerIn(index), cornerRadius = Corners.Card) {
-            content(rememberLayerBackdrop())
-        }
-        return
-    }
-    val bd = rememberLayerBackdrop()
-    val shape = RoundedRectangle(Corners.Card)
-    Box(Modifier.fillMaxWidth().staggerIn(index).clip(shape)) {
-        Box(Modifier.matchParentSize().layerBackdrop(bd).background(C.Card))
-        Column(Modifier.fillMaxWidth()) { content(bd) }
-        Box(Modifier.matchParentSize().cardRim(shape))
+    val bd = LocalGlassBackdrop.current ?: rememberLayerBackdrop()
+    Column(Modifier.fillMaxWidth().staggerIn(index)) {
+        content(bd)
     }
 }
 
 @Composable
 private fun Divider() {
-    val start = if (AppStyle.current == UiStyle.MIUIX) 46.dp else 60.dp
+    val start = if (AppStyle.current == UiStyle.MIUIX) 54.dp else 60.dp
     val end = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
     Box(Modifier.padding(start = start, end = end).fillMaxWidth().height(1.dp).background(C.Divider))
 }
@@ -316,72 +309,20 @@ internal fun PrimaryButton(text: String, ic: Ic, onClick: () -> Unit, modifier: 
     }
 }
 
-/** Hero-style status card used by every sub page. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun StatusCard(
-    index: Int,
-    ic: Ic,
-    title: String,
-    pill: String,
-    ok: Boolean,
-    big: String,
-    unit: String,
-    chips: List<String>,
-    action: (@Composable () -> Unit)? = null,
-    busy: Boolean = false,
-) {
-    PressCard(
-        Modifier.fillMaxWidth().staggerIn(index),
-        foreground = Modifier.shimmer(busy),
-        background = {
-            Box(Modifier.matchParentSize()) {
-                Blob(
-                    (if (ok) C.Primary else C.Muted).copy(alpha = 0.12f),
-                    Modifier.size(200.dp).align(Alignment.TopEnd).padding(start = 0.dp),
-                    seed = index + 5,
-                    active = busy,
-                )
-            }
-        }
-    ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(36.dp).clip(PolygonShape(M3EShapes.Clover4)).background(if (ok) C.PrimarySoft else C.Tonal),
-                    contentAlignment = Alignment.Center
-                ) { LineIcon(ic, if (ok) C.Primary else C.OnSurfaceVar, 18.dp) }
-                Spacer(Modifier.width(10.dp))
-                T(title, Type.Section, FontWeight.Bold, modifier = Modifier.weight(1f))
-                StatusPill(pill, ok)
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                AnimatedContent(big, transitionSpec = { fadeIn(effect()) togetherWith fadeOut(effect()) }, label = "big") {
-                    T(it, Type.HeroMd, FontWeight.Bold, tabular = true)
-                }
-                Spacer(Modifier.width(6.dp))
-                T(unit, Type.Label, color = C.Muted, modifier = Modifier.padding(bottom = 8.dp))
-            }
-            Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { chips.forEach { TonalChip(it) } }
-            if (action != null) {
-                Spacer(Modifier.height(16.dp))
-                action()
-            }
-        }
-    }
-}
-
+/** Lightweight flat footnote text on the page surface (no card box). */
 @Composable
 internal fun NoteCard(index: Int, text: String) {
-    Row(
-        Modifier.fillMaxWidth().staggerIn(index).clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(16.dp)
-    ) {
-        LineIcon(Ic.Info, C.OnSurfaceVar, 18.dp)
-        Spacer(Modifier.width(10.dp))
-        T(text, Type.Label, color = C.OnSurfaceVar, lineHeight = LineHeight.BodySm)
-    }
+    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    T(
+        text,
+        Type.Caption,
+        color = C.Muted,
+        lineHeight = LineHeight.BodySm,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = inset, vertical = 14.dp)
+            .staggerIn(index),
+    )
 }
 
 @Composable
@@ -395,6 +336,7 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
     val t = tick()
     val keepReady = remember(t) { keepAliveReady(ctx) }
     val granted = remember(t) { Perms.all.count { it.check(ctx) } }
+    val masterA11y = remember(t) { com.flowglass.demo.system.a11y.A11yServiceCatalog.masterEnabled(ctx) }
     val a11yTargets = remember(t) { com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(ctx).size }
     // LayerStatus is a plain process-wide snapshot, not Compose state. Keep a local state copy so
     // the row updates as soon as the passive probe below finishes instead of showing "普通" until
@@ -411,21 +353,17 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
     val modes = listOf("省电", "均衡", "极速")
 
     var k = 0
-    // Grouped sections:
-    // 1. 运行环境 — single consolidated entry summarizing execution layer, permissions, and keep-alive.
-    // 2. 功能设置 — standalone feature configuration (gestures, global clipboard, quick tiles).
+    // Grouped flat sections (no cards):
+    // 1. 系统 — runtime environment hub + standalone accessibility keep-alive manager.
+    // 2. 功能设置 — edge gestures, global clipboard, quick tiles.
     // 3. 数据与日志 — variables, logs, backup & restore.
     // 4. 外观 — UI style & theme.
     // 5. 关于 — version & open-source licenses.
     GroupTitle("系统", k++)
     GroupCard(k++) {
         val layersHeadline = LayerHeadline.of(layers)
-        val envSummary = buildString {
-            append("权限 $granted/${Perms.all.size}")
-            append(" · ")
-            append(if (keepReady >= 2) "保活就绪" else "保活待配置")
-            if (a11yTargets > 0) append(" · 无障碍 $a11yTargets 项")
-        }
+        val envSummary = "权限 $granted/${Perms.all.size} · " +
+            if (keepReady >= 2) "保活就绪" else "保活待配置"
         val envReady = layersHeadline.ok && granted == Perms.all.size && keepReady >= 2
         ListRow(
             Row1(
@@ -435,6 +373,21 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
                 sub = envSummary,
                 valueColor = if (envReady) C.GoodText else C.Muted,
             ) { state.settingsPage = SettingsPage.Runtime },
+            true,
+        )
+        val a11yValue = when {
+            a11yTargets > 0 -> "已保活 $a11yTargets 项"
+            masterA11y -> "系统已开启"
+            else -> "系统未开启"
+        }
+        ListRow(
+            Row1(
+                Ic.Accessibility,
+                "无障碍管理",
+                a11yValue,
+                sub = "选择要保活的无障碍服务",
+                valueColor = if (a11yTargets > 0 || masterA11y) C.GoodText else C.Muted,
+            ) { state.settingsPage = SettingsPage.A11yManager },
             false,
         )
     }
@@ -721,8 +674,7 @@ private fun RuntimeEnvironmentPage(state: AppState) {
     var snapshot by remember { mutableStateOf(LayerStatus.current()) }
     val headline = LayerHeadline.of(snapshot)
     val granted = remember(t) { Perms.all.count { it.check(ctx) } }
-    val keepReady = remember(t) { keepAliveReady(ctx) }
-    val a11yTargets = remember(t) { com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(ctx).size }
+    val battery = remember(t) { KeepAlive.isIgnoringBattery(ctx) }
     val lsposed = remember(t) { ModuleStatus.isActive() }
 
     LaunchedEffect(Unit) {
@@ -748,35 +700,9 @@ private fun RuntimeEnvironmentPage(state: AppState) {
         lsposed -> "LSPosed 已激活"
         else -> "未启用"
     }
-    val keepSummary = buildString {
-        append(if (keepReady >= 2) "白名单就绪" else "白名单 $keepReady/2")
-        if (a11yTargets > 0) append(" · 无障碍 $a11yTargets 项")
-    }
 
     var k = 0
-    StatusCard(
-        k++, Ic.Layers, "当前层级",
-        headline.pill,
-        headline.ok,
-        headline.big, headline.unit,
-        listOf("动作：${headline.actionLabel}", "事件：${headline.eventLabel}"),
-        busy = busy,
-        action = {
-            EditorPill("刷新状态", "重新检测各层状态") {
-                if (!busy) {
-                    SystemHookSettings.broadcastState(ctx)
-                    scope.launch {
-                        busy = true
-                        val info = Root.check(request = false)
-                        state.root = if (state.root?.granted == true) state.root else info
-                        snapshot = LayerStatus.refresh(requestRoot = false, systemHookReady = SystemHookSettings.isAlive(ctx))
-                        busy = false
-                    }
-                }
-            }
-        },
-    )
-    GroupTitle("环境配置", k++)
+    GroupTitle("能力与授权", k++)
     GroupCard(k++) {
         ListRow(
             Row1(
@@ -790,16 +716,6 @@ private fun RuntimeEnvironmentPage(state: AppState) {
         )
         ListRow(
             Row1(
-                Ic.Shield,
-                "后台与无障碍保活",
-                keepSummary,
-                sub = "电池优化、自启动白名单与无障碍服务保活",
-                valueColor = if (keepReady >= 2) C.GoodText else C.Muted,
-            ) { state.settingsPage = SettingsPage.KeepAlive },
-            true,
-        )
-        ListRow(
-            Row1(
                 Ic.Key,
                 "Root 与 LSPosed",
                 privilegedValue,
@@ -809,8 +725,40 @@ private fun RuntimeEnvironmentPage(state: AppState) {
             false,
         )
     }
-    GroupTitle("各层状态", k++)
+    GroupTitle("后台保活", k++)
     GroupCard(k++) {
+        ListRow(Row1(Ic.Battery, "忽略电池优化", sub = "避免省电策略冻结后台；前台服务默认常驻"), true) {
+            StatusPillButton(if (battery) "已允许" else "去设置", !battery) { Perms.open(ctx, KeepAlive.batteryIntent(ctx)) }
+        }
+        ListRow(Row1(Ic.Rocket, "自启动管理", KeepAlive.vendorName(), sub = "在系统管家里允许自启动 / 关联启动") {
+            KeepAlive.openAutoStart(ctx)
+        }, true)
+        ListRow(Row1(Ic.Phone, "后台运行权限", sub = "应用详情 → 耗电 → 允许后台运行") { KeepAlive.openAppDetails(ctx) }, true)
+        ListRow(Row1(Ic.Lock, "锁定最近任务", sub = "在多任务界面长按或下拉本应用卡片，选择「锁定」"), false)
+    }
+    GroupTitle("执行层级", k++)
+    GroupCard(k++) {
+        ListRow(
+            Row1(
+                Ic.Layers,
+                "当前层级：${headline.big}",
+                sub = "动作：${headline.actionLabel} · 事件：${headline.eventLabel}",
+            ),
+            true,
+        ) {
+            StatusPillButton(if (busy) "检测中…" else "刷新状态", false) {
+                if (!busy) {
+                    SystemHookSettings.broadcastState(ctx)
+                    scope.launch {
+                        busy = true
+                        val info = Root.check(request = false)
+                        state.root = if (state.root?.granted == true) state.root else info
+                        snapshot = LayerStatus.refresh(requestRoot = false, systemHookReady = SystemHookSettings.isAlive(ctx))
+                        busy = false
+                    }
+                }
+            }
+        }
         ListRow(
             Row1(
                 Ic.Shield,
@@ -888,55 +836,72 @@ private fun PrivilegedAccessPage(state: AppState) {
     }
 
     var k = 0
-    StatusCard(
-        k++, Ic.Key, "Root 状态",
-        when { granted -> "已授权"; r?.suFound == true -> "待授权"; else -> "未检测到" }, granted,
-        if (granted) "已授权" else if (r?.suFound == true) "未授权" else "无 Root",
-        if (granted) r.uidLine else "",
-        listOf(r?.manager ?: "检测中…").filter { it != "—" }.ifEmpty { listOf("未安装 Root 管理器") },
-        busy = busy,
-        action = {
-            PrimaryButton(
-                if (granted) "重新检测" else "申请 Root 权限", Ic.Key,
-                {
-                    if (!busy) scope.launch {
-                        busy = true
-                        val refreshed = Root.check(request = true, refresh = true)
-                        state.root = refreshed
-                        LayerStatus.updateRoot(refreshed)
-                        busy = false
-                    }
-                },
-                Modifier.fillMaxWidth(),
-            )
-        },
-    )
-    GroupTitle("Root 详情", k++)
+    GroupTitle("Root", k++)
     GroupCard(k++) {
+        val rootStateLabel = when {
+            granted -> "已授权"
+            r?.suFound == true -> "待授权"
+            else -> "未检测到"
+        }
+        val rootSub = if (granted) {
+            r.uidLine.ifBlank { r.manager }
+        } else {
+            r?.manager?.takeIf { it != "—" } ?: "未安装 Root 管理器"
+        }
+        ListRow(
+            Row1(
+                Ic.Key,
+                "Root 状态：$rootStateLabel",
+                sub = rootSub,
+            ),
+            true,
+        ) {
+            StatusPillButton(
+                when {
+                    busy -> "检测中…"
+                    granted -> "重新检测"
+                    else -> "申请授权"
+                },
+                !granted,
+            ) {
+                if (!busy) scope.launch {
+                    busy = true
+                    val refreshed = Root.check(request = true, refresh = true)
+                    state.root = refreshed
+                    LayerStatus.updateRoot(refreshed)
+                    busy = false
+                }
+            }
+        }
         ListRow(Row1(Ic.Puzzle, "Root 管理器", r?.manager ?: "—"), true)
         ListRow(Row1(Ic.Terminal, "su 路径", r?.suPath ?: "—"), true)
         ListRow(Row1(Ic.Shield, "当前身份", if (granted) "uid=0 (root)" else "普通应用"), false)
     }
 
-    StatusCard(
-        k++, Ic.Puzzle, "LSPosed 模块",
-        if (active) "已激活" else "未激活", active,
-        if (active) "已激活" else "未激活", "",
-        if (active) {
-            listOf(
-                "Xposed API $version",
-                if (ModuleStatus.isModern()) "作用域：本应用 + 系统框架（system）+ 系统界面"
-                else "作用域：本应用 + 系统框架（android）+ 系统界面",
-            )
-        } else listOf("需要 LSPosed 框架"),
-        action = {
-            PrimaryButton("打开 LSPosed 管理器", Ic.Puzzle, {
+    GroupTitle("LSPosed", k++)
+    GroupCard(k++) {
+        val lsposedSub = if (active) {
+            val scopeText = if (ModuleStatus.isModern()) "本应用 + 系统框架（system）+ 系统界面"
+            else "本应用 + 系统框架（android）+ 系统界面"
+            "Xposed API $version · 作用域：$scopeText"
+        } else {
+            "需要 LSPosed 框架"
+        }
+        ListRow(
+            Row1(
+                Ic.Puzzle,
+                "LSPosed 模块：${if (active) "已激活" else "未激活"}",
+                sub = lsposedSub,
+            ),
+            false,
+        ) {
+            StatusPillButton("打开管理器", !active) {
                 val manager = ModuleStatus.managerPackage(ctx)
                 val i = manager?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
                 if (i != null) Perms.open(ctx, i) else state_toast(ctx)
-            }, Modifier.fillMaxWidth())
-        },
-    )
+            }
+        }
+    }
     GroupTitle("钩子状态", k++)
     GroupCard(k++) {
         ListRow(
@@ -1055,7 +1020,6 @@ private fun PermissionsPage(state: AppState) {
     val granted = status.values.count { it }
     val total = Perms.all.size
     val requiredMissing = Perms.all.count { it.required && status[it.key] != true }
-    val progress by animateFloatAsState(granted / total.toFloat(), spatial(), label = "permProgress")
     var grantConfirm by remember { mutableStateOf(false) }
     var grantBusy by remember { mutableStateOf(false) }
     var grantResults by remember { mutableStateOf<List<RootGrantResult>>(emptyList()) }
@@ -1080,28 +1044,33 @@ private fun PermissionsPage(state: AppState) {
     }
 
     var k = 0
-    StatusCard(
-        k++, Ic.Lock, "授权概况",
-        if (requiredMissing == 0) "必需项已齐" else "缺 $requiredMissing 项必需", requiredMissing == 0,
-        "$granted/$total", "项已授予",
-        listOf("必需 ${Perms.all.count { it.required }} 项", "可选 ${Perms.all.count { !it.required }} 项"),
-        busy = grantBusy,
-        action = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.fillMaxWidth().height(8.dp).clip(Capsule()).background(C.Tonal)) {
-                    Box(Modifier.fillMaxWidth(progress).height(8.dp).clip(Capsule()).background(C.Primary))
-                }
-                if (rootGranted) {
-                    PrimaryButton(
-                        if (granted < total) "用 Root 一键授予缺失权限" else "用 Root 重新校对权限",
-                        Ic.Shield,
-                        { if (!grantBusy) grantConfirm = true },
-                        Modifier.fillMaxWidth(),
-                    )
+    GroupTitle("授权概况", k++)
+    GroupCard(k++) {
+        ListRow(
+            Row1(
+                Ic.Lock,
+                "已授予 $granted/$total 项",
+                value = if (requiredMissing == 0) "必需项已齐" else "缺 $requiredMissing 项必需",
+                sub = "必需 ${Perms.all.count { it.required }} 项 · 可选 ${Perms.all.count { !it.required }} 项",
+                valueColor = if (requiredMissing == 0) C.GoodText else C.Muted,
+            ),
+            divider = rootGranted,
+        )
+        if (rootGranted) {
+            ListRow(
+                Row1(
+                    Ic.Shield,
+                    if (granted < total) "用 Root 一键授予缺失权限" else "用 Root 重新校对权限",
+                    sub = "逐项执行固定授权命令并重新检查结果",
+                ),
+                divider = false,
+            ) {
+                StatusPillButton(if (grantBusy) "执行中…" else "开始授予", granted < total) {
+                    if (!grantBusy) grantConfirm = true
                 }
             }
-        },
-    )
+        }
+    }
     if (grantResults.isNotEmpty()) {
         GroupTitle("上次授予结果", k++)
         GroupCard(k++) {

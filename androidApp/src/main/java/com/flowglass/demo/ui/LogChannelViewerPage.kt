@@ -127,23 +127,25 @@ internal fun LogChannelViewerPage(
     }
 
     var k = 0
-    StatusCard(
-        k++,
-        channel.icon(),
-        channel.title,
-        if (enabled) "记录中" else "已关闭",
-        enabled,
-        filtered.size.toString(),
-        "行可见日志",
-        buildList {
-            add(formatLogBytes(result?.fileBytes ?: 0L))
-            add("保留 ${settings.channelRetentionDays(channel)} 天")
-            if (dropped > 0L) add("已丢弃 $dropped 条")
-        },
-    )
+    val channelSummary = buildList {
+        add("${filtered.size} 行可见日志")
+        add(formatLogBytes(result?.fileBytes ?: 0L))
+        add("保留 ${settings.channelRetentionDays(channel)} 天")
+        if (dropped > 0L) add("已丢弃 $dropped 条")
+    }.joinToString(" · ")
 
     GroupTitle("通道控制", k++)
     GroupCard(k++) { bd ->
+        ListRow(
+            Row1(
+                channel.icon(),
+                channel.title,
+                value = if (enabled) "记录中" else "已关闭",
+                sub = channelSummary,
+                valueColor = if (enabled) C.GoodText else C.Muted,
+            ),
+            true,
+        )
         ListRow(
             Row1(
                 channel.icon(),
@@ -237,15 +239,17 @@ internal fun LogChannelViewerPage(
     }
 
     if (result?.truncated == true && maxLines < MAX_EXPANDED_LINES) {
-        Spacer(Modifier.height(8.dp))
-        EditorPill("加载更早日志（当前上限 $maxLines 行）", "加载更早通道日志") {
-            maxLines = (maxLines + 500).coerceAtMost(MAX_EXPANDED_LINES)
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            EditorPill("加载更早日志（当前上限 $maxLines 行）", "加载更早通道日志") {
+                maxLines = (maxLines + 500).coerceAtMost(MAX_EXPANDED_LINES)
+            }
         }
     }
 
     NoteCard(k++, "该通道日志仅保存在本机应用私有目录，不参与系统云备份或换机迁移。")
-    Spacer(Modifier.height(8.dp))
-    PrimaryButton("返回日志中心", Ic.Back, onBack)
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        PrimaryButton("返回日志中心", Ic.Back, onBack, Modifier.fillMaxWidth())
+    }
 
     if (confirmClear) {
         LogConfirmDialog(

@@ -318,13 +318,15 @@ internal fun LogCenterPage(
     }
 
     val tabBackdrop = LocalGlassBackdrop.current ?: rememberLayerBackdrop()
-    GlassSegmented(
-        options = listOf("执行追踪", "诊断通道"),
-        selected = activeTab,
-        backdrop = tabBackdrop,
-        modifier = Modifier.testTag("log-center-tabs"),
-        onSelect = { activeTab = it },
-    )
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        GlassSegmented(
+            options = listOf("执行追踪", "诊断通道"),
+            selected = activeTab,
+            backdrop = tabBackdrop,
+            modifier = Modifier.testTag("log-center-tabs"),
+            onSelect = { activeTab = it },
+        )
+    }
 
     var k = 0
     if (activeTab == 0) {
@@ -333,31 +335,30 @@ internal fun LogCenterPage(
         val total = visibleResults?.total
         val loadingMore = visibleResults != null && pagingFrom === visibleResults
         val dropped = store.droppedCount()
-
-        StatusCard(
-            k++,
-            Ic.Timer,
-            "日志记录",
-            if (auditEnabled) "记录中" else "已关闭",
-            auditEnabled,
-            total?.toString() ?: "—",
-            "条匹配日志",
-            buildList {
-                add("保留 $retentionDays 天")
-                add("级别 ${auditLevel.name}")
-                add(
-                    when {
-                        total == null -> "查询中"
-                        rows.size < total -> "已加载 ${rows.size}"
-                        else -> "全部已加载"
-                    },
-                )
-                if (dropped > 0L) add("已丢弃 $dropped 条")
-            },
-        )
+        val loadStateLabel = when {
+            total == null -> "查询中"
+            rows.size < total -> "已加载 ${rows.size}"
+            else -> "全部已加载"
+        }
+        val traceSummary = buildList {
+            add(if (auditEnabled) "记录中" else "已关闭")
+            add("保留 $retentionDays 天")
+            add("级别 ${auditLevel.name}")
+            if (dropped > 0L) add("已丢弃 $dropped 条")
+        }.joinToString(" · ")
 
         GroupTitle("筛选", k++)
         GroupCard(k++) {
+            ListRow(
+                Row1(
+                    Ic.Timer,
+                    "${total?.toString() ?: "—"} 条匹配日志",
+                    value = loadStateLabel,
+                    sub = traceSummary,
+                    valueColor = if (auditEnabled) C.GoodText else C.Muted,
+                ),
+                true,
+            )
             LogSearchField(search) { search = it }
             levelPicker(auditLevel) { next ->
                 val old = auditLevel
@@ -522,25 +523,25 @@ internal fun LogCenterPage(
         val totalFiles = channelStatuses.sumOf { it.fileCount }
         val totalBytes = channelStatuses.sumOf { it.totalBytes }
         val totalDropped = channelStatuses.sumOf { it.droppedCount }
-
-        StatusCard(
-            k++,
-            Ic.Layers,
-            "诊断通道",
-            if (enabledCount > 0) "运行中" else "未开启",
-            enabledCount > 0,
-            "$enabledCount/${DiagnosticChannel.entries.size}",
-            "个通道已开启",
-            buildList {
-                add("共 $totalFiles 个文件")
-                add("占用 ${formatLogBytes(totalBytes)}")
-                if (totalDropped > 0L) add("已丢弃 $totalDropped 条")
-                add("仅存本机")
-            },
-        )
+        val diagSummary = buildList {
+            add("共 $totalFiles 个文件")
+            add("占用 ${formatLogBytes(totalBytes)}")
+            if (totalDropped > 0L) add("已丢弃 $totalDropped 条")
+            add("仅存本机")
+        }.joinToString(" · ")
 
         GroupTitle("通道列表", k++)
         GroupCard(k++) { bd ->
+            ListRow(
+                Row1(
+                    Ic.Layers,
+                    "$enabledCount/${DiagnosticChannel.entries.size} 个通道已开启",
+                    value = if (enabledCount > 0) "运行中" else "未开启",
+                    sub = diagSummary,
+                    valueColor = if (enabledCount > 0) C.GoodText else C.Muted,
+                ),
+                true,
+            )
             DiagnosticChannel.entries.forEachIndexed { index, channel ->
                 val st = channelStatuses.firstOrNull { it.channel == channel }
                 val isOn = channelEnabled[channel] ?: settings.isChannelEnabled(channel)
@@ -837,19 +838,23 @@ private fun LogTraceDetailPage(store: AppLogStore, traceId: String, onBack: () -
 
     var k = 0
     val first = events.firstOrNull()
-    StatusCard(
-        k++,
-        Ic.Timer,
-        "链路详情",
+    val traceDetailSub = listOf(
         "trace ${traceId.take(8)}",
-        true,
-        "${events.size}",
-        "个事件",
-        listOf(
-            first?.ruleName ?: first?.source ?: "系统",
-            first?.kind?.name ?: "等待记录",
-        ),
-    )
+        first?.ruleName ?: first?.source ?: "系统",
+        first?.kind?.name ?: "等待记录",
+    ).joinToString(" · ")
+
+    GroupTitle("链路详情", k++)
+    GroupCard(k++) {
+        ListRow(
+            Row1(
+                Ic.Timer,
+                "${events.size} 个事件",
+                sub = traceDetailSub,
+            ),
+            false,
+        )
+    }
 
     GroupTitle("时间线", k++)
     GroupCard(k++) {
@@ -870,14 +875,16 @@ private fun LogTraceDetailPage(store: AppLogStore, traceId: String, onBack: () -
     }
 
     if (events.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        EditorPill("复制链路", "复制链路") {
-            copyTextToClipboard(context, "链路 $traceId", formatTraceEventsForCopy(traceId, events))
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            EditorPill("复制链路", "复制链路") {
+                copyTextToClipboard(context, "链路 $traceId", formatTraceEventsForCopy(traceId, events))
+            }
         }
     }
 
-    Spacer(Modifier.height(10.dp))
-    PrimaryButton("返回日志列表", Ic.Back, onBack)
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        PrimaryButton("返回日志列表", Ic.Back, onBack, Modifier.fillMaxWidth())
+    }
 }
 
 private fun formatSingleTraceEvent(event: TraceEvent): String {

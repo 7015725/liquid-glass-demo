@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import com.flowglass.demo.system.KeepAlive
 import com.flowglass.demo.system.RootInfo
 import com.flowglass.demo.system.a11y.A11yKeepAliveSettings
@@ -31,9 +28,9 @@ class SettingsRuntimeHierarchyTest {
 
     @Test fun settingsPageHierarchyAndCompatibilityMapping() {
         assertEquals(SettingsPage.Main, SettingsPage.parentOf(SettingsPage.Runtime))
+        assertEquals(SettingsPage.Main, SettingsPage.parentOf(SettingsPage.A11yManager))
+        assertEquals(SettingsPage.Main, SettingsPage.parentOf(SettingsPage.KeepAlive))
         assertEquals(SettingsPage.Runtime, SettingsPage.parentOf(SettingsPage.Permissions))
-        assertEquals(SettingsPage.Runtime, SettingsPage.parentOf(SettingsPage.KeepAlive))
-        assertEquals(SettingsPage.Runtime, SettingsPage.parentOf(SettingsPage.A11yManager))
         assertEquals(SettingsPage.Runtime, SettingsPage.parentOf(SettingsPage.Privileged))
         assertEquals(SettingsPage.Runtime, SettingsPage.parentOf(SettingsPage.Root))
         assertEquals(SettingsPage.Runtime, SettingsPage.parentOf(SettingsPage.LSPosed))
@@ -43,12 +40,13 @@ class SettingsRuntimeHierarchyTest {
 
         assertEquals(0, SettingsPage.depth(SettingsPage.Main))
         assertEquals(1, SettingsPage.depth(SettingsPage.Runtime))
+        assertEquals(1, SettingsPage.depth(SettingsPage.A11yManager))
         assertEquals(2, SettingsPage.depth(SettingsPage.Permissions))
-        assertEquals(2, SettingsPage.depth(SettingsPage.KeepAlive))
         assertEquals(2, SettingsPage.depth(SettingsPage.Privileged))
         assertEquals(2, SettingsPage.depth(SettingsPage.LicenseTabler))
 
         assertTrue(SettingsPage.isRestorable(SettingsPage.Runtime))
+        assertTrue(SettingsPage.isRestorable(SettingsPage.A11yManager))
         assertTrue(SettingsPage.isRestorable(SettingsPage.Privileged))
         assertFalse(SettingsPage.isRestorable(SettingsPage.Main))
         assertFalse(SettingsPage.isRestorable(99))
@@ -59,7 +57,7 @@ class SettingsRuntimeHierarchyTest {
         assertTrue("前台服务默认应开启，不再要求手动打开开关", KeepAlive.isOn(context, KeepAlive.KEY_FGS))
     }
 
-    @Test fun settingsMainCollapsesRuntimeEnvironmentIntoOneRow() {
+    @Test fun settingsMainListsRuntimeEnvironmentAndStandaloneA11yManager() {
         val state = AppState().apply { root = RootInfo(false, false, "", "", "") }
         EditorFollowupUiHarness {
             MiuixTheme(colors = miuixColorScheme(C.palette, dark = false)) {
@@ -68,14 +66,15 @@ class SettingsRuntimeHierarchyTest {
                 }
             }
         }.use { ui ->
-            assertTrue("设置首页必须保留唯一的运行环境入口", ui.hasLabel("运行环境"))
-            for (legacy in listOf("执行层级", "权限声明管理", "App 保活", "无障碍管理", "Root 激活", "LSPosed 激活")) {
+            assertTrue("设置首页必须保留运行环境入口", ui.hasLabel("运行环境"))
+            assertTrue("设置首页必须独立列出无障碍管理", ui.hasLabel("无障碍管理"))
+            for (legacy in listOf("执行层级", "权限声明管理", "App 保活", "Root 激活", "LSPosed 激活")) {
                 assertFalse("设置首页不应再平铺旧条目：$legacy", ui.hasLabel(legacy))
             }
         }
     }
 
-    @Test fun runtimeHubExposesThreeConsolidatedSubpages() {
+    @Test fun runtimeHubFlattensKeepAliveWhitelistAndExposesSubpages() {
         val state = AppState().apply { root = RootInfo(false, false, "", "", "") }
         EditorFollowupUiHarness {
             MiuixTheme(colors = miuixColorScheme(C.palette, dark = false)) {
@@ -84,27 +83,28 @@ class SettingsRuntimeHierarchyTest {
                 }
             }
         }.use { ui ->
-            assertTrue(ui.hasTextContaining("当前层级"))
             assertTrue(ui.hasLabel("权限管理"))
-            assertTrue(ui.hasLabel("后台与无障碍保活"))
             assertTrue(ui.hasLabel("Root 与 LSPosed"))
+            assertTrue("后台保活白名单应直接展平在运行环境页", ui.hasLabel("忽略电池优化"))
+            assertTrue(ui.hasTextContaining("当前层级"))
+            assertFalse("无障碍管理不应嵌套在运行环境内", ui.hasLabel("后台与无障碍保活"))
+            assertFalse("不应再显示前台服务常驻开关", ui.hasTextContaining("前台服务常驻"))
         }
     }
 
-    @Test fun keepAliveAndA11yPageRemovesRedundantMasterSwitchesAndClearsTargets() {
+    @Test fun standaloneA11yManagerRemovesMasterSwitchAndClearsTargets() {
         val targets = setOf("example.reader/.Reader", "example.speech/.Speech")
         A11yKeepAliveSettings.setTargets(context, targets)
         A11yKeepAliveSettings.setEnabled(context, true, seed = false)
         EditorFollowupUiHarness {
             MiuixTheme(colors = miuixColorScheme(C.palette, dark = false)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    SettingsHost(AppState(), SettingsPage.KeepAlive)
+                    SettingsHost(AppState(), SettingsPage.A11yManager)
                 }
             }
         }.use { ui ->
-            assertFalse("不应再显示前台服务常驻开关", ui.hasTextContaining("前台服务常驻"))
             assertFalse("不应再显示无障碍总开关", ui.hasTextContaining("启用无障碍保活"))
-            assertTrue("应保留系统白名单", ui.hasTextContaining("忽略电池优化"))
+            assertFalse("无障碍管理页不应重复系统白名单", ui.hasTextContaining("忽略电池优化"))
             assertTrue("有勾选目标时应提供一键清空", ui.hasLabel("清空全部保活勾选"))
 
             ui.click("清空全部保活勾选")

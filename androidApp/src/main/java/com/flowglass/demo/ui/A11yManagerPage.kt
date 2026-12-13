@@ -22,10 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import android.os.Build
-import com.flowglass.demo.system.KeepAlive
-import com.flowglass.demo.system.Perms
-import com.flowglass.demo.system.SysTick
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.RootInfo
@@ -45,19 +41,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings → 运行环境 → 后台与无障碍保活.
+ * Settings → 无障碍管理.
  *
- * Consolidates background keep-alive whitelist and accessibility service keep-alive without
- * redundant master switches: foreground keep-alive is enabled by default, and the checked
- * accessibility service list itself is the single source of truth for accessibility keep-alive.
+ * Standalone flat page for managing accessibility service keep-alive across installed apps.
+ * No redundant master switch: the checked service list is the single source of truth.
  */
 @Composable
-internal fun A11yManagerPage() = KeepAliveAndA11yPage()
-
-@Composable
-internal fun KeepAliveAndA11yPage() {
+internal fun A11yManagerPage() {
     val ctx = LocalContext.current
-    val t = SysTick.tick
     var revision by remember { mutableIntStateOf(0) }
     var entries by remember { mutableStateOf<List<A11yServiceEntry>>(emptyList()) }
     var master by remember { mutableStateOf(false) }
@@ -72,9 +63,6 @@ internal fun KeepAliveAndA11yPage() {
     var busyRows by remember { mutableStateOf(emptySet<String>()) }
     var actionNote by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val battery = remember(t) { KeepAlive.isIgnoringBattery(ctx) }
-    val notify = remember(t) { Perms.all.first { it.key == "notify" }.check(ctx) }
-    val whitelistReady = listOf(battery, notify).count { it }
     // Derived from the class rather than a string constant: a rename must not leave the script
     // writing a component the framework never resolves.
     val selfComponent = remember(ctx) {
@@ -167,30 +155,22 @@ internal fun KeepAliveAndA11yPage() {
     }
 
     var k = 0
-    StatusCard(
-        k++, Ic.Shield, "保活状态",
-        if (whitelistReady == 2) "常驻就绪" else "待配置", whitelistReady == 2,
-        "$whitelistReady/2", "系统项就绪",
-        listOf(
-            "前台服务默认常驻",
-            "${KeepAlive.vendorName()} · Android ${Build.VERSION.RELEASE}",
-            if (targets.isNotEmpty()) "无障碍保活：${targets.size} 项（$backend）"
-            else if (master) "系统无障碍已开启" else "系统无障碍未开启",
-        ),
-        action = {
-            PrimaryButton("刷新状态", Ic.Refresh, { revision++ }, Modifier.fillMaxWidth())
-        },
-    )
-    GroupTitle("系统白名单", k++)
+    val statusSub = buildString {
+        append(if (master) "系统无障碍已开启" else "系统无障碍未开启")
+        if (targets.isNotEmpty()) append(" · 已保活 ${targets.size} 项（$backend）")
+    }
+    GroupTitle("保活状态", k++)
     GroupCard(k++) {
-        ListRow(Row1(Ic.Battery, "忽略电池优化", sub = "避免省电策略冻结后台"), true) {
-            StatusPillButton(if (battery) "已允许" else "去设置", !battery) { Perms.open(ctx, KeepAlive.batteryIntent(ctx)) }
+        ListRow(
+            Row1(
+                Ic.Accessibility,
+                if (targets.isNotEmpty()) "保活中 · ${targets.size} 项" else "无障碍服务保活",
+                sub = statusSub,
+            ),
+            false,
+        ) {
+            StatusPillButton("刷新列表", false) { revision++ }
         }
-        ListRow(Row1(Ic.Rocket, "自启动管理", KeepAlive.vendorName(), sub = "在系统管家里允许自启动 / 关联启动") {
-            KeepAlive.openAutoStart(ctx)
-        }, true)
-        ListRow(Row1(Ic.Phone, "后台运行权限", sub = "应用详情 → 耗电 → 允许后台运行") { KeepAlive.openAppDetails(ctx) }, true)
-        ListRow(Row1(Ic.Lock, "锁定最近任务", sub = "在多任务界面长按或下拉本应用卡片，选择「锁定」"), false)
     }
     // Sideloaded builds cannot flip this switch in Settings ("restricted settings") and every
     // update reinstates the block, so offer the root write right where the problem shows up.
@@ -202,19 +182,12 @@ internal fun KeepAliveAndA11yPage() {
                 Row1(
                     Ic.Accessibility,
                     "流光自动化的无障碍服务未开启",
-                    sub = selfNote.ifEmpty { "侧载安装被系统限制；Root 会先放行「受限设置」，再写入系统启用的无障碍列表" },
-                    value = if (selfAction.busy) "处理中…" else "未开启",
-                    valueColor = C.Muted,
+                    sub = selfNote.ifEmpty { "侧载安装被系统限制；Root 会先放行受限设置再写入系统列表" },
                 ),
                 false,
-            )
-        }
-        GroupCard(k++) {
-            PrimaryButton(
-                "用 Root 启用无障碍",
-                Ic.Shield,
-                {
-                    if (selfAction.busy) return@PrimaryButton
+            ) {
+                StatusPillButton(if (selfAction.busy) "处理中…" else "Root 启用", true) {
+                    if (selfAction.busy) return@StatusPillButton
                     scope.launch {
                         selfNote = try {
                             selfAction.run(
@@ -229,12 +202,11 @@ internal fun KeepAliveAndA11yPage() {
                             "失败：${failure.javaClass.simpleName}"
                         }
                     }
-                },
-                Modifier.fillMaxWidth(),
-            )
+                }
+            }
         }
     }
-    GroupTitle("无障碍服务保活", k++)
+    GroupTitle("已安装的无障碍服务", k++)
     GroupCard(k++) {
         if (rows.isEmpty()) {
             ListRow(Row1(Ic.Info, "没有找到无障碍服务", sub = "请先在系统设置里开启至少一个无障碍服务"), false)
@@ -291,22 +263,18 @@ internal fun KeepAliveAndA11yPage() {
                 sub = rootNote.ifEmpty {
                     "LSPosed 钩子不可用时的兜底：service.sh 每 10 秒巡检一次"
                 },
-                value = if (ksu) "已安装" else "未安装",
-                valueColor = if (ksu) C.GoodText else C.Muted,
             ),
             false,
-        )
-    }
-    GroupCard(k++) {
-        PrimaryButton(
-            when {
-                moduleAction.busy -> "处理中…"
-                ksu -> "卸载 Root 模块"
-                else -> "安装 Root 模块"
-            },
-            Ic.Shield,
-            {
-                if (moduleAction.busy) return@PrimaryButton
+        ) {
+            StatusPillButton(
+                when {
+                    moduleAction.busy -> "处理中…"
+                    ksu -> "卸载"
+                    else -> "安装"
+                },
+                !ksu,
+            ) {
+                if (moduleAction.busy) return@StatusPillButton
                 rootNote = "正在获取 Root…"
                 scope.launch {
                     rootNote = try {
@@ -347,13 +315,12 @@ internal fun KeepAliveAndA11yPage() {
                         "失败：${failure.javaClass.simpleName}"
                     }
                 }
-            },
-            Modifier.fillMaxWidth(),
-        )
+            }
+        }
     }
     NoteCard(
         k,
-        "前台服务默认常驻；无障碍保活以勾选列表为准，勾选即保活并尝试用 Root 开启，取消勾选只停保活不关系统服务。" +
+        "以勾选列表为准，勾选即保活并尝试用 Root 开启，取消勾选只停保活不关系统服务。" +
             "LSPosed 钩子状态：" + when {
                 A11yKeepAliveSettings.isHookLoaded(ctx) && !A11yKeepAliveSettings.isHookSupported(ctx) ->
                     "已加载但本 ROM 无连接点"

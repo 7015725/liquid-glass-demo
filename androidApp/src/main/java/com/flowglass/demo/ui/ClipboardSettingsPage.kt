@@ -122,7 +122,6 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
 
     Column(
         Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         GroupTitle("记录", 0)
         GroupCard(1) { bd ->
