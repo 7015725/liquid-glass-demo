@@ -239,6 +239,63 @@ class HookChannelLoggingTest {
     }
 
     @Test
+    fun systemUiVerifierDeduplicatesRepeatedIdenticalHelloHandshakesWithinWindow() {
+        val store = newStore(hookEnabled = true)
+        FlowLog.install(store)
+        try {
+            var now = 2_000_000L
+            val token = "sysui_key_dedupe"
+            val verifier = SystemUiEventVerifier(
+                tokenProvider = { token },
+                onHello = { _, _ -> },
+                onHeartbeat = { _, _ -> },
+                onEvent = { },
+                clock = { now },
+            )
+
+            fun sendHello(sessionId: String, hooks: Int) {
+                assertTrue(
+                    verifier.verify(
+                        signedSystemUiPacket(
+                            SystemUiPacket(
+                                type = SystemUiProtocol.TYPE_HELLO,
+                                session = sessionId,
+                                seq = 0L,
+                                atEpochMs = now,
+                                hooks = hooks,
+                                families = SystemHookFamily.SHADE.mask,
+                            ),
+                            token,
+                        ),
+                    ) is SystemUiVerification.Accepted,
+                )
+            }
+
+            // 3 identical handshakes within 1 minute -> logged once.
+            sendHello("s1", hooks = 3)
+            now += 15_000L
+            sendHello("s2", hooks = 3)
+            now += 15_000L
+            sendHello("s3", hooks = 3)
+
+            // Hooks count changes -> logged immediately.
+            now += 10_000L
+            sendHello("s4", hooks = 4)
+
+            // Same hooks=4 after 6 minutes (> 5 min window) -> logged again.
+            now += 6 * 60_000L
+            sendHello("s5", hooks = 4)
+
+            store.flushAll(2_000L)
+            val helloLines = store.readChannelTail(DiagnosticChannel.HOOK).lines
+                .filter { it.text.contains("I/SystemUI: 握手成功") }
+            assertTrue("相同握手窗口内应去重，实际=${helloLines.map { it.text }}", helloLines.size == 3)
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
     fun systemHookReceiverLogsLoadedAndRunReportWhenEnabled() {
         val context = RuntimeEnvironment.getApplication()
         val store = newStore(hookEnabled = true)

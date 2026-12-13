@@ -110,6 +110,9 @@ internal class SystemUiEventVerifier(
     private var session: String? = null
     private var lastSeq = 0L
     private var lastHelloAt = 0L
+    private var lastLoggedHelloHooks = -1
+    private var lastLoggedHelloFamilies = -1
+    private var lastLoggedHelloAt = Long.MIN_VALUE
     private val seenSessions = LinkedHashSet<String>()
 
     @Synchronized
@@ -149,11 +152,18 @@ internal class SystemUiEventVerifier(
                 val hooks = packet.hooks.coerceIn(0, 64)
                 onHello(hooks, packet.families)
                 if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
-                    FlowLog.hook(
-                        DiagnosticLevel.INFO,
-                        "SystemUI",
-                        "握手成功 hooks=$hooks families=0x${packet.families.toString(16)}",
-                    )
+                    val changed = hooks != lastLoggedHelloHooks || packet.families != lastLoggedHelloFamilies
+                    val expired = lastLoggedHelloAt == Long.MIN_VALUE || now - lastLoggedHelloAt >= HELLO_LOG_DEDUPE_MS
+                    if (changed || expired) {
+                        lastLoggedHelloHooks = hooks
+                        lastLoggedHelloFamilies = packet.families
+                        lastLoggedHelloAt = now
+                        FlowLog.hook(
+                            DiagnosticLevel.INFO,
+                            "SystemUI",
+                            "握手成功 hooks=$hooks families=0x${packet.families.toString(16)}",
+                        )
+                    }
                 }
                 SystemUiVerification.Accepted
             }
@@ -207,6 +217,7 @@ internal class SystemUiEventVerifier(
         const val MAX_LABEL_CHARS = 256
         const val MAX_STATE_CHARS = 32
         const val MAX_SEEN_SESSIONS = 32
+        const val HELLO_LOG_DEDUPE_MS = 5 * 60_000L
         val ALLOWED_KINDS = setOf(
             SystemUiProtocol.KIND_QS_TILE,
             SystemUiProtocol.KIND_KEYGUARD,
