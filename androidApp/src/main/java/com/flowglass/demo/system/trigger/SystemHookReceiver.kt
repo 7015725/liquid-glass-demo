@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.system.SystemUiSettings
+import com.flowglass.demo.system.log.DiagnosticChannel
+import com.flowglass.demo.system.log.DiagnosticLevel
+import com.flowglass.demo.system.log.FlowLog
 import com.flowglass.demo.ui.AppRuntime
 import com.flowglass.engine.log.TraceEvent
 import com.flowglass.engine.log.TraceKind
@@ -40,6 +43,13 @@ class SystemHookReceiver : BroadcastReceiver() {
             // process survived. SystemHookSettings.send() still drops the identical reply if it
             // was already sent within two seconds, so repeated LOADED cannot flood.
             SystemHookSettings.markLoaded(context, hookCount, families)
+            if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
+                FlowLog.hook(
+                    DiagnosticLevel.INFO,
+                    "SystemHook",
+                    "模块已加载 hooks=$hookCount families=0x${families.toString(16)}",
+                )
+            }
             SystemHookSettings.broadcastState(context)
             // The hook holds the rule snapshot in memory only; a framework restart starts empty.
             com.flowglass.demo.system.SystemRulePublisher.announce(context)
@@ -55,15 +65,25 @@ class SystemHookReceiver : BroadcastReceiver() {
             return
         }
         if (intent.action == SystemHookProtocol.ACTION_RUNTIME_STATUS) {
+            val rulesCount = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_RULES, 0)
+            val systemRulesCount = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_SYSTEM_RULES, 0)
+            val runtimeVersion = intent.getLongExtra(SystemHookProtocol.EXTRA_RUNTIME_VERSION, 0)
             val versionChanged = SystemHookSettings.recordRuntimeStatus(
                 context = context,
-                rules = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_RULES, 0),
-                systemRules = intent.getIntExtra(SystemHookProtocol.EXTRA_RUNTIME_SYSTEM_RULES, 0),
-                version = intent.getLongExtra(SystemHookProtocol.EXTRA_RUNTIME_VERSION, 0),
+                rules = rulesCount,
+                systemRules = systemRulesCount,
+                version = runtimeVersion,
                 keyAt = intent.getLongExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_AT, 0),
                 keyLabel = intent.getStringExtra(SystemHookProtocol.EXTRA_RUNTIME_KEY_LABEL).orEmpty(),
                 result = intent.getStringExtra(SystemHookProtocol.EXTRA_RUNTIME_RESULT).orEmpty(),
             )
+            if (versionChanged && FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
+                FlowLog.hook(
+                    DiagnosticLevel.INFO,
+                    "SystemHook",
+                    "运行时规则状态更新 version=$runtimeVersion rules=$rulesCount systemRules=$systemRulesCount",
+                )
+            }
             // A newly applied snapshot changes who owns the rule. Ask a live host to move the
             // rule out of app execution immediately instead of waiting for the next edit.
             if (versionChanged) TriggerService.notifySystemRuleOwnershipChanged()
@@ -94,6 +114,15 @@ class SystemHookReceiver : BroadcastReceiver() {
             SystemRunReport.STATUS_SUCCESS -> TraceStatus.SUCCESS
             SystemRunReport.STATUS_APP_ONLY -> TraceStatus.SKIPPED
             else -> TraceStatus.FAILURE
+        }
+        if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
+            val level = if (status == TraceStatus.FAILURE) DiagnosticLevel.WARN else DiagnosticLevel.INFO
+            val extra = report.detail.take(160).takeIf { it.isNotBlank() }?.let { " detail=$it" }.orEmpty()
+            FlowLog.hook(
+                level,
+                "SystemHook",
+                "系统侧执行结果 rule=${report.ruleName} status=${report.status} durationMs=${report.durationMs} steps=${report.steps}$extra",
+            )
         }
         runCatching {
             AppRuntime.of(context).logStore.record(
