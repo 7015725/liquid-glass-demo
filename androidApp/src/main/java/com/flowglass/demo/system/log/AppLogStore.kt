@@ -16,28 +16,34 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.decodeFromString
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class AppLogStore(
     context: Context,
     private val settings: LogSettings = LogSettings(context),
     private val cleanupIntervalMs: Long = DEFAULT_CLEANUP_MS,
+    private val queueCapacity: Int = DEFAULT_QUEUE_CAPACITY,
 ) : TraceSink {
-    private data class QueuedEvent(val generation: Long, val event: TraceEvent)
+    private sealed interface PendingItem {
+        data class Event(val generation: Long, val event: TraceEvent) : PendingItem
+        data class Flush(val latch: CountDownLatch) : PendingItem
+    }
 
     private val database = LogDatabase(context)
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val queue = Channel<QueuedEvent>(
-        capacity = 2_048,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    private val wakeup = Channel<Unit>(Channel.CONFLATED)
     private val queueLock = Any()
     private val writeLock = Any()
+    private val pending = ArrayDeque<PendingItem>(queueCapacity.coerceAtMost(256))
+    private var eventCountInQueue = 0
+    private val dropped = AtomicLong(0L)
+    private val closed = AtomicBoolean(false)
     // Clear advances the generation with both locks held. Each reader holds one of them.
     private var generation = 0L
     private val storageFailureReported = AtomicBoolean(false)
@@ -46,20 +52,17 @@ class AppLogStore(
     /** Test seam: invoked after dequeue, before the write boundary. */
     @Volatile internal var beforeWrite: (TraceEvent) -> Unit = {}
 
+    /** Optional mirror callback invoked after an event passes level filtering. */
+    @Volatile internal var onAccepted: ((TraceEvent) -> Unit)? = null
+
     init {
         writer.launch {
             synchronized(writeLock) {
                 runCatching { trimIfNeeded(database.writableDatabase) }
                     .onFailure { reportStorageFailure("启动清理", it) }
             }
-            for (queued in queue) {
-                beforeWrite(queued.event)
-                synchronized(writeLock) {
-                    if (queued.generation == generation) {
-                        runCatching { insert(queued.event) }
-                            .onFailure { reportStorageFailure("写入", it) }
-                    }
-                }
+            for (signal in wakeup) {
+                drainQueue()
             }
         }
         // Insert-count cleanup covers active logging; this timer also covers a long idle period.
@@ -75,10 +78,31 @@ class AppLogStore(
     }
 
     override fun record(event: TraceEvent) {
+        if (closed.get()) return
         if (!settings.accepts(event.level)) return
         if (settings.writeLogcat) mirrorToLogcat(event)
-        if (!enqueue(event)) {
-            Log.w(TAG, "log queue is full; dropping ${event.kind}")
+        onAccepted?.invoke(event)
+        enqueue(event)
+    }
+
+    fun droppedCount(): Long = dropped.get()
+
+    fun flush(timeoutMs: Long = 2_000L): Boolean {
+        if (closed.get()) return false
+        val latch = CountDownLatch(1)
+        synchronized(queueLock) {
+            if (closed.get()) return false
+            pending.addLast(PendingItem.Flush(latch))
+        }
+        wakeup.trySend(Unit)
+        return runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+    }
+
+    fun trimNow() {
+        flush(1_500L)
+        synchronized(writeLock) {
+            runCatching { trimIfNeeded(database.writableDatabase) }
+                .onFailure { reportStorageFailure("手动清理", it) }
         }
     }
 
@@ -104,8 +128,61 @@ class AppLogStore(
         Log.println(priority, LOGCAT_TAG, line.take(LOGCAT_MAX_CHARS))
     }
 
-    private fun enqueue(event: TraceEvent): Boolean = synchronized(queueLock) {
-        queue.trySend(QueuedEvent(generation, event)).isSuccess
+    private fun enqueue(event: TraceEvent) {
+        var overflowed = false
+        synchronized(queueLock) {
+            if (closed.get()) return
+            while (eventCountInQueue >= queueCapacity) {
+                val oldestIdx = pending.indexOfFirst { it is PendingItem.Event }
+                if (oldestIdx < 0) break
+                pending.removeAt(oldestIdx)
+                eventCountInQueue--
+                dropped.incrementAndGet()
+                overflowed = true
+            }
+            pending.addLast(PendingItem.Event(generation, event))
+            eventCountInQueue++
+        }
+        if (overflowed) {
+            Log.w(TAG, "log queue overflow; dropped oldest record (total=${dropped.get()})")
+        }
+        wakeup.trySend(Unit)
+    }
+
+    private fun drainQueue() {
+        while (true) {
+            val batch = mutableListOf<PendingItem.Event>()
+            var flushLatch: CountDownLatch? = null
+            synchronized(queueLock) {
+                while (batch.size < MAX_BATCH_SIZE) {
+                    val next = pending.removeFirstOrNull() ?: break
+                    when (next) {
+                        is PendingItem.Event -> {
+                            eventCountInQueue = (eventCountInQueue - 1).coerceAtLeast(0)
+                            batch += next
+                        }
+                        is PendingItem.Flush -> {
+                            flushLatch = next.latch
+                            break
+                        }
+                    }
+                }
+            }
+            if (batch.isNotEmpty()) {
+                for (item in batch) {
+                    beforeWrite(item.event)
+                }
+                synchronized(writeLock) {
+                    val valid = batch.filter { it.generation == generation }.map { it.event }
+                    if (valid.isNotEmpty()) {
+                        runCatching { insertBatch(valid) }
+                            .onFailure { reportStorageFailure("写入", it) }
+                    }
+                }
+            }
+            flushLatch?.countDown()
+            if (batch.isEmpty() && flushLatch == null) return
+        }
     }
 
     /** Writes a CONFIG trace when the user changes a logging setting. */
@@ -165,13 +242,26 @@ class AppLogStore(
         val result = synchronized(writeLock) {
             // Finish an in-flight insert before deleting. New records can enqueue while deleting,
             // but the writer cannot insert them until the delete completes.
-            synchronized(queueLock) { generation++ }
+            synchronized(queueLock) {
+                generation++
+                pending.removeAll { it is PendingItem.Event }
+                eventCountInQueue = 0
+            }
             runCatching { database.writableDatabase.delete("trace_events", null, null) }
         }
         result.onFailure { reportStorageFailure("清空", it) }
     }
 
     fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        synchronized(queueLock) {
+            for (item in pending) {
+                if (item is PendingItem.Flush) item.latch.countDown()
+            }
+            pending.clear()
+            eventCountInQueue = 0
+        }
+        wakeup.close()
         writer.cancel()
         database.close()
     }
@@ -210,26 +300,29 @@ class AppLogStore(
     private fun likePattern(value: String): String =
         "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
-    private fun insert(event: TraceEvent) {
+    private fun insertBatch(events: List<TraceEvent>) {
         val db = database.writableDatabase
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
-            val values = ContentValues().apply {
-                put("id", event.id)
-                put("trace_id", event.traceId)
-                put("run_id", event.runId)
-                put("at_ms", event.atEpochMs)
-                put("level", event.level.ordinal)
-                put("kind", event.kind.name)
-                put("status", event.status.name)
-                put("rule_id", event.ruleId)
-                put("source", event.source)
-                put("component_type", event.componentTypeId)
-                put("message", event.message)
-                put("payload", TraceJson.format.encodeToString(TraceEvent.serializer(), event))
+            for (event in events) {
+                val values = ContentValues().apply {
+                    put("id", event.id)
+                    put("trace_id", event.traceId)
+                    put("run_id", event.runId)
+                    put("at_ms", event.atEpochMs)
+                    put("level", event.level.ordinal)
+                    put("kind", event.kind.name)
+                    put("status", event.status.name)
+                    put("rule_id", event.ruleId)
+                    put("source", event.source)
+                    put("component_type", event.componentTypeId)
+                    put("message", event.message)
+                    put("payload", TraceJson.format.encodeToString(TraceEvent.serializer(), event))
+                }
+                db.insertWithOnConflict("trace_events", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+                insertedSinceTrim++
             }
-            db.insertWithOnConflict("trace_events", null, values, SQLiteDatabase.CONFLICT_IGNORE)
-            if (++insertedSinceTrim >= TRIM_EVERY) {
+            if (insertedSinceTrim >= TRIM_EVERY) {
                 insertedSinceTrim = 0
                 trimIfNeeded(db)
             }
@@ -275,6 +368,8 @@ class AppLogStore(
         const val TAG = "FlowGlassLog"
         const val LOGCAT_TAG = "FlowGlass"
         const val LOGCAT_MAX_CHARS = 800
+        const val DEFAULT_QUEUE_CAPACITY = 2_048
+        const val MAX_BATCH_SIZE = 64
         const val TRIM_EVERY = 256
         const val DAY_MS = 24L * 60L * 60L * 1000L
         const val DEFAULT_CLEANUP_MS = 6L * 60L * 60L * 1000L
