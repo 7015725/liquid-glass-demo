@@ -174,6 +174,7 @@ internal class AppRuntime private constructor(private val context: Context) {
             val error = try {
                 if (!store.save(snapshot, epoch)) return@submit
                 com.flowglass.demo.xposed.method.MethodHookConfigPublisher.publish(context, snapshot)
+                com.flowglass.demo.system.quicktile.QuickTileCoordinator.onSnapshotSaved(context, snapshot)
                 null
             } catch (invalid: IllegalArgumentException) {
                 "参数无效：${invalid.message.orEmpty()}；原存档已保留，请修正后保存。"

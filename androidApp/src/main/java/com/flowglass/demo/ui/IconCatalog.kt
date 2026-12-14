@@ -76,6 +76,8 @@ object IconCatalog {
         }
     }
 
+    internal fun rawPathsFor(context: Context, id: String): List<String>? = pathsFor(context, id)
+
     private fun pathsFor(context: Context, id: String): List<String>? {
         val (set, name) = split(id) ?: return null
         val shard = shardOf(name)
