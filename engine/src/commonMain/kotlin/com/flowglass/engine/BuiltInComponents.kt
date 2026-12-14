@@ -986,8 +986,11 @@ object BuiltInComponents {
                     ParamOption("right", "右侧"), ParamOption("top", "顶部"),
                     ParamOption("bottom", "底部"))),
                 param("segment", "边内位置", "any", ParamType.ENUM, options = listOf(
-                    ParamOption("any", "整条边"), ParamOption("start", "起始段"),
-                    ParamOption("middle", "中段"), ParamOption("end", "末端段"))),
+                    ParamOption("any", "整条边"),
+                    ParamOption("start", "上/左", aliases = listOf("起始段", "上", "左", "上段", "左段")),
+                    ParamOption("middle", "中", aliases = listOf("中段")),
+                    ParamOption("end", "下/右", aliases = listOf("末端段", "下", "右", "下段", "右段")),
+                )),
                 param("direction", "滑动方向", "any", ParamType.ENUM, required = true, options = listOf(
                     ParamOption("any", "任意方向"), ParamOption("up", "向上"),
                     ParamOption("down", "向下"), ParamOption("left", "向左"),
@@ -997,11 +1000,11 @@ object BuiltInComponents {
                     ParamOption("off", "关闭"), ParamOption("on", "开启"))),
             ), supports = listOf(LayerSupport(ExecutionLayer.ROOT)),
             minTier = Tier.ROOT,
-            description = "从屏幕边缘开始的滑动；边内位置按三分之一划分：左/右边缘从上到下为起始/中/末端，上/下边缘从左到右为起始/中/末端。通过 Root 读取触摸设备事件。开启拦截后，所选边缘和段落的整段触摸会被消费。",
+            description = "从屏幕边缘开始的滑动；边内位置将边缘三等分：左/右边缘分为上/中/下，上/下边缘分为左/中/右。通过 Root 读取触摸设备事件。开启拦截后，所选边缘和区段的整段触摸会被消费。",
             outputs = listOf(
                 out("trigger.gesture.direction", "滑动方向", VariableType.TEXT, "滑动方向", "up、down、left 或 right"),
                 out("trigger.gesture.edge", "起始边缘", VariableType.TEXT, "起始边缘", "left、right、top 或 bottom"),
-                out("trigger.gesture.segment", "边内位置", VariableType.TEXT, "边内位置", "start、middle 或 end"),
+                out("trigger.gesture.segment", "边内位置", VariableType.TEXT, "边内位置", "start（上/左）、middle（中）或 end（下/右）"),
                 out("trigger.gesture.distance", "滑动距离", VariableType.INT, "滑动距离", "相对屏幕短边的百分比"),
             ),
         ),

@@ -170,7 +170,11 @@ enum class ParamExpansion {
 }
 
 @Serializable
-data class ParamOption(val value: String, val label: String)
+data class ParamOption(
+    val value: String,
+    val label: String,
+    val aliases: List<String> = emptyList(),
+)
 
 @Serializable
 data class ParamSpec(
