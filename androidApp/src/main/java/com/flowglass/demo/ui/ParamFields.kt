@@ -97,7 +97,7 @@ internal fun ParamField(
             ParamEditor.TIME_RANGE -> TimeRangeField(current, onValue)
             ParamEditor.INT_RANGE -> IntegerRangeField(spec, current, tag, onValue)
             ParamEditor.DURATION -> DurationField(current, tag, onValue)
-            ParamEditor.QUICK_PANEL -> ParameterTextField(current, tag, onValue)
+            ParamEditor.QUICK_PANEL -> QuickPanelField(current, tag, onValue)
             ParamEditor.AUTO -> ParameterTextField(current, tag, onValue)
         }
     }
@@ -388,6 +388,84 @@ private fun RuleField(targets: List<String>, current: String, tag: String, onVal
             }
         }
         if (filtered.isEmpty()) T("没有匹配的指令", Type.Caption, color = C.Muted)
+    }
+}
+
+@Composable
+private fun QuickPanelField(current: String, tag: String, onValue: (String) -> Unit) {
+    val context = LocalContext.current
+    val presets = remember(context) {
+        com.flowglass.demo.system.quickpanel.QuickPanelStore.load(context)
+    }
+    val selectedId = com.flowglass.demo.system.quickpanel.QuickPanelStore.extractPanelId(current)
+    T("点选要打开的快捷面板预设；留空默认打开第一个预设。", Type.Caption, color = C.OnSurfaceVar)
+    if (selectedId.isNotEmpty() && presets.none { it.id == selectedId }) {
+        T("当前选中的快捷面板已删除，请重新选择", Type.Caption, color = C.Bad)
+    }
+    Column(
+        Modifier.fillMaxWidth().testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val defaultSelected = selectedId.isEmpty()
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedRectangle(Corners.Md))
+                .background(if (defaultSelected) C.PrimarySoft else C.Card)
+                .editorAction("跟随第一个预设") { onValue("") }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                T(
+                    "跟随第一个预设（默认）",
+                    Type.BodySm,
+                    color = if (defaultSelected) C.Primary else C.OnSurface,
+                )
+                T("自动打开列表中的第一个快捷面板", Type.Caption, color = C.OnSurfaceVar)
+            }
+            if (defaultSelected) T("已选", Type.Caption, color = C.Primary)
+        }
+        presets.forEach { preset ->
+            val picked = preset.id == selectedId
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedRectangle(Corners.Md))
+                    .background(if (picked) C.PrimarySoft else C.Card)
+                    .editorAction("选择快捷面板：${preset.name}") { onValue(preset.id) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CommandGlyph(
+                    iconId = preset.iconId,
+                    fallback = com.flowglass.demo.system.quickpanel.resolveQuickPanelIc(preset.fallbackIc, Ic.Grid),
+                    color = if (picked) C.Primary else C.OnSurfaceVar,
+                    size = 20.dp,
+                )
+                Column(Modifier.weight(1f)) {
+                    T(
+                        preset.name,
+                        Type.BodySm,
+                        color = if (picked) C.Primary else C.OnSurface,
+                    )
+                    T(
+                        "${preset.grid.label} · 已绑 ${preset.boundCount()}/${preset.grid.capacity} 项 · ${preset.position.summaryLabel()}",
+                        Type.Caption,
+                        color = C.OnSurfaceVar,
+                    )
+                }
+                if (picked) T("已选", Type.Caption, color = C.Primary)
+            }
+        }
+        if (presets.isEmpty()) {
+            T(
+                "还没有快捷面板预设，请先前往「设置 → 功能设置 → 快捷面板」创建。",
+                Type.Caption,
+                color = C.Muted,
+            )
+        }
     }
 }
 

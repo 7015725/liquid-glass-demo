@@ -39,6 +39,10 @@ data class CommandItem(
         val text = when (typeId) {
             "action.post_notification" -> notificationDisplayText(parameter)
             "action.toast" -> toastDisplayText(parameter)
+            "action.quick_panel" -> {
+                val panelId = com.flowglass.demo.system.quickpanel.QuickPanelStore.extractPanelId(parameter)
+                if (panelId.isEmpty()) "" else com.flowglass.demo.system.quickpanel.QuickPanelStore.cachedName(panelId) ?: panelId
+            }
             "action.script" -> runCatching {
                 val script = kotlinx.serialization.json.Json.parseToJsonElement(parameter)
                     .let { (it as? kotlinx.serialization.json.JsonObject) }
