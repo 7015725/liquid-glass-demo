@@ -196,6 +196,23 @@ internal class ExecutionController(
 
     fun activeExecutionCount(cmdId: Long): Int = synchronized(jobsLock) { executionJobs[cmdId]?.size ?: 0 }
 
+    suspend fun runAdHocActions(
+        title: String,
+        sourceCmdId: Long,
+        actions: List<com.flowglass.engine.RuleComponent>,
+        reason: String,
+        capturedVariables: Map<String, Any?> = emptyMap(),
+    ) {
+        val engine = executionEngine ?: return
+        engine.runAdHocActions(
+            title = title,
+            sourceCmdId = sourceCmdId,
+            actions = actions,
+            reason = reason,
+            capturedVariables = capturedVariables,
+        )
+    }
+
     fun execute(
         cmd: Cmd,
         scope: CoroutineScope,

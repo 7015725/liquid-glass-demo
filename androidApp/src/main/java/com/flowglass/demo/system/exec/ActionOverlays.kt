@@ -540,6 +540,7 @@ internal class OverlayHost(
     private val gravity: Int,
     private val flags: Int,
     private val dimAmount: Float = 0f,
+    private val xOffset: Int = 0,
     private val yOffset: Int = 0,
     private val onDismissed: () -> Unit = {},
     private val content: @Composable (dismiss: () -> Unit) -> Unit,
@@ -552,6 +553,29 @@ internal class OverlayHost(
     override val onBackPressedDispatcher = OnBackPressedDispatcher { hide() }
 
     private var rootView: android.view.View? = null
+    private var windowParams: WindowManager.LayoutParams? = null
+
+    fun currentPosition(): Pair<Int, Int> {
+        val params = windowParams ?: return xOffset to yOffset
+        return params.x to params.y
+    }
+
+    fun currentSize(): Pair<Int, Int> {
+        val view = rootView ?: return 0 to 0
+        return view.width to view.height
+    }
+
+    fun updatePosition(x: Int, y: Int, clampToScreen: Boolean = true) {
+        val view = rootView ?: return
+        val params = windowParams ?: return
+        val wm = windowManager ?: return
+        val dm = context.resources.displayMetrics
+        val maxX = (dm.widthPixels - view.width).coerceAtLeast(0)
+        val maxY = (dm.heightPixels - view.height).coerceAtLeast(0)
+        params.x = if (clampToScreen) x.coerceIn(0, maxX) else x
+        params.y = if (clampToScreen) y.coerceIn(0, maxY) else y
+        runCatching { wm.updateViewLayout(view, params) }
+    }
 
     fun show(): Boolean {
         val wm = windowManager ?: return false
@@ -612,6 +636,7 @@ internal class OverlayHost(
             PixelFormat.TRANSLUCENT,
         ).apply {
             this.gravity = this@OverlayHost.gravity
+            this.x = this@OverlayHost.xOffset
             this.y = this@OverlayHost.yOffset
             if (dimAmount > 0f) this.dimAmount = dimAmount
         }
@@ -619,6 +644,7 @@ internal class OverlayHost(
             wm.addView(attachedView, params)
             if (focusable) attachedView.requestFocus()
             rootView = attachedView
+            windowParams = params
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
             true
@@ -628,6 +654,7 @@ internal class OverlayHost(
     fun hide() {
         val view = rootView ?: return
         rootView = null
+        windowParams = null
         runCatching {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
