@@ -14,22 +14,32 @@ import kotlinx.coroutines.withContext
  */
 internal object QuickCommandRunner {
 
-    fun runById(context: Context, cmdId: Long, reason: String) {
+    fun runById(
+        context: Context,
+        cmdId: Long,
+        reason: String,
+        onComplete: (() -> Unit)? = null,
+    ) {
         val app = context.applicationContext
         ExecutionRuntime.scope.launch {
             val state = withContext(Dispatchers.IO) { AppRuntime.of(app).load() }
-            withContext(Dispatchers.Main.immediate) {
+            val job = withContext(Dispatchers.Main.immediate) {
                 val cmd = state.find(cmdId)
                 if (cmd == null) {
                     Toast.makeText(app, "找不到对应的流光指令，可能已被删除", Toast.LENGTH_SHORT).show()
-                    return@withContext
+                    return@withContext null
                 }
-                val job = state.execute(cmd, ExecutionRuntime.scope, reason = reason)
-                if (job == null) {
+                val launched = state.execute(cmd, ExecutionRuntime.scope, reason = reason)
+                if (launched == null) {
                     Toast.makeText(app, "「${cmd.title}」正在执行中", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(app, "已触发「${cmd.title}」", Toast.LENGTH_SHORT).show()
                 }
+                launched
+            }
+            if (onComplete != null) {
+                job?.join()
+                onComplete()
             }
         }
     }

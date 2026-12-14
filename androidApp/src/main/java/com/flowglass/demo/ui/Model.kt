@@ -60,8 +60,13 @@ class AppState internal constructor(saved: PersistedAppState?) {
     )
 
     // --- Execution binding ---
-    fun bindExecutionContext(context: Context, traceSink: TraceSink? = null) =
+    fun bindExecutionContext(context: Context, traceSink: TraceSink? = null) {
         execution.bindExecutionContext(context, traceSink)
+        val app = context.applicationContext
+        variables.onGlobalVariableRenamed = { oldName, newName ->
+            com.flowglass.demo.system.quicktile.QuickTileCoordinator.onGlobalVariableRenamed(app, oldName, newName)
+        }
+    }
 
     /** Persisted rule locals plus globals, keyed by name; the trigger host evaluates conditions before a run. */
     internal fun persistedVariablesFor(engineRuleId: String): Map<String, Any?> =
@@ -353,6 +358,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
     internal var activeLogChannelId by mutableStateOf<String?>(null)
     internal var activeLogTraceId by mutableStateOf<String?>(null)
     internal var activeQuickPanelId by mutableStateOf<String?>(null)
+    internal var activeQuickTileSlot by mutableIntStateOf(1)
     var root by mutableStateOf<RootInfo?>(null)
 
     // --- Command lookup, CRUD & restore ---

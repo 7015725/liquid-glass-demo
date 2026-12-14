@@ -221,6 +221,97 @@
                 android:value="true" />
         </service>
 
+        <!-- Slots 4..9 start disabled so the system Quick Settings editor stays clean until enabled in-app. -->
+        <service
+            android:name=".system.trigger.QuickSettingTileSlot4Service"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="流光 4"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".system.trigger.QuickSettingTileSlot5Service"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="流光 5"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".system.trigger.QuickSettingTileSlot6Service"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="流光 6"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".system.trigger.QuickSettingTileSlot7Service"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="流光 7"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".system.trigger.QuickSettingTileSlot8Service"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="流光 8"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".system.trigger.QuickSettingTileSlot9Service"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="流光 9"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
         <service
             android:name=".system.KeepAliveService"
             android:exported="false"

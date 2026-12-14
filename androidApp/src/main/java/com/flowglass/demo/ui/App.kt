@@ -226,6 +226,8 @@ fun FlowGlassApp() {
             com.flowglass.demo.system.log.DiagnosticChannel.entries
                 .firstOrNull { it.id == state.activeLogChannelId }?.title
                 ?: SettingsPage.title(SettingsPage.LogChannel)
+        key == 30 + SettingsPage.QuickTileEditor ->
+            "磁贴槽位 ${state.activeQuickTileSlot}"
         key == 30 + SettingsPage.QuickPanelEditor ->
             state.activeQuickPanelId
                 ?.let { com.flowglass.demo.system.quickpanel.QuickPanelStore.cachedName(it) }

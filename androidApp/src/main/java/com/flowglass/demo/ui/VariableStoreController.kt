@@ -21,6 +21,8 @@ internal class VariableStoreController(
     private val doc: AppDocumentState,
     private val managerVariables: () -> List<VariableOption>,
 ) {
+    /** Optional hook notified whenever a global variable is renamed so external bindings stay in sync. */
+    internal var onGlobalVariableRenamed: ((String, String) -> Unit)? = null
     private var variableRenameContext: Context? = null
 
     fun bindContext(context: Context) {
@@ -191,6 +193,7 @@ internal class VariableStoreController(
         } else if (scope == VariableScope.GLOBAL) {
             doc.engineGlobals = doc.engineGlobals.mapKeys { if (it.key == oldName) newName else it.key }
             doc.engineGlobalMeta = doc.engineGlobalMeta.mapKeys { if (it.key == oldName) newName else it.key }
+            onGlobalVariableRenamed?.invoke(oldName, newName)
         }
         return true
     }

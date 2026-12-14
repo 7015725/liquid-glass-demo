@@ -180,11 +180,13 @@ class UiDesignSpecTest {
         val settings = stripComments(UI_DIR.resolve("SettingsScreens.kt").readText())
         val logViewer = stripComments(UI_DIR.resolve("LogChannelViewerPage.kt").readText())
         val quickPanels = stripComments(UI_DIR.resolve("QuickPanelsSettingsPage.kt").readText())
+        val quickTiles = stripComments(UI_DIR.resolve("QuickTilesSettingsPage.kt").readText())
         val forbidden = listOf(
             "Appearance.kt" to (appearance to listOf("GroupTitle(\"外观\")", "GroupTitle(\"主题\")", "GroupTitle(\"界面风格\")")),
             "SettingsScreens.kt" to (settings to listOf("GroupTitle(\"备份与恢复\")")),
             "LogChannelViewerPage.kt" to (logViewer to listOf("GroupTitle(channel.title)")),
             "QuickPanelsSettingsPage.kt" to (quickPanels to listOf("GroupTitle(\"快捷面板\")")),
+            "QuickTilesSettingsPage.kt" to (quickTiles to listOf("GroupTitle(\"快捷磁贴\")", "GroupTitle(\"快捷磁贴配置\")")),
         )
         val hits = forbidden.flatMap { (file, pair) ->
             pair.second.filter { it in pair.first }.map { "$file: $it" }

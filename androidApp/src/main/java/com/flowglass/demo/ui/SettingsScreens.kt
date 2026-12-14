@@ -107,6 +107,7 @@ object SettingsPage {
     const val LogTraceDetail = 22
     const val QuickPanels = 23
     const val QuickPanelEditor = 24
+    const val QuickTileEditor = 25
 
     fun title(p: Int) = when (p) {
         Runtime, Layers, KeepAlive -> "运行环境"
@@ -126,7 +127,8 @@ object SettingsPage {
         LicenseTabler -> "Tabler 许可证"
         LicenseLucide -> "Lucide 许可证"
         Gesture -> "边缘手势"
-        QuickTiles -> "快捷磁贴配置"
+        QuickTiles -> "快捷磁贴"
+        QuickTileEditor -> "编辑快捷磁贴"
         QuickPanels -> "快捷面板"
         QuickPanelEditor -> "编辑快捷面板"
         else -> "设置"
@@ -137,6 +139,7 @@ object SettingsPage {
         LicenseTabler, LicenseLucide -> Licenses
         LogTrace, LogChannel -> Logs
         LogTraceDetail -> LogTrace
+        QuickTileEditor -> QuickTiles
         QuickPanelEditor -> QuickPanels
         else -> Main
     }
@@ -146,6 +149,7 @@ object SettingsPage {
         Permissions, Privileged, Root, LSPosed,
         LicenseTabler, LicenseLucide,
         LogTrace, LogChannel,
+        QuickTileEditor,
         QuickPanelEditor -> 2
         LogTraceDetail -> 3
         else -> 1
@@ -220,6 +224,7 @@ fun SettingsHost(
         SettingsPage.LicenseLucide -> LicensePage("lucide", "Lucide", "https://lucide.dev")
         SettingsPage.Gesture -> GesturePage()
         SettingsPage.QuickTiles -> QuickTilesPage(state)
+        SettingsPage.QuickTileEditor -> QuickTileEditorPage(state)
         SettingsPage.QuickPanels -> QuickPanelsSettingsPage(state)
         SettingsPage.QuickPanelEditor -> QuickPanelEditorPage(state)
         else -> SettingsMain(state, themeMode)
@@ -287,7 +292,15 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        if (row.value != null) T(row.value, Type.Body, color = row.valueColor)
+                        if (row.value != null) {
+                            T(
+                                row.value,
+                                Type.Body,
+                                color = row.valueColor,
+                                maxLines = 1,
+                                modifier = Modifier.widthIn(max = 136.dp),
+                            )
+                        }
                         if (row.onClick != null || row.upDown) {
                             LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.Muted, 20.dp)
                         }
@@ -492,12 +505,14 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
         ListRow(Row1(Ic.Copy, "全局剪贴板", sub = "历史记录与全局浮窗") {
             state.settingsPage = SettingsPage.Clipboard
         }, true)
-        val boundTileCount = remember(t) {
-            com.flowglass.demo.system.trigger.QuickTileSlots.readAll(ctx).count { it.cmdId > 0L }
+        val tileSlots = remember(t) {
+            com.flowglass.demo.system.quicktile.QuickTileStore.loadAll(ctx)
         }
-        ListRow(Row1(Ic.Grid, "快捷磁贴配置",
-            if (boundTileCount > 0) "$boundTileCount/3 已绑定" else "3 个槽位",
-            sub = "绑定指令到控制中心磁贴") {
+        val enabledTileCount = tileSlots.count { it.enabled }
+        val boundTileCount = tileSlots.count { it.enabled && it.cmdId > 0L }
+        ListRow(Row1(Ic.Grid, "快捷磁贴",
+            if (boundTileCount > 0) "已绑 $boundTileCount · 启用 $enabledTileCount/9" else "启用 $enabledTileCount/9",
+            sub = "自定义控制中心磁贴与状态高亮") {
             state.settingsPage = SettingsPage.QuickTiles
         }, true)
         val quickPanelCount = remember(t) {

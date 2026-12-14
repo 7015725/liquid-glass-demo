@@ -846,6 +846,11 @@ internal fun readBackupAppSettings(context: Context): Map<String, String> {
         out["quick_panels.v1"] =
             com.flowglass.demo.system.quickpanel.QuickPanelStore.encodeForBackup(quickPanels)
     }
+    val quickTiles = com.flowglass.demo.system.quicktile.QuickTileStore.loadAll(context)
+    if (quickTiles.any { it.isCustomized || it.enabled != com.flowglass.demo.system.quicktile.QuickTileSlotConfig.defaultEnabled(it.slot) }) {
+        out["quick_tiles.v1"] =
+            com.flowglass.demo.system.quicktile.QuickTileStore.encodeForBackup(quickTiles)
+    }
     return out
 }
 
@@ -858,6 +863,11 @@ internal fun applyBackupAppSettings(
     settings["quick_panels.v1"]?.let { raw ->
         com.flowglass.demo.system.quickpanel.QuickPanelStore.decodeFromBackup(raw)?.let { panels ->
             com.flowglass.demo.system.quickpanel.QuickPanelStore.save(context, panels)
+        }
+    }
+    settings["quick_tiles.v1"]?.let { raw ->
+        com.flowglass.demo.system.quicktile.QuickTileStore.decodeFromBackup(raw)?.let { tiles ->
+            com.flowglass.demo.system.quicktile.QuickTileCoordinator.applyAllFromBackup(context, tiles)
         }
     }
     if (!includeBackground) return
