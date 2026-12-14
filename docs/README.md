@@ -8,7 +8,7 @@
 
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
-| [design-system.md](design-system.md) | 色彩明度阶梯、圆角、强调色、玻璃特效、字号图标、Miuix/玻璃双 UI、页头与关键页面排版、强制基线 | 强制 |
+| [design-system.md](design-system.md) | 色彩明度阶梯、圆角、强调色、玻璃特效、字号图标、Miuix/玻璃双 UI、页头、纯平设置页架构、空态与交互规范、强制基线 | 强制 |
 | [icons.md](icons.md) | 图标来源（Tabler / Lucide）、许可与新增图标 `editorLabel` 要求 | 现行 |
 
 ## 变量、组件与执行
@@ -41,7 +41,7 @@
 
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
-| [a11y-keepalive.md](a11y-keepalive.md) | 多目标无障碍保活：三层后端（LSPosed / 应用巡查 / Root 模块）与限制 | 现行 |
-| [logging-architecture.md](logging-architecture.md) | 双层日志架构：SQLite 执行追踪 + 5 条异步诊断文件通道、轮转预算、脱敏、仅存本机与流式 ZIP 导出 | 现行 |
+| [a11y-keepalive.md](a11y-keepalive.md) | 独立「无障碍管理」页多目标保活：三层后端（LSPosed / 应用巡查 / Root 模块）与限制 | 现行 |
+| [logging-architecture.md](logging-architecture.md) | 单总开关日志中心：SQLite 执行追踪 + 5 条异步诊断文件通道、崩溃/退出回捞、脱敏、仅存本机与流式 ZIP 导出 | 现行 |
 | [restore-and-background-boundaries.md](restore-and-background-boundaries.md) | 备份恢复不继承授权、未保存草稿、后台钩子队列与 `occurredAt` 时间语义 | 现行 |
 | [release-version-check.md](release-version-check.md) | 发布版本基线门禁：`output-metadata.json` 与 `.github/release-baseline.json` 比对 | 现行 |

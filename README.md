@@ -8,7 +8,7 @@
 
 ### 1. 双 UI 风格（即时切换并持久化）
 在 **设置 → 外观 → 界面风格** 中切换：
-- **Miuix（默认）**：基于 `miuix-ui` / `miuix-preference`（`0.9.5-rc05`），扁平卡片、原生选择器与系统化排版，不依赖渲染特效。
+- **Miuix（默认）**：基于 `miuix-ui` / `miuix-preference`（`0.9.5-rc05`），扁平通栏、原生控件与清晰排版，不依赖渲染特效；设置页全系采用纯平通栏列表（无白色卡片框）。
 - **液态玻璃（Liquid Glass）**：结合 Material 3 Expressive 有机形状与折射 / 模糊 / 颗粒特效。Android 13+ 支持完整折射，Android 12 启用模糊，更低版本自动降级为高不透明度表面。
 
 ### 2. 任务链与变量引擎
@@ -64,5 +64,5 @@
 
 - **液态玻璃效果**：来自 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Apache-2.0），源码位于 `backdrop/`（许可原件见 `backdrop/LICENSE`，APK 内随附 `androidApp/src/main/assets/licenses/AndroidLiquidGlass-LICENSE.txt`）；`androidApp/.../liquid/` 下的玻璃控件改编自其示例。
 - **UI 与图形**：[Miuix](https://github.com/compose-miuix-ui/miuix)、Jetpack Compose 与 `androidx.graphics:graphics-shapes`（M3E 有机形状）。
-- **代码编辑器与脚本**：[Sora Editor](https://github.com/Rosemoe/sora-editor) + TextMate / Oniguruma（语法许可见 `androidApp/src/main/assets/textmate/LICENSES.txt`）、Mozilla Rhino。
+- **代码编辑器与脚本**：[Sora Editor](https://github.com/Rosemoe/sora-editor) + TextMate / Joni（语法许可见 `androidApp/src/main/assets/textmate/LICENSES.txt`）、Mozilla Rhino。
 - **图标**：Tabler Icons / Lucide（详见 [`docs/icons.md`](docs/icons.md)）。
