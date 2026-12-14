@@ -97,6 +97,7 @@ internal fun ParamField(
             ParamEditor.TIME_RANGE -> TimeRangeField(current, onValue)
             ParamEditor.INT_RANGE -> IntegerRangeField(spec, current, tag, onValue)
             ParamEditor.DURATION -> DurationField(current, tag, onValue)
+            ParamEditor.QUICK_PANEL -> ParameterTextField(current, tag, onValue)
             ParamEditor.AUTO -> ParameterTextField(current, tag, onValue)
         }
     }

@@ -352,6 +352,7 @@ object CommandCatalog {
         "action.wait_ui_idle" -> Ic.Timer
         "action.take_screenshot", "action.display_image", "action.set_wallpaper" -> Ic.Image
         "action.show_dialog", "action.show_danmu", "action.send_sms" -> Ic.Message
+        "action.quick_panel" -> Ic.Grid
         "action.screen_flash" -> Ic.Sun
         "action.download_file" -> Ic.ArrowDown
         "action.share_content" -> Ic.Share
@@ -458,6 +459,7 @@ object CommandCatalog {
         "action.toast" -> "toast tip 提示 吐司 弹窗"
         "action.show_dialog" -> "dialog alert confirm input prompt 对话框 弹窗 输入 确认 选择"
         "action.show_danmu" -> "danmu barrage overlay 弹幕 悬浮 滚动 字幕"
+        "action.quick_panel" -> "quick panel grid drawer menu 快捷面板 悬浮面板 宫格 九宫格 快捷菜单"
         "action.post_notification", "trigger.notification", "trigger.notification_received",
         "action.remove_notification", "action.click_notification" -> "notification notify push 通知 推送 状态栏 清除"
         "action.set_volume", "action.adjust_volume" -> "volume audio sound mute 音量 声音 静音 媒体"
