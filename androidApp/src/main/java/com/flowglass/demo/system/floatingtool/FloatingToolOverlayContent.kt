@@ -2,8 +2,7 @@ package com.flowglass.demo.system.floatingtool
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,18 +44,15 @@ import com.flowglass.engine.FloatingToolLayout
 import com.flowglass.engine.FloatingToolSpec
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.hypot
 import kotlin.math.min
 
 /**
  * Shared renderer for both the live floating overlay window and the in-editor live preview.
  *
- * Gesture separation:
- * - Dragging the floating container background (or optional drag handle) moves the window.
- * - Tapping / long-pressing any button triggers its tap / long-press actions, and dragging past
- *   touch slop while pressing a button smoothly transitions into window drag so the user is never
- *   stuck even on a compact single-button tool.
+ * Dragging is handled at the native `OverlayDragContainer` layer using screen-space `rawX/rawY`
+ * coordinates so moving the window never creates feedback oscillation. Compose buttons stay
+ * focused purely on crisp tap / long-press detection, which is automatically cancelled by Android
+ * (`ACTION_CANCEL`) the moment `OverlayDragContainer` intercepts a drag.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -65,8 +61,6 @@ internal fun FloatingToolOverlayContent(
     previewMode: Boolean = false,
     onTapButton: (FloatingToolButton) -> Unit = {},
     onLongPressButton: (FloatingToolButton) -> Unit = {},
-    onDragBy: (dx: Float, dy: Float) -> Unit = { _, _ -> },
-    onDragEnd: () -> Unit = {},
 ) {
     val clean = spec.sanitized()
     val palette = resolveToolPalette(clean.appearance.style)
@@ -78,40 +72,7 @@ internal fun FloatingToolOverlayContent(
     val buttonShape = buttonShapeFor(clean.appearance.cornerStyle)
     val metrics = metricsFor(clean.appearance.size, clean.appearance.showLabel)
     val accent = accentColorFor(palette, clean.appearance.accentTone)
-    val draggable = !previewMode && clean.behavior.draggable
     val haptic = LocalHapticFeedback.current
-
-    val containerDragModifier = if (draggable) {
-        Modifier.pointerInput(clean.behavior.draggable) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                var prevX = down.position.x
-                var prevY = down.position.y
-                var dragging = false
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) {
-                        if (dragging) onDragEnd()
-                        break
-                    }
-                    val dx = change.position.x - prevX
-                    val dy = change.position.y - prevY
-                    if (!dragging && hypot(dx.toDouble(), dy.toDouble()) >= viewConfiguration.touchSlop) {
-                        dragging = true
-                    }
-                    if (dragging) {
-                        change.consume()
-                        onDragBy(dx, dy)
-                    }
-                    prevX = change.position.x
-                    prevY = change.position.y
-                }
-            }
-        }
-    } else {
-        Modifier
-    }
 
     val isHorizontal = clean.layout == FloatingToolLayout.HORIZONTAL
     val outerPadding = if (clean.appearance.showDragHandle) 8.dp else 6.dp
@@ -121,7 +82,6 @@ internal fun FloatingToolOverlayContent(
             .clip(containerShape)
             .background(containerBg)
             .border(1.dp, containerBorder, containerShape)
-            .then(containerDragModifier)
             .padding(outerPadding)
             .testTag("floating-tool-container"),
     ) {
@@ -146,15 +106,12 @@ internal fun FloatingToolOverlayContent(
                             shape = buttonShape,
                             metrics = metrics,
                             showLabel = clean.appearance.showLabel,
-                            draggable = draggable,
                             previewMode = previewMode,
                             onTap = { onTapButton(btn) },
                             onLongPress = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onLongPressButton(btn)
                             },
-                            onDragBy = onDragBy,
-                            onDragEnd = onDragEnd,
                         )
                     }
                 }
@@ -177,15 +134,12 @@ internal fun FloatingToolOverlayContent(
                                 shape = buttonShape,
                                 metrics = metrics,
                                 showLabel = clean.appearance.showLabel,
-                                draggable = draggable,
                                 previewMode = previewMode,
                                 onTap = { onTapButton(btn) },
                                 onLongPress = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onLongPressButton(btn)
                                 },
-                                onDragBy = onDragBy,
-                                onDragEnd = onDragEnd,
                             )
                         }
                     }
@@ -204,15 +158,12 @@ internal fun FloatingToolOverlayContent(
                                         shape = buttonShape,
                                         metrics = metrics,
                                         showLabel = clean.appearance.showLabel,
-                                        draggable = draggable,
                                         previewMode = previewMode,
                                         onTap = { onTapButton(btn) },
                                         onLongPress = {
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             onLongPressButton(btn)
                                         },
-                                        onDragBy = onDragBy,
-                                        onDragEnd = onDragEnd,
                                     )
                                 }
                             }
@@ -259,70 +210,20 @@ private fun FloatingToolButtonView(
     shape: Shape,
     metrics: ToolMetrics,
     showLabel: Boolean,
-    draggable: Boolean,
     previewMode: Boolean,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
-    onDragBy: (Float, Float) -> Unit,
-    onDragEnd: () -> Unit,
 ) {
     val (bg, fg) = buttonColorsFor(palette, accent, button.tone)
     val fallbackIc = runCatching { Ic.valueOf(button.fallbackIc) }.getOrDefault(Ic.Bolt)
     val label = button.label.ifBlank { "按钮" }
 
     val gestureModifier = if (!previewMode) {
-        Modifier.pointerInput(button.id, draggable) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                var prevX = down.position.x
-                var prevY = down.position.y
-                var totalDx = 0f
-                var totalDy = 0f
-                var dragging = false
-                var longPressed = false
-                var up = false
-                val slop = viewConfiguration.touchSlop
-                val longPressMs = viewConfiguration.longPressTimeoutMillis
-
-                val beforeLongPress = withTimeoutOrNull(longPressMs) {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            up = true
-                            break
-                        }
-                        val dx = change.position.x - prevX
-                        val dy = change.position.y - prevY
-                        totalDx += dx
-                        totalDy += dy
-                        if (draggable && !dragging && hypot(totalDx.toDouble(), totalDy.toDouble()) >= slop) {
-                            dragging = true
-                        }
-                        if (dragging) {
-                            change.consume()
-                            onDragBy(dx, dy)
-                        }
-                        prevX = change.position.x
-                        prevY = change.position.y
-                    }
-                }
-
-                if (beforeLongPress == null && !dragging && !up) {
-                    longPressed = true
-                    onLongPress()
-                    // Drain until finger lifts.
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                    }
-                } else if (up && !dragging && !longPressed) {
-                    onTap()
-                } else if (dragging) {
-                    onDragEnd()
-                }
-            }
+        Modifier.pointerInput(button.id) {
+            detectTapGestures(
+                onTap = { onTap() },
+                onLongPress = { onLongPress() },
+            )
         }
     } else {
         Modifier

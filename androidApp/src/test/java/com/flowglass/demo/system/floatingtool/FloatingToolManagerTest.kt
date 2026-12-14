@@ -159,4 +159,44 @@ class FloatingToolManagerTest {
         assertEquals(StepStatus.FAILURE, res.status)
         assertTrue(res.detail.contains("悬浮窗权限"))
     }
+
+    @Test
+    fun overlayDragContainerMovesMonotonicallyInScreenSpaceWithoutOscillation() {
+        val ctx = RuntimeEnvironment.getApplication()
+        var winX = 200
+        var winY = 400
+        val moves = mutableListOf<Pair<Int, Int>>()
+        var dragEnded = 0
+        val container = com.flowglass.demo.system.exec.OverlayDragContainer(
+            context = ctx,
+            draggable = true,
+            currentPosition = { winX to winY },
+            onMoveTo = { x, y ->
+                winX = x
+                winY = y
+                moves += x to y
+            },
+            onDragEnd = { dragEnded++ },
+        )
+
+        fun rawEvent(action: Int, rawX: Float, rawY: Float): android.view.MotionEvent =
+            android.view.MotionEvent.obtain(0L, 10L, action, rawX, rawY, 0)
+
+        // Down at screen (250, 450)
+        assertFalse(container.onInterceptTouchEvent(rawEvent(android.view.MotionEvent.ACTION_DOWN, 250f, 450f)))
+        // Small move within touch slop does not intercept (leaves tap/long-press to child button)
+        assertFalse(container.onInterceptTouchEvent(rawEvent(android.view.MotionEvent.ACTION_MOVE, 252f, 451f)))
+        // Larger move crosses touch slop -> intercepts and moves smoothly in screen space!
+        assertTrue(container.onInterceptTouchEvent(rawEvent(android.view.MotionEvent.ACTION_MOVE, 290f, 420f)))
+        assertTrue(container.onTouchEvent(rawEvent(android.view.MotionEvent.ACTION_MOVE, 330f, 380f)))
+        assertTrue(container.onTouchEvent(rawEvent(android.view.MotionEvent.ACTION_MOVE, 370f, 340f)))
+        assertTrue(container.onTouchEvent(rawEvent(android.view.MotionEvent.ACTION_UP, 370f, 340f)))
+
+        assertEquals(
+            "Screen-space rawX/rawY drag must move monotonically without bouncing",
+            listOf(240 to 370, 280 to 330, 320 to 290),
+            moves,
+        )
+        assertEquals(1, dragEnded)
+    }
 }

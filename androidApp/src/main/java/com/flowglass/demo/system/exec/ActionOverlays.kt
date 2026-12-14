@@ -533,6 +533,82 @@ private fun ImageOverlayContent(bitmap: android.graphics.Bitmap, onDismiss: () -
     )
 }
 
+internal class OverlayDragContainer(
+    context: Context,
+    private val draggable: Boolean,
+    private val currentPosition: () -> Pair<Int, Int>,
+    private val onMoveTo: (Int, Int) -> Unit,
+    private val onDragEnd: () -> Unit,
+) : android.widget.FrameLayout(context) {
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var startWinX = 0
+    private var startWinY = 0
+    private var dragging = false
+
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (!draggable) return false
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downRawX = ev.rawX
+                downRawY = ev.rawY
+                val (x, y) = currentPosition()
+                startWinX = x
+                startWinY = y
+                dragging = false
+                return false
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = ev.rawX - downRawX
+                val dy = ev.rawY - downRawY
+                if (kotlin.math.hypot(dx.toDouble(), dy.toDouble()) >= touchSlop) {
+                    dragging = true
+                    onMoveTo((startWinX + dx).toInt(), (startWinY + dy).toInt())
+                    return true
+                }
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+            }
+        }
+        return false
+    }
+
+    override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (!draggable) return super.onTouchEvent(ev)
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downRawX = ev.rawX
+                downRawY = ev.rawY
+                val (x, y) = currentPosition()
+                startWinX = x
+                startWinY = y
+                dragging = false
+                return true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = ev.rawX - downRawX
+                val dy = ev.rawY - downRawY
+                if (!dragging && kotlin.math.hypot(dx.toDouble(), dy.toDouble()) >= touchSlop) {
+                    dragging = true
+                }
+                if (dragging) {
+                    onMoveTo((startWinX + dx).toInt(), (startWinY + dy).toInt())
+                }
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                val wasDragging = dragging
+                dragging = false
+                if (wasDragging) onDragEnd()
+                return true
+            }
+        }
+        return super.onTouchEvent(ev)
+    }
+}
+
 internal class OverlayHost(
     private val context: Context,
     private val width: Int,
@@ -542,6 +618,8 @@ internal class OverlayHost(
     private val dimAmount: Float = 0f,
     private val xOffset: Int = 0,
     private val yOffset: Int = 0,
+    private val draggable: Boolean = false,
+    private val onDragEnd: () -> Unit = {},
     private val onDismissed: () -> Unit = {},
     private val content: @Composable (dismiss: () -> Unit) -> Unit,
 ) : LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
@@ -599,29 +677,38 @@ internal class OverlayHost(
             }
         }
         val focusable = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0
-        val attachedView: android.view.View = if (focusable) {
-            com.flowglass.demo.system.clipboard.OverlayBackContainer(context, onBackPressedDispatcher).apply {
+        val childLayoutParams = android.widget.FrameLayout.LayoutParams(
+            if (width == WindowManager.LayoutParams.WRAP_CONTENT) {
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            } else {
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            },
+            if (height == WindowManager.LayoutParams.WRAP_CONTENT) {
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            } else {
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            },
+        )
+        val attachedView: android.view.View = when {
+            focusable -> com.flowglass.demo.system.clipboard.OverlayBackContainer(context, onBackPressedDispatcher).apply {
                 setViewTreeLifecycleOwner(this@OverlayHost)
                 setViewTreeSavedStateRegistryOwner(this@OverlayHost)
                 setViewTreeOnBackPressedDispatcherOwner(this@OverlayHost)
-                addView(
-                    compose,
-                    android.widget.FrameLayout.LayoutParams(
-                        if (width == WindowManager.LayoutParams.WRAP_CONTENT) {
-                            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
-                        } else {
-                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT
-                        },
-                        if (height == WindowManager.LayoutParams.WRAP_CONTENT) {
-                            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
-                        } else {
-                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT
-                        },
-                    ),
-                )
+                addView(compose, childLayoutParams)
             }
-        } else {
-            compose
+            draggable -> OverlayDragContainer(
+                context = context,
+                draggable = true,
+                currentPosition = ::currentPosition,
+                onMoveTo = { x, y -> updatePosition(x, y, clampToScreen = true) },
+                onDragEnd = onDragEnd,
+            ).apply {
+                setViewTreeLifecycleOwner(this@OverlayHost)
+                setViewTreeSavedStateRegistryOwner(this@OverlayHost)
+                setViewTreeOnBackPressedDispatcherOwner(this@OverlayHost)
+                addView(compose, childLayoutParams)
+            }
+            else -> compose
         }
         val params = WindowManager.LayoutParams(
             width,

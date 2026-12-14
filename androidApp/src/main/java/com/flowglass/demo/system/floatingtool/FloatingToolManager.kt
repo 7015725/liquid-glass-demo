@@ -365,6 +365,8 @@ internal object FloatingToolManager {
             dimAmount = 0f,
             xOffset = initialX,
             yOffset = initialY,
+            draggable = spec.behavior.draggable,
+            onDragEnd = onDragEnd,
             onDismissed = onDismissed,
         ) { _ ->
             FloatingToolOverlayContent(
@@ -372,8 +374,6 @@ internal object FloatingToolManager {
                 previewMode = false,
                 onTapButton = onTap,
                 onLongPressButton = onLongPress,
-                onDragBy = onDragBy,
-                onDragEnd = onDragEnd,
             )
         }
         if (!host.show()) return@FloatingToolWindowFactory null
