@@ -10,7 +10,7 @@ import androidx.compose.runtime.setValue
  */
 enum class UiStyle(val label: String, val description: String) {
     GLASS("液态玻璃", "半透明、折射与柔和阴影，悬浮层次"),
-    MIUIX("Miuix", "扁平卡片、方形控件与系统化排版"),
+    MIUIX("Miuix", "扁平通栏、系统化控件与清晰排版"),
 }
 
 object AppStyle {

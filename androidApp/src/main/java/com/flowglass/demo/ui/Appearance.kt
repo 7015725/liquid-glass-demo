@@ -5,9 +5,9 @@ import android.content.res.Configuration
 
 /** User-selected appearance mode. SYSTEM follows the current configuration. */
 enum class ThemeMode(val label: String, val description: String) {
-    SYSTEM("跟随系统", "随系统深色模式自动切换"),
-    LIGHT("浅色", "始终使用浅色外观"),
-    DARK("深色", "始终使用深色外观"),
+    SYSTEM("跟随系统", "自动随系统浅色或深色切换"),
+    LIGHT("浅色", "始终使用浅色"),
+    DARK("深色", "始终使用深色"),
 }
 
 fun ThemeMode.resolveDark(systemDark: Boolean): Boolean = when (this) {

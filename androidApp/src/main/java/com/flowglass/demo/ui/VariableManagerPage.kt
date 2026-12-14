@@ -44,13 +44,13 @@ fun VariableManagerPage(state: AppState) {
             ListRow(
                 Row1(
                     Ic.Variable,
-                    "新建变量",
-                    sub = "局部变量属于单条指令，全局变量所有指令共用；插入时写 {名字}",
+                    "自定义变量",
+                    sub = "局部变量属于单条指令，全局变量所有指令共用；引用写作 {名字}",
                     onClick = { creating = true },
                 ),
                 false,
             ) {
-                StatusPillButton("新建变量", true) { creating = true }
+                StatusPillButton("新建", true) { creating = true }
             }
         }
         VariableScope.values().forEach { scope ->
@@ -65,9 +65,9 @@ fun VariableManagerPage(state: AppState) {
                                     .pressable { editing = option }
                                     .padding(horizontal = 20.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -79,25 +79,32 @@ fun VariableManagerPage(state: AppState) {
                                             maxLines = 1,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
-                                        T(VariableCatalog.typeLabel(option.type), Type.Caption, color = C.Muted, maxLines = 1)
+                                        BadgePill(VariableCatalog.typeLabel(option.type), C.OnSurfaceVar, C.Tonal)
                                         if (option.secret) {
-                                            T("密钥", Type.Caption, FontWeight.SemiBold, C.WarnText, maxLines = 1)
+                                            BadgePill("密钥", C.WarnText, C.WarnSoft)
                                         }
                                     }
                                     if (option.ownerTitle.isNotBlank()) {
-                                        T("来自：${option.ownerTitle}", Type.Caption, color = C.Muted)
+                                        T("来自：${option.ownerTitle}", Type.Caption, color = C.OnSurfaceVar)
                                     }
                                     T(
                                         option.note.ifBlank { if (scope == VariableScope.BUILTIN) "无说明" else "未填写备注" },
                                         Type.Caption, color = C.OnSurfaceVar,
                                     )
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
                                     T(
                                         if (option.secret) "••••••••" else option.value.take(24),
-                                        Type.Caption, color = C.Muted, maxLines = 1,
+                                        Type.Caption, color = C.OnSurfaceVar, maxLines = 1,
                                     )
-                                    T("引用 ${option.references} 次", Type.Caption, color = if (option.references > 0) C.Primary else C.Muted)
+                                    T(
+                                        "引用 ${option.references} 次",
+                                        Type.Caption,
+                                        color = if (option.references > 0) C.Primary else C.OnSurfaceVar,
+                                    )
                                 }
                             }
                             if (index < rows.lastIndex) {

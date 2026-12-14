@@ -118,7 +118,7 @@ object KeepAlive {
         "vivo", "iqoo" -> "vivo / iQOO"
         "samsung" -> "三星"
         "meizu" -> "魅族"
-        else -> Build.MANUFACTURER
+        else -> Build.MANUFACTURER.takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }.orEmpty()
     }
 }
 

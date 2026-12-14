@@ -109,29 +109,31 @@ fun AutoCommandsScreen(state: AppState) {
         onSelect = { state.autoCategoryId = it },
         onCreateCategory = { state.categoryCreatingAuto = true },
     )
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        T("已启用 $enabled / ${state.autoCmds.size} 条", Type.BodySm, FontWeight.Medium, C.OnSurfaceVar, Modifier.weight(1f))
-        val filterActive = state.onlyEnabled
-        Box(
-            Modifier.heightIn(min = 48.dp)
-                .testTag("category-only-enabled")
-                .semantics { this.selected = filterActive; contentDescription = "仅已开启" }
-                .pressable(0.95f) { state.onlyEnabled = !state.onlyEnabled },
-            contentAlignment = Alignment.Center,
-        ) {
+    if (all.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            T("已启用 $enabled / ${state.autoCmds.size} 条", Type.BodySm, FontWeight.Medium, C.OnSurfaceVar, Modifier.weight(1f))
+            val filterActive = state.onlyEnabled
             Box(
-                Modifier.height(34.dp).clip(Capsule())
-                    .background(if (filterActive) C.PrimarySoft else C.Card)
-                    .padding(horizontal = 14.dp),
+                Modifier.heightIn(min = 48.dp)
+                    .testTag("category-only-enabled")
+                    .semantics { this.selected = filterActive; contentDescription = "仅已开启" }
+                    .pressable(0.95f) { state.onlyEnabled = !state.onlyEnabled },
                 contentAlignment = Alignment.Center,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (filterActive) {
-                        LineIcon(Ic.Check, C.Primary, 14.dp)
-                        Spacer(Modifier.width(4.dp))
+                Box(
+                    Modifier.height(34.dp).clip(Capsule())
+                        .background(if (filterActive) C.PrimarySoft else C.Card)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (filterActive) {
+                            LineIcon(Ic.Check, C.Primary, 14.dp)
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        T("仅已开启", Type.Label, if (filterActive) FontWeight.SemiBold else FontWeight.Medium,
+                            if (filterActive) C.Primary else C.OnSurfaceVar)
                     }
-                    T("仅已开启", Type.Label, if (filterActive) FontWeight.SemiBold else FontWeight.Medium,
-                        if (filterActive) C.Primary else C.OnSurfaceVar)
                 }
             }
         }
@@ -163,17 +165,19 @@ fun AutoCommandsScreen(state: AppState) {
 fun OneTapCommandsScreen(state: AppState) {
     val categories = state.categories(false)
     val selected = state.oneTapCategoryId?.takeIf { id -> categories.any { it.id == id } }
-    val list = state.sorted(auto = false).filter(state::matches).filter { selected == null || it.userCategoryId == selected }
+    val all = state.sorted(auto = false)
+    val list = all.filter(state::matches).filter { selected == null || it.userCategoryId == selected }
     ListNotice(state)
     CommandCategoryBar(
         categories, selected, false,
         onSelect = { state.oneTapCategoryId = it },
         onCreateCategory = { state.categoryCreatingAuto = false },
     )
-    ListHeader(
-        "共 ${list.size} 条 · 置顶 ${list.count { it.pinned }}",
-        Modifier.staggerIn(0)
-    )
+    if (all.isNotEmpty()) {
+        val pinnedCount = list.count { it.pinned }
+        val summary = if (pinnedCount > 0) "共 ${list.size} 条 · 置顶 $pinnedCount" else "共 ${list.size} 条"
+        ListHeader(summary, Modifier.staggerIn(0))
+    }
     CommandColumn(list, state, auto = false, groupKey = selected ?: "all")
     if (list.isEmpty()) {
         if (!state.query.isNullOrBlank()) {

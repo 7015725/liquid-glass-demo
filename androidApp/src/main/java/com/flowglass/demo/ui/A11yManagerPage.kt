@@ -2,6 +2,7 @@ package com.flowglass.demo.ui
 
 import android.content.ComponentName
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -34,7 +35,7 @@ import com.flowglass.demo.system.a11y.productionRunner
 import com.flowglass.demo.system.a11y.A11yRowModel
 import com.flowglass.demo.system.a11y.A11yServiceCatalog
 import com.flowglass.demo.system.a11y.A11yServiceEntry
-import com.kyant.shapes.RoundedRectangle
+import com.kyant.shapes.Capsule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -159,6 +160,7 @@ internal fun A11yManagerPage() {
         append(if (master) "系统无障碍已开启" else "系统无障碍未开启")
         if (targets.isNotEmpty()) append(" · 已保活 ${targets.size} 项（$backend）")
     }
+    val selfOn = entries.firstOrNull { it.isSelf }?.enabled == true
     GroupTitle("保活状态", k++)
     GroupCard(k++) {
         ListRow(
@@ -167,24 +169,20 @@ internal fun A11yManagerPage() {
                 if (targets.isNotEmpty()) "保活中 · ${targets.size} 项" else "无障碍服务保活",
                 sub = statusSub,
             ),
-            false,
+            divider = entries.isNotEmpty() && !selfOn,
         ) {
             StatusPillButton("刷新列表", false) { revision++ }
         }
-    }
-    // Sideloaded builds cannot flip this switch in Settings ("restricted settings") and every
-    // update reinstates the block, so offer the root write right where the problem shows up.
-    val selfOn = entries.firstOrNull { it.isSelf }?.enabled == true
-    if (entries.isNotEmpty() && !selfOn) {
-        GroupTitle("本应用的无障碍服务", k++)
-        GroupCard(k++) {
+        // Sideloaded builds cannot flip this switch in Settings ("restricted settings") and every
+        // update reinstates the block, so offer the root write right where the problem shows up.
+        if (entries.isNotEmpty() && !selfOn) {
             ListRow(
                 Row1(
                     Ic.Accessibility,
-                    "流光自动化的无障碍服务未开启",
-                    sub = selfNote.ifEmpty { "侧载安装被系统限制；Root 会先放行受限设置再写入系统列表" },
+                    "快速启用本应用无障碍",
+                    sub = selfNote.ifEmpty { "侧载受限时用 Root 放行受限设置并直接开启" },
                 ),
-                false,
+                divider = false,
             ) {
                 StatusPillButton(if (selfAction.busy) "处理中…" else "Root 启用", true) {
                     if (selfAction.busy) return@StatusPillButton
@@ -331,12 +329,18 @@ internal fun A11yManagerPage() {
     )
 }
 
-/** Square tick used by the checkbox rows; the project has no Material3 dependency. */
+/** Circular tick used by the checkbox rows; visible border on flat surfaces when unchecked. */
 @Composable
 internal fun SelectionMark(selected: Boolean, onClick: (() -> Unit)? = null) {
     Box(
-        Modifier.size(24.dp).clip(RoundedRectangle(8.dp))
-            .background(if (selected) C.Primary else C.Tonal)
+        Modifier
+            .size(24.dp)
+            .clip(Capsule())
+            .background(if (selected) C.Primary else C.Field)
+            .then(
+                if (selected) Modifier
+                else Modifier.border(1.5.dp, C.OnSurfaceVar.copy(alpha = 0.55f), Capsule()),
+            )
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {

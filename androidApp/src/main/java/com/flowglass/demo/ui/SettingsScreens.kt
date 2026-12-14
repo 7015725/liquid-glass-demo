@@ -111,7 +111,7 @@ object SettingsPage {
         A11yManager -> "无障碍管理"
         Privileged, Root, LSPosed -> "Root 与 LSPosed"
         Permissions -> "权限管理"
-        Appearance -> "外观"
+        Appearance -> "主题"
         Backup -> "备份与恢复"
         Variables -> "变量"
         Logs -> "日志记录"
@@ -241,8 +241,8 @@ internal fun GroupTitle(text: String, index: Int) {
             text,
             Type.Label,
             FontWeight.SemiBold,
-            C.Muted,
-            Modifier.padding(start = inset, end = inset, top = if (index == 0) 6.dp else 14.dp, bottom = 4.dp),
+            C.OnSurfaceVar,
+            Modifier.padding(start = inset, end = inset, top = if (index == 0) 6.dp else 16.dp, bottom = 4.dp),
         )
     }
 }
@@ -292,19 +292,27 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
         return
     }
     Column {
+        val wholeRowClickable = row.onClick != null && trailing == null
+        val contentClickable = row.onClick != null && trailing != null
         Row(
             Modifier.fillMaxWidth().heightIn(min = 72.dp)
-                .then(if (row.onClick != null) Modifier.pressable(0.98f) { row.onClick?.invoke() } else Modifier)
+                .then(if (wholeRowClickable) Modifier.pressable(0.98f) { row.onClick.invoke() } else Modifier)
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LineIcon(row.ic, C.OnSurfaceVar, 22.dp)
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f)) {
-                T(row.label, Type.CardTitle, FontWeight.Medium)
-                if (row.sub != null) {
-                    Spacer(Modifier.height(2.dp))
-                    T(row.sub, Type.Caption, color = C.Muted, lineHeight = LineHeight.Tight)
+            Row(
+                Modifier.weight(1f)
+                    .then(if (contentClickable) Modifier.pressable(0.98f) { row.onClick.invoke() } else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LineIcon(row.ic, C.OnSurfaceVar, 22.dp)
+                Spacer(Modifier.width(18.dp))
+                Column(Modifier.weight(1f)) {
+                    T(row.label, Type.CardTitle, FontWeight.Medium)
+                    if (row.sub != null) {
+                        Spacer(Modifier.height(2.dp))
+                        T(row.sub, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Tight)
+                    }
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -312,11 +320,11 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                 trailing()
             } else {
                 if (row.value != null) {
-                    T(row.value, Type.Body, color = row.valueColor)
+                    T(row.value, Type.Body, color = if (row.valueColor == C.Muted) C.OnSurfaceVar else row.valueColor)
                     Spacer(Modifier.width(4.dp))
                 }
                 if (row.onClick != null || row.upDown) {
-                    LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.Muted, 18.dp)
+                    LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.OnSurfaceVar, 18.dp)
                 }
             }
         }
@@ -325,12 +333,38 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
 }
 
 @Composable
-internal fun StatusPillButton(text: String, primary: Boolean, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (primary) C.Primary else C.GoodSoft, effect(), label = "pbBg")
-    val fg by animateColorAsState(if (primary) C.OnPrimary else C.GoodText, effect(), label = "pbFg")
+internal fun StatusPillButton(
+    text: String,
+    primary: Boolean,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val targetBg = when {
+        !enabled -> C.Tonal
+        danger && primary -> C.Bad
+        danger -> C.BadSoft
+        primary -> C.Primary
+        else -> C.Tonal
+    }
+    val targetFg = when {
+        !enabled -> C.Muted
+        danger && primary -> C.OnPrimary
+        danger -> C.Bad
+        primary -> C.OnPrimary
+        else -> C.OnSurface
+    }
+    val bg by animateColorAsState(targetBg, effect(), label = "pbBg")
+    val fg by animateColorAsState(targetFg, effect(), label = "pbFg")
     Box(
-        Modifier.clip(Capsule()).background(bg).pressable { onClick() }.padding(horizontal = 14.dp, vertical = 7.dp)
-    ) { T(text, Type.Label, FontWeight.SemiBold, fg) }
+        Modifier
+            .widthIn(min = 72.dp)
+            .clip(Capsule())
+            .background(bg)
+            .then(if (enabled) Modifier.pressable { onClick() } else Modifier)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) { T(text, Type.Label, FontWeight.SemiBold, fg, maxLines = 1) }
 }
 
 @Composable
@@ -473,7 +507,7 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
             },
             true,
         )
-        ListRow(Row1(themeMode.icon(), "主题", themeMode.label, sub = themeMode.description) {
+        ListRow(Row1(themeMode.icon(), "主题", themeMode.label, sub = "切换浅色、深色或跟随系统") {
             state.settingsPage = SettingsPage.Appearance
         }, UiFeatures.SHOW_RUN_MODE)
         if (UiFeatures.SHOW_RUN_MODE) {
@@ -483,7 +517,7 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
     GroupTitle("关于", k++)
     GroupCard(k++) {
         ListRow(Row1(Ic.Info, "版本", appVersionName(ctx)), true)
-        ListRow(Row1(Ic.Puzzle, "开源组件", sub = "图标、界面与图形库的许可") {
+        ListRow(Row1(Ic.Puzzle, "开源组件", sub = "第三方开源组件及许可声明") {
             state.settingsPage = SettingsPage.Licenses
         }, false)
     }
@@ -512,7 +546,7 @@ private fun GesturePage() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                T("触摸区域厚度", Type.Body, FontWeight.Medium)
+                T("边缘触发宽度（2%–15%）", Type.Body, FontWeight.Medium)
                 T("${thickness.roundToInt()}%", Type.Body, color = C.Primary, tabular = true)
             }
             Spacer(Modifier.height(6.dp))
@@ -528,9 +562,9 @@ private fun GesturePage() {
                 tag = "settings-gesture-thickness",
             )
             T(
-                "从屏幕边缘向内算起的触发宽度；左右按屏幕宽度、上下按屏幕高度。",
+                "从屏幕边缘向内算起的响应宽度；左右按屏宽、上下按屏高计算。",
                 Type.Label,
-                color = C.Muted,
+                color = C.OnSurfaceVar,
             )
             Spacer(Modifier.height(22.dp))
             Row(
@@ -538,7 +572,7 @@ private fun GesturePage() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                T("触摸区域长度", Type.Body, FontWeight.Medium)
+                T("边缘活跃长度（25%–100%）", Type.Body, FontWeight.Medium)
                 T("${length.roundToInt()}%", Type.Body, color = C.Primary, tabular = true)
             }
             Spacer(Modifier.height(6.dp))
@@ -554,9 +588,9 @@ private fun GesturePage() {
                 tag = "settings-gesture-length",
             )
             T(
-                "从边缘中点向两端对称缩短；缩短后角落和状态栏附近不再参与边缘手势。",
+                "从边缘中点向两端对称缩短，避免误触角落与状态栏区域。",
                 Type.Label,
-                color = C.Muted,
+                color = C.OnSurfaceVar,
             )
         }
     }
@@ -569,7 +603,7 @@ private fun GesturePage() {
                     Ic.Grid,
                     "悬浮窗权限",
                     "去授权",
-                    sub = "拖动滑杆时的边缘预览需要悬浮窗，或启用 FlowGlass 无障碍服务",
+                    sub = "拖动滑杆时显示边缘预览需要悬浮窗或无障碍服务",
                 ) {
                     Perms.all.firstOrNull { it.key == "overlay" }?.let { item ->
                         (item.grant as? Grant.Page)?.let { grant -> Perms.open(ctx, grant.intent(ctx)) }
@@ -581,7 +615,7 @@ private fun GesturePage() {
     }
     NoteCard(
         k,
-        "拖动滑杆会显示约 2.6 秒的边缘预览。厚度和长度同时作用于 Root 识别与 system_server 过滤器；过滤器代码刚更新过时需重启一次。",
+        "拖动滑杆时屏幕边缘会高亮预览约 2.6 秒。设置会同时生效于 Root 识别与系统级手势拦截；更新模块后需重启设备生效。",
     )
 }
 
@@ -652,7 +686,6 @@ private fun LicensePage(asset: String, project: String, url: String) {
 private fun UiStylePage() {
     val ctx = LocalContext.current
     var k = 0
-    GroupTitle("界面风格", k++)
     GroupCard(k++) {
         UiStyle.entries.forEachIndexed { index, style ->
             ListRow(
@@ -671,13 +704,12 @@ private fun UiStylePage() {
             }
         }
     }
-    NoteCard(k, "切换会立即应用到整个 App。两种风格共用同一套数据、规则与权限，不改变任何行为。")
+    NoteCard(k, "切换后立即应用到整个 App，两种风格共用同一套数据、规则与权限。")
 }
 
 @Composable
 private fun AppearancePage(mode: ThemeMode, onModeChange: (ThemeMode) -> Unit) {
     var k = 0
-    GroupTitle("外观", k++)
     GroupCard(k++) {
         ThemeMode.entries.forEachIndexed { i, option ->
             ListRow(
@@ -693,7 +725,7 @@ private fun AppearancePage(mode: ThemeMode, onModeChange: (ThemeMode) -> Unit) {
             }
         }
     }
-    NoteCard(k, "跟随系统会随 Android 的深色模式即时切换；选择浅色或深色后，App 会记住你的选择。")
+    NoteCard(k, "「跟随系统」会随系统浅色或深色模式自动切换。")
 }
 
 internal fun appVersionName(ctx: Context): String = runCatching {
@@ -778,13 +810,21 @@ private fun RuntimeEnvironmentPage(state: AppState) {
     GroupTitle("后台保活", k++)
     GroupCard(k++) {
         ListRow(Row1(Ic.Battery, "忽略电池优化", sub = "防止省电策略冻结后台"), true) {
-            StatusPillButton(if (battery) "已允许" else "去设置", !battery) { Perms.open(ctx, KeepAlive.batteryIntent(ctx)) }
+            if (battery) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LineIcon(Ic.Check, C.GoodText, 16.dp)
+                    T("已允许", Type.Label, FontWeight.SemiBold, C.GoodText)
+                }
+            } else {
+                StatusPillButton("去设置", true) { Perms.open(ctx, KeepAlive.batteryIntent(ctx)) }
+            }
         }
-        ListRow(Row1(Ic.Rocket, "自启动管理", KeepAlive.vendorName(), sub = "在系统管家里允许自启动 / 关联启动") {
+        val vendor = KeepAlive.vendorName().ifBlank { null }
+        ListRow(Row1(Ic.Rocket, "自启动管理", vendor, sub = "在系统管家里允许自启动与关联启动") {
             KeepAlive.openAutoStart(ctx)
         }, true)
         ListRow(Row1(Ic.Phone, "后台运行权限", sub = "应用详情 → 耗电 → 允许后台运行") { KeepAlive.openAppDetails(ctx) }, true)
-        ListRow(Row1(Ic.Lock, "锁定最近任务", sub = "在多任务界面长按或下拉本应用卡片，选择「锁定」"), false)
+        ListRow(Row1(Ic.Lock, "锁定最近任务", value = "手动操作", sub = "在多任务界面长按或下拉本应用卡片选择「锁定」"), false)
     }
     GroupTitle("执行层级", k++)
     GroupCard(k++) {
@@ -869,6 +909,7 @@ private fun PrivilegedAccessPage(state: AppState) {
 
     val r = state.root
     val granted = r?.granted == true
+    val suFound = r?.suFound == true
     val hookStatusText = when (hookStatus) {
         SystemHookSettings.Status.NOT_LOADED -> "未加载"
         SystemHookSettings.Status.LOADED_DISABLED -> "已加载"
@@ -890,13 +931,15 @@ private fun PrivilegedAccessPage(state: AppState) {
     GroupCard(k++) {
         val rootStateLabel = when {
             granted -> "已授权"
-            r?.suFound == true -> "待授权"
+            suFound -> "待授权"
             else -> "未检测到"
         }
         val rootSub = if (granted) {
             r.uidLine.ifBlank { r.manager }
+        } else if (suFound) {
+            r?.manager?.takeIf { it.isNotBlank() && it != "—" } ?: "已检测到 su，点击右侧申请授权"
         } else {
-            r?.manager?.takeIf { it != "—" } ?: "未安装 Root 管理器"
+            "未安装 Root 管理器"
         }
         ListRow(
             Row1(
@@ -910,9 +953,10 @@ private fun PrivilegedAccessPage(state: AppState) {
                 when {
                     busy -> "检测中…"
                     granted -> "重新检测"
-                    else -> "申请授权"
+                    suFound -> "申请授权"
+                    else -> "重新检测"
                 },
-                !granted,
+                primary = suFound && !granted,
             ) {
                 if (!busy) scope.launch {
                     busy = true
@@ -923,19 +967,21 @@ private fun PrivilegedAccessPage(state: AppState) {
                 }
             }
         }
-        ListRow(Row1(Ic.Puzzle, "Root 管理器", r?.manager ?: "—"), true)
-        ListRow(Row1(Ic.Terminal, "su 路径", r?.suPath ?: "—"), true)
+        val managerLabel = r?.manager?.takeIf { it.isNotBlank() && it != "—" } ?: "未安装"
+        val suLabel = r?.suPath?.takeIf { it.isNotBlank() && it != "—" } ?: "未找到"
+        ListRow(Row1(Ic.Puzzle, "Root 管理器", managerLabel), true)
+        ListRow(Row1(Ic.Terminal, "su 路径", suLabel), true)
         ListRow(Row1(Ic.Shield, "当前身份", if (granted) "uid=0 (root)" else "普通应用"), false)
     }
 
-    GroupTitle("LSPosed", k++)
+    GroupTitle("LSPosed 与系统钩子", k++)
     GroupCard(k++) {
         val lsposedSub = if (active) {
             val scopeText = if (ModuleStatus.isModern()) "本应用 + 系统框架（system）+ 系统界面"
             else "本应用 + 系统框架（android）+ 系统界面"
             "Xposed API $version · 作用域：$scopeText"
         } else {
-            "需要 LSPosed 框架"
+            "需要安装并激活 LSPosed 模块"
         }
         ListRow(
             Row1(
@@ -943,23 +989,20 @@ private fun PrivilegedAccessPage(state: AppState) {
                 "LSPosed 模块：${if (active) "已激活" else "未激活"}",
                 sub = lsposedSub,
             ),
-            false,
+            true,
         ) {
-            StatusPillButton("打开管理器", !active) {
+            StatusPillButton("打开管理器", primary = managerInstalled && !active) {
                 val manager = ModuleStatus.managerPackage(ctx)
                 val i = manager?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
                 if (i != null) Perms.open(ctx, i) else state_toast(ctx)
             }
         }
-    }
-    GroupTitle("钩子状态", k++)
-    GroupCard(k++) {
         ListRow(
             Row1(
                 Ic.Puzzle,
-                "系统框架",
+                "系统框架钩子",
                 hookStatusText,
-                sub = "前台、进程、崩溃、媒体、按键等只读事件",
+                sub = "前台、进程、按键与崩溃只读事件",
                 valueColor = if (hookStatus == SystemHookSettings.Status.READY) C.GoodText else C.Muted,
             ),
             true,
@@ -967,9 +1010,9 @@ private fun PrivilegedAccessPage(state: AppState) {
         ListRow(
             Row1(
                 Ic.Grid,
-                "SystemUI",
+                "SystemUI 钩子",
                 systemUiStatusText,
-                sub = "快速设置磁贴、状态栏拉出、锁屏；需「系统界面」作用域",
+                sub = "磁贴、状态栏与锁屏（需勾选系统界面）",
                 valueColor = if (systemUiStatus == SystemUiSettings.Status.READY) C.GoodText else C.Muted,
             ),
             false,
@@ -1102,7 +1145,7 @@ private fun PermissionsPage(state: AppState) {
                 "已授予 $granted/$total 项",
                 value = if (requiredMissing == 0) "必需项已齐" else "缺 $requiredMissing 项必需",
                 sub = "必需 ${Perms.all.count { it.required }} 项 · 可选 ${Perms.all.count { !it.required }} 项",
-                valueColor = if (requiredMissing == 0) C.GoodText else C.Muted,
+                valueColor = if (requiredMissing == 0) C.GoodText else C.WarnText,
             ),
             divider = rootGranted,
         )
@@ -1144,8 +1187,26 @@ private fun PermissionsPage(state: AppState) {
         GroupCard(k++) {
             items.forEachIndexed { i, p ->
                 val ok = status[p.key] == true
-                ListRow(Row1(p.ic, p.name, sub = p.purpose), i < items.lastIndex) {
-                    StatusPillButton(if (ok) "已授予" else "去授权", !ok) { request(p) }
+                ListRow(
+                    Row1(
+                        p.ic,
+                        p.name,
+                        sub = p.purpose,
+                        onClick = { request(p) },
+                    ),
+                    i < items.lastIndex,
+                ) {
+                    if (ok) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            LineIcon(Ic.Check, C.GoodText, 16.dp)
+                            T("已授予", Type.Label, FontWeight.SemiBold, C.GoodText)
+                        }
+                    } else {
+                        StatusPillButton("去授权", primary = req) { request(p) }
+                    }
                 }
             }
         }
@@ -1261,10 +1322,10 @@ private fun BackupRestorePage(
     }
 
     var k = 0
-    GroupTitle("备份与恢复", k++)
+    GroupTitle("备份与导入", k++)
     GroupCard(k++) {
         ListRow(
-            Row1(Ic.Share, "导出完整备份", sub = "全部指令、全局变量和设置") {
+            Row1(Ic.Share, "导出完整备份", sub = "导出全部指令、全局变量与 App 内设置") {
                 runCatching { exportBackupJson(state, themeMode, readBackupAppSettings(context)) }
                     .onSuccess { text ->
                         state.pendingExportText = text
@@ -1276,13 +1337,13 @@ private fun BackupRestorePage(
             true,
         )
         ListRow(
-            Row1(Ic.Copy, "从文件导入指令", sub = "导入前会预览内容，不会覆盖现有指令") {
+            Row1(Ic.Archive, "从文件导入指令", sub = "追加导入单条指令，导入前预览、不覆盖现有数据") {
                 commandLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             },
             true,
         )
         ListRow(
-            Row1(Ic.Copy, "从剪贴板导入", sub = "JSON 文本；导入前会预览") {
+            Row1(Ic.Copy, "从剪贴板导入指令", sub = "从 JSON 文本追加导入，导入前预览、不覆盖现有数据") {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
                     ?.getItemAt(0)?.coerceToText(context)?.toString()
@@ -1303,16 +1364,19 @@ private fun BackupRestorePage(
                     }
                 }
             },
-            true,
+            false,
         )
+    }
+    GroupTitle("恢复", k++)
+    GroupCard(k++) {
         ListRow(
-            Row1(Ic.Refresh, "从备份恢复", sub = "恢复前自动备份当前数据") {
+            Row1(Ic.Refresh, "从备份恢复", sub = "恢复完整备份（会覆盖当前数据，恢复前自动留存安全副本）") {
                 backupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             },
             true,
         )
         ListRow(
-            Row1(Ic.Refresh, "选择恢复前自动副本", sub = "查看本机保存的安全副本，预览后确认恢复") {
+            Row1(Ic.Archive, "选择恢复前自动副本", sub = "查看本机留存的历史自动备份，预览后确认恢复") {
                 val previewState = AppState(state.snapshot())
                 scope.launch {
                     try {
@@ -1330,7 +1394,11 @@ private fun BackupRestorePage(
             false,
         )
     }
-    NoteCard(k++, "导入的文件一律视为不可信，导入预览会列出触发器、条件和任务；含 Root Shell、HTTP 请求、执行另一条指令或脚本时会用红色提示，Root-only 动作会标注「需要 Root」。自动指令导入后默认关闭。备份包含 App 内设置，但不包含 Root 授权；恢复失败不会发布新状态，无法核验磁盘回滚时会停止保存并提示重新恢复可靠的备份。")
+    NoteCard(
+        k++,
+        "• 导入预览会列出触发器、条件与任务；含 Root Shell、HTTP、脚本等高风险动作会标红，自动指令导入后默认关闭。\n" +
+            "• 备份包含 App 内设置但不含 Root 授权；恢复失败不会发布新状态，无法核验磁盘回滚时会停止保存。",
+    )
     notice?.let { NoteCard(k++, it) }
 
     safetyFiles?.let { files ->

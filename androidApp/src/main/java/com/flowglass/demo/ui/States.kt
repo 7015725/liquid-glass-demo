@@ -44,26 +44,26 @@ fun EmptyState(
     onAction: (() -> Unit)? = null,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 20.dp),
+        modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.size(58.dp).clip(Capsule()).background(C.Tonal),
+            Modifier.size(54.dp).clip(Capsule()).background(C.Tonal),
             contentAlignment = Alignment.Center,
-        ) { LineIcon(ic, C.OnSurfaceVar, 26.dp) }
+        ) { LineIcon(ic, C.OnSurfaceVar, 24.dp) }
         T(title, Type.Body, FontWeight.SemiBold, C.OnSurface, textAlign = TextAlign.Center)
-        T(hint, Type.Label, color = C.Muted, textAlign = TextAlign.Center, lineHeight = LineHeight.BodySm)
+        T(hint, Type.Label, color = C.OnSurfaceVar, textAlign = TextAlign.Center, lineHeight = LineHeight.BodySm)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(2.dp))
             Box(
                 Modifier.height(44.dp)
-                    .clip(Capsule()).background(C.PrimarySoft)
+                    .clip(Capsule()).background(C.Primary)
                     .then(if (actionTag != null) Modifier.testTag(actionTag) else Modifier)
                     .editorAction(actionLabel) { onAction() }
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 24.dp),
                 contentAlignment = Alignment.Center,
-            ) { T(actionLabel, Type.BodySm, FontWeight.SemiBold, C.Primary) }
+            ) { T(actionLabel, Type.BodySm, FontWeight.SemiBold, C.OnPrimary) }
         }
     }
 }

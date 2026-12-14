@@ -38,7 +38,7 @@ class MiuixEditorSmokeTest {
             }.use { ui ->
                 assertTrue("编辑器必须渲染 Miuix 标题框", ui.hasTag("editor-name"))
                 assertTrue("编辑器必须渲染启用开关", ui.hasTag("editor-toggle"))
-                assertTrue("关闭状态不得再重复显示未启用标签", ui.hasLabel("自动监听已关闭"))
+                assertTrue("自动监听标题应固定为自动监听", ui.hasLabel("自动监听"))
                 assertFalse("关闭状态不得同时出现未启用徽标", ui.hasLabel("未启用"))
                 assertTrue("条件匹配必须渲染为 Miuix 选择行", ui.hasLabel("条件匹配"))
                 assertTrue("条件匹配第三项必须使用不截断的四字文案", ui.hasLabel("都不满足"))

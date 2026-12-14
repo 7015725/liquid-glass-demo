@@ -276,8 +276,9 @@ fun FlowGlassApp() {
                 .background(C.Bg)
                 .nestedScroll(connection)
         ) {
-            // Miuix is flat; the ambient blobs only exist to give glass something to refract.
-            if (AppStyle.current != UiStyle.MIUIX) AmbientBackground(Modifier.matchParentSize())
+            // Miuix is flat; the ambient blobs only exist to give glass something to refract,
+            // and flat settings screens stay clean without color blobs behind edge-to-edge text.
+            if (AppStyle.current != UiStyle.MIUIX && pageKey < 30) AmbientBackground(Modifier.matchParentSize())
             AnimatedContent(
                 targetState = pageKey,
                 transitionSpec = {
@@ -334,12 +335,14 @@ fun FlowGlassApp() {
                     }
                 }
             }
-            // Painted inside the backdrop layer so the nav glass samples faded content, not text.
-            if (state.editing == null) Box(
+            // Painted inside the backdrop layer ONLY for glass mode so the floating nav pill
+            // samples faded content instead of crisp text. Miuix uses an opaque bottom bar and
+            // must not wash out the last visible list row with a tall scrim.
+            if (state.editing == null && AppStyle.current != UiStyle.MIUIX) Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(navBottom + 150.dp)
+                    .height(navBottom + 96.dp)
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
@@ -661,7 +664,7 @@ private fun PageColumn(
             }
             if (flat) Spacer(Modifier.height(8.dp))
             content()
-            Spacer(Modifier.height(navBottom + 100.dp))
+            Spacer(Modifier.height(navBottom + 116.dp))
         }
     }
 }

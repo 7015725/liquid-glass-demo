@@ -312,7 +312,9 @@ internal fun LogCenterPage(
             Row1(
                 Ic.Trash,
                 "清空全部日志",
+                value = "清空",
                 sub = "清空执行追踪与全部诊断文件，不影响规则和配置",
+                valueColor = C.Bad,
                 onClick = { confirmClearAll = true },
             ),
             false,

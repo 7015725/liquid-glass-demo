@@ -110,7 +110,7 @@ object Perms {
         ))
         add(PermItem(
             "foreground_app", Ic.Grid, "前台应用",
-            "感知应用切换；优先使用无障碍服务，其次使用情况访问", true,
+            "感知应用切换；优先无障碍服务，其次使用情况访问权限", true,
             { c -> isA11yEnabled(c) || hasUsageAccess(c) },
             Grant.Page { Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
         ))
