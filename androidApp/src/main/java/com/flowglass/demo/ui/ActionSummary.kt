@@ -14,6 +14,12 @@ internal object ActionSummary {
 
     /** Formatted parameter values, using the same labels as the parameter cards. */
     fun parameterText(item: CommandItem): String {
+        if (item.typeId == com.flowglass.engine.FloatingToolCodec.SHOW_TYPE_ID) {
+            val (tag, rawConfig) = com.flowglass.demo.system.floatingtool.FloatingToolManager
+                .parseShowParams(item.parameter)
+            val spec = com.flowglass.engine.FloatingToolCodec.decodeOrDefault(rawConfig)
+            return com.flowglass.engine.FloatingToolCodec.summaryText(tag, spec)
+        }
         val meta = item.typeId?.let { registry.find(it) } ?: return item.parameter
         val parsed = runCatching { ParameterCodec.parseComponent(meta, item.parameter) }.getOrNull()
             ?: return item.parameter
