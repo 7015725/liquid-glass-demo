@@ -39,6 +39,7 @@ internal object ActionLayers {
         "action.map_navigate", "action.send_sms", "action.set_wallpaper",
         "action.audio_record", "action.get_screen_on_time", "action.biometric_verify",
         "action.qr_code", "action.quick_panel",
+        "action.show_floating_tool", "action.close_floating_tool",
     )
 
     val rootTypes: Set<String> = setOf(

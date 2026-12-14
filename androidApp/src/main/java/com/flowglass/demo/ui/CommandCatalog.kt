@@ -43,6 +43,11 @@ data class CommandItem(
                 val panelId = com.flowglass.demo.system.quickpanel.QuickPanelStore.extractPanelId(parameter)
                 if (panelId.isEmpty()) "" else com.flowglass.demo.system.quickpanel.QuickPanelStore.cachedName(panelId) ?: panelId
             }
+            "action.show_floating_tool" -> {
+                val (tag, rawConfig) = com.flowglass.demo.system.floatingtool.FloatingToolManager.parseShowParams(parameter)
+                val spec = com.flowglass.engine.FloatingToolCodec.decodeOrDefault(rawConfig)
+                com.flowglass.engine.FloatingToolCodec.summaryText(tag, spec)
+            }
             "action.script" -> runCatching {
                 val script = kotlinx.serialization.json.Json.parseToJsonElement(parameter)
                     .let { (it as? kotlinx.serialization.json.JsonObject) }
@@ -357,6 +362,8 @@ object CommandCatalog {
         "action.take_screenshot", "action.display_image", "action.set_wallpaper" -> Ic.Image
         "action.show_dialog", "action.show_danmu", "action.send_sms" -> Ic.Message
         "action.quick_panel" -> Ic.Grid
+        "action.show_floating_tool" -> Ic.Layers
+        "action.close_floating_tool" -> Ic.Close
         "action.screen_flash" -> Ic.Sun
         "action.download_file" -> Ic.ArrowDown
         "action.share_content" -> Ic.Share
@@ -464,6 +471,8 @@ object CommandCatalog {
         "action.show_dialog" -> "dialog alert confirm input prompt 对话框 弹窗 输入 确认 选择"
         "action.show_danmu" -> "danmu barrage overlay 弹幕 悬浮 滚动 字幕"
         "action.quick_panel" -> "quick panel grid drawer menu 快捷面板 悬浮面板 宫格 九宫格 快捷菜单"
+        "action.show_floating_tool" -> "floating tool button overlay widget drag tap longpress 悬浮工具 悬浮按钮 浮窗 拖动 单击 长按"
+        "action.close_floating_tool" -> "close floating tool dismiss overlay tag 关闭悬浮工具 关闭悬浮按钮 隐藏浮窗 标签"
         "action.post_notification", "trigger.notification", "trigger.notification_received",
         "action.remove_notification", "action.click_notification" -> "notification notify push 通知 推送 状态栏 清除"
         "action.set_volume", "action.adjust_volume" -> "volume audio sound mute 音量 声音 静音 媒体"

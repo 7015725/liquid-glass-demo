@@ -200,6 +200,16 @@ internal object NormalTasks {
             "action.biometric_verify" -> LifeAndNetworkActions.biometricVerify(context, task.parameter)
             "action.qr_code" -> LifeAndNetworkActions.qrCode(context, task.parameter)
             "action.quick_panel" -> com.flowglass.demo.system.quickpanel.QuickPanelOverlay.trigger(context, task.parameter)
+            "action.show_floating_tool" -> com.flowglass.demo.system.floatingtool.FloatingToolManager.show(
+                context = context,
+                rawParam = task.parameter,
+                sourceCmdId = cmd.id,
+                sourceCmdTitle = cmd.title,
+            )
+            "action.close_floating_tool" -> com.flowglass.demo.system.floatingtool.FloatingToolManager.close(
+                context = context,
+                rawParam = task.parameter,
+            )
             else -> TaskOutcome(StepStatus.SKIPPED, "暂不支持该任务")
         }
     }
