@@ -92,6 +92,9 @@ enum class ParamEditor {
 
     /** INTEGER storage, edited with a key-code picker instead of a stepper. */
     KEYCODE,
+
+    /** Saved quick-panel preset ID stored as TEXT, edited with a preset picker. */
+    QUICK_PANEL,
 }
 
 /** Dynamic data source for an editor such as APPLICATION or RULE. */
@@ -103,6 +106,7 @@ enum class ParamSource {
     CURRENT_LOCATION,
     PAIRED_BLUETOOTH,
     WIFI_NETWORKS,
+    QUICK_PANELS,
 }
 
 /**

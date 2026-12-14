@@ -846,6 +846,22 @@ object BuiltInActions {
             ),
             supports = normalLayer,
             description = "将文本生成本地二维码 PNG 图片，或从本地图片中解析二维码内容。"),
+        ComponentMeta("action.quick_panel", "打开快捷面板", "通知", ComponentKind.ACTION,
+            listOf(
+                ParamSpec(
+                    key = "panelId",
+                    label = "快捷面板",
+                    type = ParamType.TEXT,
+                    required = false,
+                    defaultValue = JsonPrimitive(""),
+                    editor = ParamEditor.QUICK_PANEL,
+                    source = ParamSource.QUICK_PANELS,
+                    hint = "选择已预设的快捷面板；留空时默认打开第一个预设。",
+                ),
+            ),
+            permissions = listOf("overlay"),
+            supports = normalSupport("overlay"),
+            description = "在屏幕指定位置弹出自定义快捷面板，点击格子即可触发对应的一键指令。"),
     )
 
     fun registerInto(registry: ComponentRegistry) = metadata.forEach(registry::register)

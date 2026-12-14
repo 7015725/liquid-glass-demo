@@ -38,7 +38,7 @@ internal object ActionLayers {
         "action.download_file", "action.share_content", "action.get_location",
         "action.map_navigate", "action.send_sms", "action.set_wallpaper",
         "action.audio_record", "action.get_screen_on_time", "action.biometric_verify",
-        "action.qr_code",
+        "action.qr_code", "action.quick_panel",
     )
 
     val rootTypes: Set<String> = setOf(

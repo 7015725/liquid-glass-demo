@@ -105,6 +105,8 @@ object SettingsPage {
     const val LogTrace = 20
     const val LogChannel = 21
     const val LogTraceDetail = 22
+    const val QuickPanels = 23
+    const val QuickPanelEditor = 24
 
     fun title(p: Int) = when (p) {
         Runtime, Layers, KeepAlive -> "运行环境"
@@ -125,6 +127,8 @@ object SettingsPage {
         LicenseLucide -> "Lucide 许可证"
         Gesture -> "边缘手势"
         QuickTiles -> "快捷磁贴配置"
+        QuickPanels -> "快捷面板"
+        QuickPanelEditor -> "编辑快捷面板"
         else -> "设置"
     }
 
@@ -133,6 +137,7 @@ object SettingsPage {
         LicenseTabler, LicenseLucide -> Licenses
         LogTrace, LogChannel -> Logs
         LogTraceDetail -> LogTrace
+        QuickPanelEditor -> QuickPanels
         else -> Main
     }
 
@@ -140,12 +145,13 @@ object SettingsPage {
         Main -> 0
         Permissions, Privileged, Root, LSPosed,
         LicenseTabler, LicenseLucide,
-        LogTrace, LogChannel -> 2
+        LogTrace, LogChannel,
+        QuickPanelEditor -> 2
         LogTraceDetail -> 3
         else -> 1
     }
 
-    fun isRestorable(page: Int): Boolean = page in KeepAlive..Privileged
+    fun isRestorable(page: Int): Boolean = page in KeepAlive..Privileged || page == QuickPanels
 }
 
 @Composable
@@ -214,6 +220,8 @@ fun SettingsHost(
         SettingsPage.LicenseLucide -> LicensePage("lucide", "Lucide", "https://lucide.dev")
         SettingsPage.Gesture -> GesturePage()
         SettingsPage.QuickTiles -> QuickTilesPage(state)
+        SettingsPage.QuickPanels -> QuickPanelsSettingsPage(state)
+        SettingsPage.QuickPanelEditor -> QuickPanelEditorPage(state)
         else -> SettingsMain(state, themeMode)
     }
 }
@@ -491,6 +499,14 @@ private fun SettingsMain(state: AppState, themeMode: ThemeMode) {
             if (boundTileCount > 0) "$boundTileCount/3 已绑定" else "3 个槽位",
             sub = "绑定指令到控制中心磁贴") {
             state.settingsPage = SettingsPage.QuickTiles
+        }, true)
+        val quickPanelCount = remember(t) {
+            com.flowglass.demo.system.quickpanel.QuickPanelStore.load(ctx).size
+        }
+        ListRow(Row1(Ic.Layers, "快捷面板",
+            if (quickPanelCount > 0) "$quickPanelCount 个预设" else "未创建",
+            sub = "悬浮宫格面板与一键指令预设") {
+            state.settingsPage = SettingsPage.QuickPanels
         }, false)
     }
     GroupTitle("数据与日志", k++)
