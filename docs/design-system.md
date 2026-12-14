@@ -236,7 +236,7 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
   - **功能设置**：
     - `边缘手势`（`SettingsPage.Gesture`）：滑块标题与说明标明数值范围（`2%–15%`、`25%–100%`），文案去技术黑话；
     - `全局剪贴板`（`SettingsPage.Clipboard`）：默认自动去重不设开关；分「记录」「存储」「显示」三组；
-    - `快捷磁贴配置`（`SettingsPage.QuickTiles`）：3 个槽位；「绑定指令」左副标题说明默认行为、右值显示当前绑定（禁止左右重复文案）；「磁贴名称」输入框须带清晰边框；
+    - `快捷磁贴`（`SettingsPage.QuickTiles` → `SettingsPage.QuickTileEditor`）：支持 9 个独立磁贴槽位（1–3 默认启用，4–9 按需启用并同步 `PackageManager` 组件态）；一级页提供控制中心横向预览条与纯平槽位列表（Android 13+ 支持一键调用系统原生弹窗添加到控制中心）；二级编辑页在 Miuix 与液态玻璃双风格下统一弹窗选择器，支持双态实时预览、自动保存带清除键的描边输入框（名称与 Android 10+ 副标题）、`IconPickerDialog` 自定义单色图标、点击自动翻转高亮布尔变量及悬空引用告警；
     - `快捷面板`（`SettingsPage.QuickPanels` → `SettingsPage.QuickPanelEditor`）：支持多预设、2×2/3×3/4×4/5×5 网格、自定义面板与格子 ICON/名称、槽位绑定一键指令、默认屏幕中下 `(50%, 78%)` 且支持拖动/滑块自定义位置、外观跟随主题、点击默认自动关闭；由 `action.quick_panel` 动作唤出。
   - **数据与日志**：
     - `变量`（`SettingsPage.Variables`）：顶行「自定义变量 + 新建」不重复文案；变量类型用胶囊 `BadgePill` 展示；
