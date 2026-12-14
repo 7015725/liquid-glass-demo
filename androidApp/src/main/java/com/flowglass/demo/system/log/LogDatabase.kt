@@ -10,6 +10,15 @@ internal class LogDatabase(context: Context) : SQLiteOpenHelper(
     null,
     VERSION,
 ) {
+    init {
+        setWriteAheadLoggingEnabled(true)
+    }
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.enableWriteAheadLogging()
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """

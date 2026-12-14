@@ -61,8 +61,26 @@ internal class RestoreRollbackUnknownException(message: String, cause: Throwable
  */
 internal class AppRuntime private constructor(private val context: Context) {
     private val store = CommandStore(File(context.filesDir, "commands.json"))
+    /** Process-wide diagnostic file log store (5 isolated channels under files/logs/). */
+    val diagnosticLogs = com.flowglass.demo.system.log.DiagnosticLogStore(context)
     /** Process-wide structured log store; SQLite writes are queued off the caller thread. */
-    val logStore = com.flowglass.demo.system.log.AppLogStore(context)
+    val logStore = com.flowglass.demo.system.log.AppLogStore(context).apply {
+        onAccepted = { event ->
+            if (diagnosticLogs.settings.debugFileLogEnabled) {
+                diagnosticLogs.log(
+                    channel = com.flowglass.demo.system.log.DiagnosticChannel.APP,
+                    level = com.flowglass.demo.system.log.DiagnosticLevel.fromTraceLevel(event.level),
+                    tag = event.source?.ifBlank { null } ?: event.kind.name,
+                    message = buildString {
+                        append('[').append(event.kind).append('/').append(event.status).append("] ")
+                        append(event.message)
+                        if (event.detail.isNotBlank()) append(" — ").append(event.detail)
+                        append(" (trace=").append(event.traceId).append(')')
+                    },
+                )
+            }
+        }
+    }
     private val queue = StorageQueue()
     private val lock = Any()
     private val parsed = StoreLoadCache(store::load)

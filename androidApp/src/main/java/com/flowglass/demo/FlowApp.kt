@@ -10,7 +10,11 @@ import com.flowglass.demo.system.RunningNotification
 import com.flowglass.demo.system.SystemHookSettings
 import com.flowglass.demo.system.SystemRulePublisher
 import com.flowglass.demo.system.exec.JavaCodeCrashMarker
+import com.flowglass.demo.system.log.CrashLogHandler
+import com.flowglass.demo.system.log.DiagnosticLevel
+import com.flowglass.demo.system.log.FlowLog
 import com.flowglass.demo.system.trigger.TriggerService
+import com.flowglass.demo.ui.AppRuntime
 import com.flowglass.demo.ui.primeComposeStateOnMainThread
 import com.flowglass.demo.xposed.ModernModuleStatus
 import com.flowglass.demo.xposed.method.MethodHookConfigPublisher
@@ -32,6 +36,14 @@ class FlowApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val runtime = AppRuntime.of(this)
+        val crashHandler = CrashLogHandler.installProcessDefault(this, runtime.diagnosticLogs)
+        FlowLog.install(runtime.diagnosticLogs, crashHandler)
+        FlowLog.app(
+            level = DiagnosticLevel.INFO,
+            tag = "FlowApp",
+            message = "application started",
+        )
         // While any screen is visible the app is not a frozen background process, so it is safe
         // (and useful) to keep the system hook's liveness heartbeat running. It stops as soon as
         // the last activity pauses; the hook also stops on its own after a short grace period.
@@ -93,6 +105,10 @@ class FlowApp : Application() {
         }
         // A leftover run marker means the last Java Code action took the process down.
         if (JavaCodeCrashMarker.consumeCrash(this)) {
+            FlowLog.recordCrash(
+                source = "JavaCodeCrashMarker",
+                summary = "上次 Java 代码运行异常结束（进程在执行期间退出）",
+            )
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 android.widget.Toast.makeText(
                     this, "上次 Java 代码运行异常结束", android.widget.Toast.LENGTH_LONG,

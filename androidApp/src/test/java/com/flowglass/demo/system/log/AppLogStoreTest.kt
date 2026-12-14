@@ -205,6 +205,85 @@ class AppLogStoreTest {
         store.close()
     }
 
+    @Test
+    fun reportsAccurateDroppedCountWhenQueueOverflowsAndSupportsFlush() = runBlocking {
+        val settings = LogSettings(context).apply {
+            enabled = true
+            level = TraceLevel.TRACE
+        }
+        val store = AppLogStore(context, settings, queueCapacity = 4)
+        val hold = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            store.clear()
+            store.beforeWrite = { trace ->
+                if (trace.traceId == "hold-0") {
+                    hold.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                }
+            }
+            store.record(
+                TraceEvent(
+                    traceId = "hold-0", atEpochMs = System.currentTimeMillis(),
+                    kind = TraceKind.ACTION, status = TraceStatus.SUCCESS, message = "hold",
+                ),
+            )
+            assertTrue(hold.await(3, TimeUnit.SECONDS))
+            repeat(10) { i ->
+                store.record(
+                    TraceEvent(
+                        traceId = "burst-$i", atEpochMs = System.currentTimeMillis() + i,
+                        kind = TraceKind.ACTION, status = TraceStatus.SUCCESS, message = "m-$i",
+                    ),
+                )
+            }
+            assertTrue("溢出后 droppedCount 必须大于 0", store.droppedCount() >= 6L)
+            release.countDown()
+            assertTrue(store.flush(3_000L))
+            val persisted = store.query(LogFilter(limit = 20))
+            assertTrue(persisted.any { it.traceId == "burst-9" })
+        } finally {
+            release.countDown()
+            store.clear()
+            store.close()
+        }
+    }
+
+    @Test
+    fun trimNowAppliesShortenedRetentionImmediately() = runBlocking {
+        val settings = LogSettings(context).apply {
+            enabled = true
+            level = TraceLevel.TRACE
+            retentionDays = 30
+        }
+        val store = AppLogStore(context, settings)
+        try {
+            store.clear()
+            val now = System.currentTimeMillis()
+            store.record(
+                TraceEvent(
+                    traceId = "old-10d", atEpochMs = now - 10L * 24 * 60 * 60 * 1000,
+                    kind = TraceKind.ACTION, status = TraceStatus.SUCCESS, message = "old",
+                ),
+            )
+            store.record(
+                TraceEvent(
+                    traceId = "fresh-now", atEpochMs = now,
+                    kind = TraceKind.ACTION, status = TraceStatus.SUCCESS, message = "fresh",
+                ),
+            )
+            assertTrue(store.flush(3_000L))
+            assertEquals(2, store.count(LogFilter(limit = 10)))
+
+            settings.retentionDays = 3
+            store.trimNow()
+            assertEquals(listOf("fresh-now"), store.query(LogFilter(limit = 10)).map { it.traceId })
+        } finally {
+            store.clear()
+            store.close()
+        }
+    }
+
     private suspend fun waitForRows(store: AppLogStore, filter: LogFilter, expected: Int) {
         withTimeoutOrNull(2_000) {
             while (store.count(filter) != expected) delay(20)

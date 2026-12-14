@@ -149,7 +149,10 @@ fun SettingsHost(
         SettingsPage.Backup -> BackupRestorePage(state, themeMode, onThemeModeChange)
         SettingsPage.Variables -> VariableManagerPage(state)
         SettingsPage.A11yManager -> A11yManagerPage()
-        SettingsPage.Logs -> LogCenterPage(AppRuntime.of(LocalContext.current).logStore, state)
+        SettingsPage.Logs -> {
+            val runtime = AppRuntime.of(LocalContext.current)
+            LogCenterPage(runtime.logStore, state, diagnostics = runtime.diagnosticLogs)
+        }
         SettingsPage.Clipboard -> ClipboardSettingsPage()
         SettingsPage.UiStyle -> UiStylePage()
         SettingsPage.Licenses -> LicensesPage(state)

@@ -4,6 +4,9 @@ import android.content.Context
 import bsh.EvalError
 import bsh.Interpreter
 import bsh.TargetError
+import com.flowglass.demo.system.log.DiagnosticChannel
+import com.flowglass.demo.system.log.DiagnosticLevel
+import com.flowglass.demo.system.log.FlowLog
 import com.flowglass.engine.ScriptVariableAccess
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
@@ -17,7 +20,8 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
         val logs = StringBuilder()
         val printed = JavaConsoleBuffer(MAX_CONSOLE_BYTES)
         val writes = linkedMapOf<String, Any?>()
-        val deadline = System.nanoTime() + request.timeoutSeconds * 1_000_000_000L
+        val startedAt = System.nanoTime()
+        val deadline = startedAt + request.timeoutSeconds * 1_000_000_000L
         val host = JavaCodeHost(
             context, request.taskName, request.taskId,
             OverlayAccess(request.variables, writes), logs, deadline,
@@ -52,11 +56,22 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
                 // Do not read value/failure here: the worker may still be writing them. Abandon
                 // the thread and report the deadline; the interrupt only helps cooperative code.
                 worker.interrupt()
-                return timeoutResult(request, writes)
+                return timeoutResult(request, writes, startedAt)
             }
             failure?.let {
-                if (isTimeout(it)) return timeoutResult(request, writes)
-                return failureResult(it, writes)
+                if (isTimeout(it)) return timeoutResult(request, writes, startedAt)
+                if (FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT)) {
+                    val (errConsole, _) = printed.readOutput()
+                    val trimmed = errConsole.utf16Prefix(MAX_LOG_CHARS).trimEnd()
+                    if (trimmed.isNotEmpty()) {
+                        FlowLog.script(
+                            level = DiagnosticLevel.INFO,
+                            tag = "Java",
+                            message = "[${request.taskName}] console: $trimmed",
+                        )
+                    }
+                }
+                return failureResult(request.taskName, it, writes, startedAt)
             }
         } finally {
             JavaCodeCrashMarker.clear(context)
@@ -66,6 +81,22 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
         val (console, discarded) = printed.readOutput()
         val stdout = console.utf16Prefix(MAX_LOG_CHARS).trimEnd()
         val logText = logs.toString().utf16Prefix(MAX_LOG_CHARS)
+        if (FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT)) {
+            if (stdout.isNotEmpty()) {
+                FlowLog.script(
+                    level = DiagnosticLevel.INFO,
+                    tag = "Java",
+                    message = "[${request.taskName}] console: $stdout",
+                )
+            }
+            val durationMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L)
+            val summary = if (text.isBlank()) "done (${durationMs}ms)" else "result (${durationMs}ms): $text"
+            FlowLog.script(
+                level = DiagnosticLevel.INFO,
+                tag = "Java",
+                message = "[${request.taskName}] $summary",
+            )
+        }
         val detail = buildString {
             if (stdout.isNotEmpty()) append(stdout).append('\n')
             if (logText.isNotBlank()) append(logText.trimEnd()).append('\n')
@@ -91,12 +122,26 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
         return substring(0, end)
     }
 
-    private fun timeoutResult(request: JavaCodeRequest, writes: MutableMap<String, Any?>): JavaCodeResult =
-        JavaCodeResult(
+    private fun timeoutResult(
+        request: JavaCodeRequest,
+        writes: MutableMap<String, Any?>,
+        startedAt: Long,
+    ): JavaCodeResult {
+        val detail = "Java 代码执行超时（上限 ${request.timeoutSeconds} 秒）；已放弃等待，未响应的代码可能仍在后台运行，必要时请结束应用"
+        if (FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT)) {
+            val durationMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L)
+            FlowLog.script(
+                level = DiagnosticLevel.ERROR,
+                tag = "Java",
+                message = "[${request.taskName}] timeout (${durationMs}ms): $detail",
+            )
+        }
+        return JavaCodeResult(
             StepStatus.FAILURE,
-            "Java 代码执行超时（上限 ${request.timeoutSeconds} 秒）；已放弃等待，未响应的代码可能仍在后台运行，必要时请结束应用",
+            detail,
             writes = snapshot(writes),
         )
+    }
 
     private fun isTimeout(error: Throwable): Boolean {
         var current: Throwable? = error
@@ -108,13 +153,34 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
         return false
     }
 
-    private fun failureResult(error: Throwable, writes: Map<String, Any?>): JavaCodeResult {
+    private fun failureResult(
+        taskName: String,
+        error: Throwable,
+        writes: Map<String, Any?>,
+        startedAt: Long,
+    ): JavaCodeResult {
         val eval = findEvalError(error)
         val line = eval?.errorLineNumber ?: 0
         val message = (error as? TargetError)?.target?.message ?: eval?.message ?: error.message
         val where = if (line > 0) "第 $line 行：" else ""
         val body = message?.utf16Prefix(500) ?: error.javaClass.simpleName
-        return JavaCodeResult(StepStatus.FAILURE, "Java 代码$where$body", writes = writes)
+        val detail = "Java 代码$where$body"
+        if (FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT)) {
+            val durationMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L)
+            // Unwrap BeanShell EvalError/TargetError so raw script source code is never dumped to logs.
+            val loggedThrowable = when (error) {
+                is TargetError -> error.target
+                is EvalError -> null
+                else -> error
+            }
+            FlowLog.script(
+                level = DiagnosticLevel.ERROR,
+                tag = "Java",
+                message = "[$taskName] error (${durationMs}ms): $detail",
+                throwable = loggedThrowable,
+            )
+        }
+        return JavaCodeResult(StepStatus.FAILURE, detail, writes = writes)
     }
 
     private fun findEvalError(error: Throwable): EvalError? {

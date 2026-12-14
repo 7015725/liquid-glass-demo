@@ -219,6 +219,7 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
         val depth = startDepth ?: ((variables[CHAIN_DEPTH] as? Number)?.toInt() ?: 0)
         val initial = variables - CHAIN_DEPTH
         val startedNanos = System.nanoTime()
+        val resolvedTraceId = traceId ?: newTraceId()
         val log = RuleExecutor(
             registry,
             handlersFor(cmd),
@@ -232,7 +233,7 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
             // Dispatchers.Default thread for up to the 1 hour timeout.
             sleeper = { kotlinx.coroutines.delay(it) },
             trace = traceSink,
-            traceId = traceId ?: newTraceId(),
+            traceId = resolvedTraceId,
         ).run(rule, reason, initial, document.globals, sharedBudget ?: RunBudget(), depth, readOnlyNames)
         val steps = log.steps.map { step ->
             val item = cmd.itemAtPath(step.path)
@@ -259,7 +260,7 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
             reason = reason,
             steps = capped + failureStep,
             durationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos),
-            traceId = log.id,
+            traceId = resolvedTraceId,
         )
     }
 

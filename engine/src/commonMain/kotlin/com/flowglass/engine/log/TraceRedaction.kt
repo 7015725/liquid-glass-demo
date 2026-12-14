@@ -65,4 +65,81 @@ object TraceRedaction {
                 else -> "***"
             }
         }
+
+    private val inlineAuthPattern = Regex(
+        "(?i)(Authorization|Proxy-Authorization)\\s*:\\s*(?:(?:Bearer|Basic|Digest|Token)\\s+)?[^\\s,;\"'\\r\\n]+",
+    )
+    private val inlineCookiePattern = Regex(
+        "(?i)(Cookie|Set-Cookie)\\s*:\\s*[^\\s,\\r\\n]+(?:;\\s*[^\\s,\\r\\n]+)*",
+    )
+    private val inlineKvPattern = Regex(
+        "(?i)\\b(token|password|passwd|secret|api[-_]?key|access[-_]?token|refresh[-_]?token)\\s*([=:])\\s*[^\\s&;,\"'\\r\\n]+",
+    )
+
+    fun truncate(raw: String, maxChars: Int = MAX_VALUE): String {
+        val limit = maxChars.coerceAtLeast(1)
+        return if (raw.length <= limit) raw else raw.take(limit) + "…"
+    }
+
+    fun redactUrl(rawUrl: String, secretValues: List<String> = emptyList()): String {
+        if (rawUrl.isBlank()) return rawUrl
+        val hashIndex = rawUrl.indexOf('#')
+        val withoutFragment = if (hashIndex >= 0) rawUrl.substring(0, hashIndex) else rawUrl
+        val fragment = if (hashIndex >= 0) rawUrl.substring(hashIndex) else ""
+
+        val queryIndex = withoutFragment.indexOf('?')
+        val basePart = if (queryIndex >= 0) withoutFragment.substring(0, queryIndex) else withoutFragment
+        val queryPart = if (queryIndex >= 0) withoutFragment.substring(queryIndex + 1) else null
+
+        val maskedBase = maskUserInfo(basePart)
+        val maskedQuery = queryPart?.split('&')?.joinToString("&") { pair ->
+            val eq = pair.indexOf('=')
+            if (eq <= 0) {
+                pair
+            } else {
+                val key = pair.substring(0, eq)
+                val value = pair.substring(eq + 1)
+                if (secretKey.containsMatchIn(key)) "$key=***" else "$key=${maskSecrets(value, secretValues)}"
+            }
+        }
+        val rebuilt = buildString {
+            append(maskedBase)
+            if (maskedQuery != null) append('?').append(maskedQuery)
+            append(fragment)
+        }
+        return maskSecrets(rebuilt, secretValues)
+    }
+
+    private fun maskUserInfo(base: String): String {
+        val schemeEnd = base.indexOf("://")
+        if (schemeEnd < 0) return base
+        val authorityStart = schemeEnd + 3
+        val pathStart = base.indexOf('/', authorityStart).let { if (it < 0) base.length else it }
+        val authority = base.substring(authorityStart, pathStart)
+        val at = authority.lastIndexOf('@')
+        if (at < 0) return base
+        return base.substring(0, authorityStart) + "***@" + authority.substring(at + 1) + base.substring(pathStart)
+    }
+
+    fun redactHeaders(
+        headers: Map<String, String>,
+        secretValues: List<String> = emptyList(),
+    ): Map<String, String> = headers.entries.associate { (key, value) ->
+        key to maskSecrets(text(key, value), secretValues)
+    }
+
+    fun redactFreeText(
+        raw: String,
+        secretValues: List<String> = emptyList(),
+        maxChars: Int = MAX_VALUE,
+    ): String {
+        if (raw.isEmpty()) return raw
+        var masked = inlineAuthPattern.replace(raw) { match -> "${match.groupValues[1]}: ***" }
+        masked = inlineCookiePattern.replace(masked) { match -> "${match.groupValues[1]}: ***" }
+        masked = inlineKvPattern.replace(masked) { match ->
+            "${match.groupValues[1]}${match.groupValues[2]}***"
+        }
+        masked = maskSecrets(masked, secretValues)
+        return truncate(masked, maxChars)
+    }
 }

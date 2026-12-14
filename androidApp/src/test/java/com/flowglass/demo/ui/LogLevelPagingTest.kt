@@ -143,6 +143,8 @@ class LogLevelPagingTest {
 
                 source.cleared = true
                 h.click("清空日志")
+                assertTrue("清空日志必须先二次确认", h.waitFor { h.hasLabel("确认清空", dialog = true) })
+                h.click("确认清空", dialog = true)
                 assertTrue("必须先显示清空后的首页", h.waitFor { h.hasLabel("暂无日志") })
 
                 source.release.complete(Unit)

@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import com.flowglass.demo.system.log.DiagnosticChannel
+import com.flowglass.demo.system.log.FlowLog
+import com.flowglass.demo.system.log.HttpDirection
+import com.flowglass.demo.system.log.HttpLogEntry
 import com.flowglass.engine.trigger.DEFAULT_HTTP_TRIGGER_PORT
 import com.flowglass.engine.trigger.TriggerEvent
 import com.flowglass.engine.trigger.TriggerKinds
@@ -155,28 +159,104 @@ internal class HttpTriggerServer(
     }
 
     private fun serve(client: Socket, port: Int) {
+        val startedNanos = System.nanoTime()
         client.soTimeout = READ_TIMEOUT_MS
         val input = BufferedInputStream(client.getInputStream())
         val output = BufferedOutputStream(client.getOutputStream())
+        val remote = client.inetAddress?.hostAddress ?: "local"
+        val fallbackUrl = "http://127.0.0.1:${client.localPort}/"
         if (servers[port] == null) {
             respond(output, 503, "listener stopped")
+            recordInboundHttp(
+                method = "UNKNOWN",
+                url = fallbackUrl,
+                statusCode = 503,
+                startedNanos = startedNanos,
+                responseBody = "listener stopped",
+                error = "listener stopped (remote=$remote)",
+            )
             return
         }
-        if (!allowClient(client.inetAddress?.hostAddress ?: "local")) {
+        if (!allowClient(remote)) {
             respond(output, 429, "too many requests")
+            recordInboundHttp(
+                method = "UNKNOWN",
+                url = fallbackUrl,
+                statusCode = 429,
+                startedNanos = startedNanos,
+                responseBody = "too many requests",
+                error = "too many requests (remote=$remote)",
+            )
             return
         }
         val request = readRequest(input)
         if (request == null) {
             respond(output, 400, "bad request")
+            recordInboundHttp(
+                method = "UNKNOWN",
+                url = fallbackUrl,
+                statusCode = 400,
+                startedNanos = startedNanos,
+                responseBody = "bad request",
+                error = "bad request (remote=$remote)",
+            )
             return
         }
+        val hostHeader = request.headers["host"]?.takeIf { it.isNotBlank() } ?: "127.0.0.1:${client.localPort}"
+        val target = if (request.query.isEmpty()) request.path else "${request.path}?${request.query}"
+        val requestUrl = "http://$hostHeader$target"
         if (request.method !in ALLOWED_METHODS) {
             respond(output, 405, "method not allowed")
+            recordInboundHttp(
+                method = request.method,
+                url = requestUrl,
+                statusCode = 405,
+                startedNanos = startedNanos,
+                requestHeaders = request.headers,
+                requestBody = request.body.ifEmpty { null },
+                responseBody = "method not allowed",
+            )
             return
         }
         emit(request.toEvent(client.localPort, client.inetAddress?.hostAddress.orEmpty()))
         respond(output, 202, "accepted")
+        recordInboundHttp(
+            method = request.method,
+            url = requestUrl,
+            statusCode = 202,
+            startedNanos = startedNanos,
+            requestHeaders = request.headers,
+            requestBody = request.body.ifEmpty { null },
+            responseBody = "accepted",
+        )
+    }
+
+    private fun recordInboundHttp(
+        method: String,
+        url: String,
+        statusCode: Int?,
+        startedNanos: Long,
+        requestHeaders: Map<String, String> = emptyMap(),
+        requestBody: String? = null,
+        responseBody: String? = null,
+        error: String? = null,
+    ) {
+        if (!FlowLog.isChannelEnabled(DiagnosticChannel.HTTP)) return
+        val includeDetails = FlowLog.storeOrNull()?.settings?.httpLogIncludeBodyAndHeaders == true
+        val durationMs = ((System.nanoTime() - startedNanos) / 1_000_000L).coerceAtLeast(0L)
+        FlowLog.http(
+            HttpLogEntry(
+                direction = HttpDirection.INBOUND,
+                method = method,
+                url = url,
+                statusCode = statusCode,
+                durationMs = durationMs,
+                requestHeaders = if (includeDetails) requestHeaders else emptyMap(),
+                requestBody = if (includeDetails) requestBody else null,
+                responseBody = if (includeDetails) responseBody else null,
+                error = error,
+            ),
+        )
     }
 
     private fun allowClient(key: String): Boolean {
@@ -207,6 +287,7 @@ internal class HttpTriggerServer(
         val path: String,
         val query: String,
         val body: String,
+        val headers: Map<String, String> = emptyMap(),
     ) {
         fun toEvent(localPort: Int, remoteAddress: String) = TriggerEvent(
             kind = TriggerKinds.HTTP_REQUEST,
@@ -255,7 +336,7 @@ internal class HttpTriggerServer(
             offset += read
         }
         val body = String(bodyBytes, StandardCharsets.UTF_8)
-        return Request(method, path, query, body)
+        return Request(method, path, query, body, headers)
     }
 
     private fun readLine(input: BufferedInputStream, max: Int): String? {

@@ -1,5 +1,9 @@
 package com.flowglass.demo.system.exec
 
+import com.flowglass.demo.system.log.DiagnosticChannel
+import com.flowglass.demo.system.log.FlowLog
+import com.flowglass.demo.system.log.HttpDirection
+import com.flowglass.demo.system.log.HttpLogEntry
 import kotlinx.coroutines.*
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -37,6 +41,12 @@ internal object HttpTask {
     ): TaskOutcome {
         currentCoroutineContext().ensureActive()
         if (!requestSlots.tryAcquire()) {
+            recordHttp(
+                method = spec.method,
+                url = spec.url,
+                startedAt = System.nanoTime(),
+                error = "HTTP 请求过多，请稍后重试",
+            )
             return TaskOutcome(StepStatus.FAILURE, "HTTP 请求过多，请稍后重试")
         }
         val startedAt = System.nanoTime()
@@ -69,7 +79,15 @@ internal object HttpTask {
                     }
                     worker.start()
                 }
-            } ?: TaskOutcome(StepStatus.FAILURE, "HTTP 请求超时")
+            } ?: run {
+                recordHttp(
+                    method = spec.method,
+                    url = spec.url,
+                    startedAt = startedAt,
+                    error = "HTTP 请求超时",
+                )
+                TaskOutcome(StepStatus.FAILURE, "HTTP 请求超时")
+            }
         } finally {
             // A cancellation already present before the worker is created still releases the slot.
             if (!workerOwnsSlot) requestSlots.release()
@@ -97,7 +115,10 @@ internal object HttpTask {
                 currentCoroutineContext().ensureActive()
                 // URL.equals/hashCode may resolve DNS. A fragment is not sent to the server.
                 val key = "$method ${url.toURI().normalize().toString().substringBefore('#')}"
-                if (!visited.add(key)) return TaskOutcome(StepStatus.FAILURE, "HTTP 重定向循环")
+                if (!visited.add(key)) {
+                    recordHttp(method = method, url = url, startedAt = startedAt, error = "HTTP 重定向循环")
+                    return TaskOutcome(StepStatus.FAILURE, "HTTP 重定向循环")
+                }
                 val connection = connectionFactory(url)
                 active.set(connection)
                 try {
@@ -109,6 +130,14 @@ internal object HttpTask {
                     connection.instanceFollowRedirects = false
                     connection.requestMethod = method
                     connection.setRequestProperty("Accept-Encoding", "identity")
+                    val reqHeaders = if (shouldCaptureHttpDetails()) {
+                        buildMap {
+                            put("Accept-Encoding", "identity")
+                            if (requestBody != null) put("Content-Type", "text/plain; charset=UTF-8")
+                        }
+                    } else {
+                        emptyMap()
+                    }
                     requestBody?.let { body ->
                         val bytes = body.toByteArray(StandardCharsets.UTF_8)
                         require(bytes.size <= 1_048_576) { "参数格式不正确：期望 GET url / POST url 内容（内容最多 1 MiB）" }
@@ -119,18 +148,57 @@ internal object HttpTask {
                     }
                     val status = connection.responseCode
                     if (status in listOf(301, 302, 303, 307, 308)) {
-                        if (redirects == 5) return TaskOutcome(StepStatus.FAILURE, "HTTP 重定向超过 5 次")
+                        if (redirects == 5) {
+                            recordHttp(
+                                method = method,
+                                url = url,
+                                startedAt = startedAt,
+                                statusCode = status,
+                                error = "HTTP 重定向超过 5 次",
+                            )
+                            return TaskOutcome(StepStatus.FAILURE, "HTTP 重定向超过 5 次")
+                        }
                         redirects++
                         val location = connection.getHeaderField("Location")?.trim()
-                        if (location.isNullOrEmpty()) return TaskOutcome(StepStatus.FAILURE, "HTTP 重定向缺少 Location")
+                        if (location.isNullOrEmpty()) {
+                            recordHttp(
+                                method = method,
+                                url = url,
+                                startedAt = startedAt,
+                                statusCode = status,
+                                error = "HTTP 重定向缺少 Location",
+                            )
+                            return TaskOutcome(StepStatus.FAILURE, "HTTP 重定向缺少 Location")
+                        }
                         val next = try { URL(url, location).also { it.toURI() } } catch (_: Exception) {
+                            recordHttp(
+                                method = method,
+                                url = url,
+                                startedAt = startedAt,
+                                statusCode = status,
+                                error = "HTTP 重定向地址无效",
+                            )
                             return TaskOutcome(StepStatus.FAILURE, "HTTP 重定向地址无效")
                         }
                         if (next.protocol !in listOf("http", "https") || next.host.isBlank()) {
+                            recordHttp(
+                                method = method,
+                                url = url,
+                                startedAt = startedAt,
+                                statusCode = status,
+                                error = "HTTP 重定向仅支持有效的 http(s) 地址",
+                            )
                             return TaskOutcome(StepStatus.FAILURE, "HTTP 重定向仅支持有效的 http(s) 地址")
                         }
                         if (url.protocol == "https" && next.protocol == "http") {
                             // Following this would send the request in clear text without the user asking for it.
+                            recordHttp(
+                                method = method,
+                                url = url,
+                                startedAt = startedAt,
+                                statusCode = status,
+                                error = "HTTPS 重定向不允许降级为 HTTP",
+                            )
                             return TaskOutcome(StepStatus.FAILURE, "HTTPS 重定向不允许降级为 HTTP")
                         }
                         url = next
@@ -139,6 +207,11 @@ internal object HttpTask {
                             requestBody = null
                         }
                         continue
+                    }
+                    val respHeaders = if (shouldCaptureHttpDetails()) {
+                        extractResponseHeaders(connection)
+                    } else {
+                        emptyMap()
                     }
                     val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                     val body = stream?.reader(StandardCharsets.UTF_8)?.use { reader ->
@@ -152,6 +225,16 @@ internal object HttpTask {
                         }
                         String(chars, 0, count)
                     }.orEmpty()
+                    recordHttp(
+                        method = method,
+                        url = url,
+                        startedAt = startedAt,
+                        statusCode = status,
+                        requestHeaders = reqHeaders,
+                        responseHeaders = respHeaders,
+                        requestBody = requestBody,
+                        responseBody = body,
+                    )
                     return TaskOutcome(
                         if (status in 200..299) StepStatus.SUCCESS else StepStatus.FAILURE,
                         "HTTP $status\n$body",
@@ -163,7 +246,63 @@ internal object HttpTask {
                 }
             }
         } catch (_: SocketTimeoutException) {
+            recordHttp(method = method, url = url, startedAt = startedAt, error = "HTTP 请求超时")
             return TaskOutcome(StepStatus.FAILURE, "HTTP 请求超时")
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            recordHttp(
+                method = method,
+                url = url,
+                startedAt = startedAt,
+                error = error.message ?: error.javaClass.simpleName,
+            )
+            throw error
         }
     }
+
+    private fun shouldCaptureHttpDetails(): Boolean =
+        FlowLog.isChannelEnabled(DiagnosticChannel.HTTP) &&
+            FlowLog.storeOrNull()?.settings?.httpLogIncludeBodyAndHeaders == true
+
+    private fun recordHttp(
+        method: String,
+        url: URL,
+        startedAt: Long,
+        statusCode: Int? = null,
+        requestHeaders: Map<String, String> = emptyMap(),
+        responseHeaders: Map<String, String> = emptyMap(),
+        requestBody: String? = null,
+        responseBody: String? = null,
+        error: String? = null,
+    ) {
+        if (!FlowLog.isChannelEnabled(DiagnosticChannel.HTTP)) return
+        val includeDetails = FlowLog.storeOrNull()?.settings?.httpLogIncludeBodyAndHeaders == true
+        val durationMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L)
+        FlowLog.http(
+            HttpLogEntry(
+                direction = HttpDirection.OUTBOUND,
+                method = method,
+                url = url.toString(),
+                statusCode = statusCode,
+                durationMs = durationMs,
+                requestHeaders = if (includeDetails) requestHeaders else emptyMap(),
+                responseHeaders = if (includeDetails) responseHeaders else emptyMap(),
+                requestBody = if (includeDetails) requestBody else null,
+                responseBody = if (includeDetails) responseBody else null,
+                error = error,
+            ),
+        )
+    }
+
+    private fun extractResponseHeaders(connection: HttpURLConnection): Map<String, String> =
+        runCatching {
+            val raw = connection.headerFields ?: return emptyMap()
+            buildMap {
+                for ((key, values) in raw) {
+                    if (!key.isNullOrBlank() && !values.isNullOrEmpty()) {
+                        put(key, values.filterNotNull().joinToString(", "))
+                    }
+                }
+            }
+        }.getOrDefault(emptyMap())
 }

@@ -8,6 +8,9 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
 import com.flowglass.demo.system.SystemUiSettings
+import com.flowglass.demo.system.log.DiagnosticChannel
+import com.flowglass.demo.system.log.DiagnosticLevel
+import com.flowglass.demo.system.log.FlowLog
 import com.flowglass.demo.system.trigger.SystemHookReceiver
 import com.flowglass.demo.system.trigger.TriggerService
 import com.flowglass.demo.xposed.HookFailureGuard
@@ -46,10 +49,16 @@ class SystemUiEventService : Service() {
                 val packages = packageManager.getPackagesForUid(uid)?.toSet().orEmpty()
                 if (SystemUiProtocol.SYSTEM_UI_PACKAGE !in packages) {
                     Log.w(TAG, "rejected systemui packet from uid=$uid packages=$packages")
+                    if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
+                        FlowLog.hook(DiagnosticLevel.WARN, "SystemUI", "拒绝包：非 SystemUI 调用 uid=$uid")
+                    }
                     return true
                 }
                 if (!limiter.tryAcquire()) {
                     Log.w(TAG, "systemui packet rate limited uid=$uid")
+                    if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
+                        FlowLog.hook(DiagnosticLevel.WARN, "SystemUI", "拒绝包：入口限流 uid=$uid")
+                    }
                     return true
                 }
                 when (val result = verifier.verify(packet)) {
@@ -61,6 +70,9 @@ class SystemUiEventService : Service() {
                 }
             } catch (failure: Throwable) {
                 Log.w(TAG, "systemui packet failed: ${failure.javaClass.simpleName}")
+                if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
+                    FlowLog.hook(DiagnosticLevel.ERROR, "SystemUI", "处理异常：${failure.javaClass.simpleName}", failure)
+                }
                 false
             }
         }
@@ -103,29 +115,29 @@ internal class SystemUiEventVerifier(
     @Synchronized
     fun verify(packetText: String): SystemUiVerification {
         val (body, mac) = runCatching { SystemUiPacketCodec.decodeEnvelope(packetText) }
-            .getOrElse { return SystemUiVerification.Rejected("packet 不是合法 JSON") }
+            .getOrElse { return reject("packet 不是合法 JSON") }
         if (body.isEmpty() || body.length > SystemUiProtocol.MAX_BODY_CHARS) {
-            return SystemUiVerification.Rejected("body 过大或为空")
+            return reject("body 过大或为空")
         }
         val token = tokenProvider()
-            ?: return SystemUiVerification.Rejected("没有 SystemUI token", retryable = true)
+            ?: return reject("没有 SystemUI token", retryable = true)
         if (token.isBlank() || !MethodHookHmac.verify(token, body, mac)) {
-            return SystemUiVerification.Rejected("HMAC 校验失败")
+            return reject("HMAC 校验失败")
         }
         val packet = runCatching { SystemUiPacketCodec.decodeBody(body) }
-            .getOrElse { return SystemUiVerification.Rejected("body 不是合法 JSON") }
-        if (packet.session.isBlank()) return SystemUiVerification.Rejected("session 为空")
+            .getOrElse { return reject("body 不是合法 JSON") }
+        if (packet.session.isBlank()) return reject("session 为空")
         val now = clock()
         if (packet.atEpochMs <= 0L ||
             packet.atEpochMs > now + SystemUiProtocol.MAX_CLOCK_SKEW_MS ||
             packet.atEpochMs < now - SystemUiProtocol.MAX_CLOCK_SKEW_MS
         ) {
-            return SystemUiVerification.Rejected("时间戳超出允许范围")
+            return reject("时间戳超出允许范围")
         }
         return when (packet.type) {
             SystemUiProtocol.TYPE_HELLO -> {
                 if (packet.session in seenSessions || packet.atEpochMs < lastHelloAt) {
-                    return SystemUiVerification.Rejected("HELLO 重放或过旧")
+                    return reject("HELLO 重放或过旧")
                 }
                 if (seenSessions.size >= MAX_SEEN_SESSIONS) {
                     seenSessions.iterator().let { it.next(); it.remove() }
@@ -134,36 +146,61 @@ internal class SystemUiEventVerifier(
                 session = packet.session
                 lastSeq = 0L
                 lastHelloAt = packet.atEpochMs
-                onHello(packet.hooks.coerceIn(0, 64), packet.families)
+                val hooks = packet.hooks.coerceIn(0, 64)
+                onHello(hooks, packet.families)
+                if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
+                    FlowLog.hook(
+                        DiagnosticLevel.INFO,
+                        "SystemUI",
+                        "握手成功 hooks=$hooks families=0x${packet.families.toString(16)}",
+                    )
+                }
                 SystemUiVerification.Accepted
             }
             SystemUiProtocol.TYPE_HEARTBEAT -> {
                 if (session != packet.session) {
-                    return SystemUiVerification.Rejected("session 不匹配")
+                    return reject("session 不匹配")
                 }
-                if (packet.seq <= lastSeq) return SystemUiVerification.Rejected("seq 重复或倒退")
+                if (packet.seq <= lastSeq) return reject("seq 重复或倒退")
                 lastSeq = packet.seq
                 onHeartbeat(packet.hooks.coerceIn(0, 64), packet.families)
                 SystemUiVerification.Accepted
             }
             SystemUiProtocol.TYPE_EVENT -> {
                 if (session != packet.session) {
-                    return SystemUiVerification.Rejected("session 不匹配")
+                    return reject("session 不匹配")
                 }
-                if (packet.seq <= lastSeq) return SystemUiVerification.Rejected("seq 重复或倒退")
+                if (packet.seq <= lastSeq) return reject("seq 重复或倒退")
                 if (packet.kind !in ALLOWED_KINDS) {
-                    return SystemUiVerification.Rejected("未知事件类型")
+                    return reject("未知事件类型")
                 }
                 if (packet.label.length > MAX_LABEL_CHARS || packet.state.length > MAX_STATE_CHARS) {
-                    return SystemUiVerification.Rejected("字段过长")
+                    return reject("字段过长")
                 }
                 lastSeq = packet.seq
                 onHeartbeat(packet.hooks.coerceIn(0, 64), packet.families)
                 onEvent(packet)
+                if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
+                    val statePart = packet.state.take(32).takeIf { it.isNotBlank() }?.let { " state=$it" }.orEmpty()
+                    val labelPart = packet.label.take(80).takeIf { it.isNotBlank() }?.let { " label=$it" }.orEmpty()
+                    FlowLog.hook(
+                        DiagnosticLevel.INFO,
+                        "SystemUI",
+                        "触发事件 kind=${packet.kind}$statePart$labelPart",
+                    )
+                }
                 SystemUiVerification.Accepted
             }
-            else -> SystemUiVerification.Rejected("未知包类型")
+            else -> reject("未知包类型")
         }
+    }
+
+    private fun reject(reason: String, retryable: Boolean = false): SystemUiVerification.Rejected {
+        if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
+            val suffix = if (retryable) " retryable=true" else ""
+            FlowLog.hook(DiagnosticLevel.WARN, "SystemUI", "拒绝包：$reason$suffix")
+        }
+        return SystemUiVerification.Rejected(reason, retryable)
     }
 
     private companion object {

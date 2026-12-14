@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android 12+ 的云备份与设备迁移规则。与 backup_rules.xml 同一组排除项：
-  方法钩子凭证、根状态、运行时钩子配置与闹钟快照不随备份或换机迁移。
+  方法钩子凭证、根状态、运行时钩子配置、闹钟快照以及全部本机日志不随云备份或换机迁移。
 -->
 <data-extraction-rules>
     <cloud-backup>
@@ -11,6 +11,10 @@
         <exclude domain="database" path="flowglass-clipboard.db" />
         <exclude domain="database" path="flowglass-clipboard.db-wal" />
         <exclude domain="database" path="flowglass-clipboard.db-shm" />
+        <exclude domain="database" path="flowglass-logs.db" />
+        <exclude domain="database" path="flowglass-logs.db-wal" />
+        <exclude domain="database" path="flowglass-logs.db-shm" />
+        <exclude domain="file" path="logs" />
         <exclude domain="sharedpref" path="flowglass_method_hooks.xml" />
         <exclude domain="sharedpref" path="root_state.xml" />
         <exclude domain="sharedpref" path="system_hook.xml" />
@@ -23,6 +27,10 @@
         <exclude domain="database" path="flowglass-clipboard.db" />
         <exclude domain="database" path="flowglass-clipboard.db-wal" />
         <exclude domain="database" path="flowglass-clipboard.db-shm" />
+        <exclude domain="database" path="flowglass-logs.db" />
+        <exclude domain="database" path="flowglass-logs.db-wal" />
+        <exclude domain="database" path="flowglass-logs.db-shm" />
+        <exclude domain="file" path="logs" />
         <exclude domain="sharedpref" path="flowglass_method_hooks.xml" />
         <exclude domain="sharedpref" path="root_state.xml" />
         <exclude domain="sharedpref" path="system_hook.xml" />
