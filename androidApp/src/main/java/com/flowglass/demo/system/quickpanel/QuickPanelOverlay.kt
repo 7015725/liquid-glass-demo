@@ -92,10 +92,9 @@ internal object QuickPanelOverlay {
         commandsById: Map<Long, Cmd>,
     ): Boolean {
         hide()
-        var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        if (preset.behavior.dimBackdrop) {
-            flags = flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
-        }
+        val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         lateinit var created: OverlayHost
         created = OverlayHost(
             context = app,
@@ -103,7 +102,7 @@ internal object QuickPanelOverlay {
             height = WindowManager.LayoutParams.MATCH_PARENT,
             gravity = Gravity.TOP or Gravity.START,
             flags = flags,
-            dimAmount = if (preset.behavior.dimBackdrop) 0.32f else 0f,
+            dimAmount = 0f,
             onDismissed = {
                 if (activeHost === created) {
                     activeHost = null

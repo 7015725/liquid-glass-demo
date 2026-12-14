@@ -25,9 +25,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -80,6 +83,7 @@ internal fun QuickPanelOverlayContent(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            .background(if (preset.behavior.dimBackdrop) C.ScrimSubtle else Color.Transparent)
             .testTag("quick-panel-backdrop")
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -121,6 +125,7 @@ internal fun QuickPanelOverlayContent(
                 .offset { IntOffset(offsetX, offsetY) }
                 .width(targetWidth)
                 .onSizeChanged { panelSize = it }
+                .shadow(elevation = 16.dp, shape = panelShape)
                 .clip(panelShape)
                 .background(panelBg)
                 .border(1.dp, C.Divider, panelShape)
@@ -245,7 +250,7 @@ private fun QuickPanelGridCell(
                 if (slot.isBound) {
                     Modifier.clickable(role = Role.Button, onClick = onClick)
                 } else {
-                    Modifier
+                    Modifier.border(1.dp, C.Divider, shape)
                 },
             )
             .semantics {
@@ -280,6 +285,13 @@ private fun QuickPanelGridCell(
                     )
                 }
             }
+        } else {
+            Box(
+                Modifier
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(C.Muted.copy(alpha = 0.28f)),
+            )
         }
     }
 }
