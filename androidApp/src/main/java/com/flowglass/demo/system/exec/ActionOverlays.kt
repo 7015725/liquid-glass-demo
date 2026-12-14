@@ -619,6 +619,7 @@ internal class OverlayHost(
     private val xOffset: Int = 0,
     private val yOffset: Int = 0,
     private val draggable: Boolean = false,
+    private val fullScreenBounds: Boolean = false,
     private val onDragEnd: () -> Unit = {},
     private val onDismissed: () -> Unit = {},
     private val content: @Composable (dismiss: () -> Unit) -> Unit,
@@ -647,12 +648,32 @@ internal class OverlayHost(
         val view = rootView ?: return
         val params = windowParams ?: return
         val wm = windowManager ?: return
-        val dm = context.resources.displayMetrics
-        val maxX = (dm.widthPixels - view.width).coerceAtLeast(0)
-        val maxY = (dm.heightPixels - view.height).coerceAtLeast(0)
+        val (screenW, screenH) = screenBounds(wm)
+        val maxX = (screenW - view.width).coerceAtLeast(0)
+        val maxY = (screenH - view.height).coerceAtLeast(0)
         params.x = if (clampToScreen) x.coerceIn(0, maxX) else x
         params.y = if (clampToScreen) y.coerceIn(0, maxY) else y
         runCatching { wm.updateViewLayout(view, params) }
+    }
+
+    private fun screenBounds(wm: WindowManager): Pair<Int, Int> {
+        if (fullScreenBounds) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = wm.currentWindowMetrics.bounds
+                if (bounds.width() > 0 && bounds.height() > 0) {
+                    return bounds.width() to bounds.height()
+                }
+            } else {
+                val size = android.graphics.Point()
+                @Suppress("DEPRECATION")
+                wm.defaultDisplay?.getRealSize(size)
+                if (size.x > 0 && size.y > 0) {
+                    return size.x to size.y
+                }
+            }
+        }
+        val dm = context.resources.displayMetrics
+        return dm.widthPixels to dm.heightPixels
     }
 
     fun show(): Boolean {
@@ -726,6 +747,15 @@ internal class OverlayHost(
             this.x = this@OverlayHost.xOffset
             this.y = this@OverlayHost.yOffset
             if (dimAmount > 0f) this.dimAmount = dimAmount
+            if (fullScreenBounds) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setFitInsetsTypes(0)
+                }
+            }
         }
         return runCatching {
             wm.addView(attachedView, params)

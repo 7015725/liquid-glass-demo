@@ -255,7 +255,7 @@ internal object FloatingToolManager {
                 if (!inst.spec.behavior.edgeSnap) return@createAndShow
                 val (cx, cy) = inst.handle.currentPosition()
                 val (vw, _) = inst.handle.currentSize()
-                val screenW = app.resources.displayMetrics.widthPixels
+                val (screenW, _) = fullScreenSize(app)
                 val margin = (8f * app.resources.displayMetrics.density).roundToInt()
                 val centerX = cx + vw / 2
                 val targetX = if (centerX < screenW / 2) margin else (screenW - vw - margin).coerceAtLeast(0)
@@ -355,6 +355,7 @@ internal object FloatingToolManager {
         context, spec, initialX, initialY, onTap, onLongPress, onDragBy, onDragEnd, onDismissed ->
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         val host = OverlayHost(
             context = context,
@@ -366,6 +367,7 @@ internal object FloatingToolManager {
             xOffset = initialX,
             yOffset = initialY,
             draggable = spec.behavior.draggable,
+            fullScreenBounds = true,
             onDragEnd = onDragEnd,
             onDismissed = onDismissed,
         ) { _ ->
@@ -389,14 +391,34 @@ internal object FloatingToolManager {
     private fun hasOverlayPermission(app: Context): Boolean =
         overlayPermissionOverride?.invoke() ?: Settings.canDrawOverlays(app)
 
-    private fun initialPositionPx(app: Context, spec: FloatingToolSpec): Pair<Int, Int> {
+    private fun fullScreenSize(app: Context): Pair<Int, Int> {
+        val wm = app.getSystemService(WindowManager::class.java)
+        if (wm != null) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val bounds = wm.currentWindowMetrics.bounds
+                if (bounds.width() > 0 && bounds.height() > 0) {
+                    return bounds.width() to bounds.height()
+                }
+            } else {
+                val size = android.graphics.Point()
+                @Suppress("DEPRECATION")
+                wm.defaultDisplay?.getRealSize(size)
+                if (size.x > 0 && size.y > 0) {
+                    return size.x to size.y
+                }
+            }
+        }
         val dm = app.resources.displayMetrics
-        val density = dm.density.coerceAtLeast(1f)
-        val margin = (16f * density).roundToInt()
-        val usableW = (dm.widthPixels - margin * 2).coerceAtLeast(1)
-        val usableH = (dm.heightPixels - margin * 4).coerceAtLeast(1)
-        val x = margin + ((usableW * (spec.behavior.initialXPercent / 100f)) * 0.72f).roundToInt()
-        val y = margin * 2 + ((usableH * (spec.behavior.initialYPercent / 100f)) * 0.80f).roundToInt()
+        return dm.widthPixels to dm.heightPixels
+    }
+
+    private fun initialPositionPx(app: Context, spec: FloatingToolSpec): Pair<Int, Int> {
+        val (screenW, screenH) = fullScreenSize(app)
+        val density = app.resources.displayMetrics.density.coerceAtLeast(1f)
+        val marginX = (8f * density).roundToInt()
+        val usableW = (screenW - marginX * 2).coerceAtLeast(1)
+        val x = marginX + ((usableW * (spec.behavior.initialXPercent / 100f)) * 0.72f).roundToInt()
+        val y = ((screenH * (spec.behavior.initialYPercent / 100f)) * 0.88f).roundToInt()
         return x to y
     }
 
