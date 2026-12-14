@@ -358,6 +358,7 @@ class AppState internal constructor(saved: PersistedAppState?) {
     internal var activeLogChannelId by mutableStateOf<String?>(null)
     internal var activeLogTraceId by mutableStateOf<String?>(null)
     internal var activeQuickPanelId by mutableStateOf<String?>(null)
+    internal var activeQuickTileSlot by mutableIntStateOf(1)
     var root by mutableStateOf<RootInfo?>(null)
 
     // --- Command lookup, CRUD & restore ---

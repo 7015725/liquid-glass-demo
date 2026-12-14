@@ -25,6 +25,8 @@ internal data class QuickTileSlotConfig(
     val subtitle: String = "",
     /** Optional IconCatalog icon ID; null inherits bound command's icon or app default. */
     val iconId: String? = null,
+    /** Optional built-in [Ic] name chosen from the icon picker when no catalog icon is set. */
+    val fallbackIc: String? = null,
     /** Optional global variable name whose truthiness drives Tile.STATE_ACTIVE / STATE_INACTIVE. */
     val stateVar: String = "",
     /** When true and [stateVar] is set, clicking the tile also toggles the boolean global variable. */
@@ -36,13 +38,14 @@ internal data class QuickTileSlotConfig(
         label = label.trim().take(MAX_LABEL_LENGTH),
         subtitle = subtitle.trim().take(MAX_SUBTITLE_LENGTH),
         iconId = iconId?.trim()?.takeIf { it.isNotEmpty() },
+        fallbackIc = fallbackIc?.trim()?.takeIf { it.isNotEmpty() },
         stateVar = stateVar.trim(),
         toggleStateVarOnClick = toggleStateVarOnClick && stateVar.trim().isNotEmpty(),
     )
 
     val isCustomized: Boolean
         get() = cmdId > 0L || label.isNotBlank() || subtitle.isNotBlank() ||
-            !iconId.isNullOrBlank() || stateVar.isNotBlank()
+            !iconId.isNullOrBlank() || !fallbackIc.isNullOrBlank() || stateVar.isNotBlank()
 
     companion object {
         const val MIN_SLOT = 1
@@ -79,6 +82,7 @@ internal data class QuickTileResolvedState(
     val title: String,
     val subtitle: String,
     val iconId: String?,
+    val fallbackIc: com.flowglass.demo.ui.Ic,
     val active: Boolean,
     val boundCommand: Cmd?,
     val missingCommand: Boolean,
@@ -124,7 +128,11 @@ internal object QuickTileVisualResolver {
             else -> QuickTileSlotConfig.defaultLabel(clean.slot)
         }
         val resolvedSubtitle = clean.subtitle
-        val resolvedIconId = clean.iconId ?: boundCmd?.iconId
+        val resolvedIconId = clean.iconId ?: if (clean.fallbackIc != null) null else boundCmd?.iconId
+        val resolvedFallback = clean.fallbackIc
+            ?.let { name -> runCatching { com.flowglass.demo.ui.Ic.valueOf(name) }.getOrNull() }
+            ?: boundCmd?.ic
+            ?: com.flowglass.demo.ui.Ic.Grid
 
         return QuickTileResolvedState(
             slot = clean.slot,
@@ -132,6 +140,7 @@ internal object QuickTileVisualResolver {
             title = resolvedTitle,
             subtitle = resolvedSubtitle,
             iconId = resolvedIconId,
+            fallbackIc = resolvedFallback,
             active = active,
             boundCommand = boundCmd,
             missingCommand = missingCmd,

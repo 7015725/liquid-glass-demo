@@ -1,7 +1,10 @@
 package com.flowglass.demo.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,8 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,222 +26,400 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.flowglass.demo.system.trigger.QuickTileSlotConfig
-import com.flowglass.demo.system.trigger.QuickTileSlots
+import androidx.compose.ui.window.Dialog
+import com.flowglass.demo.system.quicktile.QuickTileCoordinator
+import com.flowglass.demo.system.quicktile.QuickTileInstaller
+import com.flowglass.demo.system.quicktile.QuickTileResolvedState
+import com.flowglass.demo.system.quicktile.QuickTileSlotConfig
+import com.flowglass.demo.system.quicktile.QuickTileStore
+import com.flowglass.demo.system.quicktile.QuickTileVisualResolver
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 
 /**
- * Configures the 3 Quick Settings tile slots so users can bind them directly to one-tap
- * or auto commands and optionally reflect a boolean global variable as active/inactive state.
+ * Flat full-width Quick Settings tile manager (`SettingsPage.QuickTiles`) supporting 9 tile slots.
+ *
+ * Displays a compact control-center preview strip for enabled slots, an active slot list with
+ * one-tap Android 13+ add buttons, and expandable slots 4..9 kept disabled until requested.
  */
 @Composable
 internal fun QuickTilesPage(state: AppState) {
     val ctx = LocalContext.current
     var rev by remember { mutableIntStateOf(0) }
-    val configs = remember(rev) { QuickTileSlots.readAll(ctx) }
-    val allCommands = remember(state.oneTaps.toList(), state.autoCmds.toList()) {
-        state.oneTaps + state.autoCmds
+    var manualGuideTitle by remember { mutableStateOf<String?>(null) }
+
+    val slots = remember(rev) { QuickTileStore.loadAll(ctx) }
+    val commandsById = remember(state.oneTaps.toList(), state.autoCmds.toList()) {
+        (state.oneTaps + state.autoCmds).associateBy { it.id }
     }
-    val globalVarNames = remember(state.engineGlobals.keys.toList()) {
-        state.engineGlobals.keys.sorted()
+    val globals = state.engineGlobals
+    val resolvedList = remember(slots, commandsById, globals) {
+        slots.map { slot -> slot to QuickTileVisualResolver.resolve(slot, commandsById, globals) }
+    }
+    val enabledPairs = remember(resolvedList) { resolvedList.filter { it.first.enabled } }
+    val disabledPairs = remember(resolvedList) { resolvedList.filterNot { it.first.enabled } }
+    val supportsOneTapAdd = remember { QuickTileInstaller.supportsOneTapAdd() }
+
+    fun openEditor(slot: Int) {
+        state.activeQuickTileSlot = slot
+        state.settingsPage = SettingsPage.QuickTileEditor
     }
 
-    configs.forEachIndexed { idx, config ->
-        GroupTitle("磁贴槽位 ${config.slot}", idx * 2)
-        GroupCard(idx * 2 + 1) {
-            QuickTileSlotCardBody(
-                config = config,
-                commands = allCommands,
-                globalVarNames = globalVarNames,
-                onSave = { updated ->
-                    QuickTileSlots.write(ctx, updated)
-                    rev += 1
-                },
-            )
+    fun requestAddToSystem(slot: Int, resolved: QuickTileResolvedState) {
+        if (!supportsOneTapAdd) {
+            manualGuideTitle = resolved.title
+            return
+        }
+        QuickTileInstaller.requestAdd(
+            context = ctx,
+            slot = slot,
+            label = resolved.title,
+            iconId = resolved.iconId,
+        ) { feedback ->
+            Toast.makeText(ctx, feedback.message, Toast.LENGTH_SHORT).show()
         }
     }
 
-    NoteCard(
-        index = configs.size * 2,
-        text = "在系统下拉控制中心编辑面板中添加「流光」「流光 2」「流光 3」磁贴，即可随时一键触发绑定指令。未绑定指令时，点击磁贴会发出「快捷设置磁贴」触发事件。",
+    var k = 0
+    if (enabledPairs.isNotEmpty()) {
+        QuickTilePreviewStrip(
+            items = enabledPairs,
+            onSelect = { openEditor(it) },
+        )
+    }
+
+    GroupTitle("已启用槽位（${enabledPairs.size}/${slots.size}）", k++)
+    GroupCard(k++) {
+        if (enabledPairs.isEmpty()) {
+            val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+            T(
+                "当前没有启用的磁贴槽位，请从下方开启任意槽位。",
+                Type.BodySm,
+                color = C.OnSurfaceVar,
+                modifier = Modifier.padding(horizontal = inset, vertical = 14.dp),
+            )
+        } else {
+            enabledPairs.forEachIndexed { idx, (config, resolved) ->
+                QuickTileSlotListRow(
+                    config = config,
+                    resolved = resolved,
+                    divider = idx < enabledPairs.lastIndex,
+                    trailingLabel = if (supportsOneTapAdd) "添加" else null,
+                    onTrailingClick = { requestAddToSystem(config.slot, resolved) },
+                    onClick = { openEditor(config.slot) },
+                )
+            }
+        }
+    }
+
+    if (disabledPairs.isNotEmpty()) {
+        GroupTitle("可扩充槽位（${disabledPairs.size}）", k++)
+        GroupCard(k++) {
+            disabledPairs.forEachIndexed { idx, (config, resolved) ->
+                QuickTileSlotListRow(
+                    config = config,
+                    resolved = resolved,
+                    divider = idx < disabledPairs.lastIndex,
+                    trailingLabel = "启用",
+                    onTrailingClick = {
+                        QuickTileCoordinator.saveSlot(ctx, config.copy(enabled = true))
+                        rev += 1
+                        openEditor(config.slot)
+                    },
+                    onClick = {
+                        QuickTileCoordinator.saveSlot(ctx, config.copy(enabled = true))
+                        rev += 1
+                        openEditor(config.slot)
+                    },
+                )
+            }
+        }
+    }
+
+    QuickTileFooterNotes(
+        notes = listOf(
+            "最多支持 9 个独立控制中心磁贴；槽位 1–3 默认启用，槽位 4–9 按需启用，不污染系统编辑列表。",
+            "点按任意槽位可自定义图标、副标题、绑定指令、高亮状态变量及点击自动翻转；所有修改即时生效并随备份导出。",
+        ),
     )
+
+    manualGuideTitle?.let { title ->
+        QuickTileManualGuideDialog(
+            tileTitle = title,
+            onDismiss = { manualGuideTitle = null },
+        )
+    }
 }
 
 @Composable
-private fun QuickTileSlotCardBody(
-    config: QuickTileSlotConfig,
-    commands: List<Cmd>,
-    globalVarNames: List<String>,
-    onSave: (QuickTileSlotConfig) -> Unit,
+private fun QuickTilePreviewStrip(
+    items: List<Pair<QuickTileSlotConfig, QuickTileResolvedState>>,
+    onSelect: (Int) -> Unit,
 ) {
-    val commandOptions = remember(commands) {
-        listOf(0L to "默认事件") + commands.map { cmd ->
-            val prefix = if (cmd.auto) "[自动] " else "[一键] "
-            cmd.id to "$prefix${cmd.title}"
+    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        T(
+            "控制中心预览（点按磁贴编辑）",
+            Type.Caption,
+            FontWeight.Medium,
+            C.OnSurfaceVar,
+            Modifier.padding(horizontal = inset),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = inset),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items.forEach { (config, resolved) ->
+                QuickTileVisualPill(
+                    slot = config.slot,
+                    title = resolved.title,
+                    subtitle = resolved.subtitle,
+                    iconId = resolved.iconId,
+                    fallbackIc = resolved.fallbackIc,
+                    active = resolved.active,
+                    modifier = Modifier
+                        .width(152.dp)
+                        .clickable(role = Role.Button) { onSelect(config.slot) }
+                        .semantics { contentDescription = "预览磁贴槽位 ${config.slot}" },
+                )
+            }
         }
     }
-    val selectedCmdIdx = remember(config.cmdId, commandOptions) {
-        commandOptions.indexOfFirst { it.first == config.cmdId }.coerceAtLeast(0)
-    }
+}
 
-    val varOptions = remember(globalVarNames) {
-        listOf("" to "不绑定") + globalVarNames.map { it to it }
-    }
-    val selectedVarIdx = remember(config.stateVar, varOptions) {
-        varOptions.indexOfFirst { it.first == config.stateVar }.coerceAtLeast(0)
-    }
+@Composable
+internal fun QuickTileVisualPill(
+    slot: Int,
+    title: String,
+    subtitle: String,
+    iconId: String?,
+    fallbackIc: Ic = Ic.Grid,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedRectangle(Corners.Card)
+    val bg = if (active) C.Primary else C.Tonal
+    val titleColor = if (active) C.OnPrimary else C.OnSurface
+    val subColor = if (active) C.OnPrimary.copy(alpha = 0.80f) else C.OnSurfaceVar
+    val iconColor = if (active) C.OnPrimary else C.OnSurface
+    val badgeBg = if (active) C.OnPrimary.copy(alpha = 0.18f) else C.Field
 
-    var labelDraft by remember(config.slot, config.label) { mutableStateOf(config.label) }
-    val defaultName = QuickTileSlots.defaultLabel(config.slot)
-
-    if (AppStyle.current == UiStyle.MIUIX) {
-        WindowDropdownPreference(
-            title = "绑定指令",
-            summary = if (config.cmdId == 0L) "未绑定时发送「快捷设置磁贴」触发事件" else "点击控制中心磁贴时直接执行",
-            items = commandOptions.map { it.second },
-            selectedIndex = selectedCmdIdx,
-            onSelectedIndexChange = { index ->
-                val chosenId = commandOptions.getOrNull(index)?.first ?: 0L
-                onSave(config.copy(cmdId = chosenId))
-            },
-        )
-        WindowDropdownPreference(
-            title = "高亮状态变量",
-            summary = "全局变量为 true 时磁贴高亮",
-            items = varOptions.map { it.second },
-            selectedIndex = selectedVarIdx,
-            onSelectedIndexChange = { index ->
-                val chosenVar = varOptions.getOrNull(index)?.first ?: ""
-                onSave(config.copy(stateVar = chosenVar))
-            },
-        )
-        BasicComponent(
-            title = "磁贴名称",
-            summary = "留空显示指令名或「$defaultName」",
-            bottomAction = {
-                TileLabelRow(
-                    value = labelDraft,
-                    placeholder = defaultName,
-                    dirty = labelDraft.trim() != config.label,
-                    onValueChange = { labelDraft = it },
-                    onApply = { onSave(config.copy(label = labelDraft.trim())) },
+    Row(
+        modifier = modifier
+            .height(64.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, if (active) C.Primary else C.Divider, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(badgeBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            CommandGlyph(
+                iconId = iconId,
+                fallback = fallbackIc,
+                color = iconColor,
+                size = 20.dp,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(
+                    title,
+                    Type.BodySm,
+                    FontWeight.SemiBold,
+                    titleColor,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-            },
-        )
-    } else {
-        Column(
-            modifier = Modifier
+                Spacer(Modifier.width(4.dp))
+                T("#$slot", Type.Caption, color = subColor, maxLines = 1)
+            }
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                T(subtitle, Type.Caption, color = subColor, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickTileSlotListRow(
+    config: QuickTileSlotConfig,
+    resolved: QuickTileResolvedState,
+    divider: Boolean,
+    trailingLabel: String?,
+    onTrailingClick: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val hasWarning = resolved.enabled && (resolved.missingCommand || resolved.missingStateVar)
+    val summary = remember(config, resolved) {
+        QuickTileVisualResolver.summaryLine(config, resolved)
+    }
+    val iconBg = when {
+        !resolved.enabled -> C.Field
+        hasWarning -> C.BadSoft
+        resolved.active -> C.PrimarySoft
+        else -> C.Tonal
+    }
+    val iconTint = when {
+        !resolved.enabled -> C.Muted
+        hasWarning -> C.Bad
+        resolved.active -> C.Primary
+        else -> C.OnSurfaceVar
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = inset, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .semantics { contentDescription = "编辑槽位 ${config.slot}" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CommandGlyph(
+                        iconId = resolved.iconId,
+                        fallback = resolved.fallbackIc,
+                        color = iconTint,
+                        size = 20.dp,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        T(
+                            resolved.title,
+                            Type.Body,
+                            FontWeight.Medium,
+                            color = if (resolved.enabled) C.OnSurface else C.OnSurfaceVar,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Box(
+                            Modifier
+                                .clip(Capsule())
+                                .background(C.Field)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            T("槽位 ${config.slot}", Type.Caption, color = C.OnSurfaceVar, maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    T(
+                        summary,
+                        Type.Caption,
+                        color = if (hasWarning) C.Bad else C.OnSurfaceVar,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (trailingLabel != null) {
+                StatusPillButton(
+                    text = trailingLabel,
+                    primary = false,
+                    onClick = onTrailingClick,
+                )
+            }
+            LineIcon(Ic.ChevronRight, C.Muted, 16.dp)
+        }
+        if (divider) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = inset)
+                    .height(1.dp)
+                    .background(C.Divider),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun QuickTileFooterNotes(notes: List<String>) {
+    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = inset, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        notes.forEach { note ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                T("•", Type.Caption, color = C.OnSurfaceVar)
+                T(note, Type.Caption, color = C.OnSurfaceVar, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QuickTileManualGuideDialog(
+    tileTitle: String,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedRectangle(Corners.Sheet))
+                .background(C.Card)
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            GlassCycleRow(
-                title = "绑定指令",
-                value = commandOptions[selectedCmdIdx].second,
-                onCycle = {
-                    val next = (selectedCmdIdx + 1) % commandOptions.size
-                    onSave(config.copy(cmdId = commandOptions[next].first))
-                },
+            T("添加到系统控制中心", Type.Title, FontWeight.SemiBold)
+            T(
+                "1. 从屏幕顶部下拉展开系统快捷设置（控制中心）。\n2. 点击右上角编辑按钮，在底部未添加磁贴中找到「$tileTitle」并拖入常用区域。",
+                Type.BodySm,
+                color = C.OnSurfaceVar,
             )
-            GlassCycleRow(
-                title = "高亮状态变量",
-                value = if (config.stateVar.isBlank()) "不绑定" else config.stateVar,
-                onCycle = {
-                    val next = (selectedVarIdx + 1) % varOptions.size
-                    onSave(config.copy(stateVar = varOptions[next].first))
-                },
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                T("磁贴名称", Type.Label, FontWeight.SemiBold, C.OnSurfaceVar)
-                TileLabelRow(
-                    value = labelDraft,
-                    placeholder = defaultName,
-                    dirty = labelDraft.trim() != config.label,
-                    onValueChange = { labelDraft = it },
-                    onApply = { onSave(config.copy(label = labelDraft.trim())) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GlassCycleRow(
-    title: String,
-    value: String,
-    onCycle: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedRectangle(Corners.Md))
-            .background(C.Tonal)
-            .pressable(0.98f) { onCycle() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            T(title, Type.Label, FontWeight.SemiBold, C.OnSurface)
-            Spacer(Modifier.height(2.dp))
-            T(value, Type.Caption, color = C.OnSurfaceVar, maxLines = 1)
-        }
-        Spacer(Modifier.width(8.dp))
-        LineIcon(Ic.UpDown, C.Muted, 16.dp)
-    }
-}
-
-@Composable
-private fun TileLabelRow(
-    value: String,
-    placeholder: String,
-    dirty: Boolean,
-    onValueChange: (String) -> Unit,
-    onApply: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val fieldShape = RoundedRectangle(Corners.Md)
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .clip(fieldShape)
-                .background(C.Field)
-                .border(1.dp, C.Divider, fieldShape)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (value.isEmpty()) {
-                T(placeholder, Type.BodySm, color = C.Muted)
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = { if (it.length <= 18) onValueChange(it) },
-                singleLine = true,
-                textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm),
-                cursorBrush = SolidColor(C.Primary),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (dirty) {
-            Box(
-                modifier = Modifier
-                    .clip(Capsule())
-                    .background(C.Primary)
-                    .pressable { onApply() }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
             ) {
-                T("保存", Type.Label, FontWeight.SemiBold, C.OnPrimary)
+                StatusPillButton("知道了", primary = true, onClick = onDismiss)
             }
         }
     }
