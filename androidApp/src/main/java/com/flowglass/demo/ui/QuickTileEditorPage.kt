@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,13 +61,14 @@ internal fun QuickTileEditorPage(state: AppState) {
         QuickTileSlotConfig.MIN_SLOT,
         QuickTileSlotConfig.MAX_SLOT,
     )
-    var rev by remember(slot) { mutableIntStateOf(0) }
-    var config by remember(slot, rev) { mutableStateOf(QuickTileStore.read(ctx, slot)) }
+    val storeRev by QuickTileStore.revision.collectAsState()
+    val config = remember(slot, storeRev) { QuickTileStore.read(ctx, slot) }
 
     var showCommandPicker by remember { mutableStateOf(false) }
     var showVariablePicker by remember { mutableStateOf(false) }
     var showIconPicker by remember { mutableStateOf(false) }
     var showManualGuide by remember { mutableStateOf(false) }
+    var showRemoveConfirm by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
 
     val allCommands = remember(state.oneTaps.toList(), state.autoCmds.toList()) {
@@ -79,9 +81,7 @@ internal fun QuickTileEditorPage(state: AppState) {
     }
 
     fun persist(next: QuickTileSlotConfig) {
-        val saved = QuickTileCoordinator.saveSlot(ctx, next)
-        config = saved
-        rev += 1
+        QuickTileCoordinator.saveSlot(ctx, next)
     }
 
     val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
@@ -224,17 +224,14 @@ internal fun QuickTileEditorPage(state: AppState) {
     GroupTitle("点击动作", k++)
     GroupCard(k++) {
         val actionValue = when {
-            resolved.missingCommand -> "指令已删除"
-            resolved.boundCommand != null -> {
-                val tag = if (resolved.boundCommand.auto) "自动" else "一键"
-                "[$tag] ${resolved.boundCommand.title}"
-            }
+            resolved.missingCommand -> "已删除"
+            resolved.boundCommand != null -> if (resolved.boundCommand.auto) "自动指令" else "一键指令"
             else -> "默认事件"
         }
         val actionSub = when {
-            resolved.missingCommand -> "原绑定指令已被删除，请重新选择指令或恢复默认事件"
-            resolved.boundCommand != null -> "点击控制中心磁贴时直接执行该指令"
-            else -> "点击时触发「快速设置点击」事件（可在自动指令中监听）"
+            resolved.missingCommand -> "原绑定指令已删除，请重新选择指令或恢复默认事件"
+            resolved.boundCommand != null -> "点击时执行：${resolved.boundCommand.title}"
+            else -> "未绑定指令，点击时触发「快速设置点击」事件"
         }
         ListRow(
             Row1(
@@ -276,13 +273,14 @@ internal fun QuickTileEditorPage(state: AppState) {
     GroupCard(k++) {
         val varValue = when {
             config.stateVar.isBlank() -> "不绑定"
-            resolved.missingStateVar -> "变量已删除"
-            else -> "${config.stateVar}（${resolved.stateVarCurrentValue ?: "空"}）"
+            resolved.missingStateVar -> "已删除"
+            resolved.active -> "高亮中"
+            else -> "未激活"
         }
-        val varSub = if (config.stateVar.isBlank()) {
-            "可选：绑定全局变量，值为 true 或 1 时控制中心磁贴高亮"
-        } else {
-            "变量改名时会自动同步；点击可切换或取消绑定"
+        val varSub = when {
+            config.stateVar.isBlank() -> "全局变量为 true 或 1 时，控制中心磁贴自动高亮"
+            resolved.missingStateVar -> "全局变量「${config.stateVar}」已删除，请重新选择"
+            else -> "已绑定：${config.stateVar}（当前 ${resolved.stateVarCurrentValue ?: "空"}）"
         }
         ListRow(
             Row1(
@@ -290,7 +288,11 @@ internal fun QuickTileEditorPage(state: AppState) {
                 "高亮状态变量",
                 value = varValue,
                 sub = varSub,
-                valueColor = if (resolved.missingStateVar) C.Bad else C.Muted,
+                valueColor = when {
+                    resolved.missingStateVar -> C.Bad
+                    resolved.active -> C.GoodText
+                    else -> C.Muted
+                },
             ) {
                 showVariablePicker = true
             },
@@ -300,29 +302,34 @@ internal fun QuickTileEditorPage(state: AppState) {
 
     GroupTitle("控制中心与管理", k++)
     GroupCard(k++) {
+        val isAdded = config.added
         ListRow(
             Row1(
-                Ic.Plus,
-                "添加到系统控制中心",
-                sub = if (QuickTileInstaller.supportsOneTapAdd()) {
-                    "呼出系统原生弹窗，一键将该槽位加入下拉快捷设置"
-                } else {
-                    "查看在系统下拉控制中心手动添加磁贴的步骤"
+                ic = if (isAdded) Ic.Close else Ic.Plus,
+                label = if (isAdded) "从系统控制中心移除" else "添加到系统控制中心",
+                value = if (isAdded) "移除" else "未添加",
+                sub = when {
+                    isAdded -> "已添加到系统控制中心；点按取消显示，保留当前配置"
+                    QuickTileInstaller.supportsOneTapAdd() -> "呼出系统弹窗，将该槽位添加到下拉控制中心"
+                    else -> "查看在系统下拉控制中心手动添加磁贴的步骤"
                 },
+                valueColor = if (isAdded) C.Bad else C.Muted,
             ) {
-                if (!config.enabled) {
-                    persist(config.copy(enabled = true))
-                }
-                if (!QuickTileInstaller.supportsOneTapAdd()) {
-                    showManualGuide = true
+                if (isAdded) {
+                    showRemoveConfirm = true
                 } else {
-                    QuickTileInstaller.requestAdd(
-                        context = ctx,
-                        slot = slot,
-                        label = resolved.title,
-                        iconId = resolved.iconId,
-                    ) { feedback ->
-                        Toast.makeText(ctx, feedback.message, Toast.LENGTH_SHORT).show()
+                    if (!QuickTileInstaller.supportsOneTapAdd()) {
+                        if (!config.enabled) persist(config.copy(enabled = true))
+                        showManualGuide = true
+                    } else {
+                        QuickTileInstaller.requestAdd(
+                            context = ctx,
+                            slot = slot,
+                            label = resolved.title,
+                            iconId = resolved.iconId,
+                        ) { feedback ->
+                            Toast.makeText(ctx, feedback.message, Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             },
@@ -333,7 +340,7 @@ internal fun QuickTileEditorPage(state: AppState) {
                 Ic.Trash,
                 "恢复默认设置",
                 value = "重置",
-                sub = "清空此槽位的绑定指令、图标、副标题与状态变量",
+                sub = "清空此槽位的绑定指令、图标、副标题和变量",
                 valueColor = C.Bad,
             ) {
                 showResetConfirm = true
@@ -395,6 +402,18 @@ internal fun QuickTileEditorPage(state: AppState) {
         )
     }
 
+    if (showRemoveConfirm) {
+        QuickTileRemoveConfirmDialog(
+            tileTitle = resolved.title,
+            onConfirm = {
+                QuickTileCoordinator.removeFromControlCenter(ctx, slot)
+                Toast.makeText(ctx, "已从系统控制中心移除「${resolved.title}」", Toast.LENGTH_SHORT).show()
+                showRemoveConfirm = false
+            },
+            onDismiss = { showRemoveConfirm = false },
+        )
+    }
+
     if (showResetConfirm) {
         Dialog(onDismissRequest = { showResetConfirm = false }) {
             Column(
@@ -417,9 +436,7 @@ internal fun QuickTileEditorPage(state: AppState) {
                 ) {
                     StatusPillButton("取消", primary = false) { showResetConfirm = false }
                     StatusPillButton("确认重置", primary = true, danger = true) {
-                        val reset = QuickTileCoordinator.resetSlot(ctx, slot)
-                        config = reset
-                        rev += 1
+                        QuickTileCoordinator.resetSlot(ctx, slot)
                         showResetConfirm = false
                     }
                 }

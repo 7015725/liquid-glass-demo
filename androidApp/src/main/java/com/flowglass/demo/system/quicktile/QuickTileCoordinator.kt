@@ -30,7 +30,8 @@ internal object QuickTileCoordinator {
 
     fun saveSlot(context: Context, config: QuickTileSlotConfig): QuickTileSlotConfig {
         val app = context.applicationContext
-        val saved = QuickTileStore.upsert(app, config)
+        val normalized = if (!config.enabled) config.copy(added = false) else config
+        val saved = QuickTileStore.upsert(app, normalized)
         QuickTileRegistry.setSlotEnabled(app, saved.slot, saved.enabled)
         if (saved.enabled) {
             QuickTileRegistry.requestListening(app, saved.slot)
@@ -38,12 +39,53 @@ internal object QuickTileCoordinator {
         return saved
     }
 
+    /**
+     * Removes an already-added tile from the system Control Center by disabling its [TileService]
+     * component while preserving every user configuration (binding, icon, label, subtitle, variable).
+     */
+    fun removeFromControlCenter(context: Context, slot: Int): QuickTileSlotConfig {
+        val app = context.applicationContext
+        val existing = QuickTileStore.read(app, slot)
+        val updated = QuickTileStore.upsert(app, existing.copy(enabled = false, added = false))
+        QuickTileRegistry.setSlotEnabled(app, updated.slot, enabled = false)
+        lastSlotSignature.remove(updated.slot)
+        return updated
+    }
+
+    fun markAdded(context: Context, slot: Int, added: Boolean) {
+        val app = context.applicationContext
+        QuickTileStore.setAdded(app, slot, added = added, forceEnableWhenAdded = added)
+        if (added) {
+            QuickTileRegistry.requestListening(app, slot)
+        }
+    }
+
+    fun onTileAdded(context: Context, slot: Int) {
+        val app = context.applicationContext
+        QuickTileStore.setAdded(app, slot, added = true, forceEnableWhenAdded = true)
+        QuickTileRegistry.requestListening(app, slot)
+    }
+
+    fun onTileRemoved(context: Context, slot: Int) {
+        val app = context.applicationContext
+        QuickTileStore.setAdded(app, slot, added = false)
+        lastSlotSignature.remove(slot)
+    }
+
     fun resetSlot(context: Context, slot: Int): QuickTileSlotConfig {
         val app = context.applicationContext
-        val reset = QuickTileStore.resetSlot(app, slot)
+        val previous = QuickTileStore.read(app, slot)
+        val reset = QuickTileStore.upsert(
+            app,
+            QuickTileSlotConfig.defaultFor(slot).copy(
+                added = previous.added && QuickTileSlotConfig.defaultEnabled(slot),
+            ),
+        )
         QuickTileRegistry.setSlotEnabled(app, reset.slot, reset.enabled)
         if (reset.enabled) {
             QuickTileRegistry.requestListening(app, reset.slot)
+        } else {
+            lastSlotSignature.remove(reset.slot)
         }
         return reset
     }
@@ -98,7 +140,11 @@ internal object QuickTileCoordinator {
         if (tile == null) return
         val app = context.applicationContext
         ExecutionRuntime.scope.launch {
-            val config = withContext(Dispatchers.IO) { QuickTileStore.read(app, slot) }
+            val config = withContext(Dispatchers.IO) {
+                // SystemUI only invokes onStartListening() for tiles actually placed in Control Center.
+                QuickTileStore.setAdded(app, slot, added = true, forceEnableWhenAdded = true)
+                QuickTileStore.read(app, slot)
+            }
             val state = AppRuntime.of(app).state ?: withContext(Dispatchers.IO) {
                 AppRuntime.of(app).load()
             }

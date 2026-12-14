@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,10 +51,11 @@ import com.kyant.shapes.RoundedRectangle
 @Composable
 internal fun QuickTilesPage(state: AppState) {
     val ctx = LocalContext.current
-    var rev by remember { mutableIntStateOf(0) }
+    val storeRev by QuickTileStore.revision.collectAsState()
     var manualGuideTitle by remember { mutableStateOf<String?>(null) }
+    var pendingRemove by remember { mutableStateOf<Pair<Int, String>?>(null) }
 
-    val slots = remember(rev) { QuickTileStore.loadAll(ctx) }
+    val slots = remember(storeRev) { QuickTileStore.loadAll(ctx) }
     val commandsById = remember(state.oneTaps.toList(), state.autoCmds.toList()) {
         (state.oneTaps + state.autoCmds).associateBy { it.id }
     }
@@ -106,12 +107,24 @@ internal fun QuickTilesPage(state: AppState) {
             )
         } else {
             enabledPairs.forEachIndexed { idx, (config, resolved) ->
+                val isAdded = config.added
                 QuickTileSlotListRow(
                     config = config,
                     resolved = resolved,
                     divider = idx < enabledPairs.lastIndex,
-                    trailingLabel = if (supportsOneTapAdd) "添加" else null,
-                    onTrailingClick = { requestAddToSystem(config.slot, resolved) },
+                    trailingLabel = when {
+                        isAdded -> "移除"
+                        supportsOneTapAdd -> "添加"
+                        else -> null
+                    },
+                    trailingDanger = isAdded,
+                    onTrailingClick = {
+                        if (isAdded) {
+                            pendingRemove = config.slot to resolved.title
+                        } else {
+                            requestAddToSystem(config.slot, resolved)
+                        }
+                    },
                     onClick = { openEditor(config.slot) },
                 )
             }
@@ -127,14 +140,13 @@ internal fun QuickTilesPage(state: AppState) {
                     resolved = resolved,
                     divider = idx < disabledPairs.lastIndex,
                     trailingLabel = "启用",
+                    trailingDanger = false,
                     onTrailingClick = {
                         QuickTileCoordinator.saveSlot(ctx, config.copy(enabled = true))
-                        rev += 1
                         openEditor(config.slot)
                     },
                     onClick = {
                         QuickTileCoordinator.saveSlot(ctx, config.copy(enabled = true))
-                        rev += 1
                         openEditor(config.slot)
                     },
                 )
@@ -153,6 +165,18 @@ internal fun QuickTilesPage(state: AppState) {
         QuickTileManualGuideDialog(
             tileTitle = title,
             onDismiss = { manualGuideTitle = null },
+        )
+    }
+
+    pendingRemove?.let { (slotNum, tileTitle) ->
+        QuickTileRemoveConfirmDialog(
+            tileTitle = tileTitle,
+            onConfirm = {
+                QuickTileCoordinator.removeFromControlCenter(ctx, slotNum)
+                Toast.makeText(ctx, "已从系统控制中心移除「$tileTitle」", Toast.LENGTH_SHORT).show()
+                pendingRemove = null
+            },
+            onDismiss = { pendingRemove = null },
         )
     }
 }
@@ -269,6 +293,7 @@ private fun QuickTileSlotListRow(
     resolved: QuickTileResolvedState,
     divider: Boolean,
     trailingLabel: String?,
+    trailingDanger: Boolean,
     onTrailingClick: () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -356,6 +381,7 @@ private fun QuickTileSlotListRow(
                 StatusPillButton(
                     text = trailingLabel,
                     primary = false,
+                    danger = trailingDanger,
                     onClick = onTrailingClick,
                 )
             }
@@ -420,6 +446,38 @@ internal fun QuickTileManualGuideDialog(
                 horizontalArrangement = Arrangement.End,
             ) {
                 StatusPillButton("知道了", primary = true, onClick = onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QuickTileRemoveConfirmDialog(
+    tileTitle: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedRectangle(Corners.Sheet))
+                .background(C.Card)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            T("从系统控制中心移除？", Type.Title, FontWeight.SemiBold)
+            T(
+                "将从系统下拉控制中心取消显示「$tileTitle」（同时停用该槽位组件）。已配置的图标、绑定指令与高亮变量都会完整保留，随时可重新添加。",
+                Type.BodySm,
+                color = C.OnSurfaceVar,
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                StatusPillButton("取消", primary = false, onClick = onDismiss)
+                StatusPillButton("确认移除", primary = true, danger = true, onClick = onConfirm)
             }
         }
     }

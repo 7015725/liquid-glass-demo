@@ -96,4 +96,43 @@ class QuickTilesSettingsUiTest {
             AppStyle.current = prevStyle
         }
     }
+
+    @Test
+    fun addedTileFlipsAddRowToRemoveCopyAndRemovesPreservingConfig() {
+        val state = AppState()
+        val oneTap = state.create(auto = false)
+        state.rename(oneTap.id, "一键锁屏")
+        QuickTileStore.upsert(
+            context,
+            QuickTileSlotConfig(
+                slot = 1,
+                enabled = true,
+                added = true,
+                cmdId = oneTap.id,
+                label = "锁屏",
+            ),
+        )
+        state.activeQuickTileSlot = 1
+
+        EditorFollowupUiHarness {
+            MiuixTheme(colors = miuixColorScheme(C.palette, dark = false)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    SettingsHost(state, SettingsPage.QuickTileEditor)
+                }
+            }
+        }.use { ui ->
+            assertTrue("已添加态应切换为移除文案", ui.hasLabel("从系统控制中心移除"))
+            assertFalse("已添加态不应继续显示添加标题", ui.hasLabel("添加到系统控制中心"))
+
+            ui.click("从系统控制中心移除")
+            ui.click("确认移除", dialog = true)
+
+            val afterRemove = QuickTileStore.read(context, 1)
+            assertFalse(afterRemove.added)
+            assertFalse(afterRemove.enabled)
+            assertEquals("移除后必须保留原绑定指令", oneTap.id, afterRemove.cmdId)
+            assertEquals("移除后必须保留原磁贴名称", "锁屏", afterRemove.label)
+            assertTrue("移除后应立即切回添加文案", ui.hasLabel("添加到系统控制中心"))
+        }
+    }
 }

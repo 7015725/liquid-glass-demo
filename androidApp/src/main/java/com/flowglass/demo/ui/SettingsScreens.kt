@@ -292,7 +292,15 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        if (row.value != null) T(row.value, Type.Body, color = row.valueColor)
+                        if (row.value != null) {
+                            T(
+                                row.value,
+                                Type.Body,
+                                color = row.valueColor,
+                                maxLines = 1,
+                                modifier = Modifier.widthIn(max = 136.dp),
+                            )
+                        }
                         if (row.onClick != null || row.upDown) {
                             LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.Muted, 20.dp)
                         }

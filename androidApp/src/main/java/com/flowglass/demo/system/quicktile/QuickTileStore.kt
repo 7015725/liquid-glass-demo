@@ -1,6 +1,9 @@
 package com.flowglass.demo.system.quicktile
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -21,8 +24,15 @@ internal object QuickTileStore {
         prettyPrint = false
     }
     private val lock = Any()
+    private val _revision = MutableStateFlow(0)
+    /** Monotonic revision emitted on every persistence update so open Compose pages refresh immediately. */
+    val revision: StateFlow<Int> = _revision.asStateFlow()
 
     @Volatile private var cached: List<QuickTileSlotConfig>? = null
+
+    private fun bumpRevision() {
+        _revision.value = _revision.value + 1
+    }
 
     fun fileOf(context: Context): File = File(context.applicationContext.filesDir, FILE_NAME)
 
@@ -64,6 +74,7 @@ internal object QuickTileStore {
             cached = normalized
             clean
         }
+        bumpRevision()
         return updated
     }
 
@@ -73,15 +84,37 @@ internal object QuickTileStore {
             writeLocked(fileOf(context), normalized)
             cached = normalized
         }
+        bumpRevision()
     }
 
     fun resetSlot(context: Context, slot: Int): QuickTileSlotConfig =
         upsert(context, QuickTileSlotConfig.defaultFor(slot))
 
+    /** Updates the device-local Control Center presence flag if it actually changed. */
+    fun setAdded(context: Context, slot: Int, added: Boolean, forceEnableWhenAdded: Boolean = false): Boolean {
+        val target = slot.coerceIn(QuickTileSlotConfig.MIN_SLOT, QuickTileSlotConfig.MAX_SLOT)
+        val changed = synchronized(lock) {
+            val current = loadAll(context).toMutableList()
+            val idx = current.indexOfFirst { it.slot == target }
+            if (idx < 0) return@synchronized false
+            val old = current[idx]
+            val nextEnabled = if (added && forceEnableWhenAdded) true else old.enabled
+            val next = old.copy(enabled = nextEnabled, added = added && nextEnabled).sanitized()
+            if (next == old) return@synchronized false
+            current[idx] = next
+            val normalized = normalizeAll(current)
+            writeLocked(fileOf(context), normalized)
+            cached = normalized
+            true
+        }
+        if (changed) bumpRevision()
+        return changed
+    }
+
     /** Updates any tile slot bound to [oldName] when a global variable is renamed. */
     fun renameStateVar(context: Context, oldName: String, newName: String): List<Int> {
         if (oldName.isBlank() || newName.isBlank() || oldName == newName) return emptyList()
-        return synchronized(lock) {
+        val changed = synchronized(lock) {
             val current = loadAll(context)
             val changedSlots = mutableListOf<Int>()
             val next = current.map { slot ->
@@ -98,13 +131,17 @@ internal object QuickTileStore {
             }
             changedSlots
         }
+        if (changed.isNotEmpty()) bumpRevision()
+        return changed
     }
 
     fun encodeForBackup(slots: List<QuickTileSlotConfig>): String =
-        json.encodeToString(QuickTileStorageDocument(slots = normalizeAll(slots)))
+        json.encodeToString(
+            QuickTileStorageDocument(slots = normalizeAll(slots).map { it.copy(added = false) }),
+        )
 
     fun decodeFromBackup(raw: String): List<QuickTileSlotConfig>? = runCatching {
-        normalizeAll(json.decodeFromString<QuickTileStorageDocument>(raw).slots)
+        normalizeAll(json.decodeFromString<QuickTileStorageDocument>(raw).slots.map { it.copy(added = false) })
     }.getOrNull()
 
     /** Test helper to clear the in-memory cache and disk file cleanly. */
@@ -118,6 +155,7 @@ internal object QuickTileStore {
                 .clear()
                 .apply()
         }
+        bumpRevision()
     }
 
     private fun normalizeAll(raw: List<QuickTileSlotConfig>): List<QuickTileSlotConfig> {

@@ -9,6 +9,16 @@ import com.flowglass.demo.system.quicktile.QuickTileCoordinator
  */
 abstract class BaseQuickTileService(private val slot: Int) : TileService() {
 
+    override fun onTileAdded() {
+        super.onTileAdded()
+        QuickTileCoordinator.onTileAdded(this, slot)
+    }
+
+    override fun onTileRemoved() {
+        super.onTileRemoved()
+        QuickTileCoordinator.onTileRemoved(this, slot)
+    }
+
     override fun onStartListening() {
         super.onStartListening()
         QuickTileCoordinator.refreshTileAsync(this, slot, qsTile)

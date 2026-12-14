@@ -17,6 +17,8 @@ internal data class QuickTileSlotConfig(
     val slot: Int,
     /** Whether the Android TileService component for this slot is enabled in the QS editor. */
     val enabled: Boolean = defaultEnabled(slot),
+    /** Whether this tile is currently observed as added in the system Control Center. */
+    val added: Boolean = false,
     /** Bound command ID, or 0L to emit the generic QUICK_SETTING trigger event. */
     val cmdId: Long = 0L,
     /** Optional custom tile title; blank falls back to bound command title or slot default. */
@@ -34,6 +36,7 @@ internal data class QuickTileSlotConfig(
 ) {
     fun sanitized(): QuickTileSlotConfig = copy(
         slot = slot.coerceIn(MIN_SLOT, MAX_SLOT),
+        added = added && enabled,
         cmdId = cmdId.coerceAtLeast(0L),
         label = label.trim().take(MAX_LABEL_LENGTH),
         subtitle = subtitle.trim().take(MAX_SUBTITLE_LENGTH),
@@ -152,14 +155,19 @@ internal object QuickTileVisualResolver {
     /** Human-readable single-line summary for the settings list row. */
     fun summaryLine(config: QuickTileSlotConfig, resolved: QuickTileResolvedState): String {
         val parts = mutableListOf<String>()
+        if (!resolved.enabled) {
+            return if (config.isCustomized) "未启用（已保留配置）· 点按重新启用" else "未启用 · 点按启用并配置此槽位"
+        }
+        if (config.added) {
+            parts += "已添加到控制中心"
+        }
         when {
-            !resolved.enabled -> return "未启用 · 点按启用并配置此槽位"
             resolved.missingCommand -> parts += "绑定指令已删除"
             resolved.boundCommand != null -> {
                 val kind = if (resolved.boundCommand.auto) "自动" else "一键"
                 parts += "$kind · ${resolved.boundCommand.title}"
             }
-            else -> parts += "默认事件（快速设置点击）"
+            else -> parts += "默认事件"
         }
         if (config.stateVar.isNotBlank()) {
             val varDesc = when {

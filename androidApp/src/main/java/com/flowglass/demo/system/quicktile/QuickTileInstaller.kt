@@ -3,6 +3,8 @@ package com.flowglass.demo.system.quicktile
 import android.app.StatusBarManager
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.RequiresApi
 
 /** Result of invoking the Android 13+ native "add tile to Quick Settings" system prompt. */
@@ -28,7 +30,13 @@ internal object QuickTileInstaller {
         onResult: (QuickTileAddFeedback) -> Unit,
     ) {
         val app = context.applicationContext
-        QuickTileRegistry.setSlotEnabled(app, slot, enabled = true)
+        val existing = QuickTileStore.read(app, slot)
+        val wasDisabled = !existing.enabled
+        if (wasDisabled) {
+            QuickTileCoordinator.saveSlot(app, existing.copy(enabled = true))
+        } else {
+            QuickTileRegistry.setSlotEnabled(app, slot, enabled = true)
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             onResult(
                 QuickTileAddFeedback(
@@ -38,7 +46,13 @@ internal object QuickTileInstaller {
             )
             return
         }
-        requestAddApi33(app, slot, label, iconId, onResult)
+        val launch = { requestAddApi33(app, slot, label, iconId, onResult) }
+        if (wasDisabled) {
+            // Give PackageManagerService a brief beat to broadcast the newly enabled TileService.
+            Handler(Looper.getMainLooper()).postDelayed(launch, 120L)
+        } else {
+            launch()
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -63,7 +77,11 @@ internal object QuickTileInstaller {
                 tileIcon,
                 app.mainExecutor,
             ) { resultCode ->
-                onResult(mapResultCode(resultCode, label))
+                val feedback = mapResultCode(resultCode, label)
+                if (feedback.accepted) {
+                    QuickTileCoordinator.markAdded(app, slot, added = true)
+                }
+                onResult(feedback)
             }
         }.onFailure {
             onResult(QuickTileAddFeedback(false, "无法呼出系统添加弹窗，请在控制中心编辑面板手动添加"))

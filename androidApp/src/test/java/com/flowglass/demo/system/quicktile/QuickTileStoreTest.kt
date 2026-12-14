@@ -105,12 +105,13 @@ class QuickTileStoreTest {
     }
 
     @Test
-    fun backupCodecRoundTripsAllNineSlots() {
+    fun backupCodecStripsDeviceLocalAddedFlagWhilePreservingSlotConfig() {
         QuickTileStore.upsert(
             context,
             QuickTileSlotConfig(
                 slot = 4,
                 enabled = true,
+                added = true,
                 cmdId = 55L,
                 label = "勿扰",
                 subtitle = "一键切换",
@@ -124,6 +125,7 @@ class QuickTileStoreTest {
         assertNotNull(decoded)
         val slot4 = decoded!!.first { it.slot == 4 }
         assertTrue(slot4.enabled)
+        assertFalse("Device-local added state must not transfer across devices", slot4.added)
         assertEquals(55L, slot4.cmdId)
         assertEquals("勿扰", slot4.label)
         assertEquals("一键切换", slot4.subtitle)

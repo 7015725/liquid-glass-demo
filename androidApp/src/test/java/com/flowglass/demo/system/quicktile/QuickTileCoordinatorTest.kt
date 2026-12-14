@@ -77,4 +77,41 @@ class QuickTileCoordinatorTest {
         QuickTileCoordinator.onSnapshotSaved(context, state.snapshot())
         assertTrue(QuickTileVisualResolver.isTruthy(state.engineGlobals["flash_on"]))
     }
+
+    @Test
+    fun tileAddedAndRemoveFromControlCenterPreservesUserConfigAndUpdatesComponent() {
+        QuickTileCoordinator.saveSlot(
+            context,
+            QuickTileSlotConfig(
+                slot = 1,
+                enabled = true,
+                cmdId = 88L,
+                label = "指纹验证",
+                iconId = "tabler:fingerprint",
+                stateVar = "auth_on",
+            ),
+        )
+        QuickTileCoordinator.onTileAdded(context, 1)
+        assertTrue(QuickTileStore.read(context, 1).added)
+
+        val removed = QuickTileCoordinator.removeFromControlCenter(context, 1)
+        assertFalse(removed.added)
+        assertFalse(removed.enabled)
+        assertEquals(88L, removed.cmdId)
+        assertEquals("指纹验证", removed.label)
+        assertEquals("tabler:fingerprint", removed.iconId)
+        assertEquals("auth_on", removed.stateVar)
+        val cn1 = requireNotNull(QuickTileRegistry.componentNameOf(context, 1))
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            context.packageManager.getComponentEnabledSetting(cn1),
+        )
+
+        // Manual system removal keeps enabled flag intact while clearing added state.
+        QuickTileCoordinator.onTileAdded(context, 2)
+        assertTrue(QuickTileStore.read(context, 2).added)
+        QuickTileCoordinator.onTileRemoved(context, 2)
+        assertFalse(QuickTileStore.read(context, 2).added)
+        assertTrue(QuickTileStore.read(context, 2).enabled)
+    }
 }
