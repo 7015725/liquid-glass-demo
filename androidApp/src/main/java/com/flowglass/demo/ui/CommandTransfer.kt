@@ -841,6 +841,11 @@ internal fun readBackupAppSettings(context: Context): Map<String, String> {
     if (keep.contains(fgsKey)) out["keepalive.$fgsKey"] = keep.getBoolean(fgsKey, false).toString()
     out["system_hook.enabled"] =
         com.flowglass.demo.system.SystemHookSettings.isEnabled(context).toString()
+    val quickPanels = com.flowglass.demo.system.quickpanel.QuickPanelStore.load(context)
+    if (quickPanels.isNotEmpty()) {
+        out["quick_panels.v1"] =
+            com.flowglass.demo.system.quickpanel.QuickPanelStore.encodeForBackup(quickPanels)
+    }
     return out
 }
 
@@ -849,6 +854,12 @@ internal fun applyBackupAppSettings(
     settings: Map<String, String>,
     includeBackground: Boolean = false,
 ) {
+    // Non-privileged UI presets restore cleanly without granting background or hook execution.
+    settings["quick_panels.v1"]?.let { raw ->
+        com.flowglass.demo.system.quickpanel.QuickPanelStore.decodeFromBackup(raw)?.let { panels ->
+            com.flowglass.demo.system.quickpanel.QuickPanelStore.save(context, panels)
+        }
+    }
     if (!includeBackground) return
     val fgsKey = com.flowglass.demo.system.KeepAlive.KEY_FGS
     settings["keepalive.$fgsKey"]?.toBooleanStrictOrNull()?.let {

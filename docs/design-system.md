@@ -236,7 +236,8 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
   - **功能设置**：
     - `边缘手势`（`SettingsPage.Gesture`）：滑块标题与说明标明数值范围（`2%–15%`、`25%–100%`），文案去技术黑话；
     - `全局剪贴板`（`SettingsPage.Clipboard`）：默认自动去重不设开关；分「记录」「存储」「显示」三组；
-    - `快捷磁贴配置`（`SettingsPage.QuickTiles`）：3 个槽位；「绑定指令」左副标题说明默认行为、右值显示当前绑定（禁止左右重复文案）；「磁贴名称」输入框须带清晰边框。
+    - `快捷磁贴配置`（`SettingsPage.QuickTiles`）：3 个槽位；「绑定指令」左副标题说明默认行为、右值显示当前绑定（禁止左右重复文案）；「磁贴名称」输入框须带清晰边框；
+    - `快捷面板`（`SettingsPage.QuickPanels` → `SettingsPage.QuickPanelEditor`）：支持多预设、2×2/3×3/4×4/5×5 网格、自定义面板与格子 ICON/名称、槽位绑定一键指令、默认屏幕中下 `(50%, 78%)` 且支持拖动/滑块自定义位置、外观跟随主题、点击默认自动关闭；由 `action.quick_panel` 动作唤出。
   - **数据与日志**：
     - `变量`（`SettingsPage.Variables`）：顶行「自定义变量 + 新建」不重复文案；变量类型用胶囊 `BadgePill` 展示；
     - `日志记录`（`SettingsPage.Logs`）：**唯一总开关「启用日志记录」** + 「管理」「分类日志」两段；子页 `LogTrace` → `LogTraceDetail` 与 `LogChannel` 均走原生 `DetailTopBar` 逐级返回（详见 `docs/logging-architecture.md`）；
