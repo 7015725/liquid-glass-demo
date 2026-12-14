@@ -136,8 +136,8 @@ internal class ScreenHarness(content: @Composable () -> Unit) : AutoCloseable {
     }
 
     /** Types [text] through the field's own SetText semantics action, as an IME would. */
-    fun type(tag: String, text: String) {
-        val node = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+    fun type(tag: String, text: String, dialog: Boolean = false) {
+        val node = nodes(dialog).firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
             ?: error("找不到输入框 testTag=$tag")
         val action = node.config.getOrNull(SemanticsActions.SetText)
             ?: error("$tag 没有 SetText 语义；可用的动作=${node.config.joinToString { it.key.name }}")
