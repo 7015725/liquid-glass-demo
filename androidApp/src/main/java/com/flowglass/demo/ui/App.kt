@@ -226,6 +226,10 @@ fun FlowGlassApp() {
             com.flowglass.demo.system.log.DiagnosticChannel.entries
                 .firstOrNull { it.id == state.activeLogChannelId }?.title
                 ?: SettingsPage.title(SettingsPage.LogChannel)
+        key == 30 + SettingsPage.QuickPanelEditor ->
+            state.activeQuickPanelId
+                ?.let { com.flowglass.demo.system.quickpanel.QuickPanelStore.cachedName(it) }
+                ?: SettingsPage.title(SettingsPage.QuickPanelEditor)
         key >= 30 -> SettingsPage.title(key - 30)
         else -> Dests[key].title
     }
