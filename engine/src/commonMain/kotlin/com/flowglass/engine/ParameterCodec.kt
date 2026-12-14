@@ -86,8 +86,11 @@ object ParameterCodec {
                 JsonPrimitive(token)
             }
             ParamType.WEEKDAYS -> JsonPrimitive(weekdays(value))
-            ParamType.ENUM -> JsonPrimitive(spec.options.firstOrNull { it.value == value || it.label == value }?.value
-                ?: throw IllegalArgumentException("枚举选项无效"))
+            ParamType.ENUM -> JsonPrimitive(
+                spec.options.firstOrNull {
+                    it.value == value || it.label == value || value in it.aliases
+                }?.value ?: throw IllegalArgumentException("枚举选项无效"),
+            )
         }
         validate(spec, result)
         return result
@@ -316,6 +319,22 @@ object ParameterCodec {
     private fun enumField(meta: ComponentMeta, key: String, raw: String?, fallback: String): JsonElement =
         parse(meta.params.single { it.key == key }, raw ?: fallback)
 
+    /** Axis-aware Chinese label for `trigger.edge_gesture`'s `segment` parameter. */
+    fun edgeSegmentLabel(edge: String, segment: String): String = when (segment) {
+        "start" -> when (edge) {
+            "left", "right", "左侧", "右侧" -> "上"
+            "top", "bottom", "顶部", "底部" -> "左"
+            else -> "上/左"
+        }
+        "middle" -> "中"
+        "end" -> when (edge) {
+            "left", "right", "左侧", "右侧" -> "下"
+            "top", "bottom", "顶部", "底部" -> "右"
+            else -> "下/右"
+        }
+        else -> "整条边"
+    }
+
     fun formatComponent(meta: ComponentMeta, params: Map<String, JsonElement>): String {
         if (meta.typeId == "action.run_rule") {
             return RunRuleParameter(
@@ -384,6 +403,20 @@ object ParameterCodec {
                         put(spec.key, JsonPrimitive(raw))
                     }
                 }.toString()
+            }
+            require(values.none { '|' in it }) { "参数不能包含 |" }
+            return values.joinToString("|")
+        }
+        if (meta.typeId == "trigger.edge_gesture") {
+            val edge = (params["edge"] as? JsonPrimitive)?.content ?: "any"
+            val values = meta.params.map { spec ->
+                if (spec.key == "segment") {
+                    val seg = (params[spec.key] as? JsonPrimitive)?.content
+                        ?: spec.defaultValue.jsonPrimitive.content
+                    edgeSegmentLabel(edge, seg)
+                } else {
+                    format(spec, params[spec.key])
+                }
             }
             require(values.none { '|' in it }) { "参数不能包含 |" }
             return values.joinToString("|")

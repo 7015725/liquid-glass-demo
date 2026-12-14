@@ -285,8 +285,9 @@ private fun SegmentedField(spec: ParamSpec, current: String, onValue: (String) -
         ParameterTextField(current, "item-parameter", onValue)
         return
     }
-    val selected = spec.options.indexOfFirst { it.value == current || it.label == current }
-        .coerceAtLeast(0)
+    val selected = spec.options.indexOfFirst {
+        it.value == current || it.label == current || current in it.aliases
+    }.coerceAtLeast(0)
     FilterChips(labels, selected, onSelect = { index -> onValue(spec.options[index].label) })
 }
 

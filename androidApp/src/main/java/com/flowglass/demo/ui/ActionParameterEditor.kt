@@ -268,8 +268,19 @@ private fun MultiParameterEditor(
         }
     }
 
+    val edgePreview = if (meta.typeId == "trigger.edge_gesture") {
+        rememberEdgeGesturePreviewDispatcher()
+    } else {
+        null
+    }
+
     fun update(key: String, value: String) {
-        val next = (rawDraft.fields ?: initialFields) + (key to value)
+        val rawNext = (rawDraft.fields ?: initialFields) + (key to value)
+        val next = if (meta.typeId == "trigger.edge_gesture") {
+            normalizeEdgeGestureDraftFields(rawNext, key)
+        } else {
+            rawNext
+        }
         rawDraft.fields = next
         ParameterForm.compose(meta, next)
             .onSuccess {
@@ -277,6 +288,7 @@ private fun MultiParameterEditor(
                 onParameter(it)
             }
             .onFailure { rawDraft.error = it.formError() }
+        edgePreview?.show(next)
     }
 
     if (item.typeId == "trigger.time" && !canScheduleExactAlarms(androidx.compose.ui.platform.LocalContext.current)) {
@@ -311,6 +323,14 @@ private fun MultiParameterEditor(
         onAuthorization = onAuthorization,
     )
 
+    if (edgePreview != null) {
+        EdgeGesturePreviewStrip(
+            fields = fields,
+            dispatcher = edgePreview,
+            onAuthorization = onAuthorization,
+        )
+    }
+
     val params = visibleParams(meta)
     if (meta.typeId == "trigger.http_request") {
         val byKey = params.associateBy { it.key }
@@ -333,7 +353,12 @@ private fun MultiParameterEditor(
         }
     } else {
         params.forEach { spec ->
-            TriggerParamBlock(spec, fields, targets, variables, canConfigureOutputs,
+            val effectiveSpec = if (meta.typeId == "trigger.edge_gesture") {
+                edgeSegmentSpecForUi(spec, fields["edge"])
+            } else {
+                spec
+            }
+            TriggerParamBlock(effectiveSpec, fields, targets, variables, canConfigureOutputs,
                 onConfigureOutputs, ::update)
         }
     }

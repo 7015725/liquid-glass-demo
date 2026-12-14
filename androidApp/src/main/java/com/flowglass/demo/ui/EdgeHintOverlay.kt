@@ -1,8 +1,11 @@
 package com.flowglass.demo.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
@@ -11,8 +14,13 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import com.flowglass.demo.system.FlowAccessibilityService
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 /** The 12 visible edge thirds, in the same order as ShortX's hint palette. */
 internal enum class EdgeHintSegment(
@@ -91,23 +99,235 @@ internal object EdgeHintGeometry {
     }
 }
 
+internal data class EdgeHintThemeColors(
+    val activeColor: Int,
+    val referenceColor: Int,
+    val outwardColor: Int,
+    val haloColor: Int,
+    val dotCoreColor: Int,
+)
+
 internal class EdgeHintView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val arrowPath = Path()
+    private val dashEffect by lazy {
+        val d = resources.displayMetrics.density.coerceAtLeast(1f)
+        DashPathEffect(floatArrayOf(9f * d, 6f * d), 0f)
+    }
+
     var thickness = 0.06f
     var length = 1f
+    private var previewSpec: EdgeGesturePreviewSpec? = null
+    private var themeColors: EdgeHintThemeColors? = null
+    private var motionPhase = 0f
+    private var motionAnimator: ValueAnimator? = null
+
+    fun showAllBands(nextThickness: Float, nextLength: Float) {
+        thickness = nextThickness
+        length = nextLength
+        previewSpec = null
+        themeColors = null
+        stopMotion()
+        invalidate()
+    }
+
+    fun showSpec(spec: EdgeGesturePreviewSpec, colors: EdgeHintThemeColors) {
+        thickness = spec.clampedThickness
+        length = spec.clampedActiveLength
+        previewSpec = spec
+        themeColors = colors
+        if (spec.direction != EdgePreviewDirection.ANY) {
+            startMotion()
+        } else {
+            stopMotion()
+        }
+        invalidate()
+    }
+
+    fun stopMotion() {
+        motionAnimator?.cancel()
+        motionAnimator = null
+        motionPhase = 0f
+    }
+
+    private fun startMotion() {
+        if (motionAnimator != null) return
+        motionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1_150L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            interpolator = DecelerateInterpolator(1.3f)
+            addUpdateListener { anim ->
+                motionPhase = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopMotion()
+        super.onDetachedFromWindow()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val bands = EdgeHintGeometry.bands(
-            width = width.toFloat(),
-            height = height.toFloat(),
-            thickness = thickness,
-            length = length,
-        )
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val spec = previewSpec
+        val colors = themeColors
+        if (spec == null || colors == null) {
+            val bands = EdgeHintGeometry.bands(w, h, thickness, length)
+            for (band in bands) {
+                paint.color = band.segment.color
+                paint.alpha = 0xB8
+                canvas.drawRect(band.left, band.top, band.right, band.bottom, paint)
+            }
+            return
+        }
+        drawFilteredPreview(canvas, w, h, spec, colors)
+    }
+
+    private fun drawFilteredPreview(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        spec: EdgeGesturePreviewSpec,
+        colors: EdgeHintThemeColors,
+    ) {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val bands = EdgeHintGeometry.bands(w, h, spec.clampedThickness, spec.clampedActiveLength)
+        val activeSegments = EdgeGesturePreviewGeometry.activeSegments(spec)
+        val referenceSegments = EdgeGesturePreviewGeometry.referenceSegments(spec)
+
+        // 1) Faint reference thirds on the same selected edge(s) so 1/3 boundaries are clear.
+        strokePaint.pathEffect = null
+        strokePaint.strokeWidth = 1.5f * density
         for (band in bands) {
-            paint.color = band.segment.color
-            paint.alpha = 0xB8
+            if (band.segment !in referenceSegments) continue
+            paint.color = colors.referenceColor
+            paint.alpha = 0x26
             canvas.drawRect(band.left, band.top, band.right, band.bottom, paint)
+
+            strokePaint.color = colors.referenceColor
+            strokePaint.alpha = 0x80
+            canvas.drawRect(band.left, band.top, band.right, band.bottom, strokePaint)
+        }
+
+        // 2) Vivid active edge band(s).
+        val borderStroke = 2.5f * density
+        val borderInset = borderStroke / 2f
+        strokePaint.strokeWidth = borderStroke
+        for (band in bands) {
+            if (band.segment !in activeSegments) continue
+            paint.color = colors.activeColor
+            paint.alpha = 0x9C
+            canvas.drawRect(band.left, band.top, band.right, band.bottom, paint)
+
+            strokePaint.color = colors.activeColor
+            strokePaint.alpha = 0xF2
+            canvas.drawRect(
+                band.left + borderInset,
+                band.top + borderInset,
+                band.right - borderInset,
+                band.bottom - borderInset,
+                strokePaint,
+            )
+        }
+
+        // 3) Directional swipe arrow(s) — drawn only after the user picks a concrete direction.
+        val vectors = EdgeGesturePreviewGeometry.vectors(spec, w, h)
+        if (vectors.isEmpty()) return
+
+        val haloWidth = 10f * density
+        val shaftWidth = 5f * density
+        val headLength = 16f * density
+        val startHaloRadius = 9f * density
+        val startRadius = 6f * density
+        val startCoreRadius = 2.5f * density
+
+        for (v in vectors) {
+            val baseColor = if (v.outward) colors.outwardColor else colors.activeColor
+            val dist = hypot((v.endX - v.startX).toDouble(), (v.endY - v.startY).toDouble()).toFloat()
+            val angle = atan2((v.endY - v.startY).toDouble(), (v.endX - v.startX).toDouble())
+            val cosA = cos(angle).toFloat()
+            val sinA = sin(angle).toFloat()
+            // Pull shaft end slightly back so rounded cap stays cleanly inside the arrowhead.
+            val shaftBackoff = (headLength * 0.55f).coerceAtMost(dist * 0.45f)
+            val shaftEndX = v.endX - cosA * shaftBackoff
+            val shaftEndY = v.endY - sinA * shaftBackoff
+
+            // Contrast halo under shaft + start anchor
+            strokePaint.pathEffect = null
+            strokePaint.color = colors.haloColor
+            strokePaint.alpha = 0xC8
+            strokePaint.strokeWidth = haloWidth
+            canvas.drawLine(v.startX, v.startY, shaftEndX, shaftEndY, strokePaint)
+            paint.color = colors.haloColor
+            paint.alpha = 0xD8
+            canvas.drawCircle(v.startX, v.startY, startHaloRadius, paint)
+
+            // Main directional shaft
+            strokePaint.pathEffect = if (v.outward) dashEffect else null
+            strokePaint.color = baseColor
+            strokePaint.alpha = 0xF5
+            strokePaint.strokeWidth = shaftWidth
+            canvas.drawLine(v.startX, v.startY, shaftEndX, shaftEndY, strokePaint)
+            strokePaint.pathEffect = null
+
+            // Start touch anchor
+            paint.color = baseColor
+            paint.alpha = 0xFF
+            canvas.drawCircle(v.startX, v.startY, startRadius, paint)
+            paint.color = colors.dotCoreColor
+            paint.alpha = 0xFF
+            canvas.drawCircle(v.startX, v.startY, startCoreRadius, paint)
+
+            // Solid triangular arrowhead with crisp contrast halo
+            val spread = Math.toRadians(28.0)
+            val tip1X = v.endX - (headLength * cos(angle - spread)).toFloat()
+            val tip1Y = v.endY - (headLength * sin(angle - spread)).toFloat()
+            val tip2X = v.endX - (headLength * cos(angle + spread)).toFloat()
+            val tip2Y = v.endY - (headLength * sin(angle + spread)).toFloat()
+            arrowPath.reset()
+            arrowPath.moveTo(v.endX, v.endY)
+            arrowPath.lineTo(tip1X, tip1Y)
+            arrowPath.lineTo(tip2X, tip2Y)
+            arrowPath.close()
+
+            strokePaint.color = colors.haloColor
+            strokePaint.alpha = 0xD0
+            strokePaint.strokeWidth = 3f * density
+            canvas.drawPath(arrowPath, strokePaint)
+
+            paint.color = baseColor
+            paint.alpha = 0xFF
+            canvas.drawPath(arrowPath, paint)
+
+            // Smooth moving guide pulse gliding from start to end
+            val progress = (motionPhase / 0.82f).coerceIn(0f, 1f)
+            val pulseAlpha = if (motionPhase > 0.86f) {
+                (((1f - motionPhase) / 0.14f).coerceIn(0f, 1f) * 255f).toInt()
+            } else {
+                255
+            }
+            val dotX = v.startX + (v.endX - v.startX) * progress
+            val dotY = v.startY + (v.endY - v.startY) * progress
+            paint.color = colors.haloColor
+            paint.alpha = (pulseAlpha * 0.7f).toInt()
+            canvas.drawCircle(dotX, dotY, 7.5f * density, paint)
+            paint.color = baseColor
+            paint.alpha = pulseAlpha
+            canvas.drawCircle(dotX, dotY, 5f * density, paint)
+            paint.color = colors.dotCoreColor
+            paint.alpha = pulseAlpha
+            canvas.drawCircle(dotX, dotY, 2.2f * density, paint)
         }
     }
 }
@@ -120,9 +340,15 @@ internal class EdgeHintOverlay(context: Context) : FrameLayout(context) {
     }
 
     fun update(thickness: Float, length: Float) {
-        hint.thickness = thickness
-        hint.length = length
-        hint.invalidate()
+        hint.showAllBands(thickness, length)
+    }
+
+    fun updateSpec(spec: EdgeGesturePreviewSpec, colors: EdgeHintThemeColors) {
+        hint.showSpec(spec, colors)
+    }
+
+    fun stop() {
+        hint.stopMotion()
     }
 
     fun layoutParams(type: Int): WindowManager.LayoutParams {
@@ -169,8 +395,37 @@ internal class EdgeHintController(private val appContext: Context) {
             handler.post { show(thickness, length, durationMs) }
             return
         }
-        val target = resolveTarget()
-        if (target == null) return
+        val current = ensureOverlay() ?: return
+        current.update(thickness, length)
+        scheduleHide(durationMs)
+    }
+
+    fun showSpec(
+        spec: EdgeGesturePreviewSpec,
+        colors: EdgeHintThemeColors,
+        durationMs: Long = 2_600L,
+    ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { showSpec(spec, colors, durationMs) }
+            return
+        }
+        val current = ensureOverlay() ?: return
+        current.updateSpec(spec, colors)
+        scheduleHide(durationMs)
+    }
+
+    fun detach() {
+        handler.removeCallbacks(hide)
+        val current = overlay ?: return
+        current.stop()
+        runCatching { windowManager?.removeViewImmediate(current) }
+        overlay = null
+        windowManager = null
+        windowType = 0
+    }
+
+    private fun ensureOverlay(): EdgeHintOverlay? {
+        val target = resolveTarget() ?: return null
         if (overlay != null && (target.type != windowType || target.manager !== windowManager)) {
             detach()
         }
@@ -190,19 +445,12 @@ internal class EdgeHintController(private val appContext: Context) {
                 }
             }
         }
-        val current = overlay ?: return
-        current.update(thickness, length)
-        handler.removeCallbacks(hide)
-        handler.postDelayed(hide, durationMs)
+        return overlay
     }
 
-    fun detach() {
+    private fun scheduleHide(durationMs: Long) {
         handler.removeCallbacks(hide)
-        val current = overlay ?: return
-        runCatching { windowManager?.removeViewImmediate(current) }
-        overlay = null
-        windowManager = null
-        windowType = 0
+        handler.postDelayed(hide, durationMs)
     }
 
     private fun addOverlay(target: Target): Boolean {
