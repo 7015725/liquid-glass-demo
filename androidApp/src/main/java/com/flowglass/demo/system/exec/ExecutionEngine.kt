@@ -177,6 +177,75 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
         }
     }
 
+    /**
+     * Executes an ad-hoc sequence of actions (e.g. a floating tool button's tap or long-press
+     * actions) with frozen captured context variables and live globals/write-back/trace support.
+     */
+    suspend fun runAdHocActions(
+        title: String,
+        sourceCmdId: Long,
+        actions: List<com.flowglass.engine.RuleComponent>,
+        reason: String,
+        capturedVariables: Map<String, Any?> = emptyMap(),
+        traceId: String? = null,
+    ): RunResult {
+        currentCoroutineContext().ensureActive()
+        if (actions.isEmpty()) {
+            return RunResult(sourceCmdId, reason, emptyList(), 0)
+        }
+        val syntheticRule = Rule(
+            id = "adhoc-$sourceCmdId-${System.nanoTime()}",
+            name = title,
+            type = com.flowglass.engine.RuleType.MANUAL,
+            actions = actions,
+        )
+        val syntheticCmd = Cmd(
+            id = sourceCmdId,
+            auto = false,
+            ic = com.flowglass.demo.ui.Ic.Layers,
+            title = title,
+            desc = "",
+            actions = emptyList(),
+        )
+        val epoch = documentEpoch()
+        val (globals, globalMeta) = globalsProvider?.invoke() ?: (emptyMap<String, kotlinx.serialization.json.JsonElement>() to emptyMap())
+        val sink = sinkFor(syntheticRule, epoch)
+        val resolvedTraceId = traceId ?: newTraceId()
+        val log = RuleExecutor(
+            registry = registry,
+            actions = handlersFor(syntheticCmd),
+            cancellationCheckpoint = CancellationCheckpoint { currentCoroutineContext().ensureActive() },
+            caller = caller,
+            sink = sink,
+            environment = environment,
+            conditionLayerSelector = { meta -> layerResolver.select(meta, com.flowglass.engine.ComponentKind.CONDITION)?.layer },
+            globalVariableMeta = globalMeta,
+            sleeper = { millis -> kotlinx.coroutines.delay(millis) },
+            trace = traceSink,
+            traceId = resolvedTraceId,
+        ).run(
+            rule = syntheticRule,
+            reason = reason,
+            initialVariables = capturedVariables,
+            globals = globals,
+        )
+        val stepResults = log.steps.mapIndexed { idx, step ->
+            StepResult(
+                itemId = idx.toLong(),
+                name = registry.find(step.componentType)?.name ?: step.componentType,
+                status = when (step.status) {
+                    EngineStepStatus.SUCCESS -> StepStatus.SUCCESS
+                    EngineStepStatus.FAILURE -> StepStatus.FAILURE
+                    EngineStepStatus.SKIPPED -> StepStatus.SKIPPED
+                },
+                detail = step.detail,
+                durationMs = step.durationMs,
+                layer = step.layer,
+            )
+        }
+        return RunResult(sourceCmdId, reason, stepResults, log.durationMs)
+    }
+
     fun isRunning(cmdId: Long): Boolean = (activeCounts[cmdId]?.get() ?: 0) > 0
 
     private suspend fun runInternal(
@@ -341,6 +410,20 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
                         TaskOutcome(StepStatus.FAILURE, "缺少执行层：${layerResolver.unavailableReason(meta)}")
                     } else {
                         selectedLayer = selection.layer
+                        val adHocRunner: (suspend (String, List<com.flowglass.engine.RuleComponent>, String, Map<String, Any?>) -> Unit)? =
+                            if (component.type == com.flowglass.engine.FloatingToolCodec.SHOW_TYPE_ID) {
+                                { btnTitle, btnActions, btnReason, captured ->
+                                    runAdHocActions(
+                                        title = btnTitle,
+                                        sourceCmdId = cmd.id,
+                                        actions = btnActions,
+                                        reason = btnReason,
+                                        capturedVariables = captured,
+                                    )
+                                }
+                            } else {
+                                null
+                            }
                         ActionLayers.run(
                             context = context,
                             cmd = cmd,
@@ -349,6 +432,7 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
                             scriptVariables = runContext.scriptVariables,
                             ruleToggler = ruleToggler,
                             stopAllRuns = stopAllRuns,
+                            adHocRunner = adHocRunner,
                         )
                     }
                 } else {
