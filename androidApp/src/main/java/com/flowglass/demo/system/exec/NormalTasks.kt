@@ -199,7 +199,7 @@ internal object NormalTasks {
             "action.get_screen_on_time" -> LifeAndNetworkActions.getScreenOnTime(context)
             "action.biometric_verify" -> LifeAndNetworkActions.biometricVerify(context, task.parameter)
             "action.qr_code" -> LifeAndNetworkActions.qrCode(context, task.parameter)
-            "action.quick_panel" -> TaskOutcome(StepStatus.FAILURE, "快捷面板尚未初始化")
+            "action.quick_panel" -> com.flowglass.demo.system.quickpanel.QuickPanelOverlay.trigger(context, task.parameter)
             else -> TaskOutcome(StepStatus.SKIPPED, "暂不支持该任务")
         }
     }

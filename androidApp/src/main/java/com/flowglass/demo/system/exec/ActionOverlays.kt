@@ -541,6 +541,7 @@ internal class OverlayHost(
     private val flags: Int,
     private val dimAmount: Float = 0f,
     private val yOffset: Int = 0,
+    private val onDismissed: () -> Unit = {},
     private val content: @Composable (dismiss: () -> Unit) -> Unit,
 ) : LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
     private val windowManager = context.getSystemService(WindowManager::class.java)
@@ -633,5 +634,6 @@ internal class OverlayHost(
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         }
         runCatching { windowManager?.removeViewImmediate(view) }
+        onDismissed()
     }
 }
