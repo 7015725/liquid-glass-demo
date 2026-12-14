@@ -48,4 +48,28 @@ class EdgeHintGeometryTest {
         assertEquals(972f, band(bands, EdgeHintSegment.RIGHT_CENTER).left, 0.01f)
         assertEquals(2160f, band(bands, EdgeHintSegment.BOTTOM_CENTER).top, 0.01f)
     }
+
+    @Test
+    fun activeAndReferenceBandFilteringAlignsWithTwelveBandGeometry() {
+        val bands = EdgeHintGeometry.bands(1080f, 2400f, 0.06f, 1f)
+        val spec = EdgeGesturePreviewSpec(
+            edge = EdgePreviewSide.RIGHT,
+            segment = EdgePreviewSegment.END,
+            direction = EdgePreviewDirection.LEFT,
+        )
+        val active = EdgeGesturePreviewGeometry.activeSegments(spec)
+        val reference = EdgeGesturePreviewGeometry.referenceSegments(spec)
+        val activeBands = bands.filter { it.segment in active }
+        val refBands = bands.filter { it.segment in reference }
+
+        assertEquals(1, activeBands.size)
+        assertEquals(EdgeHintSegment.RIGHT_BOTTOM, activeBands.single().segment)
+        assertEquals(1600f, activeBands.single().top, 0.01f)
+        assertEquals(2400f, activeBands.single().bottom, 0.01f)
+        assertEquals(2, refBands.size)
+        assertEquals(
+            setOf(EdgeHintSegment.RIGHT_TOP, EdgeHintSegment.RIGHT_CENTER),
+            refBands.map { it.segment }.toSet(),
+        )
+    }
 }
