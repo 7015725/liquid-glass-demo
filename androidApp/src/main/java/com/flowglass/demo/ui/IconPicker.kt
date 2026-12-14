@@ -42,7 +42,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
 
 private const val SetAll = "all"
 private const val SetTabler = "tabler"
@@ -78,6 +81,32 @@ private object IconRecents {
  */
 @Composable
 internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = Modifier, onPicked: () -> Unit) {
+    IconPickerContent(
+        selectedIconId = cmd.iconId,
+        selectedBuiltin = cmd.ic,
+        onSelectBuiltin = { ic ->
+            state.setIcon(cmd.id, ic)
+            onPicked()
+        },
+        onSelectCatalog = { entry ->
+            state.setIconId(cmd.id, entry.id)
+            onPicked()
+        },
+        modifier = modifier,
+    )
+}
+
+/**
+ * Reusable icon picker content for commands, Quick Panels, and Quick Panel slots.
+ */
+@Composable
+internal fun IconPickerContent(
+    selectedIconId: String?,
+    selectedBuiltin: Ic?,
+    onSelectBuiltin: (Ic) -> Unit,
+    onSelectCatalog: (IconEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val entries by produceState<List<IconEntry>>(emptyList()) { value = IconCatalog.index(context) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -180,12 +209,9 @@ internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = M
             ) {
                 items(builtin) { ic ->
                     IconTile(
-                        selected = cmd.iconId == null && cmd.ic == ic,
+                        selected = selectedIconId == null && selectedBuiltin == ic,
                         label = ic.editorLabel,
-                        onClick = {
-                            state.setIcon(cmd.id, ic)
-                            onPicked()
-                        },
+                        onClick = { onSelectBuiltin(ic) },
                     ) { LineIcon(ic, C.OnSurface, 24.dp) }
                 }
             }
@@ -207,19 +233,59 @@ internal fun CommandIconPicker(state: AppState, cmd: Cmd, modifier: Modifier = M
                 ) {
                     items(library, key = { it.id }) { entry ->
                         IconTile(
-                            selected = cmd.iconId == entry.id,
+                            selected = selectedIconId == entry.id,
                             label = entry.zh.ifBlank { entry.name.replace('-', ' ') },
                             filled = entry.style == "filled",
                             onClick = {
                                 IconRecents.push(context, entry.id)
                                 recents = IconRecents.read(context)
-                                state.setIconId(cmd.id, entry.id)
-                                onPicked()
+                                onSelectCatalog(entry)
                             },
                         ) { CommandGlyph(entry.id, Ic.Bolt, C.OnSurface, 24.dp) }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun IconPickerDialog(
+    title: String,
+    selectedIconId: String?,
+    selectedBuiltin: Ic?,
+    onSelectBuiltin: (Ic) -> Unit,
+    onSelectCatalog: (IconEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .heightIn(min = 420.dp, max = 620.dp)
+                .clip(RoundedRectangle(Corners.Sheet))
+                .background(C.Card)
+                .padding(16.dp),
+        ) {
+            SheetTopBar(title = title, onClose = onDismiss)
+            Spacer(Modifier.height(10.dp))
+            IconPickerContent(
+                selectedIconId = selectedIconId,
+                selectedBuiltin = selectedBuiltin,
+                onSelectBuiltin = { ic ->
+                    onSelectBuiltin(ic)
+                    onDismiss()
+                },
+                onSelectCatalog = { entry ->
+                    onSelectCatalog(entry)
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
