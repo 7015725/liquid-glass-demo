@@ -31,8 +31,9 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 internal object ScriptTask {
     private const val MAX_SCRIPT_CHARS = 64 * 1024
-    private const val MAX_RESULT_CHARS = 4_000
-    private const val MAX_LOG_CHARS = 4_000
+    internal const val MAX_RESULT_CHARS = 256 * 1024
+    private const val MAX_LOG_CHARS = 64 * 1024
+    internal const val MAX_DETAIL_CHARS = 16_000
     private const val MAX_SCRIPT_CHANNEL_LINES = 64
     private const val MAX_INSTRUCTIONS = 2_000_000
     private const val MAX_STACK_DEPTH = 256
@@ -78,6 +79,7 @@ internal object ScriptTask {
         }
         val prepared = JavaScriptLanguage.prepare(script, bindings)
 
+        ScriptCrashBreadcrumb.markEnter(context, "action.script", cmd.title, script.length)
         return try {
             val text = DeadlineFactory(deadline).call { cx ->
                 val scope = cx.initStandardObjects()
@@ -103,7 +105,14 @@ internal object ScriptTask {
                 if (logText.isNotBlank()) append(logText).append('\n')
                 append(if (output.isBlank()) "脚本执行完成" else "脚本返回：$output")
             }
-            TaskOutcome(StepStatus.SUCCESS, detail.take(900), mapOf("script.result" to output))
+            val boundedDetail = if (detail.length <= MAX_DETAIL_CHARS) {
+                detail
+            } else {
+                val omitted = detail.length - MAX_DETAIL_CHARS
+                detail.take(MAX_DETAIL_CHARS).trimEnd() +
+                    "\n…（已省略 $omitted 字符，完整返回已保存在输出变量 script.result）"
+            }
+            TaskOutcome(StepStatus.SUCCESS, boundedDetail, mapOf("script.result" to output))
         } catch (timeout: ScriptTimeoutException) {
             val message = "${timeout.message}（上限 ${timeoutSeconds} 秒）"
             logScriptError(cmd.title, message)
@@ -124,6 +133,8 @@ internal object ScriptTask {
             val message = "脚本执行失败：${error.message?.take(500) ?: error.javaClass.simpleName}"
             logScriptError(cmd.title, message, error)
             TaskOutcome(StepStatus.FAILURE, message)
+        } finally {
+            ScriptCrashBreadcrumb.markExit(context)
         }
     }
 

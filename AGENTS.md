@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.demo`）。
-技术栈：Kotlin + Jetpack Compose + **双 UI 架构（默认 Miuix `0.9.5-rc05` / 液态玻璃）** + Sora Editor `0.24.7`（脚本工作台）。
+技术栈：Kotlin + Jetpack Compose + **双 UI 架构（默认 Miuix `0.9.5-rc05` / 液态玻璃）** + Sora Editor `0.24.7`（纯 Java `Joni` TextMate 高亮）。
 
 模块边界：
 - `engine/` — KMP 纯逻辑（`commonMain`），不依赖 Android SDK。
@@ -10,7 +10,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 
 ---
 
-## 构建、测试与模拟器验证（JDK 21）
+## 构建、测试与验证（JDK 21）
 
 所有 Gradle 命令**一律加 `--no-configuration-cache`**：
 
@@ -23,8 +23,9 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 ```
 
 - 定向单测：`./gradlew :androidApp:testDebugUnitTest --tests "com.flowglass.demo.ui.SomeTest" --no-configuration-cache`
-- CI 额外执行 `.github/scripts/` 下的门禁脚本（详见 `.github/workflows/build.yml`）；改脚本或文档披露措辞时可用 `python -m unittest discover -s .github/scripts -p "test_user_disclosures.py"` 自查。
-- **模拟器实时更新（强制流程）**：每完成一项涉及 App 代码或 UI 的任务，在单测通过后**必须将最新 debug 包部署到已连接的模拟器/设备**（若改过 Gradle 配置先执行 Gradle Sync，再 deploy `:androidApp`），确保用户直接在模拟器上看到最新效果。
+- 门禁脚本：`.github/scripts/` 下的 Python 检查随 CI 运行；改文档披露或版本元数据后执行 `python3 -m unittest discover -s .github/scripts` 自查。
+- **候选包版本严禁复用**：只要某一 `versionCode` / `versionName` 的候选 APK 已发给用户验证，后续任何改动重新出包都必须先严格递增 `versionCode` 与 `versionName`，避免同名缓存或同版本号静默跳过覆盖安装。
+- **UI 改动必须做实屏核验**：改 UI 布局、配色或交互后，须在模拟器或真机安装最新包走查并截图复核（涵盖 Miuix 默认态与必要的玻璃态），不得仅凭编译通过认定视觉达标。
 
 ---
 
@@ -33,10 +34,12 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 1. **禁止闭源第三方逆向资料入库。** 任何闭源自动化软件的反编译内容、内部类名、字段名、动作 ID、注册表或文件格式，不得出现在代码、注释、测试、`docs/`、PR 描述或提交信息中。原始参考留在本机 `outputs/`。
 2. **绝不直接推送 `main`。** 推 `main` 会触发构建并发布 `latest` Release。一律开独立分支 + PR 合并；提交前检查 `git status`，禁止顺手提交本机未跟踪/临时文件（`outputs/`、`.idea/`、`application.backup`）或非本任务引起的本地 `gradle/libs.versions.toml` 改动。
 3. **签名材料不入库。** keystore 与密码仅保存在本机 `~/.flowglass/` 与 CI `release` environment。
-4. **视觉与 UI 规范是强制门禁。** `docs/design-system.md` 由 `UiDesignSpecTest`、`TopBarLayoutTest` 强制断言：
-   - 禁止写死 `Color(0x...)`、圆角 `dp`、字号 `sp`；统一使用 `Tokens.kt` 的 `C.*`、`Corners.*`、`Type.*`。
-   - 详情页页头统一使用 `DetailTopBar`（`TopBarPageInset = 16.dp`），不另画第二行标题。
-   - 双 UI 新增控件必须同时实现 Miuix 与玻璃分支；Miuix 策略/枚举选择优先 `miuix-preference`（`WindowSpinnerPreference` / `WindowDropdownPreference` + `BasicComponent`）与折叠次要卡片，避免纵向堆叠多个 `TabRow`。
+4. **视觉与 UX 规范是强制门禁。** `docs/design-system.md` 由 `UiDesignSpecTest`、`TopBarLayoutTest` 强制断言：
+   - **令牌**：禁止写死 `Color(0x...)`、圆角 `dp`、字号 `sp`；统一用 `Tokens.kt` 的 `C.*`、`Corners.*`、`Type.*`。
+   - **页头**：根页用 `LargePageHeader`，详情页用 `DetailTopBar`（`TopBarPageInset = 16.dp`）；禁止在页头下重复同名 `GroupTitle` 或底部堆叠「返回」按钮；入口行名须与子页顶栏标题一致。
+   - **设置页纯平无卡片**：设置首页及全部子页（`PageColumn(flat = page >= 30)`，含编辑器跳转的授权页）统一为**纯平通栏列表 + 分组标题 + 细分割线 + 无框脚注**，禁止白色圆角卡片、`StatusCard` 仪表盘与灰底 `NoteCard`。
+   - **极简开关与单总开关**：默认常驻或由勾选列表决定的能力（前台保活、剪贴板去重、无障碍保活总开关）不设冗余开关；日志系统**仅保留一个总开关「启用日志记录」**。
+   - **双 UI 与对比度**：新增共享控件须同时实现 Miuix 与玻璃分支；Miuix 实底底栏禁止叠画底部渐隐遮罩；玻璃模式设置页跳过环境色斑且 `ListRow` 点击区与尾随开关隔离防双触发；纯只读状态用绿色对勾文字而非胶囊按钮；危险清空用危险红（`C.Bad`/`C.BadSoft`）并配确认或空态禁用。
 5. **Hook 写面受白名单锁定。** `HookSurfaceAuditTest` 锁定允许拦截和写入设置的范围；新增系统侧写操作必须先更新审计白名单与规范文档。
 
 ---
@@ -47,7 +50,8 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 
 | 改动领域 | 必读文档 |
 | --- | --- |
-| UI、双风格（Miuix/玻璃）、页头、编辑器、概览卡 | `docs/design-system.md`、`docs/icons.md` |
+| UI、双风格（Miuix/玻璃）、纯平设置页、页头、编辑器、概览与空态 | `docs/design-system.md`、`docs/icons.md` |
+| 日志系统、单总开关、5 条诊断通道、脱敏与流式 ZIP 导出 | `docs/logging-architecture.md` |
 | 新增/修改触发器、动作、流程块与输出 | `docs/output-variables.md`、`docs/component-output-checklist.md` |
 | 变量语法、作用域、类型与展开 | `docs/variables.md` |
 | 触发器匹配模式、重复触发、各类触发器能力边界 | `docs/trigger-matching-and-repeat.md`、`docs/triggers-catalog.md` |

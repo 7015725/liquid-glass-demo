@@ -2,6 +2,7 @@ package com.flowglass.demo.ui
 
 import android.content.ComponentName
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.flowglass.demo.liquid.LiquidToggle
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.RootInfo
@@ -35,15 +35,17 @@ import com.flowglass.demo.system.a11y.productionRunner
 import com.flowglass.demo.system.a11y.A11yRowModel
 import com.flowglass.demo.system.a11y.A11yServiceCatalog
 import com.flowglass.demo.system.a11y.A11yServiceEntry
-import com.kyant.shapes.RoundedRectangle
+import com.kyant.shapes.Capsule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings → 无障碍管理. The scrolling container and horizontal padding come from PageColumn in
- * App.kt; this page only emits its sections, exactly like the other settings pages.
+ * Settings → 无障碍管理.
+ *
+ * Standalone flat page for managing accessibility service keep-alive across installed apps.
+ * No redundant master switch: the checked service list is the single source of truth.
  */
 @Composable
 internal fun A11yManagerPage() {
@@ -51,7 +53,6 @@ internal fun A11yManagerPage() {
     var revision by remember { mutableIntStateOf(0) }
     var entries by remember { mutableStateOf<List<A11yServiceEntry>>(emptyList()) }
     var master by remember { mutableStateOf(false) }
-    var enabled by remember { mutableStateOf(A11yKeepAliveSettings.isEnabled(ctx)) }
     var targets by remember { mutableStateOf(A11yKeepAliveSettings.targets(ctx)) }
     var statuses by remember { mutableStateOf(A11yKeepAliveSettings.statuses(ctx)) }
     var backend by remember { mutableStateOf(A11yKeepAliveSettings.backendLabel(ctx)) }
@@ -97,7 +98,6 @@ internal fun A11yManagerPage() {
     LaunchedEffect(revision) {
         entries = withContext(Dispatchers.IO) { A11yServiceCatalog.load(ctx, ctx.packageName) }
         master = A11yServiceCatalog.masterEnabled(ctx)
-        enabled = A11yKeepAliveSettings.isEnabled(ctx)
         targets = A11yKeepAliveSettings.targets(ctx)
     }
     // The page polls while it is composed: the hook reports asynchronously and there is no push
@@ -117,11 +117,10 @@ internal fun A11yManagerPage() {
     // in-flight root request, and unchecking must not try to open the service again.
     fun toggleRow(row: A11yRow) {
         val selectedNow = A11yKeepAliveSettings.toggleTarget(ctx, row.component)
-        if (!enabled) {
-            enabled = true
-            A11yKeepAliveSettings.setEnabled(ctx, true, seed = false)
-        }
-        targets = A11yKeepAliveSettings.targets(ctx)
+        val updatedTargets = A11yKeepAliveSettings.targets(ctx)
+        A11yKeepAliveSettings.setEnabled(ctx, updatedTargets.isNotEmpty(), seed = false)
+        targets = updatedTargets
+        backend = A11yKeepAliveSettings.backendLabel(ctx)
         scope.launch { runCatching { syncRootConfig() } }
         // 勾选一个还没开启的服务 = 立即用 Root 打开它；取消勾选不碰系统里的服务。
         if (selectedNow && !row.enabled && row.component !in busyRows) {
@@ -145,78 +144,48 @@ internal fun A11yManagerPage() {
             }
         }
     }
+
+    fun clearAllTargets() {
+        A11yKeepAliveSettings.setTargets(ctx, emptySet())
+        A11yKeepAliveSettings.setEnabled(ctx, false, seed = false)
+        targets = emptySet()
+        backend = A11yKeepAliveSettings.backendLabel(ctx)
+        com.flowglass.demo.system.a11y.A11yWatchdog.sync(ctx)
+        A11yKeepAliveSettings.broadcastConfig(ctx)
+        scope.launch { runCatching { syncRootConfig() } }
+    }
+
     var k = 0
-    StatusCard(
-        k++, Ic.Accessibility, "无障碍保活",
-        backend, backend != "未启用",
-        "${targets.size}", "个服务已选",
-        listOf(
-            if (master) "系统无障碍已开启" else "系统无障碍已关闭",
-            when {
-                A11yKeepAliveSettings.isHookLoaded(ctx) && !A11yKeepAliveSettings.isHookSupported(ctx) ->
-                    "钩子已加载，但本 ROM 找不到连接点"
-                A11yKeepAliveSettings.isHookLoaded(ctx) ->
-                    "钩子已加载 · ${A11yKeepAliveSettings.hookCount(ctx).coerceAtLeast(0)} 个检测点"
-                else -> "钩子未加载"
-            },
-            "应用内巡查：每 10 秒检查一次勾选的服务（需 Root 或「修改安全设置」）",
-        ),
-        action = {
-            PrimaryButton("刷新列表", Ic.Refresh, { revision++ }, Modifier.fillMaxWidth())
-        },
-    )
-    GroupTitle("总开关", k++)
-    GroupCard(k++) { bd ->
+    val statusSub = buildString {
+        append(if (master) "系统无障碍已开启" else "系统无障碍未开启")
+        if (targets.isNotEmpty()) append(" · 已保活 ${targets.size} 项（$backend）")
+    }
+    val selfOn = entries.firstOrNull { it.isSelf }?.enabled == true
+    GroupTitle("保活状态", k++)
+    GroupCard(k++) {
         ListRow(
             Row1(
-                Ic.Shield,
-                "启用无障碍保活",
-                if (enabled) "已开启" else "默认关闭",
-                sub = "列表勾选即保活；关闭会取消全部勾选，但不会关闭系统里已开启的服务",
+                Ic.Accessibility,
+                if (targets.isNotEmpty()) "保活中 · ${targets.size} 项" else "无障碍服务保活",
+                sub = statusSub,
             ),
-            true,
+            divider = entries.isNotEmpty() && !selfOn,
         ) {
-            LiquidToggle({ enabled }, { on ->
-                enabled = on
-                // The checked list is the switch: turning off clears every check; turning on never
-                // invents a selection.
-                if (!on) A11yKeepAliveSettings.setTargets(ctx, emptySet())
-                A11yKeepAliveSettings.setEnabled(ctx, on, seed = false)
-                targets = A11yKeepAliveSettings.targets(ctx)
-                // setTargets/setEnabled already asked the single coordinator to reconcile the
-                // patrol with the checked list; only the immediate first pass is page-specific.
-                com.flowglass.demo.system.a11y.A11yWatchdog.sync(ctx)
-                if (on && A11yKeepAliveSettings.targets(ctx).isNotEmpty()) {
-                    com.flowglass.demo.system.a11y.A11yWatchdog.enforceOnceAsync(ctx)
-                }
-                A11yKeepAliveSettings.broadcastConfig(ctx)
-                scope.launch { runCatching { syncRootConfig() } }
-            }, bd, label = "启用无障碍保活")
+            StatusPillButton("刷新列表", false) { revision++ }
         }
-    }
-    // Sideloaded builds cannot flip this switch in Settings ("restricted settings") and every
-    // update reinstates the block, so offer the root write right where the problem shows up.
-    val selfOn = entries.firstOrNull { it.isSelf }?.enabled == true
-    if (entries.isNotEmpty() && !selfOn) {
-        GroupTitle("本应用的无障碍服务", k++)
-        GroupCard(k++) {
+        // Sideloaded builds cannot flip this switch in Settings ("restricted settings") and every
+        // update reinstates the block, so offer the root write right where the problem shows up.
+        if (entries.isNotEmpty() && !selfOn) {
             ListRow(
                 Row1(
                     Ic.Accessibility,
-                    "流光自动化的无障碍服务未开启",
-                    sub = selfNote.ifEmpty { "侧载安装被系统限制；Root 会先放行「受限设置」，再写入系统启用的无障碍列表" },
-                    value = if (selfAction.busy) "处理中…" else "未开启",
-                    valueColor = C.Muted,
+                    "快速启用本应用无障碍",
+                    sub = selfNote.ifEmpty { "侧载受限时用 Root 放行受限设置并直接开启" },
                 ),
-                false,
-            )
-        }
-        GroupCard(k++) {
-            PrimaryButton(
-                "用 Root 启用无障碍",
-                Ic.Shield,
-                {
-                    if (selfAction.busy) return@PrimaryButton
+                divider = false,
+            ) {
+                StatusPillButton(if (selfAction.busy) "处理中…" else "Root 启用", true) {
+                    if (selfAction.busy) return@StatusPillButton
                     scope.launch {
                         selfNote = try {
                             selfAction.run(
@@ -231,9 +200,8 @@ internal fun A11yManagerPage() {
                             "失败：${failure.javaClass.simpleName}"
                         }
                     }
-                },
-                Modifier.fillMaxWidth(),
-            )
+                }
+            }
         }
     }
     GroupTitle("已安装的无障碍服务", k++)
@@ -252,7 +220,7 @@ internal fun A11yManagerPage() {
                     valueColor = if (row.ok) C.GoodText else C.Muted,
                     onClick = { toggleRow(row) },
                 ),
-                divider = index < rows.lastIndex,
+                divider = index < rows.lastIndex || targets.isNotEmpty(),
             ) {
                 // ListRow hides `value` whenever a trailing slot is supplied, so the state text has
                 // to live in the slot; otherwise 已恢复/运行中/已断开 never render.
@@ -270,10 +238,22 @@ internal fun A11yManagerPage() {
                 }
             }
         }
+        if (targets.isNotEmpty()) {
+            ListRow(
+                Row1(
+                    Ic.Close,
+                    "清空全部保活勾选",
+                    value = "${targets.size} 项",
+                    sub = "仅取消保活，不会关闭系统里已开启的无障碍服务",
+                    onClick = { clearAllTargets() },
+                ),
+                divider = false,
+            )
+        }
     }
     if (actionNote.isNotEmpty()) NoteCard(k++, actionNote)
-    GroupTitle("Root 模块（KernelSU / Magisk）", k++)
-    GroupCard(k++) { bd ->
+    GroupTitle("Root 兜底模块（KernelSU / Magisk）", k++)
+    GroupCard(k++) {
         ListRow(
             Row1(
                 Ic.Shield,
@@ -281,22 +261,18 @@ internal fun A11yManagerPage() {
                 sub = rootNote.ifEmpty {
                     "LSPosed 钩子不可用时的兜底：service.sh 每 10 秒巡检一次"
                 },
-                value = if (ksu) "已安装" else "未安装",
-                valueColor = if (ksu) C.GoodText else C.Muted,
             ),
             false,
-        )
-    }
-    GroupCard(k++) {
-        PrimaryButton(
-            when {
-                moduleAction.busy -> "处理中…"
-                ksu -> "卸载 Root 模块"
-                else -> "安装 Root 模块"
-            },
-            Ic.Shield,
-            {
-                if (moduleAction.busy) return@PrimaryButton
+        ) {
+            StatusPillButton(
+                when {
+                    moduleAction.busy -> "处理中…"
+                    ksu -> "卸载"
+                    else -> "安装"
+                },
+                !ksu,
+            ) {
+                if (moduleAction.busy) return@StatusPillButton
                 rootNote = "正在获取 Root…"
                 scope.launch {
                     rootNote = try {
@@ -337,25 +313,34 @@ internal fun A11yManagerPage() {
                         "失败：${failure.javaClass.simpleName}"
                     }
                 }
-            },
-            Modifier.fillMaxWidth(),
-        )
+            }
+        }
     }
     NoteCard(
         k,
-        "列表只读取系统已安装的无障碍服务。勾选尚未开启的服务会用 Root 立即打开它；取消勾选只取消保活，" +
-            "不会关闭系统里已经开启的服务。以列表勾选为准：应用内巡查每 10 秒、Root 模块开机及每 10 秒、" +
-            "LSPosed 在服务被关闭时立即检查，勾选的服务被关闭会重新打开（包括系统无障碍总开关被连带关掉的情况）；" +
-            "关闭上面的保活开关会取消全部勾选。应用被强行停止或卸载后无法恢复。",
+        "以勾选列表为准，勾选即保活并尝试用 Root 开启，取消勾选只停保活不关系统服务。" +
+            "LSPosed 钩子状态：" + when {
+                A11yKeepAliveSettings.isHookLoaded(ctx) && !A11yKeepAliveSettings.isHookSupported(ctx) ->
+                    "已加载但本 ROM 无连接点"
+                A11yKeepAliveSettings.isHookLoaded(ctx) ->
+                    "已加载（${A11yKeepAliveSettings.hookCount(ctx).coerceAtLeast(0)} 个检测点）"
+                else -> "未加载，将使用应用内 10 秒巡查或 Root 模块兜底"
+            } + "。",
     )
 }
 
-/** Square tick used by the checkbox rows; the project has no Material3 dependency. */
+/** Circular tick used by the checkbox rows; visible border on flat surfaces when unchecked. */
 @Composable
 internal fun SelectionMark(selected: Boolean, onClick: (() -> Unit)? = null) {
     Box(
-        Modifier.size(24.dp).clip(RoundedRectangle(8.dp))
-            .background(if (selected) C.Primary else C.Tonal)
+        Modifier
+            .size(24.dp)
+            .clip(Capsule())
+            .background(if (selected) C.Primary else C.Field)
+            .then(
+                if (selected) Modifier
+                else Modifier.border(1.5.dp, C.OnSurfaceVar.copy(alpha = 0.55f), Capsule()),
+            )
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {

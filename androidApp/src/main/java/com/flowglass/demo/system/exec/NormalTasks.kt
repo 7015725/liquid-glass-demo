@@ -95,16 +95,7 @@ internal object NormalTasks {
                 }
             }
             "action.set_brightness" -> withContext(Dispatchers.IO) {
-                val percent = TaskParameters.percent(task.parameter)
-                if (!android.provider.Settings.System.canWrite(context)) TaskOutcome(StepStatus.FAILURE, "缺少修改系统设置权限")
-                else {
-                    val resolver = context.contentResolver
-                    check(android.provider.Settings.System.putInt(resolver, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE,
-                        android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)) { "无法切换手动亮度模式" }
-                    val value = java.lang.Math.round(255 * percent / 100).toInt()
-                    check(android.provider.Settings.System.putInt(resolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, value)) { "亮度写入失败" }
-                    TaskOutcome(StepStatus.SUCCESS, "亮度已设为 $percent%")
-                }
+                BrightnessControl.setNormal(context, task.parameter)
             }
             "action.launch_app" -> {
                 val requested = task.parameter.trim()

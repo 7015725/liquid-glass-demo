@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -123,6 +124,17 @@ internal fun ScriptActionEditorPage(
 
     // A trial run uses the text on screen, not the last saved parameter, so typing is never lost.
     val appContext = LocalContext.current.applicationContext
+    DisposableEffect(item.id, languageKind) {
+        com.flowglass.demo.system.exec.ScriptCrashBreadcrumb.markEnter(
+            context = appContext,
+            kind = "editor.script",
+            label = languageKind.name,
+            scriptLength = script.length,
+        )
+        onDispose {
+            com.flowglass.demo.system.exec.ScriptCrashBreadcrumb.markExit(appContext)
+        }
+    }
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var confirmed by remember(item.id) { mutableStateOf(false) }

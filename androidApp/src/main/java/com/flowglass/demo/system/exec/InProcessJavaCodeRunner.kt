@@ -3,6 +3,7 @@ package com.flowglass.demo.system.exec
 import android.content.Context
 import bsh.EvalError
 import bsh.Interpreter
+import bsh.ParseException
 import bsh.TargetError
 import com.flowglass.demo.system.log.DiagnosticChannel
 import com.flowglass.demo.system.log.DiagnosticLevel
@@ -30,6 +31,7 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
         var failure: Throwable? = null
 
         JavaCodeCrashMarker.markRunning(context)
+        ScriptCrashBreadcrumb.markEnter(context, "action.java_code", request.taskName, request.code.length)
         try {
             val worker = Thread({
                 try {
@@ -74,6 +76,7 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
                 return failureResult(request.taskName, it, writes, startedAt)
             }
         } finally {
+            ScriptCrashBreadcrumb.markExit(context)
             JavaCodeCrashMarker.clear(context)
         }
 
@@ -161,9 +164,17 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
     ): JavaCodeResult {
         val eval = findEvalError(error)
         val line = eval?.errorLineNumber ?: 0
-        val message = (error as? TargetError)?.target?.message ?: eval?.message ?: error.message
+        val rawMessage = (error as? TargetError)?.target?.message ?: eval?.message ?: error.message
+        val cleaned = rawMessage
+            ?.replace(INLINE_EVAL_PREFIX_REGEX, "")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: error.javaClass.simpleName
+        val syntaxHint = if (isJava14SyntaxError(error, eval, cleaned)) {
+            "（提示：内置 BeanShell 解释器仅支持 Java 1.4 语法，请将泛型通配符 ?、钻石语法 <> 或 Lambda -> 改写为原始类型与匿名类）"
+        } else ""
         val where = if (line > 0) "第 $line 行：" else ""
-        val body = message?.utf16Prefix(500) ?: error.javaClass.simpleName
+        val body = (cleaned + syntaxHint).utf16Prefix(500)
         val detail = "Java 代码$where$body"
         if (FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT)) {
             val durationMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L)
@@ -181,6 +192,13 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
             )
         }
         return JavaCodeResult(StepStatus.FAILURE, detail, writes = writes)
+    }
+
+    private fun isJava14SyntaxError(error: Throwable, eval: EvalError?, message: String): Boolean {
+        val isParse = error is ParseException || eval is ParseException ||
+            message.contains("Encountered ", ignoreCase = false)
+        if (!isParse) return false
+        return JAVA5_SYNTAX_TOKEN_REGEX.containsMatchIn(message)
     }
 
     private fun findEvalError(error: Throwable): EvalError? {
@@ -211,11 +229,15 @@ internal class InProcessJavaCodeRunner(private val context: Context) : JavaCodeR
     private fun snapshot(writes: Map<String, Any?>): Map<String, Any?> =
         synchronized(writes) { writes.toMap() }
 
-    private companion object {
-        const val MAX_RESULT_CHARS = 4_000
-        const val MAX_LOG_CHARS = 4_000
+    internal companion object {
+        const val MAX_RESULT_CHARS = 256 * 1024
+        const val MAX_LOG_CHARS = 64 * 1024
         const val MAX_CONSOLE_BYTES = MAX_LOG_CHARS * 4 // Leave room for multibyte UTF-8.
-        const val MAX_DETAIL_CHARS = 900
+        const val MAX_DETAIL_CHARS = 16_000
+        private val INLINE_EVAL_PREFIX_REGEX =
+            Regex("""^In file:\s*inline evaluation of:\s*``.*?''\s*""", RegexOption.DOT_MATCHES_ALL)
+        private val JAVA5_SYNTAX_TOKEN_REGEX =
+            Regex("""Encountered\s+"(\?|<|>|<>|->|::|var|@)"""")
     }
 }
 

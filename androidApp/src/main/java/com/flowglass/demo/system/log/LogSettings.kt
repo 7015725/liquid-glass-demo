@@ -32,11 +32,11 @@ class LogSettings(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_LOGCAT, value).apply()
 
     var debugFileLogEnabled: Boolean
-        get() = prefs.getBoolean(KEY_CHANNEL_APP, DiagnosticChannel.APP.defaultEnabled)
+        get() = prefs.getBoolean(KEY_CHANNEL_APP, enabled && DiagnosticChannel.APP.defaultEnabled)
         set(value) = prefs.edit().putBoolean(KEY_CHANNEL_APP, value).apply()
 
     var httpLogEnabled: Boolean
-        get() = prefs.getBoolean(KEY_CHANNEL_HTTP, DiagnosticChannel.HTTP.defaultEnabled)
+        get() = prefs.getBoolean(KEY_CHANNEL_HTTP, enabled && DiagnosticChannel.HTTP.defaultEnabled)
         set(value) = prefs.edit().putBoolean(KEY_CHANNEL_HTTP, value).apply()
 
     var httpLogIncludeBodyAndHeaders: Boolean
@@ -44,16 +44,28 @@ class LogSettings(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_HTTP_INCLUDE_BODY_HEADERS, value).apply()
 
     var scriptLogEnabled: Boolean
-        get() = prefs.getBoolean(KEY_CHANNEL_SCRIPT, DiagnosticChannel.SCRIPT.defaultEnabled)
+        get() = prefs.getBoolean(KEY_CHANNEL_SCRIPT, enabled && DiagnosticChannel.SCRIPT.defaultEnabled)
         set(value) = prefs.edit().putBoolean(KEY_CHANNEL_SCRIPT, value).apply()
 
     var hookLogEnabled: Boolean
-        get() = prefs.getBoolean(KEY_CHANNEL_HOOK, DiagnosticChannel.HOOK.defaultEnabled)
+        get() = prefs.getBoolean(KEY_CHANNEL_HOOK, enabled && DiagnosticChannel.HOOK.defaultEnabled)
         set(value) = prefs.edit().putBoolean(KEY_CHANNEL_HOOK, value).apply()
 
     var crashLogEnabled: Boolean
-        get() = prefs.getBoolean(KEY_CHANNEL_CRASH, DiagnosticChannel.CRASH.defaultEnabled)
+        get() = prefs.getBoolean(KEY_CHANNEL_CRASH, enabled && DiagnosticChannel.CRASH.defaultEnabled)
         set(value) = prefs.edit().putBoolean(KEY_CHANNEL_CRASH, value).apply()
+
+    /** Single master toggle that enables or disables execution trace and all diagnostic channels together. */
+    fun setAllLoggingEnabled(value: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_ENABLED, value)
+            .putBoolean(KEY_CHANNEL_APP, value)
+            .putBoolean(KEY_CHANNEL_HTTP, value)
+            .putBoolean(KEY_CHANNEL_SCRIPT, value)
+            .putBoolean(KEY_CHANNEL_HOOK, value)
+            .putBoolean(KEY_CHANNEL_CRASH, value)
+            .apply()
+    }
 
     internal val diagnosticLevel: DiagnosticLevel
         get() = DiagnosticLevel.fromTraceLevel(level)

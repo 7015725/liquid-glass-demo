@@ -36,17 +36,15 @@ class LogCenterRefactorUiTest {
     val temp = TemporaryFolder()
 
     @Test
-    fun switchesToDiagnosticChannelsTabTogglesChannelAndOpensViewer() {
+    fun unifiedLogCenterExposesSingleMasterSwitchAndOpensChannelViewer() {
         val app = RuntimeEnvironment.getApplication()
         val settings = LogSettings(app).apply {
-            enabled = true
+            setAllLoggingEnabled(true)
             level = TraceLevel.INFO
-            httpLogEnabled = false
-            scriptLogEnabled = true
         }
         val audit = AppLogStore(app, settings)
         val diag = DiagnosticLogStore(
-            rootDir = temp.newFolder("center-tabs"),
+            rootDir = temp.newFolder("center-unified"),
             settings = settings,
             clock = { 1_700_000_000_000L },
             zone = TimeZone.getTimeZone("UTC"),
@@ -63,31 +61,49 @@ class LogCenterRefactorUiTest {
                     diagnostics = diag,
                 )
             }.use { h ->
-                h.await("应显示顶部分段切换") {
-                    h.hasLabel("执行追踪") && h.hasLabel("诊断通道")
-                }
-                assertTrue("执行追踪页应包含 SAF 保存入口", h.hasLabel("保存 ZIP 到文件"))
-
-                h.click("诊断通道")
-                h.await("应列出全部 5 个诊断通道并显示统计与本机存储说明") {
-                    h.hasTextContaining("应用调试") &&
+                h.await("统一日志中心应展示总开关与全部 6 类日志入口") {
+                    h.hasLabel("启用日志记录") &&
+                        h.hasLabel("导出日志") &&
+                        h.hasLabel("清空全部日志") &&
+                        h.hasLabel("执行追踪") &&
+                        h.hasTextContaining("应用调试") &&
                         h.hasTextContaining("HTTP 请求") &&
                         h.hasTextContaining("脚本输出") &&
                         h.hasTextContaining("方法钩子") &&
                         h.hasTextContaining("崩溃日志") &&
-                        h.hasTextContaining("1 个文件") &&
-                        h.hasTextContaining("不随系统云备份")
+                        h.hasTextContaining("不参与系统云备份")
+                }
+                // Only one switch on the entire page — no per-channel toggles, no raw-event or HTTP body toggles, no dual tabs.
+                assertFalse("不应再有诊断通道分页标签", h.hasLabel("诊断通道"))
+                assertFalse("不应再有记录事件正文开关", h.hasLabel("记录事件正文"))
+                assertFalse("不应再有 HTTP 请求头与正文开关", h.hasLabel("记录 HTTP 请求头与正文"))
+                assertFalse("不应再有独立通道开关", h.hasLabel("启用HTTP 请求"))
+
+                // Toggling the single master switch turns off execution trace and all 5 channels together.
+                h.click("启用日志记录")
+                assertFalse(LogSettings(app).enabled)
+                DiagnosticChannel.entries.forEach { ch ->
+                    assertFalse("总开关关闭后 ${ch.name} 必须关闭", LogSettings(app).isChannelEnabled(ch))
+                }
+                h.click("启用日志记录")
+                assertTrue(LogSettings(app).enabled)
+                DiagnosticChannel.entries.forEach { ch ->
+                    assertTrue("总开关重新开启后 ${ch.name} 必须开启", LogSettings(app).isChannelEnabled(ch))
                 }
 
-                // Toggle HTTP channel directly from the overview list.
-                h.click("启用HTTP 请求")
-                assertTrue("切换开关后应立即开启 HTTP 通道", LogSettings(app).httpLogEnabled)
+                // Single export entry opens choice dialog (share or save to file).
+                h.click("导出日志")
+                h.await("导出日志应弹出方式选择框") {
+                    h.hasLabel("直接分享 ZIP", dialog = true) && h.hasLabel("保存 ZIP 到文件", dialog = true)
+                }
+                h.click("取消", dialog = true)
 
-                // Click HTTP channel row to open LogChannelViewerPage and return.
-                h.click("HTTP 请求")
-                h.await("点击通道行应进入通道查看页") { h.hasLabel("返回日志中心") }
-                h.click("返回日志中心")
-                h.await("返回后应回到诊断通道列表") { h.hasTextContaining("崩溃日志") }
+                // Clicking a diagnostic channel opens the pure LogChannelViewerPage (no switches).
+                h.click("脚本输出")
+                h.await("点击分类行应直接进入通道查看页并展示日志") {
+                    h.hasTextContaining("diag-overview-sample") && h.hasLabel("清空该通道")
+                }
+                assertFalse("通道详情页不应包含独立开关", h.hasTextContaining("启用脚本输出"))
             }
         } finally {
             audit.clear()
@@ -97,13 +113,21 @@ class LogCenterRefactorUiTest {
     }
 
     @Test
-    fun clearingAuditLogsRequiresConfirmationAndPreservesRowsOnCancel() {
+    fun clearingAllLogsRequiresConfirmationAndClearsAuditAndDiagnostics() {
         val app = RuntimeEnvironment.getApplication()
         val settings = LogSettings(app).apply {
-            enabled = true
+            setAllLoggingEnabled(true)
             level = TraceLevel.TRACE
         }
         val audit = AppLogStore(app, settings)
+        val diag = DiagnosticLogStore(
+            rootDir = temp.newFolder("center-clear-all"),
+            settings = settings,
+            clock = { 1_700_000_000_000L },
+            zone = TimeZone.getTimeZone("UTC"),
+            appVersion = "0.8.0-test",
+            fallbackLog = { _, _ -> },
+        )
         audit.clear()
         audit.record(
             TraceEvent(
@@ -115,32 +139,36 @@ class LogCenterRefactorUiTest {
                 message = "audit-clear-target-row",
             ),
         )
+        diag.log(DiagnosticChannel.APP, DiagnosticLevel.INFO, "App", "diag-clear-target")
         assertTrue(audit.flush(2_000L))
+        diag.flushAll(2_000L)
         try {
             ScreenHarness {
-                LogCenterPage(store = audit, state = AppState())
+                LogCenterPage(store = audit, state = AppState(), diagnostics = diag)
             }.use { h ->
-                h.await("首屏应加载执行追踪记录") { h.hasTextContaining("audit-clear-target-row") }
+                h.await("首屏应显示 1 条执行追踪") { h.hasTextContaining("1 条") }
 
-                // Cancel clear: row must remain in UI and database.
-                h.click("清空日志")
-                h.await("清空日志必须先弹出二次确认框") { h.hasLabel("确认清空", dialog = true) }
+                // Cancel clear: row must remain in database.
+                h.click("清空全部日志")
+                h.await("清空全部日志必须先弹出二次确认框") { h.hasLabel("确认清空", dialog = true) }
                 h.click("取消", dialog = true)
-                assertTrue("取消清空后列表记录不得消失", h.hasTextContaining("audit-clear-target-row"))
                 assertEquals(1, audit.count(LogFilter(minLevel = TraceLevel.TRACE, limit = 10)))
 
-                // Confirm clear: database and UI must become empty.
-                h.click("清空日志")
+                // Confirm clear: clears both SQLite execution trace and diagnostic channels.
+                h.click("清空全部日志")
                 h.await("再次弹出清空确认框") { h.hasLabel("确认清空", dialog = true) }
                 h.click("确认清空", dialog = true)
-                h.await("确认清空后应显示暂无日志") {
-                    h.hasLabel("暂无日志") && audit.count(LogFilter(minLevel = TraceLevel.TRACE, limit = 10)) == 0
+                h.await("确认清空后执行追踪应归零") {
+                    audit.count(LogFilter(minLevel = TraceLevel.TRACE, limit = 10)) == 0 &&
+                        h.hasTextContaining("暂无日志")
                 }
-                assertFalse(h.hasTextContaining("audit-clear-target-row"))
+                val afterDiag = diag.readChannelTail(DiagnosticChannel.APP).lines.joinToString("\n") { it.text }
+                assertFalse("确认清空后诊断日志旧行应被清理", afterDiag.contains("diag-clear-target"))
             }
         } finally {
             audit.clear()
             audit.close()
+            diag.close()
         }
     }
 
@@ -200,8 +228,8 @@ class LogCenterRefactorUiTest {
                     diagnostics = diag,
                 )
             }.use { h ->
-                h.await("首屏加载两条记录") {
-                    h.hasTextContaining("old-10d-row") && h.hasTextContaining("fresh-1h-row")
+                h.await("首屏加载两条执行追踪") {
+                    h.hasLabel("缩短到七天") && h.hasTextContaining("2 条")
                 }
 
                 // Cancel shortening: preference, audit rows, and expired diagnostic files stay untouched.
@@ -224,8 +252,6 @@ class LogCenterRefactorUiTest {
                         audit.count(LogFilter(minLevel = TraceLevel.TRACE, kinds = setOf(TraceKind.ACTION), limit = 10)) == 1 &&
                         !expiredDiagFile.exists()
                 }
-                assertFalse(h.hasTextContaining("old-10d-row"))
-                assertTrue(h.hasTextContaining("fresh-1h-row"))
             }
         } finally {
             audit.clear()
@@ -235,10 +261,10 @@ class LogCenterRefactorUiTest {
     }
 
     @Test
-    fun traceDetailPageCopiesFullTraceAndMiuixStyleSupportsDualTabs() {
+    fun traceDetailPageCopiesFullTraceAndMiuixStyleRendersUnifiedLogCenter() {
         val app = RuntimeEnvironment.getApplication()
         val settings = LogSettings(app).apply {
-            enabled = true
+            setAllLoggingEnabled(true)
             level = TraceLevel.TRACE
         }
         val audit = AppLogStore(app, settings)
@@ -275,7 +301,14 @@ class LogCenterRefactorUiTest {
                     )
                 }
             }.use { h ->
-                h.await("Miuix 风格下应加载执行追踪行") { h.hasTextContaining("trace-copy-marker") }
+                h.await("Miuix 风格下应渲染统一日志中心与全部 5 个诊断通道") {
+                    h.hasLabel("启用日志记录") &&
+                        h.hasLabel("执行追踪") &&
+                        h.hasTextContaining("应用调试") &&
+                        h.hasTextContaining("崩溃日志")
+                }
+                h.click("执行追踪")
+                h.await("进入执行追踪子页后应加载追踪行") { h.hasTextContaining("trace-copy-marker") }
                 h.click("trace-copy-marker")
                 h.await("点击日志行应进入链路详情并展示复制链路按钮") {
                     h.hasLabel("复制链路") && h.hasTextContaining("trace-copy-marker")
@@ -285,11 +318,6 @@ class LogCenterRefactorUiTest {
                 val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
                 assertTrue("复制链路应包含 traceId", copied.contains("trace-copy-9988"))
                 assertTrue("复制链路应包含事件消息", copied.contains("trace-copy-marker"))
-
-                h.click("返回日志列表")
-                h.await("返回后应可切到诊断通道") { h.hasLabel("诊断通道") }
-                h.click("诊断通道")
-                h.await("Miuix 风格下应渲染 5 个诊断通道") { h.hasTextContaining("应用调试") }
             }
         } finally {
             AppStyle.current = beforeStyle

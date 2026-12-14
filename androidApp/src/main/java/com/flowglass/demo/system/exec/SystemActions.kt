@@ -404,12 +404,18 @@ internal object RootActions {
         )
     }
 
-    suspend fun brightness(parameter: String, root: com.flowglass.demo.system.RootInfo): TaskOutcome {
-        val percent = TaskParameters.percent(parameter).coerceIn(0.0, 100.0)
-        val value = java.lang.Math.round(255 * percent / 100.0).toInt()
+    suspend fun brightness(
+        context: Context,
+        parameter: String,
+        root: com.flowglass.demo.system.RootInfo,
+    ): TaskOutcome {
+        val percent = BrightnessControl.parsePercent(parameter)
+        val range = BrightnessControl.resolveRange(context)
+        val command = BrightnessControl.buildRootCommand(percent, range)
+        val label = if (percent % 1.0 == 0.0) "${percent.toInt()}%" else "$percent%"
         return run(
-            "settings put system screen_brightness_mode 0; settings put system screen_brightness $value",
-            "亮度已设为 ${percent.toInt()}%",
+            command,
+            "亮度已设为 $label",
             root,
         )
     }

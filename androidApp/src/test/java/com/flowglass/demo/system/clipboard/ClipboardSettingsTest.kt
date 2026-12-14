@@ -35,12 +35,11 @@ class ClipboardSettingsTest {
     fun valuesPersistAndAreClamped() {
         val settings = ClipboardSettings(context)
         settings.enabled = false
-        settings.mergeDuplicates = false
         settings.ignoredPackages = setOf("com.keepass.app", " ", "com.bank.app")
         runBlocking { settings.changeRetention(200, shownDays = settings.retentionDays) }
         settings.maxEntries = 10
         assertEquals(false, settings.enabled)
-        assertEquals(false, settings.mergeDuplicates)
+        assertTrue(settings.mergeDuplicates)
         assertEquals(setOf("com.keepass.app", "com.bank.app"), settings.ignoredPackages)
         assertTrue(settings.isPackageIgnored("com.keepass.app"))
         assertEquals(false, settings.isPackageIgnored(""))

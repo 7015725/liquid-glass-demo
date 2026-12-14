@@ -202,6 +202,7 @@ fun FlowGlassApp() {
                     scrollOf(30 + authorizationPage), statusTop, navBottom, SettingsPage.title(authorizationPage),
                     collapse = { 0f },
                     onBack = closeAuthorization,
+                    flat = true,
                 ) {
                     SettingsHost(state, authorizationPage)
                 }
@@ -220,15 +221,22 @@ fun FlowGlassApp() {
 
     // settings sub pages get their own page key so each keeps its own scroll position
     val pageKey = if (tab == 3) 30 + state.settingsPage else tab
-    fun titleOf(key: Int) = if (key >= 30) SettingsPage.title(key - 30) else Dests[key].title
+    fun titleOf(key: Int) = when {
+        key == 30 + SettingsPage.LogChannel ->
+            com.flowglass.demo.system.log.DiagnosticChannel.entries
+                .firstOrNull { it.id == state.activeLogChannelId }?.title
+                ?: SettingsPage.title(SettingsPage.LogChannel)
+        key >= 30 -> SettingsPage.title(key - 30)
+        else -> Dests[key].title
+    }
     BackHandler(enabled = state.query != null) { state.query = null }
     BackHandler(enabled = state.menu != null || state.renaming != null) {
         state.menu = null
         state.renaming = null
     }
     val settingsBackModifier = rememberPredictiveBackModifier(
-        enabled = tab == 3 && state.settingsPage != 0,
-        onBack = { state.settingsPage = 0 },
+        enabled = tab == 3 && state.settingsPage != SettingsPage.Main,
+        onBack = { state.settingsPage = SettingsPage.parentOf(state.settingsPage) },
     )
     val density = LocalDensity.current
 
@@ -268,12 +276,19 @@ fun FlowGlassApp() {
                 .background(C.Bg)
                 .nestedScroll(connection)
         ) {
-            // Miuix is flat; the ambient blobs only exist to give glass something to refract.
-            if (AppStyle.current != UiStyle.MIUIX) AmbientBackground(Modifier.matchParentSize())
+            // Miuix is flat; the ambient blobs only exist to give glass something to refract,
+            // and flat settings screens stay clean without color blobs behind edge-to-edge text.
+            if (AppStyle.current != UiStyle.MIUIX && pageKey < 30) AmbientBackground(Modifier.matchParentSize())
             AnimatedContent(
                 targetState = pageKey,
                 transitionSpec = {
-                    val forward = targetState > initialState
+                    val targetDepth = if (targetState >= 30) SettingsPage.depth(targetState - 30) else 0
+                    val initialDepth = if (initialState >= 30) SettingsPage.depth(initialState - 30) else 0
+                    val forward = if (targetState >= 30 && initialState >= 30 && targetDepth != initialDepth) {
+                        targetDepth > initialDepth
+                    } else {
+                        targetState > initialState
+                    }
                     val motion = tween<androidx.compose.ui.unit.IntOffset>(
                         durationMillis = 220,
                         easing = FastOutSlowInEasing,
@@ -292,10 +307,17 @@ fun FlowGlassApp() {
                     PageColumn(
                         scrollOf(page), statusTop, navBottom, titleOf(page),
                         collapse = { if (page == pageKey) collapse else 0f },
-                        onBack = if (page > 30) ({ state.settingsPage = 0 }) else null,
+                        onBack = if (page > 30) ({ state.settingsPage = SettingsPage.parentOf(state.settingsPage) }) else null,
+                        flat = page >= 30,
                         modifier = settingsBackModifier,
                     ) {
-                        StorageErrorNotice(state.storageError)
+                        if (page >= 30 && state.storageError != null) {
+                            Box(Modifier.padding(horizontal = TopBarPageInset, vertical = 8.dp)) {
+                                StorageErrorNotice(state.storageError)
+                            }
+                        } else {
+                            StorageErrorNotice(state.storageError)
+                        }
                         when {
                             page == 0 -> HomeScreen(state) { setTab(it) }
                             page == 1 -> AutoCommandsScreen(state)
@@ -313,12 +335,14 @@ fun FlowGlassApp() {
                     }
                 }
             }
-            // Painted inside the backdrop layer so the nav glass samples faded content, not text.
-            if (state.editing == null) Box(
+            // Painted inside the backdrop layer ONLY for glass mode so the floating nav pill
+            // samples faded content instead of crisp text. Miuix uses an opaque bottom bar and
+            // must not wash out the last visible list row with a tall scrim.
+            if (state.editing == null && AppStyle.current != UiStyle.MIUIX) Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(navBottom + 150.dp)
+                    .height(navBottom + 96.dp)
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
@@ -602,6 +626,7 @@ private fun PageColumn(
     title: String,
     collapse: () -> Float,
     onBack: (() -> Unit)?,
+    flat: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -620,22 +645,26 @@ private fun PageColumn(
                 // Root pages share the top of the floating actions (8dp). Detail pages use the
                 // same 16dp inset as every other detail page, so back headers line up.
                 .padding(
-                    start = 16.dp,
-                    end = 16.dp,
+                    start = if (flat) 0.dp else 16.dp,
+                    end = if (flat) 0.dp else 16.dp,
                     top = statusTop + (if (onBack == null) 8.dp else TopBarPageInset),
                 ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(if (flat) 0.dp else 16.dp)
         ) {
-            if (onBack == null) {
-                LargePageHeader(title = title, collapse = collapse)
-            } else {
-                DetailTopBar(
-                    onBack = onBack,
-                    title = { T(title, Type.Title, FontWeight.Bold, maxLines = 1) },
-                )
+            val headerMod = if (flat) Modifier.padding(horizontal = TopBarPageInset) else Modifier
+            Box(headerMod) {
+                if (onBack == null) {
+                    LargePageHeader(title = title, collapse = collapse)
+                } else {
+                    DetailTopBar(
+                        onBack = onBack,
+                        title = { T(title, Type.Title, FontWeight.Bold, maxLines = 1) },
+                    )
+                }
             }
+            if (flat) Spacer(Modifier.height(8.dp))
             content()
-            Spacer(Modifier.height(navBottom + 100.dp))
+            Spacer(Modifier.height(navBottom + 116.dp))
         }
     }
 }

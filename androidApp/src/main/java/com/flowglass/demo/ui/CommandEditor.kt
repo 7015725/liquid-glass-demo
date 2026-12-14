@@ -243,11 +243,19 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 }
             },
             trailing = {
+                val canRun = cmd.actions.isNotEmpty()
                 EditorRunButton(
                     exec,
                     Modifier.testTag("editor-execute"),
                     height = TopBarControlVisual,
-                    onClick = { state.execute(cmd, scope, if (cmd.auto) "手动测试" else "手动执行") },
+                    ready = canRun,
+                    onClick = {
+                        if (canRun) {
+                            state.execute(cmd, scope, if (cmd.auto) "手动测试" else "手动执行")
+                        } else {
+                            state.editorNotice = "请先添加至少一个任务后再运行"
+                        }
+                    },
                     onStop = if (exec == 1) ({ state.stopExecution(cmd.id) }) else null,
                 )
                 TopBarIconButton(
@@ -278,7 +286,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             T(
-                                if (cmd.enabled) "自动监听已开启" else "自动监听已关闭",
+                                "自动监听",
                                 Type.Body,
                                 FontWeight.SemiBold,
                             )
@@ -289,9 +297,9 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                         }
                         T(
                             when {
-                                !cmd.enabled -> "开启后将在满足触发条件时自动执行"
+                                !cmd.enabled -> "已关闭 · 开启后当触发器命中且条件满足时自动执行"
                                 !state.running -> "总引擎已暂停，恢复后立即生效"
-                                else -> "满足下方触发器与条件时自动运行动作"
+                                else -> "满足下方触发器与条件时自动运行任务"
                             },
                             Type.Caption,
                             color = C.Muted,
@@ -333,8 +341,10 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     val sectionItems = cmd.items(section)
                     val total = sectionItems.size
                     val enabledCount = sectionItems.count { it.enabled }
-                    val countText = if (total > 0 && enabledCount < total) "已启用 $enabledCount/$total" else total.toString()
-                    T(countText, Type.Label, color = C.Muted)
+                    if (total > 0) {
+                        val countText = if (enabledCount < total) "已启用 $enabledCount/$total" else total.toString()
+                        T(countText, Type.Label, color = C.Muted)
+                    }
                     if (section == CommandSection.ACTIONS && cmd.actions.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         EditorPill("大纲", "查看流程大纲", Modifier.testTag("editor-outline")) {
@@ -1534,6 +1544,7 @@ private fun EditorRunButton(
     exec: Int,
     modifier: Modifier = Modifier,
     height: Dp = 44.dp,
+    ready: Boolean = true,
     onClick: () -> Unit,
     onStop: (() -> Unit)?,
 ) {
@@ -1549,10 +1560,15 @@ private fun EditorRunButton(
             running -> C.Bad
             exec == 2 -> C.GoodSoft
             exec == 3 -> C.Bad
+            !ready -> C.Tonal
             else -> C.Primary
         }, effect(), label = "headerRunBg",
     )
-    val fg = if (exec == 2) C.GoodText else C.OnPrimary
+    val fg = when {
+        exec == 2 -> C.GoodText
+        !ready && exec == 0 -> C.Muted
+        else -> C.OnPrimary
+    }
     Box(
         modifier.height(TopBarControlTouch)
             .semantics(mergeDescendants = true) {

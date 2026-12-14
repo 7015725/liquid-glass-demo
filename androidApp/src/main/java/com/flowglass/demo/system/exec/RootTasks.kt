@@ -20,13 +20,20 @@ internal object RootTasks {
         val typeId = task.typeId ?: com.flowglass.engine.BuiltInActions.metadata
             .firstOrNull { it.name == task.name }?.typeId
         return when (typeId) {
-            "action.root_shell" -> rootShell(root, task.parameter)
+            "action.root_shell" -> {
+                ScriptCrashBreadcrumb.markEnter(context, "action.root_shell", cmd.title, task.parameter.length)
+                try {
+                    rootShell(root, task.parameter)
+                } finally {
+                    ScriptCrashBreadcrumb.markExit(context)
+                }
+            }
             "action.airplane_mode" -> RootActions.airplaneMode(context, task.parameter, root)
             "action.mobile_data" -> RootActions.mobileData(context, task.parameter, root)
             "action.wifi_switch" -> RadioTask.runRoot(context, "开关 WiFi", task.parameter, root)
             "action.bluetooth_switch" -> RadioTask.runRoot(context, "开关蓝牙", task.parameter, root)
             "action.dnd_switch" -> RootActions.dnd(task.parameter, root)
-            "action.set_brightness" -> RootActions.brightness(task.parameter, root)
+            "action.set_brightness" -> RootActions.brightness(context, task.parameter, root)
             "action.screen_timeout" -> RootActions.screenTimeout(task.parameter, root)
             "action.auto_rotate" -> RootActions.autoRotate(task.parameter, root)
             "action.global_action" -> RootActions.globalAction(task.parameter, root)
@@ -82,10 +89,15 @@ internal object RootTasks {
         }
     }
 
+    internal const val SHELL_OUTPUT_LIMIT = 256 * 1024
+    internal const val MAX_DETAIL_CHARS = 16_000
+
     internal suspend fun rootShell(
         root: RootInfo,
         command: String,
-        run: suspend (String) -> ProcessResult = { RootSessions.run(root, it) },
+        run: suspend (String) -> ProcessResult = {
+            RootSessions.run(root, it, outputLimit = SHELL_OUTPUT_LIMIT)
+        },
     ): TaskOutcome {
         require(command.isNotBlank()) { "参数格式不正确：期望 非空 Shell 命令" }
         val result = try {
@@ -104,7 +116,7 @@ internal object RootTasks {
             "shell.stderr" to result.stderr,
             "shell.code" to result.exitCode,
         )
-        val streams = shellStreams(result)
+        val streams = boundedShellDetail(shellStreams(result))
         return when {
             result.timedOut -> TaskOutcome(
                 StepStatus.FAILURE,
@@ -113,7 +125,7 @@ internal object RootTasks {
             )
             result.truncated -> TaskOutcome(
                 StepStatus.FAILURE,
-                "Shell 输出超过上限，结果不完整" + streams.withPrefix(),
+                "Shell 输出超过上限（${SHELL_OUTPUT_LIMIT / 1024} KiB），结果不完整" + streams.withPrefix(),
                 outputs,
             )
             result.exitCode != 0 -> TaskOutcome(
@@ -123,6 +135,13 @@ internal object RootTasks {
             )
             else -> TaskOutcome(StepStatus.SUCCESS, streams.ifEmpty { "Shell 执行完成" }, outputs)
         }
+    }
+
+    private fun boundedShellDetail(raw: String): String {
+        if (raw.length <= MAX_DETAIL_CHARS) return raw
+        val omitted = raw.length - MAX_DETAIL_CHARS
+        return raw.take(MAX_DETAIL_CHARS).trimEnd() +
+            "\n…（已省略 $omitted 字符，完整输出已保存在输出变量 shell.stdout）"
     }
 
     private fun shellStreams(result: ProcessResult): String = buildString {

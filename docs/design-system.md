@@ -57,9 +57,10 @@
 其余一律中性：
 
 - 行内图标：`C.OnSurfaceVar`（禁用态 `C.Muted`）
-- 普通按钮/胶囊：`C.Tonal` 底 + `C.OnSurface` 字（`EditorPill` 已按此实现）
-- 行内删除：`C.Tonal` 底 + `C.Muted` 图标（`Ic.TrashMin`，不用裸 `×`）；危险红只出现在菜单项和确认对话框
-- 状态色（成功/危险/警告）只用于真实状态，不用于装饰
+- 普通/次级按钮胶囊：`C.Tonal` 底 + `C.OnSurface` 字（`EditorPill`、`StatusPillButton(primary = false)`）
+- 危险操作按钮/文案：`C.BadSoft` 底 + `C.Bad` 字（二次确认激活态 `C.Bad` 底 + `C.OnPrimary` 字），仅用于不可逆清除/删除动作；空数据时置灰禁用，**禁止用 `C.Primary` 蓝色承载危险操作**
+- 行内删除：`C.Tonal` 底 + `C.Muted` 图标（`Ic.TrashMin`，不用裸 `×`）；危险红只出现在危险操作、菜单项和确认对话框
+- 状态色（成功/危险/警告）只用于真实状态，不用于装饰；**纯只读已达标状态（「已授予」「已允许」）使用 `LineIcon(Ic.Check, C.GoodText, 16.dp)` + 文字展示，不得包成可点击样式的胶囊按钮**
 
 基线禁止增加 `LineIcon(..., C.Primary` 的数量；输出变量按钮的例外已计入基线，不能再用它扩大其它行内图标。
 
@@ -109,29 +110,30 @@
 **默认是 Miuix**：没有保存过选择的用户（包括升级上来的旧安装）启动后进入 Miuix；
 显式选过玻璃模式的用户保持玻璃模式。
 
-- **玻璃模式**：采用第 1–6 节的全部规则（明度阶梯、玻璃、色散、颗粒等）。
-- **Miuix 模式**：引入 `top.yukonga.miuix.kmp:miuix-ui` 与 `miuix-preference`（`0.9.5-rc05`），使用扁平卡片、系统化排版与原生控件；`glassEffects` 自动跳过渲染特效，`glassFill` 返回不透明填充，环境色斑关闭。
+- **玻璃模式**：采用第 1–6 节的全部规则（明度阶梯、玻璃、色散、颗粒等）；设置页及全部子页（`pageKey >= 30`）跳过 `AmbientBackground` 环境光斑以保证列表文字对比度。
+- **Miuix 模式**：引入 `top.yukonga.miuix.kmp:miuix-ui` 与 `miuix-preference`（`0.9.5-rc05`），使用扁平通栏、系统化排版与原生控件；`glassEffects` 自动跳过渲染特效，`glassFill` 返回不透明填充，环境色斑关闭。
 
 组件通过 `AppStyle.current` 分流，同一份布局渲染两种 primitive：
 
-| 能力 | 玻璃 | Miuix |
+| 能力 | 玻璃 | Miuix（默认） |
 | --- | --- | --- |
-| 卡片 | `PressCard` / `GroupCard` 自绘 | `Card` |
+| 通用卡片（概览 / 指令 / 编辑器） | `PressCard` 自绘 | `Card` |
+| 设置页容器（`GroupCard` / `NoteCard`） | **纯平通栏 `Column` + 内缩分割线 / 无框脚注** | **纯平通栏 `Column` + 内缩分割线 / 无框脚注** |
 | 开关 | `LiquidToggle` | `Switch` |
 | 滑块 | `LiquidSlider` | `Slider` |
-| 按钮 | `EditorPill` / `PrimaryButton` | `TextButton` / `Button` |
-| 设置行 / 摘要行 | `ListRow` 自绘 | `BasicComponent` |
+| 按钮 | `EditorPill` / `PrimaryButton` / `StatusPillButton` | `TextButton` / `Button` / `StatusPillButton` |
+| 设置行 / 摘要行 | `ListRow` 自绘（`trailing != null` 时 `pressable` 仅绑左侧内容，防与开关双触发） | `BasicComponent` |
 | 选项选择器（策略/枚举） | `GlassSegmented` | `WindowSpinnerPreference` / `WindowDropdownPreference` |
-| 轻量页签切换 | `GlassSegmented` | `TabRow` |
-| 底部导航 | `LiquidBottomTabs` | `NavigationBar` |
+| 轻量页签切换 | `GlassSegmented` | `TabRow`（含 3dp 内轨背景防同色融合） |
+| 底部导航 | `LiquidBottomTabs`（低高度底部渐隐 `navBottom + 96.dp`，内容留白 `navBottom + 116.dp`） | 实底 `NavigationBar`（**禁止叠画底部渐隐遮罩**） |
 | 顶部工具条 | 折叠玻璃顶栏 + `LiquidButton` 胶囊 | 不透明页面条 + 卡片胶囊 |
-| 输入框 | 自绘 Card/Tonal 容器 + `BasicTextField` | `MiuixTextField`（`TextFieldState`） |
+| 输入框 | 自绘 `C.Field` + `1dp C.Divider` 容器 + `BasicTextField` | `MiuixTextField`（`TextFieldState`） |
 | 面板 / 菜单 / 浮条 | `drawBackdrop` 玻璃表面 | 不透明 `Card` / 原生弹层 |
 
 新增共享组件时必须同时提供两种渲染分支；玻璃规范只约束玻璃分支。
 Miuix 模式下的颜色、圆角由 `MiuixLightPalette` / `MiuixDarkPalette` 与 `Corners` 动态提供。
 
-### Miuix 与系统集成约束
+### Miuix 与双风格安全区约束
 
 Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此：
 
@@ -143,6 +145,8 @@ Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此�
 - **间距允许 12dp**：Miuix 的 `SmallTitle` + `Card` 组合使用 12/16dp，其余仍走 8dp 网格。
 - **不建立 backdrop 录制层**：Miuix 模式不执行 `drawBackdrop` / `layerBackdrop`，顶栏、菜单、
   弹层使用原生组件，`glassEffects` 的提前返回只作为玻璃分支的兜底。
+- **Miuix 实底底栏禁止叠画底部渐隐遮罩**：仅玻璃模式浮动胶囊底栏在底部绘制低高度渐隐遮罩（`navBottom + 96.dp`），同时 `PageColumn` 底部留白为 `navBottom + 116.dp`；Miuix 使用实底 `NavigationBar`，严禁叠画渐隐白雾导致页面末行发灰像被禁用。
+- **玻璃模式设置页无光斑且高对比**：`pageKey >= 30` 时关闭 `AmbientBackground`；玻璃 `ListRow` 副标题使用 `C.OnSurfaceVar`（禁止使用低对比 `C.Muted`）；当行尾含 `LiquidToggle` 或 `StatusPillButton` 时，`Modifier.pressable` 仅挂在左侧内容区，防止点按开关触发双切换。
 - **优先原生 Preference 列表而非堆叠 `TabRow`**：多个策略/枚举选项位于同一张卡片内时，Miuix 分支使用 `WindowSpinnerPreference`（带选项副标题说明）或 `WindowDropdownPreference`（简洁列表），并由 `HorizontalDivider` 分隔；外层须有 `MiuixTheme` + `Scaffold` / 弹层宿主承接窗口浮层。
 - **不做 Monet 动态取色覆盖 `C.*`**：系统壁纸取色无法保证第 1 节的明度阶梯与 WCAG 对比度阈值。
 - **系统返回**：保留平台预测性返回（Predictive Back）与 Compose `BackHandler`；禁止自定义拦截系统边缘手势。
@@ -170,29 +174,32 @@ Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此�
 
 ```bash
 # 先改代码，再重算基线，然后人工检查 diff
-FLOWGLASS_UI_BASELINE_UPDATE=1 ./gradlew :androidApp:testDebugUnitTest --tests "com.flowglass.demo.design.UiDesignSpecTest"
+FLOWGLASS_UI_BASELINE_UPDATE=1 ./gradlew --no-configuration-cache :androidApp:testDebugUnitTest --tests "com.flowglass.demo.design.UiDesignSpecTest"
 ```
 
 Windows PowerShell:
 
 ```powershell
-$env:FLOWGLASS_UI_BASELINE_UPDATE="1"; ./gradlew :androidApp:testDebugUnitTest --tests "com.flowglass.demo.design.UiDesignSpecTest"
+$env:FLOWGLASS_UI_BASELINE_UPDATE="1"; ./gradlew --no-configuration-cache :androidApp:testDebugUnitTest --tests "com.flowglass.demo.design.UiDesignSpecTest"
 Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 ```
 
 基线数字变大必须在 PR 里说明理由；`rawColor`、`rawRadius` 和玻璃白名单应当保持为零/不扩张。
 
-## 9. 页头
+## 9. 页头与标题
 
 页头只有两类，不得混用：
 
 | 页面 | 组件 | 结构 |
 | --- | --- | --- |
 | 根页面（底部导航的四个主页） | `LargePageHeader` | 无返回；大标题 `Type.PageTitle` 28sp（Miuix 用 `Type.MiuixPageTitle` 32sp）；左右 16dp，顶部 statusTop + 8dp（与右上浮动胶囊同一条中线） |
-| 详情页（任何带返回的页面：指令编辑、块页、参数页、输出页、选择器、执行记录、执行日志、代码帮助、脚本编辑、设置子页） | `DetailTopBar` | 48dp 行高；左侧返回按钮（44dp 可视 / 48dp 触摸）；标题左对齐 `Type.Title` 20sp Bold；可选副标题 `Type.Caption`；尾部操作使用 `TopBarIconButton` / `TopBarTextButton` |
+| 详情页（任何带返回的页面：指令编辑、块页、参数页、输出页、选择器、执行记录、执行日志、代码帮助、脚本编辑、设置子页、权限页） | `DetailTopBar` | 48dp 行高；左侧返回按钮（44dp 可视 / 48dp 触摸）；标题左对齐 `Type.Title` 20sp Bold；可选副标题 `Type.Caption`；尾部操作使用 `TopBarIconButton` / `TopBarTextButton` |
 
 - 详情页页头整行左右与顶部内边距统一为 `TopBarPageInset`（16dp）。页面的 Column 已经 `padding(16.dp)` 时，页头不要再重复加内边距。
 - 标题必须留在页头行内并垂直居中。禁止在页头下方再画第二行标题，也禁止把标题改成居中或移到按钮行之外。
+- **禁止与顶栏重复的首分组标题**：当 `DetailTopBar` 已展示页面名称时（如「主题」「界面风格」「备份与恢复」「应用调试」等），页面正文首个 `GroupTitle` 禁止与顶栏同名。
+- **入口行名与子页顶栏一致**：入口行标题必须与进入后的 `SettingsPage.title()` / `titleOf()` 一致（如设置页入口「主题」对应顶栏「主题」）。
+- **禁止底部堆叠返回按钮**：二/三级页面统一由 `DetailTopBar` 左上角 `<` 与系统返回键逐级回退（`SettingsPage.parentOf()`），禁止在正文底部另放「返回…」主按钮。
 - 标题字号只允许 `Type.Title`；根页面只允许 `Type.PageTitle` / `Type.MiuixPageTitle`。页头里不允许写死 `sp`。
 - 页头背景跟随页面 `C.Bg`；详情页页头不使用玻璃。玻璃只出现在根页面滚动折叠后的顶栏，或面板/弹层自己的 `SheetTopBar`。
 - 面板与弹层用 `SheetTopBar`（标题在左、关闭在右、`Ic.Close` + 「关闭」），不属于页面页头，也不要求返回按钮。
@@ -201,6 +208,51 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 
 ## 10. 关键页面排版约定
 
-- **代码编辑器（脚本 / Shell / Java）**：统一使用 `Sora Editor` + TextMate（`SoraEditorHost` + `SoraThemeBridge` 随 `C.*` 同步深浅色）。页面由 `DetailTopBar`（简短不截断副标题 + 帮助/运行/完成）+ 单张 `C.Card` 工作台（精简工具条 + 代码区）+ 紧贴底部的快捷符号条构成；高频动作（如「插入变量」）固定在快捷符号条首位，不在页面底部堆叠冗余按钮栏。
-- **概览 / 状态主卡**：突出核心指标与单一状态胶囊，删除无信息增量的装饰性徽章和重复小字；主数值与单位保持清晰主次，辅助指标一行横排。
-- **次要配置折叠卡片**：编辑页中的低频策略项（如「进阶选项」）默认收起为可折叠卡片，标题行显示当前配置摘要与旋转展开箭头；展开后按当前风格渲染（Miuix 使用 `WindowSpinnerPreference` / `WindowDropdownPreference` + `BasicComponent`，玻璃使用 `GlassSegmented`）。
+- **概览页（`HomeScreen.kt`）**：状态主卡内三列指标采用 `Modifier.weight(1f)` 等宽分布，删除无信息增量的装饰徽章；「常用一键指令」在 0 条数据时隐藏右上「全部 >」，仅显示空态引导。
+- **指令列表页（`CommandList.kt`）**：当指令总数为 0 时隐藏「共 0 条 / 仅已开启」零计数筛选行，保留分组栏、右上「＋」菜单与中心空态引导。
+- **指令编辑页（`CommandEditor.kt` / `CommandEditorPolicies.kt`）**：
+  - Miuix 下使用 `miuix-preference` 的 `WindowSpinnerPreference`、`WindowDropdownPreference` 与 `BasicComponent`（替代纵向堆叠多个 `TabRow`）；
+  - 规则名输入框位于顶部独立行，支持空标题占位与清除；
+  - 「自动监听」卡片标题固定为「自动监听」，开关状态与说明放副标题，仅开启时显示高亮 `ListenStatePill`；
+  - 顶栏「运行」按钮在任务为空时以 `C.Tonal` 底 + `C.Muted` 字弱化呈现，点击弹「请先添加至少一个任务」提示；
+  - 触发器 / 条件 / 任务分组在数量为 0 时隐藏冗余 `0` 计数；
+  - 次要规则策略（运行侧、触发匹配、重复触发策略）默认收起在「进阶选项」卡片内，摘要行使用带标签格式（`执行：… · 触发：… · 冲突：…`）；
+  - 组件行图标采用 `C.OnSurfaceVar`（不把非主操作图标全部染成主色）。
+- **代码编辑器（脚本 / Shell / Java）**：统一使用 `Sora Editor 0.24.7` + 纯 Java `Joni` TextMate（`SoraEditorHost` + `SoraThemeBridge` 随 `C.*` 同步深浅色，**禁止引入 `oniguruma-native`** 避免长脚本文本原生线程栈溢出）。页面由 `DetailTopBar`（简短不截断副标题 + 帮助/运行/完成）+ 单张 `C.Card` 工作台（精简工具条 + 代码区）+ 紧贴底部的快捷符号条构成；高频动作（如「插入变量」）固定在快捷符号条首位，不在页面底部堆叠冗余按钮栏。
+
+## 11. 设置页纯平通栏架构与菜单规范
+
+整个设置体系（设置首页、全部设置子页、日志中心及子页、编辑器「去授权」打开的权限页）统一由 `PageColumn(flat = page >= 30)` 驱动，遵循**纯平通栏列表（彻底去卡片）**原则：
+
+- **视觉结构**：
+  - 禁止白色圆角卡片（`Card` / 卡片式 `GroupCard`）、顶部 `StatusCard` 仪表盘与灰底 `NoteCard`；
+  - `GroupCard` 渲染为全宽透明 `Column`，行间用 `1.dp` 内缩分割线（`padding(horizontal = 20.dp)`）；
+  - `GroupTitle` 统一使用 `C.OnSurfaceVar` 保持清晰层级；
+  - `NoteCard` 渲染为底部无背景无边框的说明段落，多条要点使用 `• ` 分条换行，避免粘连成大段灰字。
+- **权威目录树**：
+  - **系统**：
+    - `运行环境`（`SettingsPage.Runtime`）：二级入口「权限管理」「Root 与 LSPosed」；直接展平 4 项后台保活（忽略电池优化、允许后台运行、自启动管理、锁定最近任务）与执行层级；
+    - `无障碍管理`（`SettingsPage.Accessibility`）：一级独立入口，不嵌套在「运行环境」内；含「保活状态」（本应用未开启时内联「快速启用本应用无障碍」）、「已安装的无障碍服务」与「Root 兜底模块」。
+  - **功能设置**：
+    - `边缘手势`（`SettingsPage.Gesture`）：滑块标题与说明标明数值范围（`2%–15%`、`25%–100%`），文案去技术黑话；
+    - `全局剪贴板`（`SettingsPage.Clipboard`）：默认自动去重不设开关；分「记录」「存储」「显示」三组；
+    - `快捷磁贴配置`（`SettingsPage.QuickTiles`）：3 个槽位；「绑定指令」左副标题说明默认行为、右值显示当前绑定（禁止左右重复文案）；「磁贴名称」输入框须带清晰边框。
+  - **数据与日志**：
+    - `变量`（`SettingsPage.Variables`）：顶行「自定义变量 + 新建」不重复文案；变量类型用胶囊 `BadgePill` 展示；
+    - `日志记录`（`SettingsPage.Logs`）：**唯一总开关「启用日志记录」** + 「管理」「分类日志」两段；子页 `LogTrace` → `LogTraceDetail` 与 `LogChannel` 均走原生 `DetailTopBar` 逐级返回（详见 `docs/logging-architecture.md`）；
+    - `备份与恢复`（`SettingsPage.Backup`）：拆为「备份与导入」（导出完整备份、从文件导入指令、从剪贴板导入指令）与「恢复」（从备份恢复、选择恢复前自动副本）两组，恢复行须说明会覆盖当前数据并先留安全副本。
+  - **外观**：`界面风格`（`SettingsPage.UiStyle`）、`主题`（`SettingsPage.Theme`）。
+  - **关于**：`版本`、`开源组件`（`SettingsPage.Licenses` → `SettingsPage.LicenseDetail`）。
+- **极简开关原则**：
+  - 默认常驻或行为由勾选列表唯一决定的能力不设冗余开关（前台服务保活默认常驻、剪贴板自动去重、无障碍保活直接由服务勾选列表决定、LSPosed 钩子由模块作用域自动生效）；
+  - 日志系统仅保留唯一总开关「启用日志记录」，不设分通道开关或请求头/正文开关。
+
+## 12. 空态、状态表达与表单控件规范
+
+- **空态引导（`EmptyState`）**：主 CTA 一律采用实心主色胶囊（`C.Primary` 底 + `C.OnPrimary` 字），紧凑纵向间距，确保空屏视觉焦点高于上方筛选芯片。
+- **纯平页复选框（`SelectionMark`）**：在纯平背景（`C.Bg`）上渲染未勾选态时，**必须**绘制清晰描边（`1.5.dp`，`C.OnSurfaceVar.copy(alpha = 0.55f)` + `C.Field` 底），避免未勾选框与背景融合隐身；勾选态使用 `C.Primary` 实心圆 + `Ic.Check`。
+- **纯平页文本输入**：纯平列表内的单行输入（如「磁贴名称」）必须带明确视觉边界（`C.Field` 实底 + `Corners.Md` + `1.dp` `C.Divider` 描边），禁止无边框悬浮占位文字。
+- **状态与操作分层**：
+  - 必需权限缺失使用 `StatusPillButton(primary = true)` + 汇总 `C.WarnText` 高亮「缺 N 项必需」；可选权限缺失使用 `StatusPillButton(primary = false)`；已授予/已允许一律使用绿色对勾 + 文字（非按钮形态）。
+  - 不可逆清空操作（清空剪贴板、清空全部日志）使用危险红（`StatusPillButton(danger = true)` 或 `valueColor = C.Bad`），数据为空时置灰禁用或配合二次确认。
+- **真实可读的空值与环境文案**：禁止暴露裸英文 `unknown` 或无语义 `—`——未识别厂商时隐藏厂商值；未安装 Root 管理器时显示「未安装」+ 次级「重新检测」；无系统跳转入口的手工项明确标注「手动操作」；列表副标题与状态列不得重复同一状态词（如不同时出现「未启用」与「等待开启」）。

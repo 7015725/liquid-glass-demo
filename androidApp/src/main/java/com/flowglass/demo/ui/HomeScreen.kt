@@ -167,13 +167,13 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1.4f)) {
+                Column(Modifier.weight(1f)) {
                     T("运行时长", Type.Caption, color = C.Muted)
                     Spacer(Modifier.height(4.dp))
                     T(uptime, Type.CardTitle, FontWeight.Bold, maxLines = 1, tabular = true)
                 }
-                Meta("监听源", if (state.running) "$sources 个" else "—", Modifier.weight(0.8f))
-                Meta("一键指令", "${state.oneTaps.size} 条", Modifier.weight(0.8f))
+                Meta("监听源", if (state.running) "$sources 个" else "—", Modifier.weight(1f))
+                Meta("一键指令", "${state.oneTaps.size} 条", Modifier.weight(1f))
             }
         }
     }
@@ -186,19 +186,21 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
     PressCard(modifier.fillMaxWidth()) {
         Column {
             SectionTitle("常用一键指令") {
-                Row(
-                    Modifier.clip(Capsule()).pressable(0.96f) { onOpenTab(2) }.padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    T("全部", Type.Label, FontWeight.Medium, C.Primary)
-                    LineIcon(Ic.ChevronRight, C.Primary, 16.dp)
+                if (picks.isNotEmpty()) {
+                    Row(
+                        Modifier.clip(Capsule()).pressable(0.96f) { onOpenTab(2) }.padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        T("全部", Type.Label, FontWeight.Medium, C.Primary)
+                        LineIcon(Ic.ChevronRight, C.Primary, 16.dp)
+                    }
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             if (picks.isEmpty()) {
                 EmptyState(
-                    Ic.Tap, "还没有常用一键指令",
-                    "把常用动作收进一条指令，就能在这里点一下执行。",
+                    Ic.Tap, "还没有一键指令",
+                    "将常用动作组合为一键指令，随时点按执行。",
                     actionLabel = "去创建", actionTag = "home-onetap-empty-create",
                 ) { onOpenTab(2) }
             } else if (picks.size == 1) {

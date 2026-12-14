@@ -47,7 +47,6 @@ object A11yRowModel {
                     append(" · ")
                 }
                 append(entry.packageName)
-                if (!entry.enabled) append(" · 未启用")
             },
             selected = selected,
             enabled = entry.enabled,

@@ -43,26 +43,36 @@ class LogSettingsTest {
     }
 
     @Test
-    fun diagnosticChannelDefaultsAndSwitchesPersistCleanly() {
+    fun diagnosticChannelDefaultsAndMasterSwitchPersistCleanly() {
         val settings = LogSettings(context)
-        assertFalse(settings.debugFileLogEnabled)
-        assertFalse(settings.httpLogEnabled)
+        assertTrue(settings.enabled)
+        assertTrue(settings.debugFileLogEnabled)
+        assertTrue(settings.httpLogEnabled)
         assertFalse(settings.httpLogIncludeBodyAndHeaders)
-        assertFalse(settings.scriptLogEnabled)
-        assertFalse(settings.hookLogEnabled)
+        assertTrue(settings.scriptLogEnabled)
+        assertTrue(settings.hookLogEnabled)
         assertTrue(settings.crashLogEnabled)
 
-        assertFalse(settings.isChannelEnabled(DiagnosticChannel.APP))
-        assertFalse(settings.isChannelEnabled(DiagnosticChannel.HTTP))
-        assertFalse(settings.isChannelEnabled(DiagnosticChannel.SCRIPT))
-        assertFalse(settings.isChannelEnabled(DiagnosticChannel.HOOK))
-        assertTrue(settings.isChannelEnabled(DiagnosticChannel.CRASH))
+        DiagnosticChannel.entries.forEach { channel ->
+            assertTrue("${channel.name} should default enabled with master switch", settings.isChannelEnabled(channel))
+        }
 
-        settings.setChannelEnabled(DiagnosticChannel.HTTP, true)
-        settings.httpLogIncludeBodyAndHeaders = true
+        // Single master switch turns everything off together.
+        settings.setAllLoggingEnabled(false)
+        assertFalse(settings.enabled)
+        DiagnosticChannel.entries.forEach { channel ->
+            assertFalse("${channel.name} should be off when master switch is off", settings.isChannelEnabled(channel))
+        }
+
+        // Turning master switch back on re-enables everything while keeping HTTP body capture off.
+        settings.setAllLoggingEnabled(true)
+        assertTrue(settings.enabled)
+        DiagnosticChannel.entries.forEach { channel ->
+            assertTrue("${channel.name} should be on when master switch is on", settings.isChannelEnabled(channel))
+        }
+        assertFalse(settings.httpLogIncludeBodyAndHeaders)
+
         settings.setChannelRetentionDays(DiagnosticChannel.HTTP, 0)
-        assertTrue(settings.httpLogEnabled)
-        assertTrue(settings.httpLogIncludeBodyAndHeaders)
         assertEquals(1, settings.channelRetentionDays(DiagnosticChannel.HTTP))
         assertEquals(DiagnosticLevel.INFO, settings.diagnosticLevel)
     }

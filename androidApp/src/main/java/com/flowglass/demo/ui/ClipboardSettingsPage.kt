@@ -69,7 +69,6 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
     val settings = remember { ClipboardSettings(ctx) }
     val store = remember { ClipboardArchive.sharedStore(ctx) }
     var enabled by remember { mutableStateOf(settings.enabled) }
-    var mergeDuplicates by remember { mutableStateOf(settings.mergeDuplicates) }
     var ignoredPackages by remember { mutableStateOf(settings.ignoredPackages) }
     var retention by remember { mutableStateOf(settings.retentionDays) }
     var count by remember { mutableStateOf(0) }
@@ -123,7 +122,6 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
 
     Column(
         Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         GroupTitle("记录", 0)
         GroupCard(1) { bd ->
@@ -132,8 +130,14 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     Ic.Copy,
                     "记录剪贴板变化",
                     value = if (enabled) "开启" else "关闭",
-                    sub = "全局监听需要 LSPosed 系统钩子；无钩子时只在应用可见时记录",
+                    sub = "全局监听需 LSPosed 钩子；无钩子时仅记录前台，重复自动合并置顶",
                     valueColor = if (enabled) C.GoodText else C.Muted,
+                    onClick = {
+                        val next = !enabled
+                        enabled = next
+                        settings.enabled = next
+                        ClipboardArchive.sync(ctx)
+                    },
                 ),
                 true,
             ) {
@@ -145,37 +149,10 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
             }
             ListRow(
                 Row1(
-                    Ic.Refresh,
-                    "合并重复记录",
-                    sub = "重复复制相同内容时合并为一条并置顶到最新",
-                ),
-                true,
-            ) {
-                LiquidToggle({ mergeDuplicates }, { on ->
-                    mergeDuplicates = on
-                    settings.mergeDuplicates = on
-                    if (on) {
-                        scope.launch {
-                            val latest = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    store.deduplicateExisting()
-                                    store.count()
-                                }.getOrNull()
-                            }
-                            if (latest != null) {
-                                count = latest
-                                ClipboardArchive.notifyChanged()
-                            }
-                        }
-                    }
-                }, bd, label = "合并重复记录")
-            }
-            ListRow(
-                Row1(
                     Ic.Shield,
                     "忽略的应用",
                     value = if (ignoredPackages.isEmpty()) "未设置" else "${ignoredPackages.size} 个",
-                    sub = "不记录指定应用的复制内容（如密码管理器）",
+                    sub = "排除指定应用的复制内容（如密码工具）",
                     onClick = { editingIgnoredApps = true },
                 ),
                 false,
@@ -189,7 +166,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     Ic.Timer,
                     "保留天数",
                     "$retention 天",
-                    sub = "超过保留期的未置顶记录会在启动和写入时清理",
+                    sub = "超期的未置顶记录会在启动与写入时清理",
                     onClick = { choosingRetention = true },
                 ),
                 true,
@@ -199,7 +176,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     Ic.Archive,
                     "记录条数",
                     "$count / ${settings.maxEntries}",
-                    sub = "最多保留 ${settings.maxEntries} 条，旧的未置顶记录自动删除",
+                    sub = "最多保留 ${settings.maxEntries} 条，超出自动淘汰旧记录",
                 ),
                 true,
             )
@@ -207,11 +184,16 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                 Row1(
                     Ic.Trash,
                     if (clearArmed) "再次确认清空" else "清空全部记录",
-                    sub = "置顶记录会保留；清空后不可恢复，不影响指令和日志",
+                    sub = if (count == 0) "当前暂无可清空的剪贴板记录" else "置顶项会保留；清空后不可恢复",
                 ),
                 false,
             ) {
-                PrimaryButton(if (clearArmed) "确认" else "清空", Ic.Trash, {
+                StatusPillButton(
+                    text = if (clearArmed) "确认清空" else "清空",
+                    primary = clearArmed,
+                    danger = true,
+                    enabled = count > 0 || clearArmed,
+                ) {
                     if (clearArmed) {
                         clearArmed = false
                         scope.launch {
@@ -225,7 +207,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     } else {
                         clearArmed = true
                     }
-                })
+                }
             }
         }
 

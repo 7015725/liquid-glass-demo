@@ -66,7 +66,7 @@ class A11yRowModelTest {
             targets = setOf("com.a/com.a.A"),
             statuses = emptyMap(),
         )
-        assertTrue(rows.single().subtitle.contains("未启用"))
+        assertEquals("com.a", rows.single().subtitle)
         assertEquals("等待开启", rows.single().stateText)
         assertFalse(rows.single().enabled)
     }

@@ -1,6 +1,7 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,15 +49,9 @@ internal fun QuickTilesPage(state: AppState) {
         state.engineGlobals.keys.sorted()
     }
 
-    NoteCard(
-        index = 0,
-        text = "在系统下拉控制中心编辑面板中添加「流光」「流光 2」「流光 3」磁贴，即可随时一键触发绑定指令。未绑定指令时，点击磁贴会发出「快捷设置磁贴」触发事件。",
-    )
-
     configs.forEachIndexed { idx, config ->
-        Spacer(Modifier.height(4.dp))
-        GroupTitle("磁贴槽位 ${config.slot}", idx * 2 + 1)
-        GroupCard(idx * 2 + 2) {
+        GroupTitle("磁贴槽位 ${config.slot}", idx * 2)
+        GroupCard(idx * 2 + 1) {
             QuickTileSlotCardBody(
                 config = config,
                 commands = allCommands,
@@ -68,6 +63,11 @@ internal fun QuickTilesPage(state: AppState) {
             )
         }
     }
+
+    NoteCard(
+        index = configs.size * 2,
+        text = "在系统下拉控制中心编辑面板中添加「流光」「流光 2」「流光 3」磁贴，即可随时一键触发绑定指令。未绑定指令时，点击磁贴会发出「快捷设置磁贴」触发事件。",
+    )
 }
 
 @Composable
@@ -78,7 +78,7 @@ private fun QuickTileSlotCardBody(
     onSave: (QuickTileSlotConfig) -> Unit,
 ) {
     val commandOptions = remember(commands) {
-        listOf(0L to "默认（发送快捷磁贴触发事件）") + commands.map { cmd ->
+        listOf(0L to "默认事件") + commands.map { cmd ->
             val prefix = if (cmd.auto) "[自动] " else "[一键] "
             cmd.id to "$prefix${cmd.title}"
         }
@@ -88,7 +88,7 @@ private fun QuickTileSlotCardBody(
     }
 
     val varOptions = remember(globalVarNames) {
-        listOf("" to "不绑定状态变量") + globalVarNames.map { it to it }
+        listOf("" to "不绑定") + globalVarNames.map { it to it }
     }
     val selectedVarIdx = remember(config.stateVar, varOptions) {
         varOptions.indexOfFirst { it.first == config.stateVar }.coerceAtLeast(0)
@@ -100,7 +100,7 @@ private fun QuickTileSlotCardBody(
     if (AppStyle.current == UiStyle.MIUIX) {
         WindowDropdownPreference(
             title = "绑定指令",
-            summary = commandOptions[selectedCmdIdx].second,
+            summary = if (config.cmdId == 0L) "未绑定时发送「快捷设置磁贴」触发事件" else "点击控制中心磁贴时直接执行",
             items = commandOptions.map { it.second },
             selectedIndex = selectedCmdIdx,
             onSelectedIndexChange = { index ->
@@ -110,7 +110,7 @@ private fun QuickTileSlotCardBody(
         )
         WindowDropdownPreference(
             title = "高亮状态变量",
-            summary = if (config.stateVar.isBlank()) "可选：全局变量为 true 时磁贴高亮" else config.stateVar,
+            summary = "全局变量为 true 时磁贴高亮",
             items = varOptions.map { it.second },
             selectedIndex = selectedVarIdx,
             onSelectedIndexChange = { index ->
@@ -120,7 +120,7 @@ private fun QuickTileSlotCardBody(
         )
         BasicComponent(
             title = "磁贴名称",
-            summary = "留空将显示指令名称或「$defaultName」",
+            summary = "留空显示指令名或「$defaultName」",
             bottomAction = {
                 TileLabelRow(
                     value = labelDraft,
@@ -148,7 +148,7 @@ private fun QuickTileSlotCardBody(
             )
             GlassCycleRow(
                 title = "高亮状态变量",
-                value = if (config.stateVar.isBlank()) "未绑定" else config.stateVar,
+                value = if (config.stateVar.isBlank()) "不绑定" else config.stateVar,
                 onCycle = {
                     val next = (selectedVarIdx + 1) % varOptions.size
                     onSave(config.copy(stateVar = varOptions[next].first))
@@ -206,11 +206,13 @@ private fun TileLabelRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val fieldShape = RoundedRectangle(Corners.Md)
         Box(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedRectangle(Corners.Md))
-                .background(C.Tonal)
+                .clip(fieldShape)
+                .background(C.Field)
+                .border(1.dp, C.Divider, fieldShape)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.CenterStart,
         ) {

@@ -86,7 +86,7 @@ class JavaCodeTaskTest {
 
     @Test
     fun oversizedConsoleOutputReportsTruncationAndKeepsTheReturnValue() {
-        val chunk = "0123456789".repeat(16)
+        val chunk = "0123456789".repeat(40) // 400 chars
         val item = task("""
             print("开始");
             for (int i = 0; i < 60; i++) { print("$chunk"); }
@@ -97,50 +97,89 @@ class JavaCodeTaskTest {
         assertTrue(result.detail, result.status == StepStatus.SUCCESS)
         assertEquals("完成", result.outputs["java.result"])
         assertTrue("保留 UTF-8 前缀", result.detail.startsWith("开始\n"))
-        assertTrue("执行摘要仍不得超过既有上限", result.detail.length <= 900)
+        assertTrue("执行摘要仍不得超过既有上限", result.detail.length <= InProcessJavaCodeRunner.MAX_DETAIL_CHARS)
         assertTrue("有界摘要内应明确标示控制台输出截断", result.detail.endsWith("控制台输出已截断"))
     }
 
     @Test
     fun consoleSummaryReservesTheNoticeWithoutSplittingSupplementaryCharacters() {
         val glyph = "🚀"
-        // Below both capture limits: adding the notice alone makes the detail cutoff odd.
-        val item = task("""print("${glyph.repeat(600)}"); return "完成";""")
+        val limit = InProcessJavaCodeRunner.MAX_DETAIL_CHARS
+        val repeatCount = limit / 2 + 100
+        // Below capture byte limit, above MAX_DETAIL_CHARS: adding notice makes cutoff odd.
+        val item = task("""print("${glyph.repeat(repeatCount)}"); return "完成";""")
         val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
         assertTrue(result.detail, result.status == StepStatus.SUCCESS)
         assertEquals("完成", result.outputs["java.result"])
         val notice = "\n控制台输出已截断"
         assertTrue(result.detail.endsWith(notice))
-        assertTrue("摘要不得超过 900 个 UTF-16 单元", result.detail.length <= 900)
+        assertTrue("摘要不得超过上限 UTF-16 单元", result.detail.length <= limit)
         val prefix = result.detail.removeSuffix(notice)
         assertTrue("截断提示前不得留半个代理对", Charsets.UTF_8.newEncoder().canEncode(prefix))
-        assertEquals(glyph.repeat((900 - notice.length) / 2), prefix)
+        assertEquals(glyph.repeat((limit - notice.length) / 2), prefix)
     }
 
     @Test
     fun hostLogSummaryDoesNotSplitSupplementaryCharactersAtTheUnmarkedBoundary() {
         val glyph = "🚀"
-        val item = task("""host.log("前${glyph.repeat(2_100)}"); return "完成";""")
+        val limit = InProcessJavaCodeRunner.MAX_DETAIL_CHARS
+        val repeatCount = limit / 2 + 100
+        val item = task(
+            """
+            StringBuilder sb = new StringBuilder("前");
+            String chunk = "${glyph.repeat(100)}";
+            for (int i = 0; i < ${repeatCount / 100}; i++) sb.append(chunk);
+            host.log(sb.toString());
+            return "完成";
+            """.trimIndent(),
+        )
         val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
         assertTrue(result.detail, result.status == StepStatus.SUCCESS)
         assertEquals("完成", result.outputs["java.result"])
-        assertTrue("宿主日志摘要不得超过 900 个 UTF-16 单元", result.detail.length <= 900)
+        assertTrue("宿主日志摘要不得超过上限 UTF-16 单元", result.detail.length <= limit)
         assertTrue("无提示的摘要也不得留半个代理对", Charsets.UTF_8.newEncoder().canEncode(result.detail))
-        assertEquals("前" + glyph.repeat(449), result.detail)
+        assertEquals("前" + glyph.repeat((limit - 1) / 2), result.detail)
     }
 
     @Test
     fun oversizedUnicodeReturnStaysWithinTheOriginalBudgetAndRemainsValid() {
         val glyph = "🚀"
-        val item = task("""return "前${glyph.repeat(2_100)}";""")
+        val resultLimit = InProcessJavaCodeRunner.MAX_RESULT_CHARS
+        val detailLimit = InProcessJavaCodeRunner.MAX_DETAIL_CHARS
+        val repeatCount = resultLimit / 2 + 100
+        val item = task(
+            """
+            StringBuilder sb = new StringBuilder("前");
+            String chunk = "${glyph.repeat(1_000)}";
+            for (int i = 0; i < ${repeatCount / 1_000 + 1}; i++) sb.append(chunk);
+            return sb.toString();
+            """.trimIndent(),
+        )
         val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
         assertTrue(result.detail, result.status == StepStatus.SUCCESS)
         val value = result.outputs["java.result"].toString()
-        assertTrue("java.result 不得超过 4000 个 UTF-16 单元", value.length <= 4_000)
+        assertTrue("java.result 不得超过上限 UTF-16 单元", value.length <= resultLimit)
         assertTrue("java.result 截取不得留半个代理对", Charsets.UTF_8.newEncoder().canEncode(value))
-        assertEquals("前" + glyph.repeat(1_999), value)
+        assertEquals("前" + glyph.repeat((resultLimit - 1) / 2), value)
         assertTrue("返回值摘要不得留半个代理对", Charsets.UTF_8.newEncoder().canEncode(result.detail))
-        assertTrue(result.detail.length <= 900)
+        assertTrue(result.detail.length <= detailLimit)
+    }
+
+    @Test
+    fun parseErrorStripsInlineScriptDumpAndExplainsJava14SyntaxLimit() {
+        val item = task(
+            """
+            // secret-header-comment
+            Class<?> c = String.class;
+            return c.getName();
+            """.trimIndent(),
+        )
+        val result = JavaCodeTask.run(RuntimeEnvironment.getApplication(), command(item), item, null)
+        assertEquals(StepStatus.FAILURE, result.status)
+        assertTrue("应包含出错行号：${result.detail}", result.detail.contains("第 2 行"))
+        assertTrue("应提示 BeanShell 语法限制：${result.detail}", result.detail.contains("Java 1.4"))
+        assertFalse("不应把原始源码片段泄漏到报错摘要：${result.detail}", result.detail.contains("inline evaluation"))
+        assertFalse("不应把注释源码泄漏到报错摘要：${result.detail}", result.detail.contains("secret-header-comment"))
     }
 
     @Test

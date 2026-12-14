@@ -21,22 +21,55 @@ import kotlinx.coroutines.launch
  * Only the enabled gesture rules install this source. A gesture is emitted after the touch ends;
  * touch move traffic never reaches the dispatcher.
  */
-internal data class InputRange(val maxX: Float, val maxY: Float)
+internal data class InputRange(
+    val maxX: Float,
+    val maxY: Float,
+    val minX: Float = 0f,
+    val minY: Float = 0f,
+) {
+    val spanX: Float get() = (maxX - minX).coerceAtLeast(1f)
+    val spanY: Float get() = (maxY - minY).coerceAtLeast(1f)
+    val aspectRatio: Float get() = (spanY / spanX).coerceIn(0.25f, 4f)
+
+    fun normalizeX(raw: Float): Float = ((raw - minX) / spanX).coerceIn(0f, 1f)
+    fun normalizeY(raw: Float): Float = ((raw - minY) / spanY).coerceIn(0f, 1f)
+}
+
+internal data class CompletedTouch(
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float,
+    val durationMs: Int,
+    val aspectRatio: Float,
+)
 
 private val RANGE_DEVICE = Regex("""^add device \d+: (\S+)$""")
-private val RANGE_ABS = Regex("""^(ABS_MT_POSITION_[XY]|ABS_[XY])\s*:\s*value .*?max (\d+)""")
+private val RANGE_ABS = Regex("""\b(ABS_MT_POSITION_[XY]|ABS_[XY])\s*:\s*value\s+-?\d+,\s*min\s+(-?\d+),\s*max\s+(\d+)""")
 
 /** Parses `getevent -lp` output into coordinate ranges for touch devices. */
 internal fun parseInputRanges(lines: Sequence<String>): Map<String, InputRange> {
     val ranges = mutableMapOf<String, InputRange>()
     var device: String? = null
-    var maxX = 0f
-    var maxY = 0f
+    var mtMinX = 0f
+    var mtMaxX = 0f
+    var mtMinY = 0f
+    var mtMaxY = 0f
+    var hasMtX = false
+    var hasMtY = false
+    var stMinX = 0f
+    var stMaxX = 0f
+    var stMinY = 0f
+    var stMaxY = 0f
+    var hasStX = false
+    var hasStY = false
 
     fun commit() {
         val path = device ?: return
-        if (maxX > 0f && maxY > 0f) {
-            ranges[path] = InputRange(maxX, maxY)
+        if (hasMtX && hasMtY && mtMaxX > mtMinX && mtMaxY > mtMinY) {
+            ranges[path] = InputRange(maxX = mtMaxX, maxY = mtMaxY, minX = mtMinX, minY = mtMinY)
+        } else if (hasStX && hasStY && stMaxX > stMinX && stMaxY > stMinY) {
+            ranges[path] = InputRange(maxX = stMaxX, maxY = stMaxY, minX = stMinX, minY = stMinY)
         }
     }
 
@@ -46,20 +79,220 @@ internal fun parseInputRanges(lines: Sequence<String>): Map<String, InputRange> 
         if (path != null) {
             commit()
             device = path
-            maxX = 0f
-            maxY = 0f
+            mtMinX = 0f; mtMaxX = 0f; mtMinY = 0f; mtMaxY = 0f; hasMtX = false; hasMtY = false
+            stMinX = 0f; stMaxX = 0f; stMinY = 0f; stMaxY = 0f; hasStX = false; hasStY = false
             continue
         }
         val abs = RANGE_ABS.find(line) ?: continue
+        val minVal = abs.groupValues[2].toFloatOrNull() ?: 0f
+        val maxVal = abs.groupValues[3].toFloatOrNull() ?: 0f
         when (abs.groupValues[1]) {
-            "ABS_MT_POSITION_X", "ABS_X" ->
-                maxX = maxOf(maxX, abs.groupValues[2].toFloatOrNull() ?: 0f)
-            "ABS_MT_POSITION_Y", "ABS_Y" ->
-                maxY = maxOf(maxY, abs.groupValues[2].toFloatOrNull() ?: 0f)
+            "ABS_MT_POSITION_X" -> {
+                if (!hasMtX || maxVal > mtMaxX) {
+                    mtMinX = minVal
+                    mtMaxX = maxVal
+                    hasMtX = true
+                }
+            }
+            "ABS_MT_POSITION_Y" -> {
+                if (!hasMtY || maxVal > mtMaxY) {
+                    mtMinY = minVal
+                    mtMaxY = maxVal
+                    hasMtY = true
+                }
+            }
+            "ABS_X" -> {
+                if (!hasStX || maxVal > stMaxX) {
+                    stMinX = minVal
+                    stMaxX = maxVal
+                    hasStX = true
+                }
+            }
+            "ABS_Y" -> {
+                if (!hasStY || maxVal > stMaxY) {
+                    stMinY = minVal
+                    stMaxY = maxVal
+                    hasStY = true
+                }
+            }
         }
     }
     commit()
     return ranges
+}
+
+/**
+ * Pure Linux MT Protocol B (and single-touch fallback) parser for `getevent -lt`.
+ *
+ * Key invariants:
+ * - Never snapshot `(startX, startY)` on the first single-axis event; wait for `SYN_REPORT`
+ *   so both X and Y belong to the same first frame (avoiding stale Y/X from the previous touch).
+ * - Never overwrite `currentSlot` on finger lift: MT Protocol B keeps the kernel's slot cursor.
+ * - Track whichever slot goes down first as `primarySlot` (not hardcoded slot 0), and suppress
+ *   gestures when a second finger touches down (`multiTouch`) until all fingers lift.
+ */
+internal class RootTouchTracker(
+    private val ranges: Map<String, InputRange>,
+    private val onBackKey: (uptimeMs: Long) -> Unit = {},
+    private val onCompleted: (CompletedTouch) -> Unit,
+) {
+    private class SlotState {
+        var x: Float = Float.NaN
+        var y: Float = Float.NaN
+        var active: Boolean = false
+        var ended: Boolean = false
+    }
+
+    private class DeviceState {
+        var currentSlot: Int = 0
+        val slots = mutableMapOf<Int, SlotState>()
+        var primarySlot: Int? = null
+        var hasStart: Boolean = false
+        var startX: Float = 0f
+        var startY: Float = 0f
+        var startedAt: Long = 0L
+        var multiTouch: Boolean = false
+        var usedMtProtocol: Boolean = false
+
+        fun slot(id: Int): SlotState = slots.getOrPut(id) { SlotState() }
+        fun activeCount(): Int = slots.values.count { it.active }
+    }
+
+    private val devices = mutableMapOf<String, DeviceState>()
+
+    fun accept(line: String, uptimeMs: Long) {
+        val match = EVENT_REGEX.matchEntire(line) ?: return
+        val device = match.groupValues[1]
+        val type = match.groupValues[2]
+        val code = match.groupValues[3]
+        val value = match.groupValues[4].trim()
+        val state = devices.getOrPut(device) { DeviceState() }
+
+        when {
+            type == "EV_ABS" && code == "ABS_MT_SLOT" -> {
+                state.usedMtProtocol = true
+                state.currentSlot = value.toLongOrNull(16)?.toInt() ?: 0
+            }
+            type == "EV_ABS" && code == "ABS_MT_TRACKING_ID" -> {
+                state.usedMtProtocol = true
+                val slot = state.slot(state.currentSlot)
+                if (value.equals("ffffffff", ignoreCase = true)) {
+                    if (slot.active) slot.ended = true
+                } else {
+                    markSlotDown(state, state.currentSlot, uptimeMs)
+                }
+            }
+            type == "EV_ABS" && code == "ABS_MT_POSITION_X" -> {
+                state.usedMtProtocol = true
+                val range = ranges[device] ?: return
+                val raw = value.toLongOrNull(16)?.toFloat() ?: return
+                state.slot(state.currentSlot).x = range.normalizeX(raw)
+            }
+            type == "EV_ABS" && code == "ABS_MT_POSITION_Y" -> {
+                state.usedMtProtocol = true
+                val range = ranges[device] ?: return
+                val raw = value.toLongOrNull(16)?.toFloat() ?: return
+                state.slot(state.currentSlot).y = range.normalizeY(raw)
+            }
+            type == "EV_ABS" && code == "ABS_X" && !state.usedMtProtocol -> {
+                val range = ranges[device] ?: return
+                val raw = value.toLongOrNull(16)?.toFloat() ?: return
+                state.slot(SINGLE_TOUCH_SLOT).x = range.normalizeX(raw)
+            }
+            type == "EV_ABS" && code == "ABS_Y" && !state.usedMtProtocol -> {
+                val range = ranges[device] ?: return
+                val raw = value.toLongOrNull(16)?.toFloat() ?: return
+                state.slot(SINGLE_TOUCH_SLOT).y = range.normalizeY(raw)
+            }
+            type == "EV_KEY" && code == "BTN_TOUCH" && !state.usedMtProtocol -> {
+                if (value == "DOWN" || value == "1") {
+                    markSlotDown(state, SINGLE_TOUCH_SLOT, uptimeMs)
+                } else {
+                    val slot = state.slot(SINGLE_TOUCH_SLOT)
+                    if (slot.active) slot.ended = true
+                }
+            }
+            type == "EV_KEY" && code == "KEY_BACK" && (value == "DOWN" || value == "1") -> {
+                onBackKey(uptimeMs)
+            }
+            type == "EV_SYN" && code == "SYN_REPORT" -> {
+                commitFrame(device, state, uptimeMs)
+            }
+        }
+    }
+
+    private fun markSlotDown(state: DeviceState, slotId: Int, uptimeMs: Long) {
+        val slot = state.slot(slotId)
+        val wasActive = slot.active
+        slot.active = true
+        slot.ended = false
+        if (!wasActive) {
+            val active = state.activeCount()
+            if (active == 1 && !state.multiTouch) {
+                state.primarySlot = slotId
+                state.hasStart = false
+                state.startedAt = uptimeMs
+            } else if (active > 1) {
+                state.multiTouch = true
+            }
+        }
+    }
+
+    private fun commitFrame(device: String, state: DeviceState, uptimeMs: Long) {
+        val primaryId = state.primarySlot
+        if (primaryId != null && !state.hasStart) {
+            val primary = state.slots[primaryId]
+            if (primary != null && !primary.x.isNaN() && !primary.y.isNaN()) {
+                state.startX = primary.x
+                state.startY = primary.y
+                state.hasStart = true
+            }
+        }
+
+        val primarySlot = primaryId?.let { state.slots[it] }
+        if (primarySlot != null && primarySlot.ended) {
+            val shouldEmit = !state.multiTouch && state.hasStart &&
+                !primarySlot.x.isNaN() && !primarySlot.y.isNaN() && state.startedAt > 0L
+            val duration = (uptimeMs - state.startedAt).toInt().coerceAtLeast(0)
+            val aspectRatio = ranges[device]?.aspectRatio ?: 1f
+            val completed = if (shouldEmit) {
+                CompletedTouch(
+                    startX = state.startX,
+                    startY = state.startY,
+                    endX = primarySlot.x,
+                    endY = primarySlot.y,
+                    durationMs = duration,
+                    aspectRatio = aspectRatio,
+                )
+            } else null
+
+            primarySlot.active = false
+            primarySlot.ended = false
+            state.primarySlot = null
+            state.hasStart = false
+            state.startedAt = 0L
+
+            if (completed != null) onCompleted(completed)
+        }
+
+        for (slot in state.slots.values) {
+            if (slot.ended) {
+                slot.active = false
+                slot.ended = false
+            }
+        }
+        if (state.activeCount() == 0) {
+            state.multiTouch = false
+            state.primarySlot = null
+            state.hasStart = false
+            state.startedAt = 0L
+        }
+    }
+
+    private companion object {
+        const val SINGLE_TOUCH_SLOT = -1
+        val EVENT_REGEX = Regex("""^\[\s*[\d.]+\]\s+(\S+):\s+(\S+)\s+(\S+)\s*(.*)$""")
+    }
 }
 
 internal class RootInputSource(
@@ -67,18 +300,6 @@ internal class RootInputSource(
     private val scope: CoroutineScope,
     private val emit: TriggerEmit,
 ) {
-    private class Touch {
-        var x = 0f
-        var y = 0f
-        var startX = 0f
-        var startY = 0f
-        var startedAt = 0L
-        var down = false
-        var ended = false
-        var hasStart = false
-        var slot = -1
-    }
-
     private val process = AtomicReference<Process?>(null)
     private var job: Job? = null
     private var lastBackAt = 0L
@@ -104,12 +325,25 @@ internal class RootInputSource(
             }
             process.set(child)
             Log.i(TAG, "getevent -lt started")
-            val touches = mutableMapOf<String, Touch>()
+            val tracker = RootTouchTracker(
+                ranges = ranges,
+                onBackKey = { now ->
+                    if (now - lastBackAt >= BACK_DEDUPE_MS) {
+                        lastBackAt = now
+                        emit(
+                            TriggerKinds.BACK_NAV,
+                            TriggerSource.ROOT_INPUT,
+                            mapOf("back.mode" to "button", "back.side" to ""),
+                        )
+                    }
+                },
+                onCompleted = { touch -> dispatchTouch(touch) },
+            )
             try {
                 child.inputStream.bufferedReader().useLines { lines ->
                     for (line in lines) {
                         if (!isActive) break
-                        handleLine(line, ranges, touches)
+                        tracker.accept(line, android.os.SystemClock.uptimeMillis())
                     }
                 }
             } catch (failure: Throwable) {
@@ -172,94 +406,17 @@ internal class RootInputSource(
         return ranges
     }
 
-    private fun handleLine(
-        line: String,
-        ranges: Map<String, InputRange>,
-        touches: MutableMap<String, Touch>,
-    ) {
-        val match = EVENT.matchEntire(line) ?: return
-        val device = match.groupValues[1]
-        val type = match.groupValues[2]
-        val code = match.groupValues[3]
-        val value = match.groupValues[4].trim()
-        val touch = touches.getOrPut(device) { Touch() }
-        when {
-            type == "EV_ABS" && code == "ABS_MT_SLOT" -> {
-                touch.slot = value.toLongOrNull(16)?.toInt() ?: -1
-            }
-            type == "EV_ABS" && (code == "ABS_MT_POSITION_X" || code == "ABS_X") -> {
-                if (code == "ABS_MT_POSITION_X" && touch.slot > 0) return
-                val range = ranges[device] ?: return
-                val raw = value.toLongOrNull(16)?.toFloat() ?: return
-                touch.x = (raw / range.maxX).coerceIn(0f, 1f)
-                markStart(touch)
-            }
-            type == "EV_ABS" && (code == "ABS_MT_POSITION_Y" || code == "ABS_Y") -> {
-                if (code == "ABS_MT_POSITION_Y" && touch.slot > 0) return
-                val range = ranges[device] ?: return
-                val raw = value.toLongOrNull(16)?.toFloat() ?: return
-                touch.y = (raw / range.maxY).coerceIn(0f, 1f)
-                markStart(touch)
-            }
-            type == "EV_ABS" && code == "ABS_MT_TRACKING_ID" -> {
-                if (touch.slot > 0) return
-                if (value.equals("ffffffff", ignoreCase = true)) {
-                    touch.ended = true
-                } else {
-                    begin(touch)
-                }
-            }
-            type == "EV_KEY" && code == "BTN_TOUCH" && touch.slot <= 0 -> {
-                if (value == "DOWN" || value == "1") begin(touch) else touch.ended = true
-            }
-            type == "EV_KEY" && code == "KEY_BACK" && (value == "DOWN" || value == "1") -> {
-                val now = android.os.SystemClock.uptimeMillis()
-                if (now - lastBackAt >= BACK_DEDUPE_MS) {
-                    lastBackAt = now
-                    emit(
-                        TriggerKinds.BACK_NAV,
-                        TriggerSource.ROOT_INPUT,
-                        mapOf("back.mode" to "button", "back.side" to ""),
-                    )
-                }
-            }
-            type == "EV_SYN" && code == "SYN_REPORT" && touch.ended -> {
-                finish(touch)
-                touch.ended = false
-            }
-        }
-    }
-
-    private fun begin(touch: Touch) {
-        if (touch.down) return
-        touch.down = true
-        touch.ended = false
-        touch.hasStart = false
-        touch.startedAt = android.os.SystemClock.uptimeMillis()
-    }
-
-    private fun markStart(touch: Touch) {
-        if (!touch.down || touch.hasStart) return
-        touch.startX = touch.x
-        touch.startY = touch.y
-        touch.hasStart = true
-    }
-
-    private fun finish(touch: Touch) {
-        touch.down = false
-        touch.slot = 0
-        if (touch.startedAt <= 0L || !touch.hasStart) return
-        val duration = (android.os.SystemClock.uptimeMillis() - touch.startedAt).toInt()
-        touch.startedAt = 0L
+    private fun dispatchTouch(touch: CompletedTouch) {
         val geometry = GestureClassifier.classify(
             startX = touch.startX,
             startY = touch.startY,
-            endX = touch.x,
-            endY = touch.y,
+            endX = touch.endX,
+            endY = touch.endY,
             rotation = rotation(),
-            durationMs = duration,
+            durationMs = touch.durationMs,
             edgeThickness = SystemHookSettings.gestureThickness(context),
             activeLength = SystemHookSettings.gestureActiveLength(context),
+            aspectRatio = displayAspectRatio(fallback = touch.aspectRatio),
         ) ?: return
         val data = mapOf(
             "gesture.direction" to geometry.direction,
@@ -271,15 +428,15 @@ internal class RootInputSource(
         )
         emit(TriggerKinds.SCREEN_GESTURE, TriggerSource.ROOT_INPUT, data)
         // Corner first: TriggerHost lets an executed corner rule claim the sibling edge event.
-        if (geometry.corner.isNotEmpty()) {
+        if (geometry.corner.isNotEmpty() && geometry.duration <= EDGE_MAX_DURATION_MS) {
             emit(TriggerKinds.CORNER_SWIPE, TriggerSource.ROOT_INPUT, data)
         }
-        if (geometry.edge.isNotEmpty()) {
+        if (shouldEmitEdgeGesture(geometry.edge, geometry.duration)) {
             emit(TriggerKinds.EDGE_GESTURE, TriggerSource.ROOT_INPUT, data)
         }
         val back = (geometry.edge == "left" && geometry.direction == "right") ||
             (geometry.edge == "right" && geometry.direction == "left")
-        if (back && geometry.distance >= BACK_MIN_DISTANCE_PERCENT) {
+        if (back && geometry.distance >= BACK_MIN_DISTANCE_PERCENT && geometry.duration <= EDGE_MAX_DURATION_MS) {
             emit(
                 TriggerKinds.BACK_NAV,
                 TriggerSource.ROOT_INPUT,
@@ -295,10 +452,8 @@ internal class RootInputSource(
     @Suppress("DEPRECATION")
     private fun rotation(): Int =
         runCatching {
-            // Context#getDisplay is API 30+; minSdk is 26, so guard instead of letting the call
-            // throw NoSuchMethodError on older devices.
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                context.display?.rotation
+                context.display.rotation
             } else {
                 null
             }
@@ -308,12 +463,37 @@ internal class RootInputSource(
             }.getOrNull()
             ?: 0
 
-    private companion object {
+    /**
+     * Natural portrait aspect ratio (longEdge / shortEdge) of the real display.
+     * Touch controllers often report square raw ranges (e.g. 0..32767 on both X and Y) even on
+     * 20:9 displays, so the display metrics are authoritative over raw ABS max ratios.
+     */
+    @Suppress("DEPRECATION")
+    private fun displayAspectRatio(fallback: Float): Float {
+        val bounds = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val b = context.getSystemService(android.view.WindowManager::class.java)
+                    ?.maximumWindowMetrics?.bounds
+                if (b != null && b.width() > 0 && b.height() > 0) b.width() to b.height() else null
+            } else null
+        }.getOrNull() ?: runCatching {
+            val dm = context.resources.displayMetrics
+            if (dm.widthPixels > 0 && dm.heightPixels > 0) dm.widthPixels to dm.heightPixels else null
+        }.getOrNull()
+        if (bounds == null) return fallback
+        val longEdge = maxOf(bounds.first, bounds.second).toFloat()
+        val shortEdge = minOf(bounds.first, bounds.second).toFloat().coerceAtLeast(1f)
+        return (longEdge / shortEdge).coerceIn(0.25f, 4f)
+    }
+
+    internal companion object {
         const val TAG = "FlowGlass/RootInput"
         const val BACK_MIN_DISTANCE_PERCENT = 4
         const val BACK_DEDUPE_MS = 400L
+        const val EDGE_MAX_DURATION_MS = 1_500
 
-        val EVENT = Regex("""^\[\s*[\d.]+\]\s+(\S+):\s+(\S+)\s+(\S+)\s*(.*)$""")
+        fun shouldEmitEdgeGesture(edge: String, durationMs: Int): Boolean =
+            edge.isNotEmpty() && durationMs in 0..EDGE_MAX_DURATION_MS
     }
 }
 
@@ -342,18 +522,26 @@ internal object GestureClassifier {
         durationMs: Int,
         edgeThickness: Float = EDGE_ZONE,
         activeLength: Float = 1f,
+        aspectRatio: Float = 1f,
     ): GestureGeometry? {
         if (durationMs > MAX_DURATION_MS) return null
         val (sx, sy) = rotate(startX, startY, rotation)
         val (ex, ey) = rotate(endX, endY, rotation)
         val dx = ex - sx
         val dy = ey - sy
-        val distance = (maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) * 100f).toInt()
+        val safeAspect = aspectRatio.coerceIn(0.25f, 4f)
+        // Scale deltas into uniform physical short-edge units so a 20:9 phone does not distort
+        // horizontal thumb jitter by 2.2x during vertical scrolling, and top/bottom swipes require
+        // the same physical travel as left/right swipes.
+        val portrait = rotation == 0 || rotation == 2
+        val physDx = if (portrait) dx else dx * safeAspect
+        val physDy = if (portrait) dy * safeAspect else dy
+        val distance = (maxOf(kotlin.math.abs(physDx), kotlin.math.abs(physDy)) * 100f).toInt()
         if (distance < MIN_DISTANCE_PERCENT) return null
-        val direction = if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
-            if (dx >= 0) "right" else "left"
+        val direction = if (kotlin.math.abs(physDx) >= kotlin.math.abs(physDy)) {
+            if (physDx >= 0) "right" else "left"
         } else {
-            if (dy >= 0) "down" else "up"
+            if (physDy >= 0) "down" else "up"
         }
         val edge = edgeThickness.coerceIn(0.01f, 0.25f)
         val length = activeLength.coerceIn(0.1f, 1f)

@@ -108,7 +108,7 @@ class BottomNavigationTest {
         pump(activity)
 
         assertEquals(SettingsPage.Main, state.settingsPage)
-        assertTrue("应已显示实际设置首页", nodes(activity).any { it.hasText("执行层级") })
+        assertTrue("应已显示实际设置首页", nodes(activity).any { it.hasText("运行环境") })
         assertFalse("应不再显示日志空态", nodes(activity).any { it.hasText("暂无日志") })
         val mainTab = requireNotNull(provider.createAccessibilityNodeInfo(settingsId))
         assertTrue("返回设置首页不应切走设置页签", mainTab.isSelected)

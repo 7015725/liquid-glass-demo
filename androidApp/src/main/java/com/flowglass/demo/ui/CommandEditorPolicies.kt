@@ -73,7 +73,7 @@ internal fun AdvancedOptionsCard(state: AppState, cmd: Cmd, staggerIndex: Int) {
         RunMode.RESTART -> "重启"
         RunMode.PARALLEL -> "并行"
     }
-    val collapsedSummary = "$sideLabel · $matchLabel · $runModeLabel"
+    val collapsedSummary = "执行：$sideLabel · 触发：$matchLabel · 冲突：$runModeLabel"
     val toggleLabel = if (expanded) "收起进阶选项" else "展开进阶选项"
 
     Column(

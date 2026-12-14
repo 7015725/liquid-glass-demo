@@ -25,12 +25,12 @@ class DiagnosticLogCoreTest {
     @Test
     fun channelsDefineDistinctDirectoriesAndSafeDefaults() {
         val dirs = DiagnosticChannel.entries.map { it.dirName }
-        assertEquals(dirs.size, dirs.distinct().size)
-        assertEquals(false, DiagnosticChannel.APP.defaultEnabled)
-        assertEquals(false, DiagnosticChannel.HTTP.defaultEnabled)
-        assertEquals(false, DiagnosticChannel.SCRIPT.defaultEnabled)
-        assertEquals(false, DiagnosticChannel.HOOK.defaultEnabled)
-        assertEquals(true, DiagnosticChannel.CRASH.defaultEnabled)
+        assertEquals(dirs.size, dirs.toSet().size)
+        assertTrue(DiagnosticChannel.APP.defaultEnabled)
+        assertTrue(DiagnosticChannel.HTTP.defaultEnabled)
+        assertTrue(DiagnosticChannel.SCRIPT.defaultEnabled)
+        assertTrue(DiagnosticChannel.HOOK.defaultEnabled)
+        assertTrue(DiagnosticChannel.CRASH.defaultEnabled)
     }
 
     @Test

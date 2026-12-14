@@ -135,6 +135,64 @@ class UiDesignSpecTest {
         )
     }
 
+    @Test
+    fun settingsFlatLayoutAndBottomScrimFollowUxSpec() {
+        val appSource = stripComments(UI_DIR.resolve("App.kt").readText())
+        assertTrue(
+            "设置体系（page >= 30）必须走纯平容器 PageColumn(flat = page >= 30)",
+            "flat = page >= 30" in appSource,
+        )
+        assertTrue(
+            "Miuix 实底底栏禁止叠画底部渐隐遮罩；底部渐变仅允许在非 MIUIX 玻璃模式下渲染",
+            Regex("""if\s*\([^)]*AppStyle\.current\s*!=\s*UiStyle\.MIUIX[^)]*\)\s*Box\(.{0,260}Brush\.verticalGradient""", RegexOption.DOT_MATCHES_ALL)
+                .containsMatchIn(appSource),
+        )
+        val settingsSource = stripComments(UI_DIR.resolve("SettingsScreens.kt").readText())
+        val groupCardBlock = settingsSource.substringAfter("internal fun GroupCard(").substringBefore("internal fun NoteCard(")
+        assertTrue(
+            "设置页 GroupCard 必须保持纯平通栏列表，禁止使用 MiuixCard 或卡片背景",
+            "MiuixCard(" !in groupCardBlock && "Corners.Card" !in groupCardBlock,
+        )
+    }
+
+    @Test
+    fun logCenterExposesOnlySingleMasterSwitch() {
+        val logCenter = stripComments(UI_DIR.resolve("LogCenterPage.kt").readText())
+        val logViewer = stripComments(UI_DIR.resolve("LogChannelViewerPage.kt").readText())
+        assertTrue(
+            "日志中心必须保留唯一总开关「启用日志记录」",
+            "\"启用日志记录\"" in logCenter,
+        )
+        assertTrue(
+            "日志中心与单通道页不得暴露分通道开关或 HTTP 头/正文开关",
+            "ToggleRow(" !in logCenter &&
+                "ToggleRow(" !in logViewer &&
+                "LiquidToggle(" !in logViewer &&
+                "记录 HTTP 请求头与正文" !in logCenter &&
+                "记录 HTTP 请求头与正文" !in logViewer &&
+                "记录事件正文" !in logCenter,
+        )
+    }
+
+    @Test
+    fun detailSubpagesDoNotDuplicateTopBarGroupTitles() {
+        val appearance = stripComments(UI_DIR.resolve("Appearance.kt").readText())
+        val settings = stripComments(UI_DIR.resolve("SettingsScreens.kt").readText())
+        val logViewer = stripComments(UI_DIR.resolve("LogChannelViewerPage.kt").readText())
+        val forbidden = listOf(
+            "Appearance.kt" to (appearance to listOf("GroupTitle(\"外观\")", "GroupTitle(\"主题\")", "GroupTitle(\"界面风格\")")),
+            "SettingsScreens.kt" to (settings to listOf("GroupTitle(\"备份与恢复\")")),
+            "LogChannelViewerPage.kt" to (logViewer to listOf("GroupTitle(channel.title)")),
+        )
+        val hits = forbidden.flatMap { (file, pair) ->
+            pair.second.filter { it in pair.first }.map { "$file: $it" }
+        }
+        assertTrue(
+            "详情页 DetailTopBar 已显示页面名，禁止在正文重复同名 GroupTitle：$hits",
+            hits.isEmpty(),
+        )
+    }
+
     private fun countViolations(rule: String): Map<String, Int> = uiSources()
         .filter { file -> rule != "rawGlassEffect" || file.name != "GlassTheme.kt" }
         .map { file -> file.name to violations(rule, stripComments(file.readText())) }

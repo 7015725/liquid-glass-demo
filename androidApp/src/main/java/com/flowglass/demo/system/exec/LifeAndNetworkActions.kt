@@ -27,10 +27,13 @@ import com.flowglass.demo.system.log.HttpDirection
 import com.flowglass.demo.system.log.HttpLogEntry
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
+import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.WriterException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -603,10 +606,17 @@ internal object LifeAndNetworkActions {
 
     // ── Get Screen On Time ────────────────────────────────────────────────
     fun getScreenOnTime(context: Context): TaskOutcome {
-        val minutes = ScreenOnTimeTracker.todayDurationMinutes(context)
+        val snapshot = ScreenOnTimeTracker.todaySnapshot(context)
+        val minutes = snapshot.minutes
+        val formatted = if (minutes >= 60L) {
+            "${minutes / 60L} 小时 ${minutes % 60L} 分钟（共 $minutes 分钟）"
+        } else {
+            "$minutes 分钟"
+        }
+        val suffix = if (snapshot.fromUsageStats) "" else "（未授予使用情况访问权限，当前仅统计应用运行期间）"
         return TaskOutcome(
             status = StepStatus.SUCCESS,
-            detail = "今日累计亮屏 $minutes 分钟",
+            detail = "今日累计亮屏 $formatted$suffix",
             outputs = mapOf("screen.on_minutes" to minutes),
         )
     }
@@ -725,9 +735,24 @@ internal object LifeAndNetworkActions {
         generateQrFile(context, content, size)
     }
 
+    internal const val QR_MAX_UTF8_BYTES = 2_953
+
     internal fun generateQrFile(context: Context, text: String, size: Int): TaskOutcome {
+        val utf8Bytes = text.toByteArray(Charsets.UTF_8).size
+        if (utf8Bytes > QR_MAX_UTF8_BYTES) {
+            return TaskOutcome(
+                StepStatus.FAILURE,
+                "生成二维码失败：内容过长（当前 $utf8Bytes 字节，二维码上限约 $QR_MAX_UTF8_BYTES 字节），请精简内容后重试",
+            )
+        }
+        val ecLevel = if (utf8Bytes > 1_000) ErrorCorrectionLevel.L else ErrorCorrectionLevel.M
+        val hints = mapOf(
+            EncodeHintType.CHARACTER_SET to "UTF-8",
+            EncodeHintType.MARGIN to 1,
+            EncodeHintType.ERROR_CORRECTION to ecLevel,
+        )
         return runCatching {
-            val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
+            val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
             val width = matrix.width
             val height = matrix.height
             val pixels = IntArray(width * height)
@@ -761,7 +786,13 @@ internal object LifeAndNetworkActions {
                 ),
             )
         }.getOrElse { error ->
-            TaskOutcome(StepStatus.FAILURE, "生成二维码失败：${error.message.orEmpty()}")
+            val msg = error.message.orEmpty()
+            val detail = if (error is WriterException && msg.contains("Data too big", ignoreCase = true)) {
+                "生成二维码失败：内容过长（当前 $utf8Bytes 字节，超出二维码编码容量），请精简内容后重试"
+            } else {
+                "生成二维码失败：$msg"
+            }
+            TaskOutcome(StepStatus.FAILURE, detail)
         }
     }
 

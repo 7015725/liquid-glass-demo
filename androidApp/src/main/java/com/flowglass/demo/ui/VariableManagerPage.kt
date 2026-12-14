@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -36,66 +37,88 @@ fun VariableManagerPage(state: AppState) {
 
     Column(
         Modifier.fillMaxWidth().testTag("variable-manager").padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            T(
-                "内置变量和输出变量由组件提供，只读；局部变量属于一条指令；全局变量所有指令共用。插入时统一写 {名字}。",
-                Type.Caption, color = C.OnSurfaceVar, modifier = Modifier.weight(1f),
-            )
-            EditorPill("新建变量", "新建变量") { creating = true }
+        var k = 0
+        GroupTitle("管理", k++)
+        GroupCard(k++) {
+            ListRow(
+                Row1(
+                    Ic.Variable,
+                    "自定义变量",
+                    sub = "局部变量属于单条指令，全局变量所有指令共用；引用写作 {名字}",
+                    onClick = { creating = true },
+                ),
+                false,
+            ) {
+                StatusPillButton("新建", true) { creating = true }
+            }
         }
         VariableScope.values().forEach { scope ->
             val rows = options.filter { it.scope == scope }
             if (rows.isNotEmpty()) {
-                T(VariableCatalog.scopeLabel(scope), Type.Label, FontWeight.SemiBold, color = C.Muted)
-                rows.forEach { option ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
-                            .pressable { editing = option }.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                GroupTitle(VariableCatalog.scopeLabel(scope), k++)
+                GroupCard(k++) {
+                    rows.forEachIndexed { index, option ->
+                        Column(Modifier.fillMaxWidth()) {
                             Row(
+                                Modifier.fillMaxWidth()
+                                    .pressable { editing = option }
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                T(
-                                    "{${option.name}}",
-                                    Type.Body,
-                                    FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                T(VariableCatalog.typeLabel(option.type), Type.Caption, color = C.Muted, maxLines = 1)
-                                if (option.secret) {
-                                    T("密钥", Type.Caption, FontWeight.SemiBold, C.WarnText, maxLines = 1)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        T(
+                                            "{${option.name}}",
+                                            Type.Body,
+                                            FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        BadgePill(VariableCatalog.typeLabel(option.type), C.OnSurfaceVar, C.Tonal)
+                                        if (option.secret) {
+                                            BadgePill("密钥", C.WarnText, C.WarnSoft)
+                                        }
+                                    }
+                                    if (option.ownerTitle.isNotBlank()) {
+                                        T("来自：${option.ownerTitle}", Type.Caption, color = C.OnSurfaceVar)
+                                    }
+                                    T(
+                                        option.note.ifBlank { if (scope == VariableScope.BUILTIN) "无说明" else "未填写备注" },
+                                        Type.Caption, color = C.OnSurfaceVar,
+                                    )
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    T(
+                                        if (option.secret) "••••••••" else option.value.take(24),
+                                        Type.Caption, color = C.OnSurfaceVar, maxLines = 1,
+                                    )
+                                    T(
+                                        "引用 ${option.references} 次",
+                                        Type.Caption,
+                                        color = if (option.references > 0) C.Primary else C.OnSurfaceVar,
+                                    )
                                 }
                             }
-                            if (option.ownerTitle.isNotBlank()) {
-                                T("来自：${option.ownerTitle}", Type.Caption, color = C.Muted)
+                            if (index < rows.lastIndex) {
+                                Box(
+                                    Modifier.padding(horizontal = 20.dp).fillMaxWidth()
+                                        .height(1.dp).background(C.Divider),
+                                )
                             }
-                            T(
-                                option.note.ifBlank { if (scope == VariableScope.BUILTIN) "无说明" else "未填写备注" },
-                                Type.Caption, color = C.OnSurfaceVar,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            T(
-                                if (option.secret) "••••••••" else option.value.take(24),
-                                Type.Caption, color = C.Muted, maxLines = 1,
-                            )
-                            T("引用 ${option.references} 次", Type.Caption, color = if (option.references > 0) C.Primary else C.Muted)
                         }
                     }
                 }
             }
         }
+        NoteCard(k, "内置变量和输出变量由组件提供，只读；自定义局部或全局变量可随时编辑和删除。")
     }
 
     editing?.let { option ->

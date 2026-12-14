@@ -176,4 +176,49 @@ class SoraScriptEditorTest {
         SoraEditorPrefs.saveFontSizeSp(context, 18.5f)
         assertEquals(18.5f, SoraEditorPrefs.readFontSizeSp(context), 0.01f)
     }
+
+    @Test
+    fun pureJavaOnigurumaTokenizesLargeJavaScriptAndRepeatedEditorCyclesWithoutCrash() {
+        val context = RuntimeEnvironment.getApplication()
+        assertTrue(SoraTextMateRegistry.ensureInitialized(context))
+        assertFalse(
+            "应使用纯 Java Joni 正则引擎而非原生 Oniguruma，避免 Release R8 与多线程 UAF 闪退",
+            org.eclipse.tm4e.core.internal.oniguruma.Oniguruma().isUseNativeOniguruma,
+        )
+
+        val largeJava = buildString {
+            appendLine("/* EnvReport.java — 16KB 回归脚本 */")
+            appendLine("import java.util.*;")
+            repeat(120) { i ->
+                appendLine("Map<String, Object> m_$i = new LinkedHashMap<String, Object>();")
+                appendLine("String s_$i = \"section_$i: 采集设备状态 \" + System.currentTimeMillis();")
+                appendLine("host.log(s_$i);")
+            }
+        }
+        assertTrue("测试脚本应超过 12KB", largeJava.length > 12_000)
+
+        val grammar = GrammarRegistry.getInstance().findGrammar(ScriptLanguageKind.JAVA.scopeName)!!
+        var state: org.eclipse.tm4e.core.grammar.IStateStack? = null
+        var tokenCount = 0
+        for (line in largeJava.lines()) {
+            val res = grammar.tokenizeLine(line, state, null)
+            state = res.ruleStack
+            tokenCount += res.tokens.size
+        }
+        assertTrue("大文件 Java 高亮应产出丰富 token，实际 $tokenCount", tokenCount > 200)
+
+        repeat(4) {
+            val editor = CodeEditor(context)
+            try {
+                val scheme = SoraTextMateRegistry.createColorScheme(context, dark = it % 2 == 0)
+                val lang = FlowglassScriptLanguage.create(context, ScriptLanguageKind.JAVA, sampleVariables)
+                editor.colorScheme = scheme
+                editor.setText(largeJava)
+                editor.setEditorLanguage(lang)
+                assertEquals(largeJava, editor.text.toString())
+            } finally {
+                editor.release()
+            }
+        }
+    }
 }
