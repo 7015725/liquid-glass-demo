@@ -637,7 +637,8 @@ internal object SystemHook {
     ) {
         if (!canEmit(SystemHookFamily.IME)) return
         val shown = resolveImeShown(candidate.source, args, result) ?: return
-        if (lastImeShown.getAndSet(shown) == shown) return
+        val previous = lastImeShown.getAndSet(shown)
+        if (!shouldEmitImeTransition(previous, shown)) return
         val packageName = resolveImePackage(service)
         val identity = HookIdentityReader.of(packageName, 0) ?: HookIdentityReader.of("android", 0) ?: return
         val kind = if (shown) {
@@ -646,6 +647,13 @@ internal object SystemHook {
             SystemHookProtocol.EVENT_IME_HIDDEN
         }
         emit(SystemHookFamily.IME, kind, identity)
+    }
+
+    internal fun shouldEmitImeTransition(previous: Boolean?, shown: Boolean): Boolean {
+        if (previous == shown) return false
+        // First observation after boot/hook install is the baseline; do not emit a synthetic
+        // hidden edge before an IME has ever been shown.
+        return !(previous == null && !shown)
     }
 
     internal fun resolveImeShown(

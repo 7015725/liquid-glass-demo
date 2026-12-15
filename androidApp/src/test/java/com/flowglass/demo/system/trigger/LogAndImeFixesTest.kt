@@ -218,4 +218,119 @@ class LogAndImeFixesTest {
         }
         assertEquals(listOf("shown", "hidden"), fired)
     }
+
+    @Test
+    fun imeBaselineTransitionSkipsInitialHidden() {
+        assertFalse(SystemHook.shouldEmitImeTransition(previous = null, shown = false))
+        assertTrue(SystemHook.shouldEmitImeTransition(previous = null, shown = true))
+        assertTrue(SystemHook.shouldEmitImeTransition(previous = false, shown = true))
+        assertTrue(SystemHook.shouldEmitImeTransition(previous = true, shown = false))
+        assertFalse(SystemHook.shouldEmitImeTransition(previous = true, shown = true))
+        assertFalse(SystemHook.shouldEmitImeTransition(previous = false, shown = false))
+    }
+
+    @Test
+    fun imeAnyStateDebouncesSameEdgeButAllowsQuickOppositeEdge() {
+        val rule = Cmd(
+            id = 103L,
+            auto = true,
+            ic = Ic.Bolt,
+            title = "输入法任意状态防抖测试",
+            desc = "",
+            enabled = true,
+            triggers = listOf(
+                CommandItem(
+                    id = 12L,
+                    name = "输入法显示/隐藏",
+                    parameter = """{"state":"any","package":""}""",
+                    ic = Ic.Bolt,
+                    typeId = "trigger.ime_visibility",
+                    enabled = true,
+                ),
+            ),
+            actions = emptyList(),
+        ).toTriggerRule()
+
+        val fired = mutableListOf<String>()
+        val dispatcher = TriggerDispatcher(
+            clock = Clock { 50_000L },
+            environment = object : TriggerEnvironment {
+                override fun isCharging(): Boolean = false
+                override fun batteryPercent(): Int? = 80
+                override fun networkType() = com.flowglass.engine.trigger.NetworkType.NONE
+                override fun isScreenOn(): Boolean = true
+                override fun zoneOffsetMinutes(atEpochMs: Long): Int = 480
+            },
+            executor = object : TriggerExecutor {
+                override fun isRunning(rule: TriggerRule): Boolean = false
+                override fun execute(
+                    rule: TriggerRule,
+                    binding: TriggerBinding,
+                    reason: String,
+                    variables: Map<String, Any?>,
+                    readOnlyNames: Set<String>,
+                ): Boolean {
+                    fired += variables["trigger.ime.state"]?.toString()
+                        ?: variables["显示状态"]?.toString().orEmpty()
+                    return true
+                }
+            },
+            skipRecorder = TriggerSkipRecorder { _, _, _, _ -> },
+            debounceMs = 2_000L,
+        )
+        val pkg = "com.google.android.inputmethod.latin"
+        // Show at t=10_000 -> fires
+        dispatcher.dispatch(
+            TriggerEvent(TriggerKinds.IME_VISIBILITY, TriggerSource.A11Y, 10_000L, mapOf("app" to pkg, "ime.state" to "shown")),
+            listOf(rule),
+        )
+        // Quick hide at t=11_300 (< 2s) -> opposite edge must still fire
+        dispatcher.dispatch(
+            TriggerEvent(TriggerKinds.IME_VISIBILITY, TriggerSource.A11Y, 11_300L, mapOf("app" to pkg, "ime.state" to "hidden")),
+            listOf(rule),
+        )
+        // Repeated hide at t=11_500 (< 2s) -> same edge must be debounced
+        dispatcher.dispatch(
+            TriggerEvent(TriggerKinds.IME_VISIBILITY, TriggerSource.A11Y, 11_500L, mapOf("app" to pkg, "ime.state" to "hidden")),
+            listOf(rule),
+        )
+        assertEquals(listOf("shown", "hidden"), fired)
+    }
+
+    @Test
+    fun appLogStoreOrdersSameMillisecondEventsNewestInsertedFirst() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val store = com.flowglass.demo.system.log.AppLogStore(ctx)
+        try {
+            store.clear()
+            val sameMs = 1_797_344_139_221L
+            val traceId = "same-ms-trace"
+            store.record(
+                com.flowglass.engine.log.TraceEvent(
+                    traceId = traceId,
+                    atEpochMs = sameMs,
+                    kind = com.flowglass.engine.log.TraceKind.ACTION,
+                    status = com.flowglass.engine.log.TraceStatus.SUCCESS,
+                    message = "显示悬浮工具",
+                ),
+            )
+            store.record(
+                com.flowglass.engine.log.TraceEvent(
+                    traceId = traceId,
+                    atEpochMs = sameMs,
+                    kind = com.flowglass.engine.log.TraceKind.RUN,
+                    status = com.flowglass.engine.log.TraceStatus.SUCCESS,
+                    message = "执行结束",
+                ),
+            )
+            assertTrue(store.flush(3_000L))
+            val events = store.query(com.flowglass.demo.system.log.LogFilter(limit = 10))
+                .filter { it.traceId == traceId }
+            assertEquals(2, events.size)
+            assertEquals(com.flowglass.engine.log.TraceKind.RUN, events[0].kind)
+            assertEquals(com.flowglass.engine.log.TraceKind.ACTION, events[1].kind)
+        } finally {
+            store.close()
+        }
+    }
 }

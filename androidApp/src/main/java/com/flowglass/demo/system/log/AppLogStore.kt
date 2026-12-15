@@ -207,7 +207,7 @@ class AppLogStore(
             val sql = buildString {
                 append("SELECT payload FROM trace_events")
                 if (where != null) append(" WHERE ").append(where)
-                append(" ORDER BY at_ms DESC LIMIT ? OFFSET ?")
+                append(" ORDER BY at_ms DESC, rowid DESC LIMIT ? OFFSET ?")
             }
             val queryArgs = args + filter.limit.toString() + filter.offset.toString()
             database.readableDatabase.rawQuery(sql, queryArgs.toTypedArray()).use { c ->
@@ -337,7 +337,7 @@ class AppLogStore(
         db.delete("trace_events", "at_ms < ?", arrayOf(cutoff.toString()))
         db.execSQL(
             "DELETE FROM trace_events WHERE id NOT IN " +
-                "(SELECT id FROM trace_events ORDER BY at_ms DESC LIMIT ${settings.maxRows})",
+                "(SELECT id FROM trace_events ORDER BY at_ms DESC, rowid DESC LIMIT ${settings.maxRows})",
         )
     }
 

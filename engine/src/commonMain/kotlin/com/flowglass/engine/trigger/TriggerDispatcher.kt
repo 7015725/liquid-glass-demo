@@ -295,7 +295,8 @@ class TriggerDispatcher(
         }
         val allBindings = enabled.flatMap { TriggerPlan.bindings(it) }
         val keys = allBindings.map { it.stateKey }.toSet()
-        val debounceKeys = keys + enabled.map { it.conjunctionKey() }
+        val edgeKeys = allBindings.flatMap { debounceRetentionKeys(it) }.toSet()
+        val debounceKeys = keys + edgeKeys + enabled.map { it.conjunctionKey() }
         states.removeMissing(keys)
         lastFired.keys.retainAll(debounceKeys)
         lastSkipLog.keys.retainAll(enabled.map { it.id }.toSet())
@@ -359,7 +360,11 @@ class TriggerDispatcher(
             } else {
                 currentMatch ?: continue
             }
-            val debounceKey = if (rule.triggerMatch.mode == MatchMode.ALL) rule.conjunctionKey() else binding.stateKey
+            val debounceKey = if (rule.triggerMatch.mode == MatchMode.ALL) {
+                rule.conjunctionKey()
+            } else {
+                debounceKeyFor(binding, event)
+            }
             if (!allowsDebounce(debounceKey, eventAt)) {
                 // The debounce key contains trigger parameters and is only for in-memory state.
                 trace.record(
@@ -595,15 +600,41 @@ class TriggerDispatcher(
 
     /** Drops state for rules that are no longer listening, so a re-enable starts from a baseline. */
     fun prune(rules: List<TriggerRule>) {
-        val keys = rules.flatMap { TriggerPlan.bindings(it) }.map { it.stateKey }.toSet()
+        val bindings = rules.flatMap { TriggerPlan.bindings(it) }
+        val keys = bindings.map { it.stateKey }.toSet()
+        val edgeKeys = bindings.flatMap { debounceRetentionKeys(it) }.toSet()
         states.removeMissing(keys)
-        lastFired.keys.retainAll(keys + rules.map { it.conjunctionKey() })
+        lastFired.keys.retainAll(keys + edgeKeys + rules.map { it.conjunctionKey() })
         lastSkipLog.keys.retainAll(rules.map { it.id }.toSet())
         lastEvents.keys.retainAll(keys)
         lastEventObjects.keys.retainAll(keys)
         val ruleIds = rules.map { it.id }.toSet()
         queues.keys.retainAll(ruleIds)
     }
+
+    /**
+     * Toggle triggers configured for `state=any` (like IME shown/hidden) debounce each transition
+     * edge independently, so a quick show -> hide within 2 seconds is not swallowed by the show
+     * debounce while repeated identical edges stay debounced.
+     */
+    private fun debounceKeyFor(binding: TriggerBinding, event: TriggerEvent): String {
+        if (binding.component.typeId == TriggerTypes.IME_VISIBILITY &&
+            binding.component.params["state"]?.jsonPrimitive?.content == "any"
+        ) {
+            val edge = event.data["ime.state"].orEmpty()
+            if (edge.isNotEmpty()) return "${binding.stateKey}#$edge"
+        }
+        return binding.stateKey
+    }
+
+    private fun debounceRetentionKeys(binding: TriggerBinding): List<String> =
+        if (binding.component.typeId == TriggerTypes.IME_VISIBILITY &&
+            binding.component.params["state"]?.jsonPrimitive?.content == "any"
+        ) {
+            listOf("${binding.stateKey}#shown", "${binding.stateKey}#hidden")
+        } else {
+            emptyList()
+        }
 
     private fun allowsDebounce(key: String, occurredAt: Long): Boolean {
         val previous = lastFired[key] ?: return true
