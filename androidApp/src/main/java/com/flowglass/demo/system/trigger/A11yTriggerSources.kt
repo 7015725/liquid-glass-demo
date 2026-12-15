@@ -423,3 +423,41 @@ internal class BrowserUrlWatcher(
         )
     }
 }
+
+/**
+ * Normal-layer observer for soft-keyboard visibility via [FlowAccessibilityService].
+ *
+ * Works both as the fallback when LSPosed is unavailable and as an immediate runtime observer
+ * alongside the system_server hook (cross-source edges are deduplicated in [TriggerHost]).
+ */
+internal class ImeVisibilityWatcher(
+    private val emit: (String, TriggerSource, Map<String, String>) -> Unit,
+) {
+    private var started = false
+    private val listener: (Boolean, String) -> Unit = { visible, packageName ->
+        val state = if (visible) "shown" else "hidden"
+        emit(
+            TriggerKinds.IME_VISIBILITY,
+            TriggerSource.A11Y,
+            mapOf(
+                "app" to packageName.ifBlank { "android" },
+                "event" to state,
+                "ime.state" to state,
+            ),
+        )
+    }
+
+    fun start() {
+        if (started) return
+        started = true
+        FlowAccessibilityService.addImeVisibilityListener(listener)
+    }
+
+    fun stop() {
+        if (!started) return
+        started = false
+        FlowAccessibilityService.removeImeVisibilityListener(listener)
+    }
+
+    internal fun isListening(): Boolean = started && FlowAccessibilityService.hasImeVisibilityListener(listener)
+}

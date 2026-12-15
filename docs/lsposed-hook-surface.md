@@ -62,6 +62,10 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 | `mediaFocusControl.abandonAudioFocus` | AUDIO | OBSERVE | 否 |
 | `imms.showSoftInput` | IME | OBSERVE | 否 |
 | `imms.hideSoftInput` | IME | OBSERVE | 否 |
+| `imms.showCurrentInputLocked` | IME | OBSERVE | 否 |
+| `imms.hideCurrentInputLocked` | IME | OBSERVE | 否 |
+| `imms.setInputShown` | IME | OBSERVE | 否 |
+| `imms.updateSystemUiLocked` | IME | OBSERVE | 否 |
 | `legacyImms.showSoftInput` | IME | OBSERVE | 否 |
 | `legacyImms.hideSoftInput` | IME | OBSERVE | 否 |
 | `backNav.startBackNavigation` | BACK_NAV | OBSERVE | 否 |

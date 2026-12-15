@@ -94,7 +94,7 @@
 | `trigger.app_process` | 应用进程启动/结束 | LSPosed | `package` 留空观察所有应用（事件量高，按需使用） |
 | `trigger.window_focus` | 窗口焦点 | 普通（无障碍） | 过滤状态栏/导航栏/输入法，首次采样建基线 |
 | `trigger.audio_focus` | 音频焦点 | LSPosed | 观察 `MediaFocusControl#request/abandonAudioFocus` |
-| `trigger.ime_visibility` | 输入法显隐 | LSPosed | 观察 `IMMS#show/hideSoftInput`（兼容 Android 10 与 11+ 包名） |
+| `trigger.ime_visibility` | 输入法显隐 | LSPosed / 普通（无障碍） | 双通道观察：LSPosed 钩子监听 `IMMS#show/hideSoftInput`、`show/hideCurrentInputLocked`、`setInputShown`、`updateSystemUiLocked`（兼容 Android 10–15 包名与字段迁移），无障碍监听 `TYPE_INPUT_METHOD` 窗口显隐并跨源去重 |
 | `trigger.screen_node` | 屏幕节点匹配 | 普通（无障碍） | 只读；单次遍历上限 300 节点 / 12 层，最小间隔 400ms，同节点指纹 5s 去重 |
 | `trigger.qs_tile` / `menu_action` / `shortcut` | 磁贴 / 点击界面元素 / 桌面快捷方式 | 普通（无障碍） | 共用只读点击监听按来源包区分 scope；`qs_tile` 另可由 `SystemUiHook` 提供（见 [`systemui-hooks.md`](systemui-hooks.md)） |
 | `trigger.browser_url` | 浏览器地址 | 普通（无障碍） | 仅读指定浏览器活动窗口可见地址栏，同地址去重 |

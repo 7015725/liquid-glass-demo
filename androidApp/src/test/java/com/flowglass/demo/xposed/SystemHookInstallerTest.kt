@@ -112,7 +112,7 @@ class SystemHookInstallerTest {
         assertEquals(1, counts[SystemHookFamily.ACTIVITY])
         assertEquals(1, counts[SystemHookFamily.TASK])
         assertEquals(2, counts[SystemHookFamily.AUDIO])
-        assertEquals(4, counts[SystemHookFamily.IME])
+        assertEquals(SystemHookCandidates.ime.size, counts[SystemHookFamily.IME])
         assertEquals(3, counts[SystemHookFamily.BACK_NAV])
         assertEquals(2, counts[SystemHookFamily.SHORTCUT])
         assertEquals(2, counts[SystemHookFamily.GESTURE])

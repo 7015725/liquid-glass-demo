@@ -202,4 +202,47 @@ class TraceCoreTest {
         assertTrue(masked.length <= 121)
         assertTrue(masked.endsWith("…"))
     }
+
+    @Test
+    fun runEndTimestampIsNotEarlierThanActionTimestamps() {
+        var now = 1_000_000L
+        val registry = ComponentRegistry()
+        registry.register(
+            ComponentMeta(
+                typeId = "action.tick",
+                name = "耗时动作",
+                category = "测试",
+                kind = ComponentKind.ACTION,
+                supports = listOf(LayerSupport(ExecutionLayer.NORMAL)),
+            ),
+        )
+        val sink = RecordingTraceSink()
+        val executor = RuleExecutor(
+            registry = registry,
+            actions = mapOf(
+                "action.tick" to Action { _, _ ->
+                    now += 40L
+                    ActionOutcome(StepStatus.SUCCESS, "完成")
+                },
+            ),
+            clock = Clock {
+                val value = now
+                now += 5L
+                value
+            },
+            cancellationCheckpoint = CancellationCheckpoint { },
+            trace = sink,
+        )
+        val rule = RuleFactory.create(RuleType.MANUAL, "时间戳顺序测试").copy(
+            actions = listOf(RuleComponent("action.tick")),
+        )
+
+        runSuspend { executor.run(rule, "手动执行") }
+
+        val started = sink.events.single { it.kind == TraceKind.RUN && it.status == TraceStatus.STARTED }
+        val actionDone = sink.events.single { it.kind == TraceKind.ACTION && it.status == TraceStatus.SUCCESS }
+        val finished = sink.events.single { it.kind == TraceKind.RUN && it.status == TraceStatus.SUCCESS }
+        assertTrue(actionDone.atEpochMs >= started.atEpochMs, "动作完成时间(${actionDone.atEpochMs}) 应晚于开始(${started.atEpochMs})")
+        assertTrue(finished.atEpochMs >= actionDone.atEpochMs, "规则结束时间(${finished.atEpochMs}) 不得早于动作完成(${actionDone.atEpochMs})")
+    }
 }
