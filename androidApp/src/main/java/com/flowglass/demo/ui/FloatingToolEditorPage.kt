@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -54,6 +55,14 @@ import com.flowglass.engine.OnError
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowDefaults
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import kotlin.math.roundToInt
 
 /**
@@ -148,21 +157,23 @@ internal fun FloatingToolEditorPage(
                 .fillMaxWidth()
                 .clip(RoundedRectangle(Corners.Card))
                 .background(C.Card)
-                .border(1.dp, C.Divider, RoundedRectangle(Corners.Card))
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                T("外观实时预览", Type.Label, FontWeight.SemiBold, C.OnSurfaceVar)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    T("外观实时预览", Type.BodySm, FontWeight.SemiBold, C.OnSurface)
+                    T("悬浮工具在屏幕上的真实渲染样式", Type.Caption, color = C.Muted)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         Modifier
                             .clip(Capsule())
-                            .background(C.PrimarySoft)
+                            .background(C.Primary)
                             .clickable {
                                 if (!Settings.canDrawOverlays(ctx)) {
                                     AppFeedback.show("需要悬浮窗权限才能在当前屏幕试用")
@@ -178,10 +189,10 @@ internal fun FloatingToolEditorPage(
                                     FloatingToolManager.showPreview(ctx, spec)
                                 }
                             }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                             .testTag("floating-tool-live-preview-btn"),
                     ) {
-                        T("屏幕试用", Type.Caption, FontWeight.SemiBold, C.Primary)
+                        T("屏幕试用", Type.Caption, FontWeight.SemiBold, C.OnPrimary)
                     }
                     if (FloatingToolManager.isShowing(FloatingToolManager.PREVIEW_TAG)) {
                         Box(
@@ -189,7 +200,7 @@ internal fun FloatingToolEditorPage(
                                 .clip(Capsule())
                                 .background(C.Tonal)
                                 .clickable { FloatingToolManager.hidePreview() }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                         ) {
                             T("关闭试用", Type.Caption, FontWeight.Medium, C.OnSurfaceVar)
                         }
@@ -200,8 +211,8 @@ internal fun FloatingToolEditorPage(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedRectangle(Corners.Md))
-                    .background(C.Field)
-                    .padding(vertical = 18.dp, horizontal = 12.dp),
+                    .background(C.Bg)
+                    .padding(vertical = 22.dp, horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 FloatingToolOverlayContent(spec = spec, previewMode = true)
@@ -265,20 +276,22 @@ internal fun FloatingToolEditorPage(
 
             spec.buttons.forEachIndexed { idx, btn ->
                 val fallbackIc = runCatching { Ic.valueOf(btn.fallbackIc) }.getOrDefault(Ic.Bolt)
+                if (idx > 0) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
+                }
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedRectangle(Corners.Md))
-                        .background(C.Tonal)
                         .clickable { editingButtonId = btn.id }
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .padding(horizontal = 4.dp, vertical = 10.dp)
                         .testTag("floating-tool-btn-row-$idx"),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         Modifier
-                            .size(34.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(C.PrimarySoft),
                         contentAlignment = Alignment.Center,
@@ -287,39 +300,44 @@ internal fun FloatingToolEditorPage(
                             iconId = btn.iconId,
                             fallback = fallbackIc,
                             color = C.Primary,
-                            size = 18.dp,
+                            size = 20.dp,
                         )
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        T(btn.label.ifBlank { "按钮 ${idx + 1}" }, Type.BodySm, FontWeight.Medium, maxLines = 1)
+                        T(btn.label.ifBlank { "按钮 ${idx + 1}" }, Type.BodySm, FontWeight.SemiBold, maxLines = 1)
                         T(
-                            "单击 ${btn.tapActions.size} 项 · 长按 ${btn.longPressActions.size} 项",
+                            "单击 ${btn.tapActions.size} · 长按 ${btn.longPressActions.size}",
                             Type.Caption,
-                            color = C.OnSurfaceVar,
+                            color = C.Muted,
                             maxLines = 1,
                         )
                     }
-                    if (idx > 0) {
-                        SmallPill("上移") {
-                            val list = spec.buttons.toMutableList()
-                            val moved = list.removeAt(idx)
-                            list.add(idx - 1, moved)
-                            publish(nextSpec = spec.copy(buttons = list))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (idx > 0) {
+                            IconActionButton(Ic.ChevronUp, "上移") {
+                                val list = spec.buttons.toMutableList()
+                                val moved = list.removeAt(idx)
+                                list.add(idx - 1, moved)
+                                publish(nextSpec = spec.copy(buttons = list))
+                            }
                         }
-                    }
-                    if (idx < spec.buttons.lastIndex) {
-                        SmallPill("下移") {
-                            val list = spec.buttons.toMutableList()
-                            val moved = list.removeAt(idx)
-                            list.add(idx + 1, moved)
-                            publish(nextSpec = spec.copy(buttons = list))
+                        if (idx < spec.buttons.lastIndex) {
+                            IconActionButton(Ic.ChevronUp, "下移", rotateDeg = 180f) {
+                                val list = spec.buttons.toMutableList()
+                                val moved = list.removeAt(idx)
+                                list.add(idx + 1, moved)
+                                publish(nextSpec = spec.copy(buttons = list))
+                            }
                         }
-                    }
-                    if (spec.buttons.size > 1) {
-                        SmallPill("删除", danger = true) {
-                            val list = spec.buttons.toMutableList()
-                            list.removeAt(idx)
-                            publish(nextSpec = spec.copy(buttons = list))
+                        if (spec.buttons.size > 1) {
+                            IconActionButton(Ic.Trash, "删除", danger = true) {
+                                val list = spec.buttons.toMutableList()
+                                list.removeAt(idx)
+                                publish(nextSpec = spec.copy(buttons = list))
+                            }
                         }
                     }
                 }
@@ -534,28 +552,43 @@ private fun <T> ChipGroupRow(
     selected: T,
     onSelect: (T) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        T(label, Type.Caption, FontWeight.Medium, C.OnSurfaceVar)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { (value, text) ->
-                val active = value == selected
-                Box(
-                    Modifier
-                        .clip(Capsule())
-                        .background(if (active) C.Primary else C.Tonal)
-                        .clickable { onSelect(value) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                ) {
-                    T(
-                        text,
-                        Type.Caption,
-                        if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        if (active) C.OnPrimary else C.OnSurface,
-                        maxLines = 1,
-                    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        T(label, Type.Caption, FontWeight.SemiBold, C.Muted)
+        if (AppStyle.current == UiStyle.MIUIX && options.size in 2..4) {
+            val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+            TabRow(
+                tabs = options.map { it.second },
+                selectedTabIndex = selectedIndex,
+                onTabSelected = { idx -> onSelect(options[idx].first) },
+                colors = TabRowDefaults.tabRowColors(
+                    backgroundColor = C.Tonal,
+                    selectedBackgroundColor = C.Card,
+                    contentColor = C.Muted,
+                    selectedContentColor = C.Primary,
+                ),
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                options.forEach { (value, text) ->
+                    val active = value == selected
+                    Box(
+                        Modifier
+                            .clip(Capsule())
+                            .background(if (active) C.Primary else C.Tonal)
+                            .clickable { onSelect(value) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        T(
+                            text,
+                            Type.Caption,
+                            if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            if (active) C.OnPrimary else C.OnSurface,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -570,6 +603,16 @@ private fun ToggleRow(
     backdrop: com.kyant.backdrop.Backdrop,
     onChange: (Boolean) -> Unit,
 ) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        SwitchPreference(
+            title = title,
+            summary = sub,
+            checked = checked,
+            onCheckedChange = onChange,
+            insideMargin = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 6.dp),
+        )
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -592,14 +635,26 @@ private fun ToggleRow(
 }
 
 @Composable
-private fun SmallPill(label: String, danger: Boolean = false, onClick: () -> Unit) {
+private fun IconActionButton(
+    ic: Ic,
+    label: String,
+    danger: Boolean = false,
+    rotateDeg: Float = 0f,
+    onClick: () -> Unit,
+) {
     Box(
         Modifier
-            .clip(Capsule())
-            .background(if (danger) C.BadSoft else C.Card)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(if (danger) C.BadSoft else C.Tonal)
+            .editorAction(label, onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        T(label, Type.Caption, FontWeight.Medium, if (danger) C.Bad else C.OnSurfaceVar, maxLines = 1)
+        LineIcon(
+            ic,
+            if (danger) C.Bad else C.OnSurfaceVar,
+            16.dp,
+            modifier = if (rotateDeg != 0f) Modifier.rotate(rotateDeg) else Modifier,
+        )
     }
 }
