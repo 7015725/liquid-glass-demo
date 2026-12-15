@@ -230,6 +230,7 @@ internal class TriggerHost(
         status: TraceStatus,
         message: String,
         error: Throwable? = null,
+        detail: String = "",
     ) {
         val level = when {
             error != null || status == TraceStatus.FAILURE -> TraceLevel.ERROR
@@ -241,6 +242,7 @@ internal class TriggerHost(
             status = status,
             source = source.name,
             message = message,
+            detail = detail,
             level = level,
             error = error,
         )
@@ -276,6 +278,7 @@ internal class TriggerHost(
     private val screenNodeWatcher = ScreenNodeWatcher(context, ::emitEvent)
     private val uiClickWatcher = UiClickWatcher(context, ::emitEvent)
     private val browserUrlWatcher = BrowserUrlWatcher(context, ::emitEvent)
+    private val imeVisibilityWatcher = ImeVisibilityWatcher(::emitEvent)
     private val logcatSource = LogcatSource(scope, ::emitEvent)
     private val rootInputSource = RootInputSource(context, scope, ::emitEvent)
     private val notificationListener: (NotificationInfo) -> Unit = { info ->
@@ -305,6 +308,8 @@ internal class TriggerHost(
     }
     private var collectJob: Job? = null
     private var snapshotJob: Job? = null
+    private var startupGraceJob: Job? = null
+    @Volatile private var hostStartedAtMs: Long = 0L
     @Volatile private var started = false
     @Volatile private var collectorReady = false
     /** Test/diagnostic signals for the snapshotFlow collector; never used for behaviour. */
@@ -378,6 +383,7 @@ internal class TriggerHost(
     fun start() {
         if (started) return
         started = true
+        hostStartedAtMs = android.os.SystemClock.elapsedRealtime()
         firstUnlockPending = runCatching {
             context.getSystemService(UserManager::class.java)?.isUserUnlocked == false
         }.getOrDefault(false)
@@ -565,11 +571,13 @@ internal class TriggerHost(
             TriggerKinds.QS_TILE -> "qs:${normalizeQSText(event.data["click.text"].orEmpty())}"
             TriggerKinds.KEYGUARD -> "kg:${event.data["event"].orEmpty()}"
             TriggerKinds.SHADE -> "shade:${event.data["shade.state"].orEmpty()}"
+            TriggerKinds.IME_VISIBILITY -> "ime:${event.data["ime.state"].orEmpty()}"
             else -> return false
         }
         val window = when (event.kind) {
             TriggerKinds.QS_TILE -> 900L
             TriggerKinds.KEYGUARD -> 1_200L
+            TriggerKinds.IME_VISIBILITY -> 900L
             else -> 250L
         }
         val now = System.currentTimeMillis()
@@ -704,6 +712,8 @@ internal class TriggerHost(
             collectJob = null
             snapshotJob?.cancel()
             snapshotJob = null
+            startupGraceJob?.cancel()
+            startupGraceJob = null
             if (cancelAlarms) {
                 pendingCancelAlarms = true
             }
@@ -721,6 +731,7 @@ internal class TriggerHost(
         }
         TriggerWorker.scope.launch {
             if (generation.get() != teardown || started) return@launch
+            imeVisibilityWatcher.stop()
             sourceRegistry.clear()
             if (pendingCancelAlarms) {
                 pendingCancelAlarms = false
@@ -828,17 +839,32 @@ internal class TriggerHost(
             SystemHookSubscriptions.keyCodes(rule).all { it in admittedKeys }
         }
         lastRules = runnable
-        val blockedSources = input.rules.asSequence()
-            .filter { it.enabled && !it.permissionsGranted(context) }
-            .flatMap { it.triggers.asSequence() }
-            .filter { it.enabled }
-            .mapNotNull { TriggerTypes.sourceOf(it.typeId.orEmpty()) }
-            .toSet()
-        (blockedSources - lastBlockedSources).forEach { source ->
-            traceSource(source, TraceStatus.SKIPPED, "触发器源缺少权限，相关规则未监听")
+        val blockedBySource = linkedMapOf<TriggerSource, MutableSet<String>>()
+        for (rule in input.rules) {
+            if (!rule.enabled || rule.permissionsGranted(context)) continue
+            val missing = rule.missingPermissionKeys(context)
+            for (trigger in rule.triggers) {
+                if (!trigger.enabled) continue
+                val source = TriggerTypes.sourceOf(trigger.typeId.orEmpty()) ?: continue
+                blockedBySource.getOrPut(source) { linkedSetOf() }.addAll(missing)
+            }
         }
-        lastBlockedSources = blockedSources
+        val blockedSources = blockedBySource.keys
+        val inStartupGrace = blockedSources.isNotEmpty() && isWithinStartupGraceWindow()
+        if (inStartupGrace) {
+            scheduleStartupGraceRecheck()
+        } else {
+            startupGraceJob?.cancel()
+            startupGraceJob = null
+            (blockedSources - lastBlockedSources).forEach { source ->
+                val missing = blockedBySource[source].orEmpty()
+                val detail = if (missing.isEmpty()) "" else "缺少权限：${missing.joinToString(", ")}"
+                traceSource(source, TraceStatus.SKIPPED, "触发器源缺少权限，相关规则未监听", detail = detail)
+            }
+            lastBlockedSources = blockedSources
+        }
         if (!input.running || observable.isEmpty()) {
+            imeVisibilityWatcher.stop()
             SystemHookSettings.clearSubscriptions(context)
             SystemUiSettings.publish(context, 0)
             dispatcher.prune(emptyList())
@@ -897,6 +923,10 @@ internal class TriggerHost(
         if (TriggerSource.HTTP in sourceRegistry.registered) {
             httpTriggerServer.sync()
         }
+        val needsImeWatcher = runnable.any { rule ->
+            rule.triggers.any { it.enabled && it.typeId == TriggerTypes.IME_VISIBILITY }
+        }
+        if (needsImeWatcher) imeVisibilityWatcher.start() else imeVisibilityWatcher.stop()
         val exact = canScheduleExactAlarms(context)
         TriggerStatus.exactAlarmAllowed = exact
         syncAlarms(runnable, exact)
@@ -1148,9 +1178,35 @@ internal class TriggerHost(
         }
     }
 
+    private fun isWithinStartupGraceWindow(): Boolean {
+        val startedAt = hostStartedAtMs
+        if (startedAt <= 0L) return false
+        val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+        if (elapsed !in 0L until STARTUP_PERMISSION_GRACE_MS) return false
+        return com.flowglass.demo.system.a11y.A11yKeepAliveSettings.isEnabled(context) ||
+            SystemHookSettings.isEnabled(context)
+    }
+
+    private fun scheduleStartupGraceRecheck() {
+        if (startupGraceJob?.isActive == true) return
+        val session = generation.get()
+        val remainingMs = (STARTUP_PERMISSION_GRACE_MS - (android.os.SystemClock.elapsedRealtime() - hostStartedAtMs))
+            .coerceIn(100L, STARTUP_PERMISSION_GRACE_MS)
+        startupGraceJob = scope.launch {
+            kotlinx.coroutines.delay(remainingMs)
+            postControl(session) {
+                if (started && generation.get() == session) {
+                    reconcile(state.triggerInput())
+                }
+            }
+        }
+    }
+
     companion object {
         /** Ordinary-event ceiling once the worker owns the rule snapshot. */
         const val MAX_QUEUED_EVENTS = 64
+        /** Cold-start window before emitting missing-permission warnings while watchdog/hook settles. */
+        const val STARTUP_PERMISSION_GRACE_MS = 2_500L
 
         /** Startup/stopped ceiling, aligned with [PendingSystemEvents.MAX] so cold replay never truncates. */
         const val MAX_COLD_EVENTS = PendingSystemEvents.MAX

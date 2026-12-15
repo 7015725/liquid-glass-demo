@@ -124,7 +124,7 @@ private fun needsUnreadyHook(typeId: String, context: Context): Boolean = when {
  */
 fun Cmd.missingPermissionItems(context: Context): List<PermItem> {
     val items = mutableListOf<PermItem>()
-    for (item in (triggers + conditions + actions).distinctBy { it.typeId }) {
+    for (item in (triggers + conditions + actions).filter { it.enabled }.distinctBy { it.typeId }) {
         val meta = item.typeId?.let(registry::find) ?: continue
         for (key in TriggerLayers.requiredPermissions(meta, context)) {
             val permission = Perms.all.firstOrNull { it.key == key } ?: continue
@@ -133,6 +133,11 @@ fun Cmd.missingPermissionItems(context: Context): List<PermItem> {
     }
     return items
 }
+
+internal fun TriggerRule.missingPermissionKeys(context: Context): Set<String> =
+    requiredPermissionKeys(context).filterTo(linkedSetOf()) { key ->
+        Perms.all.firstOrNull { it.key == key }?.check(context) == false
+    }
 
 /**
  * Permission keys the rule must hold under the layers selected right now. Keys bound only to a

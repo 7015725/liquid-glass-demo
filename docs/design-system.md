@@ -125,10 +125,12 @@
 | 设置行 / 摘要行 | `ListRow` 自绘（`trailing != null` 时 `pressable` 仅绑左侧内容，防与开关双触发） | `BasicComponent` |
 | 选项选择器（策略/枚举） | `GlassSegmented` | `WindowSpinnerPreference` / `WindowDropdownPreference` |
 | 轻量页签切换 | `GlassSegmented` | `TabRow`（含 3dp 内轨背景防同色融合） |
-| 底部导航 | `LiquidBottomTabs`（低高度底部渐隐 `navBottom + 96.dp`，内容留白 `navBottom + 116.dp`） | 实底 `NavigationBar`（**禁止叠画底部渐隐遮罩**） |
-| 顶部工具条 | 折叠玻璃顶栏 + `LiquidButton` 胶囊 | 不透明页面条 + 卡片胶囊 |
+| 底部导航 | `LiquidBottomTabs`（低高度底部渐隐 `navBottom + 96.dp`，内容留白 `navBottom + 116.dp`） | 实底 `NavigationBar` + 原生 `NavigationBarItem`（**禁止叠画底部渐隐遮罩**） |
+| 顶部工具条 | 折叠玻璃顶栏 + `LiquidButton` 胶囊 | 原生 `Scaffold` + `TopAppBar` / `SmallTopAppBar` + `MiuixScrollBehavior` |
+| 滚动回弹与触觉 | 普通 `verticalScroll` | `scrollEndHaptic()` + `overScrollVertical()` 联动 `MiuixScrollBehavior` |
+| 应用内即时提示 | 根部 `AppSnackbarOverlay` 胶囊浮条（统一 `AppFeedback.show`，防重复连点） | 根部 Miuix `SnackbarHost`（统一 `AppFeedback.show`，禁止 UI 层直接调 `Toast.makeText`） |
 | 输入框 | 自绘 `C.Field` + `1dp C.Divider` 容器 + `BasicTextField` | `MiuixTextField`（`TextFieldState`） |
-| 面板 / 菜单 / 浮条 | `drawBackdrop` 玻璃表面 | 不透明 `Card` / 原生弹层 |
+| 面板 / 菜单 / 浮条 | `drawBackdrop` 玻璃表面 | 不透明 `Card` / 常驻组合 `WindowDialog(show = ...)` + `ActiveAppOverlay` 互斥弹层 |
 
 新增共享组件时必须同时提供两种渲染分支；玻璃规范只约束玻璃分支。
 Miuix 模式下的颜色、圆角由 `MiuixLightPalette` / `MiuixDarkPalette` 与 `Corners` 动态提供。
@@ -150,6 +152,7 @@ Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此�
 - **优先原生 Preference 列表而非堆叠 `TabRow`**：多个策略/枚举选项位于同一张卡片内时，Miuix 分支使用 `WindowSpinnerPreference`（带选项副标题说明）或 `WindowDropdownPreference`（简洁列表），并由 `HorizontalDivider` 分隔；外层须有 `MiuixTheme` + `Scaffold` / 弹层宿主承接窗口浮层。
 - **不做 Monet 动态取色覆盖 `C.*`**：系统壁纸取色无法保证第 1 节的明度阶梯与 WCAG 对比度阈值。
 - **系统返回**：保留平台预测性返回（Predictive Back）与 Compose `BackHandler`；禁止自定义拦截系统边缘手势。
+- **单根 `MiuixTheme` 与统一 `AppFeedback` 提示通道**：`App.kt` 最外层通过 `AppThemeRoot` 单次包裹 `MiuixTheme`（覆盖授权绕道页与主壳）；所有 UI 层即时反馈统一经 `AppFeedback.show(...)` 注入根级 `AppSnackbarOverlay`（Miuix 走 `SnackbarHost`，1200ms 同文案防连点去重），禁止 UI 页面直接调用 `Toast.makeText`。
 - `MiuixTheme` 的配色由同一份调色板派生（`miuixColorScheme`），组件与 `C.*` 不再各用一套颜色。
 - **UI 单测隔离**：`androidApp` 的 Compose UI 单测使用 `forkEvery = 1` 防止双风格全局状态串扰。
 

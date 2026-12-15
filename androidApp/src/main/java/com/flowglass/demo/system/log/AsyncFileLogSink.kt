@@ -242,12 +242,13 @@ internal class AsyncFileLogSink(
         }
         val file = File(dir, "$dateKey.log")
         val existed = file.isFile && file.length() > 0L
+        val versionChanged = existed && readLastHeaderVersion(file) != appVersion
         val out = OutputStreamWriter(BufferedOutputStream(FileOutputStream(file, true), 8_192), Charsets.UTF_8)
         writer = out
         currentFile = file
         currentDateKey = dateKey
         currentBytes = if (existed) file.length() else 0L
-        if (!existed) {
+        if (!existed || versionChanged) {
             val header = formatHeader(headerKind, nowMs)
             out.write(header)
             currentBytes += header.toByteArray(Charsets.UTF_8).size.toLong()
@@ -255,6 +256,21 @@ internal class AsyncFileLogSink(
         }
         pruneFiles(force = true, nowMs = nowMs)
     }
+
+    private fun readLastHeaderVersion(file: File): String? = runCatching {
+        var lastVersion: String? = null
+        file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            for (line in lines) {
+                if (line.startsWith("===== ") && line.endsWith(" =====")) {
+                    val idx = line.indexOf("| version=")
+                    if (idx >= 0) {
+                        lastVersion = line.substring(idx + "| version=".length, line.length - " =====".length).trim()
+                    }
+                }
+            }
+        }
+        lastVersion
+    }.getOrNull()
 
     private fun rotateCurrentFile(dateKey: String, nowMs: Long) {
         val file = currentFile ?: return

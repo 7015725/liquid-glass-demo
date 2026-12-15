@@ -929,9 +929,13 @@ object BuiltInComponents {
                 param("package", "输入法", "", ParamType.APPLICATION, required = false,
                     hint = "留空匹配任意输入法；填写后只匹配该输入法应用。",
                     applicationScope = ApplicationScope.ALL_PROFILES),
-            ), supports = listOf(LayerSupport(ExecutionLayer.XPOSED)),
-            minTier = Tier.XPOSED,
-            description = "系统输入法显示或隐藏时触发；只读取输入法包名，不读取输入内容。",
+            ), permissions = listOf("a11y"),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.XPOSED),
+                LayerSupport(ExecutionLayer.NORMAL, permissions = listOf("a11y")),
+            ),
+            minTier = Tier.NORMAL,
+            description = "系统输入法显示或隐藏时触发；支持 LSPosed 系统钩子与无障碍窗口监听，只读取输入法包名，不读取输入内容。",
             outputs = listOf(
                 out("trigger.app.package", "输入法包名", VariableType.TEXT, "输入法包名", "当前输入法应用包名"),
                 out("trigger.ime.state", "显示状态", VariableType.TEXT, "显示状态", "shown 或 hidden"),

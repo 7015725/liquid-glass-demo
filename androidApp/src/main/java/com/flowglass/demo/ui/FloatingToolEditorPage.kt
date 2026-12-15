@@ -3,7 +3,6 @@ package com.flowglass.demo.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -166,7 +165,7 @@ internal fun FloatingToolEditorPage(
                             .background(C.PrimarySoft)
                             .clickable {
                                 if (!Settings.canDrawOverlays(ctx)) {
-                                    Toast.makeText(ctx, "需要悬浮窗权限才能在当前屏幕试用", Toast.LENGTH_SHORT).show()
+                                    AppFeedback.show("需要悬浮窗权限才能在当前屏幕试用")
                                     runCatching {
                                         ctx.startActivity(
                                             Intent(

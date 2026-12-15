@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -163,13 +162,9 @@ internal fun LogCenterPage(
                         )
                     }
                 }
-                Toast.makeText(context, "已保存日志 ZIP", Toast.LENGTH_SHORT).show()
+                AppFeedback.show("已保存日志 ZIP")
             } catch (t: Throwable) {
-                Toast.makeText(
-                    context,
-                    "保存失败：${t.message ?: t.javaClass.simpleName}",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                AppFeedback.show("保存失败：${t.message ?: t.javaClass.simpleName}")
             } finally {
                 exporting = false
             }
@@ -195,11 +190,7 @@ internal fun LogCenterPage(
                 }
                 context.startActivity(Intent.createChooser(send, "导出日志"))
             } catch (t: Throwable) {
-                Toast.makeText(
-                    context,
-                    "导出失败：${t.message ?: t.javaClass.simpleName}",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                AppFeedback.show("导出失败：${t.message ?: t.javaClass.simpleName}")
             } finally {
                 exporting = false
             }

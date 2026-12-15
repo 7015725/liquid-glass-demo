@@ -168,6 +168,7 @@ object TriggerTypes {
     fun sourcesOf(typeId: String): Set<TriggerSource> = when (typeId) {
         QS_TILE -> setOf(TriggerSource.A11Y, TriggerSource.SYSTEM_UI)
         KEYGUARD -> setOf(TriggerSource.SYSTEM, TriggerSource.SYSTEM_UI)
+        IME_VISIBILITY -> setOf(TriggerSource.SYSTEM, TriggerSource.A11Y)
         else -> setOfNotNull(sourceOf(typeId))
     }
 

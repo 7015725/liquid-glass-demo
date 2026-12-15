@@ -3,7 +3,6 @@ package com.flowglass.demo.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -366,7 +365,7 @@ internal fun QuickPanelEditorPage(state: AppState) {
                 sub = "以真实悬浮窗展示当前布局与屏幕位置",
             ) {
                 if (!Settings.canDrawOverlays(ctx)) {
-                    Toast.makeText(ctx, "请先授予悬浮窗权限后再预览", Toast.LENGTH_SHORT).show()
+                    AppFeedback.show("请先授予悬浮窗权限后再预览")
                     runCatching {
                         ctx.startActivity(
                             Intent(
@@ -390,7 +389,7 @@ internal fun QuickPanelEditorPage(state: AppState) {
                 val copied = QuickPanelStore.duplicate(ctx, current.id)
                 if (copied != null) {
                     state.activeQuickPanelId = copied.id
-                    Toast.makeText(ctx, "已复制为「${copied.name}」", Toast.LENGTH_SHORT).show()
+                    AppFeedback.show("已复制为「${copied.name}」")
                 }
             },
             divider = true,

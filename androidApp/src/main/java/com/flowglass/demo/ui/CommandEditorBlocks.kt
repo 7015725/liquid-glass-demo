@@ -51,6 +51,8 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -99,6 +101,7 @@ internal fun BlockPage(
     Column(
         Modifier.fillMaxSize().background(C.Bg).testTag("block-page")
             .statusBarsPadding().navigationBarsPadding().imePadding()
+            .then(if (AppStyle.current == UiStyle.MIUIX) Modifier.scrollEndHaptic().overScrollVertical() else Modifier)
             .verticalScroll(blockScroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

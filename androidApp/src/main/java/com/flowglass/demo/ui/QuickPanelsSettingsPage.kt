@@ -3,7 +3,6 @@ package com.flowglass.demo.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -83,7 +82,7 @@ internal fun QuickPanelsSettingsPage(state: AppState) {
                     ) {
                         StatusPillButton("预览", primary = false) {
                             if (!Settings.canDrawOverlays(ctx)) {
-                                Toast.makeText(ctx, "请先授予悬浮窗权限后再预览", Toast.LENGTH_SHORT).show()
+                                AppFeedback.show("请先授予悬浮窗权限后再预览")
                                 runCatching {
                                     ctx.startActivity(
                                         Intent(

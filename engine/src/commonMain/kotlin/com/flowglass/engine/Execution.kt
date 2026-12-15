@@ -654,13 +654,14 @@ class RuleExecutor(
         val elapsed = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
             monotonicStart.elapsedNow().inWholeNanoseconds.coerceAtLeast(0),
         )
+        val finishedAt = maxOf(clock.nowEpochMs(), start)
         trace.record(
             TraceEvent(
                 traceId = traceId,
                 spanId = runId,
                 parentSpanId = parentSpanId,
                 runId = runId,
-                atEpochMs = start,
+                atEpochMs = finishedAt,
                 kind = TraceKind.RUN,
                 status = status.toTraceStatus(),
                 level = if (status == StepStatus.FAILURE) TraceLevel.ERROR else TraceLevel.INFO,

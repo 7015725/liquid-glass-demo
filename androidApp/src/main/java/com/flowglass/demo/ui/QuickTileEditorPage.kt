@@ -1,6 +1,5 @@
 package com.flowglass.demo.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -328,7 +327,7 @@ internal fun QuickTileEditorPage(state: AppState) {
                             label = resolved.title,
                             iconId = resolved.iconId,
                         ) { feedback ->
-                            Toast.makeText(ctx, feedback.message, Toast.LENGTH_SHORT).show()
+                            AppFeedback.show(feedback.message)
                         }
                     }
                 }
@@ -407,7 +406,7 @@ internal fun QuickTileEditorPage(state: AppState) {
             tileTitle = resolved.title,
             onConfirm = {
                 QuickTileCoordinator.removeFromControlCenter(ctx, slot)
-                Toast.makeText(ctx, "已从系统控制中心移除「${resolved.title}」", Toast.LENGTH_SHORT).show()
+                AppFeedback.show("已从系统控制中心移除「${resolved.title}」")
                 showRemoveConfirm = false
             },
             onDismiss = { showRemoveConfirm = false },

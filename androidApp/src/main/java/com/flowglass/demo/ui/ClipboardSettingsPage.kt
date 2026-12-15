@@ -3,7 +3,6 @@ package com.flowglass.demo.ui
 import android.content.pm.ApplicationInfo
 import android.database.sqlite.SQLiteException
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -105,7 +104,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                     ClipboardArchive.notifyChanged()
                 }
             } catch (_: SQLiteException) {
-                Toast.makeText(ctx.applicationContext, "保留期限已更改，但本次清理未完成", Toast.LENGTH_SHORT).show()
+                AppFeedback.show("保留期限已更改，但本次清理未完成")
             }
         }
     }
@@ -229,11 +228,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                         Perms.all.firstOrNull { it.key == "overlay" }?.let { item ->
                             when (val grant = item.grant) {
                                 is Grant.Page -> Perms.open(ctx, grant.intent(ctx))
-                                is Grant.Runtime -> Toast.makeText(
-                                    ctx,
-                                    "请在系统设置中授予悬浮窗",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
+                                is Grant.Runtime -> AppFeedback.show("请在系统设置中授予悬浮窗")
                             }
                         }
                     }),
@@ -252,11 +247,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
                         val manager = ModuleStatus.managerPackage(ctx)
                         val intent = manager?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
                         if (intent != null) Perms.open(ctx, intent)
-                        else Toast.makeText(
-                            ctx,
-                            "未找到 LSPosed / Vector 管理器",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        else AppFeedback.show("未找到 LSPosed / Vector 管理器")
                     },
                 ),
                 true,
@@ -271,11 +262,7 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
             ) {
                 PrimaryButton("打开浮窗", Ic.Copy, {
                     if (!ClipboardOverlay.show(ctx)) {
-                        Toast.makeText(
-                            ctx,
-                            "请先授予悬浮窗权限",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        AppFeedback.show("请先授予悬浮窗权限")
                     }
                 })
             }

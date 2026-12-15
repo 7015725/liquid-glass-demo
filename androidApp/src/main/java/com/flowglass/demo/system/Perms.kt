@@ -217,6 +217,7 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
     @Volatile private var lastActivity: Pair<String, String>? = null
     @Volatile private var lastFocusKey: String? = null
     @Volatile private var lastFocusInfo: AccessibilityFocus? = null
+    @Volatile private var lastImeVisible: Boolean? = null
     @Volatile var lastUiEventElapsedMs: Long = 0L
         private set
 
@@ -227,6 +228,7 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         lastActivity = null
         lastFocusKey = null
         lastFocusInfo = null
+        lastImeVisible = isImeWindowVisible() ?: false
         lastUiEventElapsedMs = android.os.SystemClock.elapsedRealtime()
     }
 
@@ -260,10 +262,12 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
                 }
                 notifyWindowFocus(change)
                 notifyNodes(change)
+                notifyImeVisibility()
             }
             android.view.accessibility.AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 lastUiEventElapsedMs = android.os.SystemClock.elapsedRealtime()
                 notifyWindowFocus(change)
+                notifyImeVisibility()
             }
             android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 lastUiEventElapsedMs = android.os.SystemClock.elapsedRealtime()
@@ -273,6 +277,45 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
                 notifyClick(change)
         }
     }
+
+    private fun notifyImeVisibility() {
+        val snapshot = readImeWindowSnapshot() ?: return
+        val previous = lastImeVisible
+        lastImeVisible = snapshot.first
+        if (imeVisibilityListeners.isEmpty()) return
+        if (previous != null && previous == snapshot.first) return
+        if (previous == null && !snapshot.first) return
+        imeVisibilityListeners.forEach { listener ->
+            runCatching { listener(snapshot.first, snapshot.second) }
+        }
+    }
+
+    private fun readImeWindowSnapshot(): Pair<Boolean, String>? = runCatching {
+        val imeWindow = windows.firstOrNull { window ->
+            window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                isImeWindowVisibleOnScreen(window)
+        }
+        val visible = imeWindow != null
+        val pkg = runCatching { imeWindow?.root?.packageName?.toString() }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: defaultImePackage()
+        visible to pkg
+    }.getOrNull()
+
+    private fun isImeWindowVisibleOnScreen(
+        window: android.view.accessibility.AccessibilityWindowInfo,
+    ): Boolean {
+        val rect = android.graphics.Rect()
+        window.getBoundsInScreen(rect)
+        return rect.width() > 0 && rect.height() > 0
+    }
+
+    private fun defaultImePackage(): String = runCatching {
+        android.provider.Settings.Secure.getString(
+            contentResolver,
+            android.provider.Settings.Secure.DEFAULT_INPUT_METHOD,
+        )?.substringBefore('/')?.trim().orEmpty()
+    }.getOrDefault("").ifEmpty { "android" }
 
     /**
      * Computes the currently focused application window. The raw window list is filtered so the
@@ -339,7 +382,10 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
     }
 
     fun isImeWindowVisible(): Boolean? = runCatching {
-        windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        windows.any { window ->
+            window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                isImeWindowVisibleOnScreen(window)
+        }
     }.getOrNull()
 
     fun hasMatchingScreenNode(
@@ -715,6 +761,7 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         private val clickListeners = java.util.concurrent.CopyOnWriteArrayList<
             (android.view.accessibility.AccessibilityEvent, android.view.accessibility.AccessibilityNodeInfo?) -> Unit
             >()
+        private val imeVisibilityListeners = java.util.concurrent.CopyOnWriteArrayList<(Boolean, String) -> Unit>()
 
         fun addForegroundListener(listener: (String) -> Unit) {
             foregroundListeners.addIfAbsent(listener)
@@ -787,5 +834,16 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
                 android.view.accessibility.AccessibilityNodeInfo?,
             ) -> Unit,
         ): Boolean = clickListeners.contains(listener)
+
+        internal fun addImeVisibilityListener(listener: (Boolean, String) -> Unit) {
+            imeVisibilityListeners.addIfAbsent(listener)
+        }
+
+        internal fun removeImeVisibilityListener(listener: (Boolean, String) -> Unit) {
+            imeVisibilityListeners.remove(listener)
+        }
+
+        internal fun hasImeVisibilityListener(listener: (Boolean, String) -> Unit): Boolean =
+            imeVisibilityListeners.contains(listener)
     }
 }

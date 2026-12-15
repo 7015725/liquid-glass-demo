@@ -303,7 +303,7 @@ internal fun ScriptActionEditorPage(
                                 val manager = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                                     as android.content.ClipboardManager
                                 manager.setPrimaryClip(android.content.ClipData.newPlainText("脚本运行结果", text))
-                                android.widget.Toast.makeText(appContext, "已复制", android.widget.Toast.LENGTH_SHORT).show()
+                                AppFeedback.show("已复制")
                                 copied = true
                             }
                             .padding(horizontal = 12.dp, vertical = 4.dp),

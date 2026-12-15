@@ -623,25 +623,24 @@ internal object SystemHook {
     }
 
     private fun imeHook(candidate: HookSpec): ObserveCallback =
-        ObserveCallback { thisObject, _, result ->
+        ObserveCallback { thisObject, args, result ->
             safe("ime event ${candidate.label}") {
-                observeIme(candidate, thisObject, result)
+                observeIme(candidate, thisObject, args, result)
             }
         }
 
-    private fun observeIme(candidate: HookSpec, service: Any?, result: Any?) {
+    internal fun observeIme(
+        candidate: HookSpec,
+        service: Any?,
+        args: Array<Any?>,
+        result: Any?,
+    ) {
         if (!canEmit(SystemHookFamily.IME)) return
-        val shown = candidate.source == HookEventSource.IME_SHOW
-        // showSoftInput returns false when the request was rejected; hideSoftInput has no useful
-        // boolean on every ROM, so the call itself is the edge.
-        if (shown && (result as? Boolean) == false) return
-        if (lastImeShown.getAndSet(shown) == shown) return
-        val methodId = readStringField(service, "mCurMethodId")
-            ?: readStringField(service, "mCurId")
-            ?: readStringField(service, "mCurMethod")
-            ?: return
-        val packageName = methodId.substringBefore('/')
-        val identity = HookIdentityReader.of(packageName, 0) ?: return
+        val shown = resolveImeShown(candidate.source, args, result) ?: return
+        val previous = lastImeShown.getAndSet(shown)
+        if (!shouldEmitImeTransition(previous, shown)) return
+        val packageName = resolveImePackage(service)
+        val identity = HookIdentityReader.of(packageName, 0) ?: HookIdentityReader.of("android", 0) ?: return
         val kind = if (shown) {
             SystemHookProtocol.EVENT_IME_SHOWN
         } else {
@@ -650,8 +649,95 @@ internal object SystemHook {
         emit(SystemHookFamily.IME, kind, identity)
     }
 
+    internal fun shouldEmitImeTransition(previous: Boolean?, shown: Boolean): Boolean {
+        if (previous == shown) return false
+        // First observation after boot/hook install is the baseline; do not emit a synthetic
+        // hidden edge before an IME has ever been shown.
+        return !(previous == null && !shown)
+    }
+
+    internal fun resolveImeShown(
+        source: HookEventSource,
+        args: Array<Any?>,
+        result: Any?,
+    ): Boolean? = when (source) {
+        HookEventSource.IME_SHOW -> {
+            // showSoftInput / showCurrentInputLocked return false when rejected.
+            if ((result as? Boolean) == false) null else true
+        }
+        HookEventSource.IME_HIDE -> false
+        HookEventSource.IME_STATE -> args.firstOrNull { it is Boolean } as? Boolean
+        HookEventSource.IME_VISIBILITY_BITS -> {
+            // android.inputmethodservice.InputMethodService.IME_VISIBLE == 0x2.
+            val vis = args.firstOrNull { it is Int } as? Int ?: return null
+            (vis and 0x2) != 0
+        }
+        else -> null
+    }
+
+    internal fun resolveImePackage(service: Any?): String {
+        val raw = readStringField(service, "mCurMethodId")
+            ?: readStringField(service, "mCurId")
+            ?: readStringField(service, "mCurMethod")
+            ?: readNestedImeId(service, "mBindingController")
+            ?: readNestedImeId(service, "mVisibilityStateComputer")
+            ?: invokeStringMethod(service, "getCurIdLocked")
+            ?: invokeStringMethod(service, "getSelectedMethodIdLocked")
+            ?: readSettingsImeId(service)
+        val pkg = raw?.substringBefore('/')?.trim().orEmpty()
+        return pkg.ifEmpty { "android" }
+    }
+
+    private fun readNestedImeId(service: Any?, fieldName: String): String? {
+        val nested = readObjectField(service, fieldName) ?: return null
+        return readStringField(nested, "mCurId")
+            ?: readStringField(nested, "mSelectedMethodId")
+            ?: invokeStringMethod(nested, "getCurId")
+            ?: invokeStringMethod(nested, "getSelectedMethodId")
+    }
+
+    private fun readSettingsImeId(service: Any?): String? {
+        val settings = readObjectField(service, "mSettings") ?: return null
+        return invokeStringMethod(settings, "getSelectedInputMethod")
+    }
+
+    private fun readObjectField(instance: Any?, name: String): Any? {
+        if (instance == null) return null
+        return runCatching { bridge?.getObjectField(instance, name) }.getOrNull()
+            ?: runCatching {
+                var cls: Class<*>? = instance.javaClass
+                while (cls != null) {
+                    try {
+                        val field = cls.getDeclaredField(name)
+                        field.isAccessible = true
+                        return@runCatching field.get(instance)
+                    } catch (_: NoSuchFieldException) {
+                        cls = cls.superclass
+                    }
+                }
+                null
+            }.getOrNull()
+    }
+
+    private fun invokeStringMethod(instance: Any?, name: String): String? {
+        if (instance == null) return null
+        return runCatching {
+            var cls: Class<*>? = instance.javaClass
+            while (cls != null) {
+                try {
+                    val method = cls.getDeclaredMethod(name)
+                    method.isAccessible = true
+                    return@runCatching method.invoke(instance) as? String
+                } catch (_: NoSuchMethodException) {
+                    cls = cls.superclass
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
     private fun readStringField(instance: Any?, name: String): String? =
-        runCatching { bridge().getObjectField(instance, name) as? String }.getOrNull()
+        readObjectField(instance, name) as? String
 
     private fun inputServiceHook(candidate: HookSpec): ObserveCallback =
         ObserveCallback { thisObject, _, _ ->

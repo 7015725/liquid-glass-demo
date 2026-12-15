@@ -1,5 +1,6 @@
 package com.flowglass.demo.system.log
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -190,5 +191,65 @@ class AsyncFileLogSinkTest {
         } finally {
             sink.close()
         }
+    }
+
+    @Test
+    fun versionUpgradeOnSameDayAppendsNewSessionHeader() {
+        val dir = temp.newFolder("upgrade")
+        val sink1 = AsyncFileLogSink(
+            dir = dir,
+            channel = DiagnosticChannel.APP,
+            retentionDaysProvider = { 7 },
+            clock = { day1 },
+            zone = utc,
+            appVersion = "0.8.0-alpha240",
+            fallbackLog = { _, _ -> },
+        )
+        try {
+            sink1.print(DiagnosticRecord(day1, DiagnosticLevel.INFO, "App", "from-240"))
+            assertTrue(sink1.flush(3_000))
+        } finally {
+            sink1.close()
+        }
+
+        // Same version reopen must not spam a duplicate header.
+        val sink1Again = AsyncFileLogSink(
+            dir = dir,
+            channel = DiagnosticChannel.APP,
+            retentionDaysProvider = { 7 },
+            clock = { day1 + 1_000 },
+            zone = utc,
+            appVersion = "0.8.0-alpha240",
+            fallbackLog = { _, _ -> },
+        )
+        try {
+            sink1Again.print(DiagnosticRecord(day1 + 1_000, DiagnosticLevel.INFO, "App", "from-240-again"))
+            assertTrue(sink1Again.flush(3_000))
+        } finally {
+            sink1Again.close()
+        }
+
+        // Upgraded version on the same calendar day must append a new session header.
+        val sink2 = AsyncFileLogSink(
+            dir = dir,
+            channel = DiagnosticChannel.APP,
+            retentionDaysProvider = { 7 },
+            clock = { day1 + 2_000 },
+            zone = utc,
+            appVersion = "0.8.0-alpha242",
+            fallbackLog = { _, _ -> },
+        )
+        try {
+            sink2.print(DiagnosticRecord(day1 + 2_000, DiagnosticLevel.INFO, "App", "from-242"))
+            assertTrue(sink2.flush(3_000))
+        } finally {
+            sink2.close()
+        }
+
+        val lines = File(dir, "2023-11-14.log").readLines()
+        val headers = lines.filter { it.startsWith("===== session ") }
+        assertEquals(2, headers.size)
+        assertTrue(headers[0].contains("version=0.8.0-alpha240"))
+        assertTrue(headers[1].contains("version=0.8.0-alpha242"))
     }
 }

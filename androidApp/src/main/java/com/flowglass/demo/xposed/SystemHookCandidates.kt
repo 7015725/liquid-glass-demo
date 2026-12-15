@@ -52,6 +52,12 @@ internal enum class HookEventSource {
     /** Input method hidden; the service instance carries the current input method id. */
     IME_HIDE,
 
+    /** InputMethodManagerService#setInputShown(boolean); the boolean argument is the visibility. */
+    IME_STATE,
+
+    /** InputMethodManagerService#updateSystemUiLocked(int vis, ...); bit 0x2 is IME_VISIBLE. */
+    IME_VISIBILITY_BITS,
+
     /** Back navigation starts; no stable identity is carried. */
     BACK_NAV_START,
 
@@ -214,6 +220,38 @@ internal object SystemHookCandidates {
             source = HookEventSource.IME_HIDE,
             family = SystemHookFamily.IME,
             kind = SystemHookProtocol.EVENT_IME_HIDDEN,
+        ),
+        HookSpec(
+            label = "imms.showCurrentInputLocked",
+            className = "com.android.server.inputmethod.InputMethodManagerService",
+            methodName = "showCurrentInputLocked",
+            source = HookEventSource.IME_SHOW,
+            family = SystemHookFamily.IME,
+            kind = SystemHookProtocol.EVENT_IME_SHOWN,
+        ),
+        HookSpec(
+            label = "imms.hideCurrentInputLocked",
+            className = "com.android.server.inputmethod.InputMethodManagerService",
+            methodName = "hideCurrentInputLocked",
+            source = HookEventSource.IME_HIDE,
+            family = SystemHookFamily.IME,
+            kind = SystemHookProtocol.EVENT_IME_HIDDEN,
+        ),
+        HookSpec(
+            label = "imms.setInputShown",
+            className = "com.android.server.inputmethod.InputMethodManagerService",
+            methodName = "setInputShown",
+            source = HookEventSource.IME_STATE,
+            family = SystemHookFamily.IME,
+            kind = SystemHookProtocol.EVENT_IME_SHOWN,
+        ),
+        HookSpec(
+            label = "imms.updateSystemUiLocked",
+            className = "com.android.server.inputmethod.InputMethodManagerService",
+            methodName = "updateSystemUiLocked",
+            source = HookEventSource.IME_VISIBILITY_BITS,
+            family = SystemHookFamily.IME,
+            kind = SystemHookProtocol.EVENT_IME_SHOWN,
         ),
         HookSpec(
             label = "legacyImms.showSoftInput",

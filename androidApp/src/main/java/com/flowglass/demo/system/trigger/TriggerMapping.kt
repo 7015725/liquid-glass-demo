@@ -29,13 +29,43 @@ internal fun Cmd.toTriggerRule(): TriggerRule = TriggerRule(
         .filter { it.typeId?.startsWith("condition.") == true }
         .map { it.toTriggerComponent() }
         .toList(),
-    permissions = (triggers + conditions + actions).mapNotNull { item ->
-        item.typeId?.let(componentRegistry::find)
-    }.flatMap { it.permissions }.distinct(),
+    permissions = enabledRulePermissions(triggers, conditions, actions),
     triggerMatch = triggerMatch,
     conditionMatch = conditionMatch,
     runMode = runMode,
 )
+
+private fun enabledRulePermissions(
+    triggers: List<CommandItem>,
+    conditions: List<CommandItem>,
+    actions: List<CommandItem>,
+): List<String> = (triggers + conditions + actions)
+    .asSequence()
+    .filter { it.enabled }
+    .flatMap { collectEnabledItems(it) }
+    .mapNotNull { item -> item.typeId?.let(componentRegistry::find) }
+    .flatMap { it.permissions }
+    .distinct()
+    .toList()
+
+private fun collectEnabledItems(item: CommandItem): Sequence<CommandItem> = sequence {
+    if (!item.enabled) return@sequence
+    yield(item)
+    for (child in item.conditions) {
+        if (child.enabled) yieldAll(collectEnabledItems(child))
+    }
+    for (child in item.children) {
+        if (child.enabled) yieldAll(collectEnabledItems(child))
+    }
+    for (branch in item.branches) {
+        for (child in branch.conditions) {
+            if (child.enabled) yieldAll(collectEnabledItems(child))
+        }
+        for (child in branch.children) {
+            if (child.enabled) yieldAll(collectEnabledItems(child))
+        }
+    }
+}
 
 internal fun CommandItem.toTriggerComponent(): TriggerComponent {
     val type = this.typeId
@@ -66,9 +96,7 @@ internal fun Cmd.toSystemRuleEntry(): SystemRuleEntry = SystemRuleEntry(
     actions = actions.map { item ->
         item.toTriggerComponent().toEntry().copy(onError = item.onError)
     },
-    permissions = (triggers + conditions + actions).mapNotNull { item ->
-        item.typeId?.let(componentRegistry::find)
-    }.flatMap { it.permissions }.distinct(),
+    permissions = enabledRulePermissions(triggers, conditions, actions),
     triggerMatch = triggerMatch,
     conditionMatch = conditionMatch,
     runMode = runMode,

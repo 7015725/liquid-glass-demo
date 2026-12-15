@@ -25,7 +25,6 @@ internal object TriggerLayers {
         TriggerTypes.KEY_ADVANCED,
         TriggerTypes.KEY_COMBINE,
         TriggerTypes.AUDIO_FOCUS,
-        TriggerTypes.IME_VISIBILITY,
         TriggerTypes.ACTIVITY,
         TriggerTypes.TASK_REMOVED,
         TriggerTypes.BACK_NAV_START,
@@ -38,7 +37,11 @@ internal object TriggerLayers {
      * Sources that have both a normal fallback and a system-hook provider. This is a static
      * capability declaration: it says a layer *can* serve the trigger, not that it is ready now.
      */
-    private val dualLayer = setOf(TriggerTypes.CLIPBOARD_CHANGED, TriggerTypes.QS_TILE)
+    private val dualLayer = setOf(
+        TriggerTypes.CLIPBOARD_CHANGED,
+        TriggerTypes.QS_TILE,
+        TriggerTypes.IME_VISIBILITY,
+    )
 
     fun requiresSystemHook(typeId: String): Boolean = typeId in xposedOnly
 

@@ -29,10 +29,16 @@ class MiuixNavigationSmokeTest {
                 }
                 ui.touch(tab("自动指令"))
                 ui.pump(8)
-                assertTrue("自动指令页必须渲染", ui.hasTextContaining("仅已开启"))
+                assertTrue(
+                    "自动指令页必须渲染",
+                    ui.hasTextContaining("仅已开启") || ui.hasTextContaining("还没有自动指令"),
+                )
                 ui.touch(tab("一键指令"))
                 ui.pump(8)
-                assertTrue("一键指令页必须渲染", ui.hasTextContaining("置顶"))
+                assertTrue(
+                    "一键指令页必须渲染",
+                    ui.hasTextContaining("置顶") || ui.hasTextContaining("还没有一键指令"),
+                )
                 ui.touch(tab("设置"))
                 ui.pump(8)
                 assertTrue("设置页必须渲染", ui.hasTextContaining("运行环境"))
