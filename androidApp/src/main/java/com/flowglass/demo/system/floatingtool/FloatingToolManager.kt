@@ -368,6 +368,8 @@ internal object FloatingToolManager {
             yOffset = initialY,
             draggable = spec.behavior.draggable,
             fullScreenBounds = true,
+            initialXPercent = spec.behavior.initialXPercent,
+            initialYPercent = spec.behavior.initialYPercent,
             onDragEnd = onDragEnd,
             onDismissed = onDismissed,
         ) { _ ->
@@ -412,14 +414,31 @@ internal object FloatingToolManager {
         return dm.widthPixels to dm.heightPixels
     }
 
+    internal fun initialPositionPx(
+        screenW: Int,
+        screenH: Int,
+        viewW: Int,
+        viewH: Int,
+        xPercent: Int,
+        yPercent: Int,
+    ): Pair<Int, Int> {
+        val maxX = (screenW - viewW).coerceAtLeast(0)
+        val maxY = (screenH - viewH).coerceAtLeast(0)
+        val x = (maxX * (xPercent.coerceIn(0, 100) / 100f)).roundToInt()
+        val y = (maxY * (yPercent.coerceIn(0, 100) / 100f)).roundToInt()
+        return x to y
+    }
+
     private fun initialPositionPx(app: Context, spec: FloatingToolSpec): Pair<Int, Int> {
         val (screenW, screenH) = fullScreenSize(app)
-        val density = app.resources.displayMetrics.density.coerceAtLeast(1f)
-        val marginX = (8f * density).roundToInt()
-        val usableW = (screenW - marginX * 2).coerceAtLeast(1)
-        val x = marginX + ((usableW * (spec.behavior.initialXPercent / 100f)) * 0.72f).roundToInt()
-        val y = ((screenH * (spec.behavior.initialYPercent / 100f)) * 0.88f).roundToInt()
-        return x to y
+        return initialPositionPx(
+            screenW = screenW,
+            screenH = screenH,
+            viewW = 0,
+            viewH = 0,
+            xPercent = spec.behavior.initialXPercent,
+            yPercent = spec.behavior.initialYPercent,
+        )
     }
 
     fun parseShowParams(rawParam: String): Pair<String, String> {
