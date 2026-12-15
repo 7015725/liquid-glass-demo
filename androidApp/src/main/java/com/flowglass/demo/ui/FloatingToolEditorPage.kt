@@ -239,29 +239,11 @@ internal fun FloatingToolEditorPage(
                 )
             }
             T(
-                "在「关闭悬浮工具」中填写相同标签 ID 即可关闭；同 ID 再次显示将更新内容并保留已拖动位置（支持 {变量}）。",
+                "在「关闭悬浮工具」中填写相同标签 ID 即可关闭；同 ID 再次显示将更新内容并保留已拖动位置。",
                 Type.Caption,
                 color = C.Muted,
                 lineHeight = LineHeight.Caption,
             )
-            if (variables.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    variables.take(6).forEach { v ->
-                        Box(
-                            Modifier
-                                .clip(Capsule())
-                                .background(C.Tonal)
-                                .clickable { publish(nextTag = (tag + "{${v.name}}").take(64)) }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                        ) {
-                            T("{${v.name}}", Type.Caption, color = C.OnSurfaceVar, maxLines = 1)
-                        }
-                    }
-                }
-            }
         }
 
         // 3. Buttons section (arbitrary count, tap + long-press actions per button)

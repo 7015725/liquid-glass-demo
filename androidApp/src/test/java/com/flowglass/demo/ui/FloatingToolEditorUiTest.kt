@@ -5,6 +5,7 @@ import com.flowglass.demo.system.floatingtool.FloatingToolManager
 import com.flowglass.engine.FloatingToolCodec
 import com.flowglass.engine.FloatingToolLayout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,6 +34,7 @@ class FloatingToolEditorUiTest {
         }.use { h ->
             assertTrue("应打开专用悬浮工具编辑器", h.hasTag("floating-tool-editor"))
             assertTrue("应显示外观实时预览", h.hasTextContaining("外观实时预览"))
+            assertFalse("标签 ID 区域不应展示变量快捷胶囊", h.hasTextContaining("{验证码}"))
 
             // Edit tag ID
             h.type("floating-tool-tag-input", "otp_bar")
