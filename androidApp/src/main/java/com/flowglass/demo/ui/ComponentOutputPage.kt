@@ -3,7 +3,6 @@ package com.flowglass.demo.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,7 +59,7 @@ private val OutputDraftSaver = listSaver<List<OutputBinding>, Any>(
 internal fun copyVariableToken(context: Context, token: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     manager.setPrimaryClip(ClipData.newPlainText("变量", token))
-    Toast.makeText(context.applicationContext, "已复制 $token", Toast.LENGTH_SHORT).show()
+    AppFeedback.show("已复制 $token")
 }
 
 /**

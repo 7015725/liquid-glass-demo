@@ -1106,7 +1106,7 @@ private fun RootGrantDialog(count: Int, busy: Boolean, onCancel: () -> Unit, onC
 }
 
 private fun state_toast(ctx: Context) {
-    android.widget.Toast.makeText(ctx, "未找到 LSPosed 管理器，请从通知栏进入", android.widget.Toast.LENGTH_SHORT).show()
+    AppFeedback.show("未找到 LSPosed 管理器，请从通知栏进入")
 }
 
 @Composable

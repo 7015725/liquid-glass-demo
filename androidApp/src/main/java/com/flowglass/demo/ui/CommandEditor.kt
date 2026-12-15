@@ -77,6 +77,11 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** Editor UI; native execution lifetime is owned by ExecutionRuntime. */
 @Composable
@@ -186,6 +191,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     Column(Modifier.fillMaxSize()
         .then(if (panel != null) Modifier.clearAndSetSemantics { } else Modifier)
         .statusBarsPadding().navigationBarsPadding().imePadding()
+        .then(if (AppStyle.current == UiStyle.MIUIX) Modifier.scrollEndHaptic().overScrollVertical() else Modifier)
         .verticalScroll(editorScroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DetailTopBar(
@@ -377,16 +383,15 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     }
     }
     }
-    if (confirmDelete) {
-        DeleteCommandDialog(
-            title = cmd.title,
-            onCancel = { confirmDelete = false },
-            onConfirm = {
-                confirmDelete = false
-                state.delete(cmd.id)
-            },
-        )
-    }
+    DeleteCommandDialog(
+        show = confirmDelete,
+        title = cmd.title,
+        onCancel = { confirmDelete = false },
+        onConfirm = {
+            confirmDelete = false
+            state.delete(cmd.id)
+        },
+    )
     val addPanel = panel as? EditorPanel.Add
     if (addPanel != null) {
         ComponentPickerPage(
@@ -1618,7 +1623,46 @@ private fun EditorRunButton(
 }
 
 @Composable
-private fun DeleteCommandDialog(title: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
+internal fun DeleteCommandDialog(
+    show: Boolean,
+    title: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        WindowDialog(
+            show = show,
+            title = "删除指令？",
+            summary = "「$title」删除后可在提示条撤销。",
+            onDismissRequest = onCancel,
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { contentDescription = "取消删除" },
+                )
+                TextButton(
+                    text = "删除",
+                    onClick = onConfirm,
+                    colors = ButtonDefaults.textButtonColors(
+                        color = C.Bad,
+                        textColor = C.OnBad,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { contentDescription = "确认删除" },
+                )
+            }
+        }
+        return
+    }
+    if (!show) return
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             Modifier.fillMaxSize().background(C.ScrimSubtle)

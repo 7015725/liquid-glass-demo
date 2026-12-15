@@ -22,7 +22,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowToast
 
 /**
  * FG-STO-10: renaming a variable must follow semantic write targets (action.set_var.name) as
@@ -193,7 +192,7 @@ class VariableRenameAssignmentTest {
         assertEquals("无法判定运行期局部绑定时必须整体取消，不能半改写入", before, s.find(command.id)!!.actions)
         assertEquals("改名取消后全局定义保持原名", mapOf("city" to JsonPrimitive(100)), s.engineGlobals)
         assertTrue(s.localsOf(command.id).isEmpty())
-        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("改名未执行"))
+        assertTrue(AppFeedback.lastMessage.orEmpty().contains("改名未执行"))
     }
 
     @Test
@@ -244,7 +243,7 @@ class VariableRenameAssignmentTest {
         val source = (Json.parseToJsonElement(s.find(command.id)!!.actions.single().parameter) as JsonObject)["script"]
         assertEquals("读写绑定无法一起迁移时必须整体取消", JsonPrimitive(script), source)
         assertEquals(mapOf("city" to JsonPrimitive(100)), s.engineGlobals)
-        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("改名未执行"))
+        assertTrue(AppFeedback.lastMessage.orEmpty().contains("改名未执行"))
     }
 
     @Test

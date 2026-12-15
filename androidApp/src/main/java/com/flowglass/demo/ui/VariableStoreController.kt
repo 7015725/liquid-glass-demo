@@ -1,7 +1,6 @@
 package com.flowglass.demo.ui
 
 import android.content.Context
-import android.widget.Toast
 import com.flowglass.demo.system.exec.JavaCodeGate
 import com.flowglass.engine.GlobalVariableMeta
 import com.flowglass.engine.LocalVariable
@@ -171,13 +170,10 @@ internal class VariableStoreController(
         val renamedAuto = renamed(doc.autoCmds)
         val renamedOneTaps = renamed(doc.oneTaps)
         if (unresolved) {
-            variableRenameContext?.let { context ->
-                Toast.makeText(
-                    context,
-                    "改名未执行：检测到无法安全判定的脚本或赋值引用，请先手动消歧后重试。",
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
+            AppFeedback.show(
+                "改名未执行：检测到无法安全判定的脚本或赋值引用，请先手动消歧后重试。",
+                long = true,
+            )
             return false
         }
         doc.autoCmds.clear()
