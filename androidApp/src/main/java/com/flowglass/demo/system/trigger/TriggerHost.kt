@@ -562,13 +562,56 @@ internal class TriggerHost(
         recordDrops(evicted)
     }
 
+    private var lastImeState: String? = null
+    private var pendingImeJob: Job? = null
+    private val imeSettleLock = Any()
+
     /** Synchronous producer entry: never spawns a worker task per event. */
     fun emit(event: TriggerEvent) {
+        if (event.kind == TriggerKinds.IME_VISIBILITY) {
+            scheduleImeVisibility(event)
+            return
+        }
+        enqueueEvent(event)
+    }
+
+    private fun enqueueEvent(event: TriggerEvent) {
         if (isCrossSourceDuplicate(event)) return
         val evicted = synchronized(mailboxLock) {
             offerLocked(event, if (collectorReady) MAX_QUEUED_EVENTS else MAX_COLD_EVENTS)
         }
         evicted?.let { recordDrops(listOf(it)) }
+    }
+
+    /**
+     * InputMethodManagerService can emit a sub-50ms transient `shown -> hidden -> shown` bounce
+     * while binding/refocusing an editor. Coalesce rapid `ime_visibility` transitions over a short
+     * settle window (80ms) and only dispatch if the settled state actually changed from the last
+     * dispatched state.
+     */
+    private fun scheduleImeVisibility(event: TriggerEvent) {
+        val state = event.data["ime.state"].orEmpty()
+        if (state.isEmpty()) {
+            enqueueEvent(event)
+            return
+        }
+        synchronized(imeSettleLock) {
+            pendingImeJob?.cancel()
+            pendingImeJob = TriggerWorker.scope.launch {
+                kotlinx.coroutines.delay(IME_SETTLE_MS)
+                val shouldDispatch = synchronized(imeSettleLock) {
+                    if (lastImeState == state) {
+                        false
+                    } else {
+                        lastImeState = state
+                        true
+                    }
+                }
+                if (shouldDispatch) {
+                    enqueueEvent(event)
+                }
+            }
+        }
     }
 
     /**
@@ -725,6 +768,11 @@ internal class TriggerHost(
             snapshotJob = null
             startupGraceJob?.cancel()
             startupGraceJob = null
+            synchronized(imeSettleLock) {
+                pendingImeJob?.cancel()
+                pendingImeJob = null
+                lastImeState = null
+            }
             if (cancelAlarms) {
                 pendingCancelAlarms = true
             }
@@ -1218,6 +1266,8 @@ internal class TriggerHost(
         const val MAX_QUEUED_EVENTS = 64
         /** Cold-start window before emitting missing-permission warnings while watchdog/hook settles. */
         const val STARTUP_PERMISSION_GRACE_MS = 2_500L
+        /** Coalescing window for sub-50ms IMMS show->hide->show glitches on focus handoff. */
+        const val IME_SETTLE_MS = 80L
 
         /** Startup/stopped ceiling, aligned with [PendingSystemEvents.MAX] so cold replay never truncates. */
         const val MAX_COLD_EVENTS = PendingSystemEvents.MAX
