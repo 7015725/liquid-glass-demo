@@ -55,14 +55,9 @@ import com.flowglass.engine.OnError
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.TabRow
-import top.yukonga.miuix.kmp.basic.TabRowDefaults
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.preference.WindowSpinnerPreference
 import kotlin.math.roundToInt
 
 /**
@@ -380,6 +375,11 @@ internal fun FloatingToolEditorPage(
                 options = FloatingToolLayout.entries.map { it to it.label },
                 selected = spec.layout,
                 onSelect = { publish(nextSpec = spec.copy(layout = it)) },
+                summaries = listOf(
+                    "所有按钮排成一行，适合少量按钮",
+                    "按钮竖向排列，适合贴边窄条",
+                    "多行多列网格排列",
+                ),
             )
 
             if (spec.layout == FloatingToolLayout.GRID) {
@@ -388,6 +388,7 @@ internal fun FloatingToolEditorPage(
                     options = (2..5).map { it to "$it 列" },
                     selected = spec.columns,
                     onSelect = { publish(nextSpec = spec.copy(columns = it)) },
+                    summaries = listOf("每行 2 个按钮", "每行 3 个按钮", "每行 4 个按钮", "每行 5 个按钮"),
                 )
             }
 
@@ -396,6 +397,7 @@ internal fun FloatingToolEditorPage(
                 options = listOf("theme" to "跟随主题", "light" to "浅色", "dark" to "深色", "translucent" to "半透明"),
                 selected = spec.appearance.style,
                 onSelect = { publish(nextSpec = spec.copy(appearance = spec.appearance.copy(style = it))) },
+                summaries = listOf("跟随系统深浅色自动切换", "始终浅色背景", "始终深色背景", "半透明磨砂质感"),
             )
 
             ChipGroupRow(
@@ -403,6 +405,7 @@ internal fun FloatingToolEditorPage(
                 options = listOf("compact" to "紧凑", "medium" to "标准", "large" to "大号"),
                 selected = spec.appearance.size,
                 onSelect = { publish(nextSpec = spec.copy(appearance = spec.appearance.copy(size = it))) },
+                summaries = listOf("图标 16dp，最省空间", "图标 20dp，默认尺寸", "图标 24dp，更大易点按"),
             )
 
             ChipGroupRow(
@@ -410,6 +413,7 @@ internal fun FloatingToolEditorPage(
                 options = listOf("pill" to "胶囊", "rounded" to "圆角", "square" to "方角"),
                 selected = spec.appearance.cornerStyle,
                 onSelect = { publish(nextSpec = spec.copy(appearance = spec.appearance.copy(cornerStyle = it))) },
+                summaries = listOf("完整胶囊圆角", "适中圆角", "更方正的圆角"),
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -525,6 +529,7 @@ internal fun FloatingToolEditorPage(
                 options = listOf(0 to "不自动关闭", 10 to "10 秒", 30 to "30 秒", 60 to "60 秒", 300 to "5 分钟"),
                 selected = spec.behavior.autoCloseSeconds,
                 onSelect = { publish(nextSpec = spec.copy(behavior = spec.behavior.copy(autoCloseSeconds = it))) },
+                summaries = listOf("显示后一直保留，直到手动关闭", "显示 10 秒后自动关闭", "显示 30 秒后自动关闭", "显示 60 秒后自动关闭", "显示 5 分钟后自动关闭"),
             )
         }
 
@@ -551,44 +556,49 @@ private fun <T> ChipGroupRow(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
+    summaries: List<String> = emptyList(),
 ) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        // Native Miuix selector row: a single-line row with a wheel dialog avoids squeezing
+        // 4-option labels into equal-width tabs (where "跟随主题" got clipped to "随…").
+        val selectedIndex = options.indexOfFirst { it.first == selected }.coerceIn(0, options.lastIndex)
+        val items = remember(options, summaries) {
+            options.mapIndexed { idx, (_, text) ->
+                DropdownItem(text = text, summary = summaries.getOrNull(idx).orEmpty())
+            }
+        }
+        WindowSpinnerPreference(
+            items = items,
+            selectedIndex = selectedIndex,
+            title = label,
+            summary = summaries.getOrNull(selectedIndex) ?: label,
+            insideMargin = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 6.dp),
+            onSelectedIndexChange = { idx -> options.getOrNull(idx)?.first?.let(onSelect) },
+        )
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         T(label, Type.Caption, FontWeight.SemiBold, C.Muted)
-        if (AppStyle.current == UiStyle.MIUIX && options.size in 2..4) {
-            val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-            TabRow(
-                tabs = options.map { it.second },
-                selectedTabIndex = selectedIndex,
-                onTabSelected = { idx -> onSelect(options[idx].first) },
-                colors = TabRowDefaults.tabRowColors(
-                    backgroundColor = C.Tonal,
-                    selectedBackgroundColor = C.Card,
-                    contentColor = C.Muted,
-                    selectedContentColor = C.Primary,
-                ),
-            )
-        } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                options.forEach { (value, text) ->
-                    val active = value == selected
-                    Box(
-                        Modifier
-                            .clip(Capsule())
-                            .background(if (active) C.Primary else C.Tonal)
-                            .clickable { onSelect(value) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    ) {
-                        T(
-                            text,
-                            Type.Caption,
-                            if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            if (active) C.OnPrimary else C.OnSurface,
-                            maxLines = 1,
-                        )
-                    }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { (value, text) ->
+                val active = value == selected
+                Box(
+                    Modifier
+                        .clip(Capsule())
+                        .background(if (active) C.Primary else C.Tonal)
+                        .clickable { onSelect(value) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    T(
+                        text,
+                        Type.Caption,
+                        if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        if (active) C.OnPrimary else C.OnSurface,
+                        maxLines = 1,
+                    )
                 }
             }
         }
