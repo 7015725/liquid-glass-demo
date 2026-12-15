@@ -1,5 +1,7 @@
 package com.flowglass.demo.system.floatingtool
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,11 +16,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -65,9 +73,16 @@ internal fun FloatingToolOverlayContent(
     val clean = spec.sanitized()
     val palette = resolveToolPalette(clean.appearance.style)
     val opacity = (clean.appearance.opacityPercent / 100f).coerceIn(0.3f, 1f)
-    val surfaceAlpha = if (clean.appearance.style == "translucent") (opacity * 0.82f).coerceIn(0.28f, 0.92f) else opacity
+    val isTranslucent = clean.appearance.style == "translucent"
+    val surfaceAlpha = if (isTranslucent) (opacity * 0.86f).coerceIn(0.36f, 0.94f) else opacity
     val containerBg = palette.card.copy(alpha = surfaceAlpha)
-    val containerBorder = palette.divider.copy(alpha = 0.85f)
+    // Soft hairline highlight/border matching MIUIX elevated floating surfaces (never heavy black wireframe)
+    val isDarkPalette = palette == DarkPalette
+    val containerBorder = if (isDarkPalette) {
+        Color.White.copy(alpha = 0.10f)
+    } else {
+        Color.Black.copy(alpha = 0.06f)
+    }
     val containerShape = containerShapeFor(clean.appearance.cornerStyle)
     val buttonShape = buttonShapeFor(clean.appearance.cornerStyle)
     val metrics = metricsFor(clean.appearance.size, clean.appearance.showLabel)
@@ -75,14 +90,21 @@ internal fun FloatingToolOverlayContent(
     val haptic = LocalHapticFeedback.current
 
     val isHorizontal = clean.layout == FloatingToolLayout.HORIZONTAL
-    val outerPadding = if (clean.appearance.showDragHandle) 8.dp else 6.dp
+    val outerPaddingH = if (clean.appearance.showDragHandle) 10.dp else 8.dp
+    val outerPaddingV = if (clean.appearance.showDragHandle) 8.dp else 7.dp
 
     Box(
         Modifier
+            .shadow(
+                elevation = if (previewMode) 8.dp else 12.dp,
+                shape = containerShape,
+                ambientColor = Color.Black.copy(alpha = if (isDarkPalette) 0.45f else 0.14f),
+                spotColor = Color.Black.copy(alpha = if (isDarkPalette) 0.55f else 0.18f),
+            )
             .clip(containerShape)
             .background(containerBg)
-            .border(1.dp, containerBorder, containerShape)
-            .padding(outerPadding)
+            .border(0.75.dp, containerBorder, containerShape)
+            .padding(horizontal = outerPaddingH, vertical = outerPaddingV)
             .testTag("floating-tool-container"),
     ) {
         if (isHorizontal) {
@@ -214,13 +236,27 @@ private fun FloatingToolButtonView(
     onTap: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    val (bg, fg) = buttonColorsFor(palette, accent, button.tone)
+    val (bg, iconFg, labelFg) = buttonColorsFor(palette, accent, button.tone)
     val fallbackIc = runCatching { Ic.valueOf(button.fallbackIc) }.getOrDefault(Ic.Bolt)
     val label = button.label.ifBlank { "按钮" }
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = tween(durationMillis = 110),
+        label = "floatingBtnScale",
+    )
 
     val gestureModifier = if (!previewMode) {
         Modifier.pointerInput(button.id) {
             detectTapGestures(
+                onPress = {
+                    pressed = true
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        pressed = false
+                    }
+                },
                 onTap = { onTap() },
                 onLongPress = { onLongPress() },
             )
@@ -231,9 +267,12 @@ private fun FloatingToolButtonView(
 
     Box(
         Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(bg)
-            .border(1.dp, palette.divider.copy(alpha = 0.6f), shape)
             .then(gestureModifier)
             .padding(horizontal = metrics.padH, vertical = metrics.padV)
             .semantics {
@@ -246,19 +285,19 @@ private fun FloatingToolButtonView(
         if (showLabel) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 CommandGlyph(
                     iconId = button.iconId,
                     fallback = fallbackIc,
-                    color = fg,
+                    color = iconFg,
                     size = metrics.iconSize,
                 )
                 T(
                     text = label,
                     size = Type.Caption,
                     weight = FontWeight.Medium,
-                    color = fg,
+                    color = labelFg,
                     maxLines = 1,
                     modifier = Modifier.widthIn(max = metrics.maxLabelWidth),
                 )
@@ -267,7 +306,7 @@ private fun FloatingToolButtonView(
             CommandGlyph(
                 iconId = button.iconId,
                 fallback = fallbackIc,
-                color = fg,
+                color = iconFg,
                 size = metrics.iconSize,
             )
         }
@@ -330,10 +369,10 @@ private fun accentColorFor(palette: Palette, tone: String): Color = when (tone) 
     else -> palette.primary
 }
 
-private fun buttonColorsFor(palette: Palette, accent: Color, tone: String): Pair<Color, Color> = when (tone) {
-    "primary" -> palette.primarySoft to accent
-    "good" -> palette.goodSoft to palette.goodText
-    "warn" -> palette.warnSoft to palette.warnText
-    "bad" -> palette.badSoft to palette.bad
-    else -> palette.tonal to palette.onSurface
+private fun buttonColorsFor(palette: Palette, accent: Color, tone: String): Triple<Color, Color, Color> = when (tone) {
+    "primary" -> Triple(palette.primarySoft, accent, accent)
+    "good" -> Triple(palette.goodSoft, palette.goodText, palette.goodText)
+    "warn" -> Triple(palette.warnSoft, palette.warnText, palette.warnText)
+    "bad" -> Triple(palette.badSoft, palette.bad, palette.bad)
+    else -> Triple(palette.tonal, accent, palette.onSurface)
 }
