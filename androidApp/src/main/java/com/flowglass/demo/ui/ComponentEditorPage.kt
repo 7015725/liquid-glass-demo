@@ -179,6 +179,34 @@ private fun ComponentEditorPage(
         return
     }
 
+    if (item.typeId == com.flowglass.engine.FloatingToolCodec.SHOW_TYPE_ID && meta != null) {
+        FloatingToolEditorPage(
+            item = item,
+            meta = meta,
+            cmd = cmd,
+            targets = (state.autoCmds + state.oneTaps).map { it.title },
+            variables = parameterVariables(state, cmd, draft),
+            hasOutputs = hasOutputs,
+            onAuthorization = onAuthorization,
+            onItemChange = { updated -> state.updateComponentDraft(updated) },
+            onDone = ::save,
+            onBack = ::requestClose,
+            onOutputs = { outputPage = true },
+        )
+        if (discardOpen) {
+            DiscardDraftDialog(
+                title = if (draft.isNew) "放弃添加？" else "放弃修改？",
+                message = if (draft.isNew) "还没有保存，返回后不会添加该组件。" else "返回后本次修改不会保留。",
+                onKeep = { discardOpen = false },
+                onDiscard = {
+                    discardOpen = false
+                    state.cancelComponentDraft()
+                },
+            )
+        }
+        return
+    }
+
     if (item.typeId in CodeActionIds && meta != null) {
         ScriptActionEditorPage(
             item = item,
@@ -434,7 +462,7 @@ private fun ConditionOptionsCard(
 }
 
 @Composable
-private fun ActionOptionsCard(
+internal fun ActionOptionsCard(
     enabled: Boolean,
     onError: com.flowglass.engine.OnError,
     isBlock: Boolean,

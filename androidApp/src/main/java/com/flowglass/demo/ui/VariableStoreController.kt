@@ -451,6 +451,27 @@ internal class VariableStoreController(
                 "action.root_shell" -> rewriteVariableTokens(value.parameter, ::resolve, RenameTokenMode.SHELL)
                 "action.java_code" -> rewriteJsonStrings(value.parameter, mapOf("code" to ::java))
                     ?: java(value.parameter)
+                "action.show_floating_tool" -> {
+                    val meta = CommandCatalog.meta(value.typeId)
+                    if (meta == null) {
+                        rewriteVariableTokens(value.parameter, ::resolve)
+                    } else {
+                        val (tag, rawConfig) = com.flowglass.demo.system.floatingtool.FloatingToolManager
+                            .parseShowParams(value.parameter)
+                        val newTag = rewriteVariableTokens(tag, ::resolve)
+                        val decoded = com.flowglass.engine.FloatingToolCodec.decodeOrDefault(rawConfig)
+                        val rewritten = com.flowglass.engine.FloatingToolCodec.rewriteVariables(decoded) { text ->
+                            rewriteVariableTokens(text, ::resolve)
+                        }
+                        ParameterCodec.formatComponent(
+                            meta,
+                            mapOf(
+                                "tag" to JsonPrimitive(newTag),
+                                "config" to JsonPrimitive(com.flowglass.engine.FloatingToolCodec.encode(rewritten)),
+                            ),
+                        )
+                    }
+                }
                 else -> rewriteVariableTokens(value.parameter, ::resolve)
             }
             return value.copy(

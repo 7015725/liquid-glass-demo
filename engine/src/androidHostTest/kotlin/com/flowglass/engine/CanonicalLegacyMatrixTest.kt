@@ -116,7 +116,8 @@ class CanonicalLegacyMatrixTest {
                     "action.display_image", "action.download_file", "action.share_content",
                     "action.get_location", "action.map_navigate", "action.send_sms",
                     "action.set_wallpaper", "action.audio_record", "action.get_screen_on_time",
-                    "action.biometric_verify", "action.qr_code", "action.quick_panel", // 动作体系扩展，无 v0.5 形态
+                    "action.biometric_verify", "action.qr_code", "action.quick_panel",
+                    "action.show_floating_tool", "action.close_floating_tool", // 动作体系扩展，无 v0.5 形态
                 )
         }
         assertEquals(expected.keys, legacyComponents.map { it.typeId }.toSet())
@@ -159,6 +160,8 @@ class CanonicalLegacyMatrixTest {
             "action.get_app_info",
             "action.take_screenshot",
             "action.quick_panel",
+            "action.show_floating_tool",
+            "action.close_floating_tool",
             "action.noop",
         )
         val metas = BuiltInComponents.all.filter {

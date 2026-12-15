@@ -862,6 +862,52 @@ object BuiltInActions {
             permissions = listOf("overlay"),
             supports = normalSupport("overlay"),
             description = "在屏幕指定位置弹出自定义快捷面板，点击格子即可触发对应的一键指令。"),
+        ComponentMeta(
+            FloatingToolCodec.SHOW_TYPE_ID, "显示悬浮工具", "通知", ComponentKind.ACTION,
+            listOf(
+                ParamSpec(
+                    key = "tag",
+                    label = "标签 ID",
+                    type = ParamType.TEXT,
+                    required = false,
+                    defaultValue = JsonPrimitive("tool_1"),
+                    hint = "唯一标识此悬浮工具；同 ID 再次显示将更新原浮窗，也可用于「关闭悬浮工具」。",
+                ),
+                ParamSpec(
+                    key = "config",
+                    label = "悬浮工具配置",
+                    type = ParamType.MULTILINE_TEXT,
+                    required = false,
+                    defaultValue = JsonPrimitive(FloatingToolCodec.encode(FloatingToolSpec())),
+                    expansion = ParamExpansion.SCRIPT,
+                    hint = "由悬浮工具编辑器维护的结构化配置 JSON。",
+                ),
+            ),
+            permissions = listOf("overlay"),
+            supports = normalSupport("overlay"),
+            outputs = listOf(
+                out("floating_tool.tag", "悬浮工具标签", VariableType.TEXT, "悬浮工具标签", "实际打开或更新的悬浮工具标签 ID"),
+            ),
+            description = "在屏幕上显示可拖动、随按钮数自适应大小的动态悬浮工具，支持按钮单击与长按任务及上下文变量。",
+        ),
+        ComponentMeta(
+            FloatingToolCodec.CLOSE_TYPE_ID, "关闭悬浮工具", "通知", ComponentKind.ACTION,
+            listOf(
+                ParamSpec(
+                    key = "tag",
+                    label = "标签 ID",
+                    type = ParamType.TEXT,
+                    required = false,
+                    defaultValue = JsonPrimitive(""),
+                    hint = "填写要关闭的悬浮工具标签 ID；留空则关闭全部运行中的悬浮工具。",
+                ),
+            ),
+            supports = normalLayer,
+            outputs = listOf(
+                out("floating_tool.closed_count", "关闭数量", VariableType.INT, "关闭悬浮工具数", "本次实际关闭的悬浮工具数量"),
+            ),
+            description = "按标签 ID 关闭已打开的悬浮工具；留空时关闭全部悬浮工具。",
+        ),
     )
 
     fun registerInto(registry: ComponentRegistry) = metadata.forEach(registry::register)

@@ -24,6 +24,7 @@ internal object NormalTasks {
         scriptVariables: ScriptVariableAccess? = null,
         ruleToggler: (suspend (String, String) -> TaskOutcome)? = null,
         stopAllRuns: (suspend () -> Int)? = null,
+        adHocRunner: (suspend (String, List<com.flowglass.engine.RuleComponent>, String, Map<String, Any?>) -> Unit)? = null,
     ): TaskOutcome {
         val typeId = task.typeId ?: com.flowglass.engine.BuiltInActions.metadata
             .firstOrNull { it.name == task.name }?.typeId
@@ -200,6 +201,30 @@ internal object NormalTasks {
             "action.biometric_verify" -> LifeAndNetworkActions.biometricVerify(context, task.parameter)
             "action.qr_code" -> LifeAndNetworkActions.qrCode(context, task.parameter)
             "action.quick_panel" -> com.flowglass.demo.system.quickpanel.QuickPanelOverlay.trigger(context, task.parameter)
+            "action.show_floating_tool" -> {
+                val captured = buildMap<String, Any?> {
+                    val vars = scriptVariables
+                    if (vars != null) {
+                        for (name in vars.names()) {
+                            // Globals stay live at button-trigger time; capture non-global context.
+                            if (name.startsWith("global.")) continue
+                            put(name, vars.read(name))
+                        }
+                    }
+                }
+                com.flowglass.demo.system.floatingtool.FloatingToolManager.show(
+                    context = context,
+                    rawParam = task.parameter,
+                    capturedVariables = captured,
+                    sourceCmdId = cmd.id,
+                    sourceCmdTitle = cmd.title,
+                    adHocRunner = adHocRunner,
+                )
+            }
+            "action.close_floating_tool" -> com.flowglass.demo.system.floatingtool.FloatingToolManager.close(
+                context = context,
+                rawParam = task.parameter,
+            )
             else -> TaskOutcome(StepStatus.SKIPPED, "暂不支持该任务")
         }
     }

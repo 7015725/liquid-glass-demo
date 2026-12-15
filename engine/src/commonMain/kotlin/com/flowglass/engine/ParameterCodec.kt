@@ -461,6 +461,14 @@ object ParameterCodec {
                     "通知标题不能包含 |"
                 }
             }
+            if (component.type == FloatingToolCodec.SHOW_TYPE_ID) {
+                val rawConfig = (component.params["config"] as? JsonPrimitive)?.content
+                if (!rawConfig.isNullOrBlank()) {
+                    val spec = FloatingToolCodec.decode(rawConfig)
+                    val errors = FloatingToolCodec.validate(spec, BuiltInComponents.registry())
+                    require(errors.isEmpty()) { errors.joinToString("；") }
+                }
+            }
             metadata[component.type]?.params?.forEach { spec ->
                 component.params[spec.key]?.let { validate(spec, it) }
             }

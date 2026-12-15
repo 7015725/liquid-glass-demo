@@ -39,6 +39,7 @@ internal object ActionLayers {
         "action.map_navigate", "action.send_sms", "action.set_wallpaper",
         "action.audio_record", "action.get_screen_on_time", "action.biometric_verify",
         "action.qr_code", "action.quick_panel",
+        "action.show_floating_tool", "action.close_floating_tool",
     )
 
     val rootTypes: Set<String> = setOf(
@@ -73,8 +74,11 @@ internal object ActionLayers {
         scriptVariables: com.flowglass.engine.ScriptVariableAccess? = null,
         ruleToggler: (suspend (String, String) -> TaskOutcome)? = null,
         stopAllRuns: (suspend () -> Int)? = null,
+        adHocRunner: (suspend (String, List<com.flowglass.engine.RuleComponent>, String, Map<String, Any?>) -> Unit)? = null,
     ): TaskOutcome = when (selection.layer) {
-        ExecutionLayer.NORMAL -> NormalTasks.run(context, cmd, task, scriptVariables, ruleToggler, stopAllRuns)
+        ExecutionLayer.NORMAL -> NormalTasks.run(
+            context, cmd, task, scriptVariables, ruleToggler, stopAllRuns, adHocRunner,
+        )
         ExecutionLayer.ROOT -> {
             val root = selection.rootInfo
                 ?: return TaskOutcome(StepStatus.FAILURE, "Root 层已选中，但授权信息缺失")

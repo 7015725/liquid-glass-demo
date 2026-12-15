@@ -380,6 +380,14 @@ class AppState internal constructor(saved: PersistedAppState?) {
     fun create(auto: Boolean): Cmd = commandCrud.create(auto)
 
     // --- Execution dispatch ---
+    suspend fun runAdHocActions(
+        title: String,
+        sourceCmdId: Long,
+        actions: List<com.flowglass.engine.RuleComponent>,
+        reason: String,
+        capturedVariables: Map<String, Any?> = emptyMap(),
+    ) = execution.runAdHocActions(title, sourceCmdId, actions, reason, capturedVariables)
+
     fun execute(
         cmd: Cmd,
         scope: CoroutineScope,
