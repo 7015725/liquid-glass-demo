@@ -486,6 +486,10 @@ object ParameterCodec {
         }
         for (rule in document.rules) {
             (rule.triggers + rule.conditions + rule.actions).forEach(::walk)
+            rule.quit?.let { quit ->
+                (quit.triggers + quit.conditions + quit.actions).forEach(::walk)
+            }
+            rule.hooks?.allActions()?.forEach(::walk)
         }
     }
 

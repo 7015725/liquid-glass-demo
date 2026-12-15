@@ -18,6 +18,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -35,6 +37,8 @@ internal class ExecutionController(
     private val executionJobs = mutableMapOf<Long, MutableList<Job>>()
     private val badgeJobs = mutableMapOf<Long, Job>()
     private val pendingVariableWrites = java.util.concurrent.ConcurrentLinkedQueue<Job>()
+    /** Cross-rule mutual exclusion lock used only by commands configured with RuleConcurrency.SYNC. */
+    private val globalSyncMutex = Mutex()
 
     val executing: SnapshotStateMap<Long, Int> = mutableStateMapOf() // id -> 1 running, 2 done, 3 failed
     val executionMessages: SnapshotStateMap<Long, String> = mutableStateMapOf()
@@ -220,6 +224,16 @@ internal class ExecutionController(
         variables: Map<String, Any?> = emptyMap(),
         readOnlyNames: Set<String> = emptySet(),
     ): Job? {
+        if (!cmd.auto) {
+            return executeWithPolicy(
+                cmd = cmd,
+                scope = scope,
+                reason = reason,
+                variables = variables,
+                mode = cmd.runMode,
+                readOnlyNames = readOnlyNames,
+            )
+        }
         if (activeExecutionCount(cmd.id) > 0) return null
         return launchExecution(cmd, scope, reason, variables, allowParallel = false, readOnlyNames = readOnlyNames)
     }
@@ -328,17 +342,24 @@ internal class ExecutionController(
             var badgeDelayMs: Long? = null
             try {
                 val result = try {
-                    engine?.run(cmd, reason, variables, allowParallel, readOnlyNames, traceId) ?: RunResult(
-                        cmd.id,
-                        reason,
-                        listOf(
-                            StepResult(
-                                cmd.id, "执行环境检查", StepStatus.FAILURE,
-                                "执行环境未就绪", 0,
+                    val runAction: suspend () -> RunResult = {
+                        engine?.run(cmd, reason, variables, allowParallel, readOnlyNames, traceId) ?: RunResult(
+                            cmd.id,
+                            reason,
+                            listOf(
+                                StepResult(
+                                    cmd.id, "执行环境检查", StepStatus.FAILURE,
+                                    "执行环境未就绪", 0,
+                                ),
                             ),
-                        ),
-                        0,
-                    )
+                            0,
+                        )
+                    }
+                    if (cmd.ruleConcurrency == com.flowglass.engine.RuleConcurrency.SYNC) {
+                        globalSyncMutex.withLock { runAction() }
+                    } else {
+                        runAction()
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Throwable) {

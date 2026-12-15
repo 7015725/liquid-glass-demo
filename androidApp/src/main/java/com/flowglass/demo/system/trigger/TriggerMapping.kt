@@ -100,6 +100,10 @@ internal fun Cmd.toSystemRuleEntry(): SystemRuleEntry = SystemRuleEntry(
     triggerMatch = triggerMatch,
     conditionMatch = conditionMatch,
     runMode = runMode,
+    requiresAppSide = actionMode != com.flowglass.engine.ActionExecutionMode.SERIAL ||
+        ruleConcurrency != com.flowglass.engine.RuleConcurrency.ASYNC ||
+        quit.enabled ||
+        !hooks.isEmpty,
 ).let { entry -> entry.copy(executionSide = SystemActionWhitelist.resolve(entry, executionSide)) }
 
 internal fun Cmd.hasSupportedTrigger(): Boolean = triggers.any {

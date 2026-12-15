@@ -77,6 +77,7 @@ object SystemActionWhitelist {
         val activeTriggers = entry.triggers.filter { it.enabled }
         val activeActions = entry.actions.filter { it.enabled }
         return entry.enabled &&
+            !entry.requiresAppSide &&
             activeTriggers.isNotEmpty() &&
             activeTriggers.all { it.typeId in keyTriggers } &&
             // Only conditions the system can evaluate accurately: the app-side runtimes own
