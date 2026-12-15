@@ -43,6 +43,7 @@ class ActionListEnableToggleTest {
 
             assertNull("点击左侧图标不得打开触发器参数页", state.actionEditing)
             assertTrue("点击左侧图标应弹出多功能悬浮选择框", ui.hasTag("item-quick-menu"))
+            assertFalse("触发器菜单不应展示运行此动作", ui.hasTag("item-menu-run-single"))
             assertTrue("启用状态下悬浮选择框应显示「已启用」状态", ui.texts().contains("已启用"))
             assertTrue("启用状态下悬浮选择框应提供停用功能", ui.hasTag("item-menu-disable"))
             assertFalse("启用状态下不重复展示启用功能", ui.hasTag("item-menu-enable"))
@@ -291,6 +292,7 @@ class ActionListEnableToggleTest {
         ScreenHarness { CommandEditorHost(state) }.use { ui ->
             // 无失败记录时不显示复制报错信息
             tapNodeCenter(ui, "item-icon-${scriptAction.id}")
+            assertTrue("任务动作菜单应展示运行此动作", ui.hasTag("item-menu-run-single"))
             assertTrue(ui.hasTag("item-menu-onerror"))
             assertTrue(ui.hasTag("item-menu-duplicate"))
             assertTrue(ui.hasTag("item-menu-move"))

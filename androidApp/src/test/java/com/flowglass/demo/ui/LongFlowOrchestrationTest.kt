@@ -151,9 +151,11 @@ class LongFlowOrchestrationTest {
         state.openEditor(cmd.id)
 
         ScreenHarness { CommandEditorHost(state) }.use { ui ->
-            assertTrue(ui.hasTag("editor-outline"))
-            ui.clickTagged("editor-outline")
-            assertTrue("点击大纲后应打开流程大纲面板", ui.hasTag("flow-outline-panel"))
+            // 主编辑页顶栏不再独立显示大纲按钮，改为从右上角「更多」菜单进入流程大纲
+            assertFalse("主编辑页不应再展示独立大纲按钮", ui.hasTag("editor-outline"))
+            ui.click("更多")
+            ui.click("流程大纲")
+            assertTrue("点击流程大纲后应打开流程大纲面板", ui.hasTag("flow-outline-panel"))
             assertTrue("流程大纲应展示深层循环块节点", ui.hasTag("outline-node-$loopId"))
             assertTrue("流程大纲应展示步骤备注", ui.texts().contains("深层提示"))
 
@@ -165,6 +167,25 @@ class LongFlowOrchestrationTest {
             ui.clickTagged("editor-outline")
             ui.clickTagged("outline-root")
             assertTrue("点击根层应回到指令根页", state.blockPath.isEmpty())
+        }
+    }
+
+    @Test
+    fun taskCardRunButtonSitsInsideActionsSectionAndPromptsWhenEmpty() {
+        val state = AppState()
+        val cmd = state.create(auto = false)
+        state.openEditor(cmd.id)
+
+        ScreenHarness { CommandEditorHost(state) }.use { ui ->
+            assertFalse("主编辑页顶栏不应有独立大纲按钮", ui.hasTag("editor-outline"))
+            assertTrue("任务卡片内应显示运行按钮", ui.hasTag("editor-execute"))
+            val actionsBox = ui.tagNode("section-ACTIONS").boundsInRoot
+            val runBox = ui.tagNode("editor-execute").boundsInRoot
+            assertTrue("运行按钮应位于任务卡片内（top）", runBox.top >= actionsBox.top)
+            assertTrue("运行按钮应位于任务卡片内（bottom）", runBox.bottom <= actionsBox.bottom)
+
+            ui.clickTagged("editor-execute")
+            assertEquals("请先添加至少一个任务后再运行", state.editorNotice)
         }
     }
 
