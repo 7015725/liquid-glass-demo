@@ -52,9 +52,17 @@ internal object ActionSummary {
     fun conditionText(item: CommandItem): String = when (item.typeId) {
         "condition.charging", "condition.screen_state", "condition.dnd_state",
         "condition.keyguard_locked", "condition.airplane_mode", "condition.call_state",
-        "condition.flashlight_state", "condition.mobile_data", "condition.vpn_connected",
-        "condition.ime_visible", "condition.notification_panel" ->
+        "condition.flashlight_state", "condition.screen_stay_awake", "condition.sensors_off",
+        "condition.vpn_connected", "condition.ime_visible", "condition.notification_panel" ->
             field(item, "state") ?: item.parameter.ifBlank { item.name }
+        "condition.mobile_data" -> {
+            val stateText = field(item, "state") ?: item.parameter.ifBlank { item.name }
+            val slotText = field(item, "slot")
+            if (slotText.isNullOrBlank() || slotText == "默认") stateText else "$stateText · $slotText"
+        }
+        "condition.calendar_day_type" ->
+            field(item, "dayType") ?: item.parameter.ifBlank { item.name }
+        "condition.always_true" -> "始终满足"
         "condition.charge_type" ->
             field(item, "plug") ?: item.parameter.ifBlank { item.name }
         "condition.screen_orientation" ->

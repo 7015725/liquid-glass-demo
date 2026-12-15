@@ -142,27 +142,62 @@ object TriggerConditions {
                 else -> ConditionOutcome(true)
             }
         }
-        val evaluations = active.map { condition ->
+        val evaluations = mutableListOf<TriggerConditionEvaluation>()
+        val pendingCounters = mutableListOf<com.flowglass.engine.RuleComponent>()
+        var passed = when (mode) {
+            MatchMode.ALL, MatchMode.NONE -> true
+            MatchMode.ANY, MatchMode.CUSTOM -> false
+        }
+        for (condition in active) {
+            val component = com.flowglass.engine.RuleComponent(
+                type = condition.typeId,
+                params = condition.params,
+                id = condition.itemId.takeIf { it != 0L },
+                invert = condition.invert,
+                enabled = condition.enabled,
+            )
+            val isCounter = condition.typeId == "condition.trigger_count"
             val result = com.flowglass.engine.Conditions.evaluateDetailed(
-                com.flowglass.engine.RuleComponent(
-                    type = condition.typeId,
-                    params = condition.params,
-                    id = condition.itemId.takeIf { it != 0L },
-                    invert = condition.invert,
-                    enabled = condition.enabled,
-                ),
+                component,
                 variables,
                 environment,
                 nowEpochMs,
                 ruleId = ruleId,
+                sideEffectFree = isCounter,
+                previewNextCounter = isCounter,
             )
-            TriggerConditionEvaluation(condition, result.passed, result.detail)
+            evaluations += TriggerConditionEvaluation(condition, result.passed, result.detail)
+            if (isCounter) pendingCounters += component
+            when (mode) {
+                MatchMode.ALL -> if (!result.passed) {
+                    passed = false
+                    break
+                }
+                MatchMode.ANY -> if (result.passed) {
+                    passed = true
+                    break
+                }
+                MatchMode.NONE -> if (result.passed) {
+                    passed = false
+                    break
+                }
+                MatchMode.CUSTOM -> {
+                    passed = false
+                    break
+                }
+            }
         }
-        val passed = when (mode) {
-            MatchMode.ALL -> evaluations.all { it.passed }
-            MatchMode.ANY -> evaluations.any { it.passed }
-            MatchMode.NONE -> evaluations.none { it.passed }
-            MatchMode.CUSTOM -> false
+        if (passed && pendingCounters.isNotEmpty()) {
+            pendingCounters.forEach { counterComp ->
+                com.flowglass.engine.Conditions.evaluateDetailed(
+                    counterComp,
+                    variables,
+                    environment,
+                    nowEpochMs,
+                    ruleId = ruleId,
+                    sideEffectFree = false,
+                )
+            }
         }
         val failed = when (mode) {
             MatchMode.NONE -> evaluations.filter { it.passed }.map { it.component.name }

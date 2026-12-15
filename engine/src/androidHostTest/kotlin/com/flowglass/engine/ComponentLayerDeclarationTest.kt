@@ -34,6 +34,7 @@ class ComponentLayerDeclarationTest {
             "condition.notification_panel" to listOf(ExecutionLayer.XPOSED),
             "condition.qs_tile_state" to listOf(ExecutionLayer.XPOSED),
             "condition.screen_color_match" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
+            "condition.sensors_off" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
         )
         BuiltInComponents.all
             .filter {

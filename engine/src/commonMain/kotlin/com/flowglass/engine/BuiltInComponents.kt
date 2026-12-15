@@ -1245,6 +1245,12 @@ object BuiltInComponents {
         ComponentMeta("condition.weekday", "星期", "定时", ComponentKind.CONDITION,
             listOf(param("days", "星期", "1,2,3,4,5", ParamType.WEEKDAYS, required = true,
                 hint = "可选每天、工作日、周末，或自定义点选具体星期。")), supports = normalLayer),
+        ComponentMeta("condition.calendar_day_type", "日期类型", "定时", ComponentKind.CONDITION,
+            listOf(param("dayType", "日期类型", "workday", ParamType.ENUM, options = listOf(
+                ParamOption("workday", "工作日"), ParamOption("weekend", "周末"),
+                ParamOption("month_start", "每月首日"), ParamOption("month_end", "每月末日"),
+                ParamOption("odd_day", "单号日"), ParamOption("even_day", "双号日")))),
+            supports = normalLayer, description = "按本地日历判断今天是否属于指定日期类型。"),
 
         // --- 设备 ---
         ComponentMeta("condition.battery_range", "电量范围", "设备", ComponentKind.CONDITION,
@@ -1307,12 +1313,26 @@ object BuiltInComponents {
             listOf(param("state", "状态", "on", ParamType.ENUM, options = listOf(
                 ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
             supports = normalLayer, description = "监听并读取相机闪光灯（手电筒）当前开关状态。"),
-        ComponentMeta("condition.screen_on_duration", "今日亮屏时长", "设备", ComponentKind.CONDITION,
+        ComponentMeta("condition.screen_stay_awake", "屏幕常亮状态", "设备", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "on", ParamType.ENUM, options = listOf(
+                ParamOption("on", "已开启"), ParamOption("off", "未开启")))),
+            supports = normalLayer, description = "判断系统充电保持屏幕常亮设置是否开启。"),
+        ComponentMeta("condition.sensors_off", "传感器隐私开关", "设备", ComponentKind.CONDITION,
+            listOf(param("state", "状态", "off", ParamType.ENUM, options = listOf(
+                ParamOption("off", "传感器已禁用"), ParamOption("on", "传感器正常开启")))),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL),
+            ),
+            description = "判断系统“停用传感器”隐私开关状态；部分系统需 Root 读取。"),
+        ComponentMeta("condition.screen_on_duration", "亮屏时长", "设备", ComponentKind.CONDITION,
             listOf(
                 param("op", "比较方式", "ge", ParamType.ENUM, options = compareOptions),
                 intParam("minutes", "时长", 60, minValue = 0, maxValue = 1440, suffix = "分钟",
-                    hint = "从今日 00:00 起由本应用统计的累计亮屏分钟数。"),
-            ), supports = normalLayer, description = "判断今日累计亮屏时长是否满足条件。"),
+                    hint = "按所选统计口径比较亮屏分钟数。"),
+                param("since", "统计口径", "today", ParamType.ENUM, required = false, options = listOf(
+                    ParamOption("today", "今日累计"), ParamOption("session", "本次亮屏"))),
+            ), supports = normalLayer, description = "判断今日累计或本次连续亮屏时长是否满足条件。"),
 
         // --- 网络 ---
         ComponentMeta("condition.network_type", "网络类型", "网络", ComponentKind.CONDITION,
@@ -1345,9 +1365,14 @@ object BuiltInComponents {
             ), permissions = listOf("bluetooth_connect"), supports = normalSupport("bluetooth_connect"),
             description = "判断当前是否连接了蓝牙设备（或指定名称的设备）。"),
         ComponentMeta("condition.mobile_data", "移动数据开关", "网络", ComponentKind.CONDITION,
-            listOf(param("state", "状态", "on", ParamType.ENUM, options = listOf(
-                ParamOption("on", "已开启"), ParamOption("off", "已关闭")))),
-            supports = normalLayer, description = "判断系统移动数据总开关是否开启。"),
+            listOf(
+                param("state", "状态", "on", ParamType.ENUM, options = listOf(
+                    ParamOption("on", "已开启"), ParamOption("off", "已关闭"))),
+                param("slot", "SIM 卡槽", "default", ParamType.ENUM, required = false, options = listOf(
+                    ParamOption("default", "默认"), ParamOption("sim_one", "SIM 卡 1"),
+                    ParamOption("sim_two", "SIM 卡 2"))),
+            ),
+            supports = normalLayer, description = "判断系统移动数据总开关或指定 SIM 卡槽数据是否开启。"),
         ComponentMeta("condition.vpn_connected", "VPN 状态", "网络", ComponentKind.CONDITION,
             listOf(param("state", "状态", "connected", ParamType.ENUM, options = listOf(
                 ParamOption("connected", "已连接"), ParamOption("disconnected", "未连接")))),
@@ -1540,9 +1565,12 @@ object BuiltInComponents {
                     ParamOption("le", "不超过（≤）"), ParamOption("eq", "恰好第 N 次"),
                     ParamOption("ge", "不少于（≥）"), ParamOption("mod", "每 N 次满足一次"))),
                 intParam("count", "次数 N", 1, minValue = 1, maxValue = 100000, suffix = "次",
-                    hint = "每次求值会递增 1，用于限频或第 N 次触发。"),
+                    hint = "条件集合整体通过后才递增 1，用于限频或第 N 次触发。"),
             ), supports = normalLayer,
             description = "按日/周/月/累计统计当前条件触发次数，用于每日限次或间隔执行。"),
+        ComponentMeta("condition.always_true", "恒为真", "流程控制", ComponentKind.CONDITION,
+            emptyList(), supports = normalLayer,
+            description = "始终满足的条件占位项；开启“条件取反”后可表达恒不满足。"),
     )
 
     val all: List<ComponentMeta> = triggers + conditions + BuiltInActions.metadata + BuiltInBlocks.metadata
