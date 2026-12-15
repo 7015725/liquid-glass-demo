@@ -199,4 +199,18 @@ class FloatingToolManagerTest {
         )
         assertEquals(1, dragEnded)
     }
+
+    @Test
+    fun initialPositionSpansFullScreenEdgesFrom0To100Percent() {
+        val screenW = 1264
+        val screenH = 2780
+        val viewW = 264
+        val viewH = 180
+        // 0% -> top-left exact edge (0, 0)
+        assertEquals(0 to 0, FloatingToolManager.initialPositionPx(screenW, screenH, viewW, viewH, 0, 0))
+        // 100% -> exact bottom-right edge (screenW - viewW, screenH - viewH)
+        assertEquals(1000 to 2600, FloatingToolManager.initialPositionPx(screenW, screenH, viewW, viewH, 100, 100))
+        // 50% -> exact visual center
+        assertEquals(500 to 1300, FloatingToolManager.initialPositionPx(screenW, screenH, viewW, viewH, 50, 50))
+    }
 }

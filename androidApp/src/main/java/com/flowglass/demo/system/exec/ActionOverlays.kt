@@ -620,6 +620,8 @@ internal class OverlayHost(
     private val yOffset: Int = 0,
     private val draggable: Boolean = false,
     private val fullScreenBounds: Boolean = false,
+    private val initialXPercent: Int? = null,
+    private val initialYPercent: Int? = null,
     private val onDragEnd: () -> Unit = {},
     private val onDismissed: () -> Unit = {},
     private val content: @Composable (dismiss: () -> Unit) -> Unit,
@@ -762,6 +764,38 @@ internal class OverlayHost(
             if (focusable) attachedView.requestFocus()
             rootView = attachedView
             windowParams = params
+            if (initialXPercent != null || initialYPercent != null) {
+                var positioned = false
+                attachedView.addOnLayoutChangeListener(
+                    object : android.view.View.OnLayoutChangeListener {
+                        override fun onLayoutChange(
+                            v: android.view.View,
+                            left: Int,
+                            top: Int,
+                            right: Int,
+                            bottom: Int,
+                            oldLeft: Int,
+                            oldTop: Int,
+                            oldRight: Int,
+                            oldBottom: Int,
+                        ) {
+                            val w = right - left
+                            val h = bottom - top
+                            if (positioned || w <= 0 || h <= 0) return
+                            positioned = true
+                            v.removeOnLayoutChangeListener(this)
+                            val (screenW, screenH) = screenBounds(wm)
+                            val xPct = (initialXPercent ?: 0).coerceIn(0, 100) / 100f
+                            val yPct = (initialYPercent ?: 0).coerceIn(0, 100) / 100f
+                            val maxX = (screenW - w).coerceAtLeast(0)
+                            val maxY = (screenH - h).coerceAtLeast(0)
+                            val targetX = if (initialXPercent != null) kotlin.math.round(maxX * xPct).toInt() else params.x
+                            val targetY = if (initialYPercent != null) kotlin.math.round(maxY * yPct).toInt() else params.y
+                            updatePosition(targetX, targetY, clampToScreen = true)
+                        }
+                    },
+                )
+            }
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
             true
