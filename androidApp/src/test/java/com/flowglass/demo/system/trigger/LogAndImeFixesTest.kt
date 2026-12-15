@@ -289,12 +289,17 @@ class LogAndImeFixesTest {
             TriggerEvent(TriggerKinds.IME_VISIBILITY, TriggerSource.A11Y, 11_300L, mapOf("app" to pkg, "ime.state" to "hidden")),
             listOf(rule),
         )
-        // Repeated hide at t=11_500 (< 2s) -> same edge must be debounced
+        // Repeated hide at t=11_500 (< 250ms) -> same edge must be debounced
         dispatcher.dispatch(
             TriggerEvent(TriggerKinds.IME_VISIBILITY, TriggerSource.A11Y, 11_500L, mapOf("app" to pkg, "ime.state" to "hidden")),
             listOf(rule),
         )
-        assertEquals(listOf("shown", "hidden"), fired)
+        // Quick re-show at t=11_900 (< 2s, > 250ms) -> must NOT be swallowed by 2s global debounce
+        dispatcher.dispatch(
+            TriggerEvent(TriggerKinds.IME_VISIBILITY, TriggerSource.A11Y, 11_900L, mapOf("app" to pkg, "ime.state" to "shown")),
+            listOf(rule),
+        )
+        assertEquals(listOf("shown", "hidden", "shown"), fired)
     }
 
     @Test

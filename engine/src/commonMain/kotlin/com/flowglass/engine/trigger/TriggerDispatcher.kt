@@ -252,6 +252,11 @@ class TriggerDispatcher(
     private var lastProcessedAt = 0L
     private var lastUptimeAt = 0L
 
+    private companion object {
+        /** IME show/hide can legitimately flip within <1s; keep per-edge debounce short. */
+        const val IME_DEBOUNCE_MS = 250L
+    }
+
     fun dispatch(event: TriggerEvent, rules: List<TriggerRule>): DispatchOutcome {
         val processedAt = clock.nowEpochMs()
         // Only the skip-log throttle uses uptime; matching never sees the processing clock.
@@ -400,7 +405,7 @@ class TriggerDispatcher(
             } else {
                 debounceKeyFor(binding, event)
             }
-            if (!allowsDebounce(debounceKey, eventAt)) {
+            if (!allowsDebounce(debounceKey, eventAt, debounceWindowFor(binding))) {
                 // The debounce key contains trigger parameters and is only for in-memory state.
                 trace.record(
                     TraceEvent(
@@ -576,7 +581,7 @@ class TriggerDispatcher(
                         cmdId = rule.cmdId,
                         ruleName = rule.name,
                         componentTypeId = binding.component.typeId,
-                        message = "执行器拒绝启动",
+                        message = if (rule.isQuitRule) "退出策略未满足，已跳过" else "执行器拒绝启动",
                     ),
                 )
                 dropped++
@@ -671,13 +676,20 @@ class TriggerDispatcher(
             emptyList()
         }
 
-    private fun allowsDebounce(key: String, occurredAt: Long): Boolean {
+    private fun debounceWindowFor(binding: TriggerBinding): Long =
+        if (binding.component.typeId == TriggerTypes.IME_VISIBILITY) {
+            minOf(debounceMs, IME_DEBOUNCE_MS)
+        } else {
+            debounceMs
+        }
+
+    private fun allowsDebounce(key: String, occurredAt: Long, windowMs: Long = debounceMs): Boolean {
         val previous = lastFired[key] ?: return true
         val elapsed = occurredAt - previous
         // A late/out-of-order event cannot prove it is a repeat of the newer event. It is allowed
         // through, but acceptTrigger keeps the anchor at the newest occurrence.
         if (elapsed < 0) return true
-        return elapsed >= debounceMs
+        return elapsed >= windowMs
     }
 
     /**
