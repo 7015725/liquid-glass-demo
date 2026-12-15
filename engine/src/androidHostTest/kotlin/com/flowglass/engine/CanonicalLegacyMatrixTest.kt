@@ -98,6 +98,8 @@ class CanonicalLegacyMatrixTest {
                     "condition.notification_panel", "condition.qs_tile_state", "condition.screen_node_exists",
                     "condition.screen_node_text", "condition.screen_color_match", "condition.rule_enabled",
                     "condition.js_expression", "condition.trigger_count", // 条件体系扩展，无 v0.5 形态
+                    "condition.calendar_day_type", "condition.screen_stay_awake",
+                    "condition.sensors_off", "condition.always_true", // 条件对齐扩展，无 v0.5 形态
                     "action.auto_brightness", "action.dark_mode", "action.location_switch",
                     "action.nfc_switch", "action.hotspot_switch", "action.master_sync",
                     "action.screen_power", "action.stay_awake", "action.adjust_volume",
@@ -215,6 +217,8 @@ class CanonicalLegacyMatrixTest {
             "condition.notification_panel", "condition.qs_tile_state", "condition.screen_node_exists",
             "condition.screen_node_text", "condition.screen_color_match", "condition.rule_enabled",
             "condition.js_expression", "condition.trigger_count",
+            "condition.calendar_day_type", "condition.screen_stay_awake",
+            "condition.sensors_off", "condition.always_true",
             "action.auto_brightness", "action.dark_mode", "action.location_switch",
             "action.nfc_switch", "action.hotspot_switch", "action.master_sync",
             "action.screen_power", "action.screen_rotation", "action.sensors_off",

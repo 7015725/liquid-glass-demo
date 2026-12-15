@@ -235,6 +235,19 @@ internal object ScreenOnTimeTracker {
     fun todayDurationMinutes(context: Context, nowEpochMs: Long = System.currentTimeMillis()): Long =
         todaySnapshot(context, nowEpochMs).minutes
 
+    fun currentSessionMinutes(context: Context, nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val app = context.applicationContext
+        ensureStarted(app, nowEpochMs)
+        val interactive = isCurrentlyInteractive(app)
+        if (!interactive) return 0L
+        val bootEpochMs = (nowEpochMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        return synchronized(lock) {
+            loadOrRolloverLocked(app, nowEpochMs, bootEpochMs, isInteractive = true)
+            val start = sessionStartMs ?: return@synchronized 0L
+            ((nowEpochMs - start).coerceAtLeast(0L) / 60_000L)
+        }
+    }
+
     fun todaySnapshot(context: Context, nowEpochMs: Long = System.currentTimeMillis()): ScreenOnTimeSnapshot {
         val app = context.applicationContext
         ensureStarted(app, nowEpochMs)

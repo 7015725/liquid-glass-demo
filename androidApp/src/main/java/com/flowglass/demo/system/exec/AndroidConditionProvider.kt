@@ -24,6 +24,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.view.Surface
 import android.view.WindowManager
@@ -109,6 +110,61 @@ internal class AndroidConditionProvider(
         runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled }.getOrNull()
 
     override fun mobileDataEnabled(): Boolean? = readMobileDataState(context)
+
+    @Suppress("MissingPermission")
+    override fun mobileDataEnabled(slotId: Int?): Boolean? {
+        if (slotId == null) return mobileDataEnabled()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+        return runCatching {
+            val sm = context.getSystemService(SubscriptionManager::class.java) ?: return@runCatching null
+            val subId = sm.getActiveSubscriptionInfoForSimSlotIndex(slotId)?.subscriptionId
+                ?: return@runCatching null
+            val tm = context.getSystemService(TelephonyManager::class.java)
+                ?.createForSubscriptionId(subId) ?: return@runCatching null
+            tm.isDataEnabled
+        }.getOrNull()
+    }
+
+    override fun isScreenStayAwake(): Boolean? = runCatching {
+        Settings.Global.getInt(context.contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0
+    }.getOrNull()
+
+    override fun isSensorsOff(layer: ExecutionLayer?): Boolean? {
+        val fromSettings = runCatching {
+            val v = Settings.Global.getInt(context.contentResolver, "sensor_privacy_enabled", -1)
+            when (v) {
+                1 -> true
+                0 -> false
+                else -> null
+            }
+        }.getOrNull()
+        if (layer == ExecutionLayer.NORMAL) return fromSettings
+        if (fromSettings != null) return fromSettings
+        val root = runCatching {
+            kotlinx.coroutines.runBlocking { Root.check(request = false) }
+        }.getOrNull() ?: return null
+        if (!root.granted) return null
+        val res = runCatching {
+            kotlinx.coroutines.runBlocking {
+                RootSessions.run(
+                    root,
+                    "settings get global sensor_privacy_enabled",
+                    timeoutMs = 3_000,
+                    outputLimit = 256,
+                )
+            }
+        }.getOrNull() ?: return null
+        if (res.timedOut) return null
+        return when (res.output.trim()) {
+            "1", "true" -> true
+            "0", "false", "null" -> false
+            else -> null
+        }
+    }
 
     override fun locationEnabled(): Boolean? = runCatching {
         val manager = context.getSystemService(LocationManager::class.java)
@@ -379,6 +435,9 @@ internal class AndroidConditionProvider(
 
     override fun screenOnDurationMinutesToday(atEpochMs: Long): Long =
         ScreenOnTimeTracker.todayDurationMinutes(context, atEpochMs)
+
+    override fun screenOnDurationSinceLastUnlockMinutes(atEpochMs: Long): Long =
+        ScreenOnTimeTracker.currentSessionMinutes(context, atEpochMs)
 
     override fun screenPixelsMatch(
         points: List<ColorPointSpec>,

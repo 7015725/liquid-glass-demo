@@ -29,7 +29,10 @@ class ExpandedConditionsTest {
         var network: NetworkType = NetworkType.WIFI
         var ssid: String? = "OfficeWifi"
         var mobileData: Boolean? = true
+        var mobileDataBySlot: MutableMap<Int, Boolean> = mutableMapOf(0 to true, 1 to false)
         var vpn: Boolean? = false
+        var screenStayAwake: Boolean? = true
+        var sensorsOff: Boolean? = false
         var keyguardLocked: Boolean? = false
         var rotation: Int? = 0
         var portrait: Boolean? = true
@@ -59,6 +62,7 @@ class ExpandedConditionsTest {
         var nodeFound: Boolean? = true
         var nodeTexts: List<String>? = listOf("提交订单", "合计 ¥99")
         var screenOnMins: Long? = 95L
+        var screenOnSessionMins: Long? = 18L
         var colorMatched: Boolean? = true
 
         override fun zoneOffsetMinutes(atEpochMs: Long): Int = 480
@@ -69,7 +73,11 @@ class ExpandedConditionsTest {
         override fun networkType(): NetworkType = network
         override fun wifiSsid(): String? = ssid
         override fun mobileDataEnabled(): Boolean? = mobileData
+        override fun mobileDataEnabled(slotId: Int?): Boolean? =
+            if (slotId == null) mobileData else mobileDataBySlot[slotId]
         override fun vpnConnected(): Boolean? = vpn
+        override fun isScreenStayAwake(): Boolean? = screenStayAwake
+        override fun isSensorsOff(layer: ExecutionLayer?): Boolean? = sensorsOff
         override fun isKeyguardLocked(): Boolean? = keyguardLocked
         override fun screenRotationDegrees(): Int? = rotation
         override fun isPortrait(): Boolean? = portrait
@@ -98,6 +106,10 @@ class ExpandedConditionsTest {
             counters[counterKey] = periodKey to next
             return next
         }
+        override fun readCounter(counterKey: String, periodKey: String): Long {
+            val prev = counters[counterKey]
+            return if (prev != null && prev.first == periodKey) prev.second else 0L
+        }
         override fun foregroundApp(layer: ExecutionLayer?): Pair<String, Int>? = foreground
         override fun currentActivity(layer: ExecutionLayer?): Pair<String, String>? = activity
         override fun activeNotifications(): List<ActiveNotificationInfo>? = notifications
@@ -109,6 +121,7 @@ class ExpandedConditionsTest {
         override fun screenNodeExists(packageName: String, text: String, viewId: String, matchMode: String): Boolean? = nodeFound
         override fun screenNodeTexts(viewId: String): List<String>? = nodeTexts
         override fun screenOnDurationMinutesToday(atEpochMs: Long): Long? = screenOnMins
+        override fun screenOnDurationSinceLastUnlockMinutes(atEpochMs: Long): Long? = screenOnSessionMins
         override fun screenPixelsMatch(
             points: List<ColorPointSpec>,
             tolerance: Int,
@@ -322,7 +335,7 @@ class ExpandedConditionsTest {
         val env = FakeEnv()
         assertTrue(Conditions.evaluate(cond("condition.foreground_app", "package" to JsonPrimitive("com.example.app"), "state" to JsonPrimitive("in_foreground")), emptyMap(), env, mondayEpochMs))
         assertTrue(Conditions.evaluate(cond("condition.current_activity", "package" to JsonPrimitive("com.example.app"), "activity" to JsonPrimitive("MainActivity"), "matchMode" to JsonPrimitive("contains")), emptyMap(), env, mondayEpochMs))
-        assertTrue(Conditions.evaluate(cond("condition.app_has_notification", "package" to JsonPrimitive("com.chat.app"), "text" to JsonPrimitive("\\d{6}"), "matchMode" to JsonPrimitive("regex")), emptyMap(), env, mondayEpochMs))
+        assertTrue(Conditions.evaluate(cond("condition.app_has_notification", "package" to JsonPrimitive("com.chat.app"), "text" to JsonPrimitive("""\d{6}"""), "matchMode" to JsonPrimitive("regex")), emptyMap(), env, mondayEpochMs))
         assertTrue(Conditions.evaluate(cond("condition.app_window_focus", "package" to JsonPrimitive("com.example.app"), "title" to JsonPrimitive("首页")), emptyMap(), env, mondayEpochMs))
         assertTrue(Conditions.evaluate(cond("condition.app_audio_focus", "package" to JsonPrimitive("com.music.app"), "state" to JsonPrimitive("playing")), emptyMap(), env, mondayEpochMs))
         assertTrue(Conditions.evaluate(cond("condition.ime_visible", "state" to JsonPrimitive("visible")), emptyMap(), env, mondayEpochMs))
@@ -340,5 +353,165 @@ class ExpandedConditionsTest {
         assertTrue(ColorPointSpec.colorMatches(0xACBDCE, 0xAABBCC, 4))
         assertFalse(ColorPointSpec.colorMatches(0xFFFFFF, 0x000000, 16))
         assertNull(ColorPointSpec.parseAll("invalid"))
+    }
+
+    @Test
+    fun allModeShortCircuitsAndDefersTriggerCountIncrementUntilPass() {
+        val env = FakeEnv().apply { charging = false }
+        val notCharging = TriggerComponent(
+            typeId = "condition.charging",
+            name = "充电状态",
+            params = mapOf("state" to JsonPrimitive("charging")),
+        )
+        val counter = TriggerComponent(
+            typeId = "condition.trigger_count",
+            name = "周期计数条件",
+            itemId = 77L,
+            params = mapOf(
+                "period" to JsonPrimitive("day"),
+                "op" to JsonPrimitive("le"),
+                "count" to JsonPrimitive(1),
+            ),
+        )
+
+        // Earlier condition fails -> short-circuits before counter.
+        val r1 = TriggerConditions.evaluate(
+            conditions = listOf(notCharging, counter),
+            environment = env,
+            nowEpochMs = mondayEpochMs,
+            zoneOffsetMinutes = 480,
+            match = MatchSpec(mode = MatchMode.ALL),
+            ruleId = "rule-sc",
+        )
+        assertFalse(r1.passed)
+        assertEquals(0, env.counters.size)
+
+        // Counter appears first, later condition fails -> counter must not increment.
+        val r2 = TriggerConditions.evaluate(
+            conditions = listOf(counter, notCharging),
+            environment = env,
+            nowEpochMs = mondayEpochMs,
+            zoneOffsetMinutes = 480,
+            match = MatchSpec(mode = MatchMode.ALL),
+            ruleId = "rule-sc",
+        )
+        assertFalse(r2.passed)
+        assertEquals(0, env.counters.size)
+
+        // When all conditions pass, counter increments once to 1 and passes; next call fails (2 <= 1 is false).
+        env.charging = true
+        val r3 = TriggerConditions.evaluate(
+            conditions = listOf(counter, notCharging),
+            environment = env,
+            nowEpochMs = mondayEpochMs,
+            zoneOffsetMinutes = 480,
+            match = MatchSpec(mode = MatchMode.ALL),
+            ruleId = "rule-sc",
+        )
+        assertTrue(r3.passed)
+        assertEquals(1L, env.counters.values.single().second)
+
+        val r4 = TriggerConditions.evaluate(
+            conditions = listOf(counter, notCharging),
+            environment = env,
+            nowEpochMs = mondayEpochMs,
+            zoneOffsetMinutes = 480,
+            match = MatchSpec(mode = MatchMode.ALL),
+            ruleId = "rule-sc",
+        )
+        assertFalse(r4.passed)
+        assertEquals(1L, env.counters.values.single().second)
+    }
+
+    @Test
+    fun anyAndNoneModesShortCircuitWithoutEvaluatingTrailingConditions() {
+        val env = FakeEnv().apply { screenOn = true }
+        val screenOn = TriggerComponent(
+            typeId = "condition.screen_state",
+            name = "屏幕状态",
+            params = mapOf("state" to JsonPrimitive("on")),
+        )
+        val counter = TriggerComponent(
+            typeId = "condition.trigger_count",
+            name = "周期计数条件",
+            itemId = 88L,
+            params = mapOf(
+                "period" to JsonPrimitive("day"),
+                "op" to JsonPrimitive("le"),
+                "count" to JsonPrimitive(1),
+            ),
+        )
+        val anyOutcome = TriggerConditions.evaluate(
+            conditions = listOf(screenOn, counter),
+            environment = env,
+            nowEpochMs = mondayEpochMs,
+            zoneOffsetMinutes = 480,
+            match = MatchSpec(mode = MatchMode.ANY),
+            ruleId = "rule-any",
+        )
+        assertTrue(anyOutcome.passed)
+        assertEquals(0, env.counters.size)
+
+        val noneOutcome = TriggerConditions.evaluate(
+            conditions = listOf(screenOn, counter),
+            environment = env,
+            nowEpochMs = mondayEpochMs,
+            zoneOffsetMinutes = 480,
+            match = MatchSpec(mode = MatchMode.NONE),
+            ruleId = "rule-none",
+        )
+        assertFalse(noneOutcome.passed)
+        assertEquals(0, env.counters.size)
+    }
+
+    @Test
+    fun p1AlignedConditionsAndEnhancementsEvaluateAccurately() {
+        val env = FakeEnv()
+        // Dynamic variable & multi-package matching for app conditions.
+        assertTrue(
+            Conditions.evaluate(
+                cond("condition.foreground_app", "package" to JsonPrimitive("{target}"), "state" to JsonPrimitive("in_foreground")),
+                mapOf("target" to "com.other.app, com.example.app"),
+                env,
+                mondayEpochMs,
+            ),
+        )
+        assertTrue(
+            Conditions.evaluate(
+                cond("condition.app_audio_focus", "package" to JsonPrimitive("com.foo.app; com.music.app"), "state" to JsonPrimitive("playing")),
+                emptyMap(),
+                env,
+                mondayEpochMs,
+            ),
+        )
+        // SIM slot mobile data.
+        assertTrue(Conditions.evaluate(cond("condition.mobile_data", "state" to JsonPrimitive("on"), "slot" to JsonPrimitive("sim_one")), emptyMap(), env, mondayEpochMs))
+        assertFalse(Conditions.evaluate(cond("condition.mobile_data", "state" to JsonPrimitive("on"), "slot" to JsonPrimitive("sim_two")), emptyMap(), env, mondayEpochMs))
+        assertTrue(Conditions.evaluate(cond("condition.mobile_data", "state" to JsonPrimitive("off"), "slot" to JsonPrimitive("sim_two")), emptyMap(), env, mondayEpochMs))
+
+        // Screen-on duration session mode.
+        assertTrue(Conditions.evaluate(cond("condition.screen_on_duration", "op" to JsonPrimitive("ge"), "minutes" to JsonPrimitive(15), "since" to JsonPrimitive("session")), emptyMap(), env, mondayEpochMs))
+        assertFalse(Conditions.evaluate(cond("condition.screen_on_duration", "op" to JsonPrimitive("ge"), "minutes" to JsonPrimitive(30), "since" to JsonPrimitive("session")), emptyMap(), env, mondayEpochMs))
+
+        // New P1 conditions.
+        assertTrue(Conditions.evaluate(cond("condition.always_true"), emptyMap(), env, mondayEpochMs))
+        assertFalse(Conditions.evaluate(cond("condition.always_true", invert = true), emptyMap(), env, mondayEpochMs))
+
+        assertTrue(Conditions.evaluate(cond("condition.screen_stay_awake", "state" to JsonPrimitive("on")), emptyMap(), env, mondayEpochMs))
+        env.sensorsOff = true
+        assertTrue(Conditions.evaluate(cond("condition.sensors_off", "state" to JsonPrimitive("off")), emptyMap(), env, mondayEpochMs))
+        assertFalse(Conditions.evaluate(cond("condition.sensors_off", "state" to JsonPrimitive("on")), emptyMap(), env, mondayEpochMs))
+
+        // Calendar day types: 2026-06-01 (Monday) -> workday, month_start, odd_day.
+        val june1Utc8 = 1_780_272_000_000L // 2026-06-01 08:00 UTC+8
+        assertTrue(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("workday")), emptyMap(), env, june1Utc8))
+        assertTrue(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("month_start")), emptyMap(), env, june1Utc8))
+        assertTrue(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("odd_day")), emptyMap(), env, june1Utc8))
+        assertFalse(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("even_day")), emptyMap(), env, june1Utc8))
+        // 2026-02-28 (Saturday) -> weekend, month_end, even_day.
+        val feb28Utc8 = 1_772_236_800_000L // 2026-02-28 08:00 UTC+8
+        assertTrue(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("weekend")), emptyMap(), env, feb28Utc8))
+        assertTrue(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("month_end")), emptyMap(), env, feb28Utc8))
+        assertTrue(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("even_day")), emptyMap(), env, feb28Utc8))
     }
 }

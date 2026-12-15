@@ -1914,7 +1914,7 @@ class TriggerEngineTest {
         clock.now = 3_000
         val skipped = d.dispatch(screenEvent(at = 3_000), listOf(r))
         assertEquals(0, skipped.executions.size)
-        assertEquals("条件不满足：勿扰状态、网络类型", skipped.skips.single().detail)
+        assertEquals("条件不满足：勿扰状态", skipped.skips.single().detail)
     }
 
     @Test

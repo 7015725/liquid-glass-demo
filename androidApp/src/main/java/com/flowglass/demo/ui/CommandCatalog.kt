@@ -281,7 +281,7 @@ object CommandCatalog {
 
     /** Precise icons for the ids this build knows; unknown ids fall back to the category. */
     private fun icon(typeId: String): Ic? = when (typeId) {
-        "trigger.time", "condition.time_range", "condition.weekday", "condition.screen_on_duration" -> Ic.Clock
+        "trigger.time", "condition.time_range", "condition.weekday", "condition.calendar_day_type", "condition.screen_on_duration" -> Ic.Clock
         "trigger.location_enter", "trigger.location_exit" -> Ic.Location
         "trigger.notification_received", "trigger.notification", "action.post_notification",
         "condition.app_has_notification", "condition.notification_panel" -> Ic.Bell
@@ -290,7 +290,7 @@ object CommandCatalog {
         "trigger.power_connected", "trigger.power_disconnected" -> Ic.Battery
         "trigger.screen_on", "trigger.screen_off", "trigger.user_present", "trigger.boot_completed",
         "condition.screen_state", "condition.keyguard_locked", "condition.screen_orientation",
-        "condition.call_state" -> Ic.Phone
+        "condition.screen_stay_awake", "condition.call_state" -> Ic.Phone
         "trigger.charging", "action.wifi_switch", "trigger.wifi", "trigger.wifi_changed",
         "condition.network_type", "condition.wifi_connected", "condition.wifi_signal" -> Ic.Wifi
         "trigger.bluetooth_connected", "trigger.bluetooth", "trigger.headset", "action.bluetooth_switch",
@@ -329,7 +329,8 @@ object CommandCatalog {
         "action.root_shell" -> Ic.Terminal
         "action.http_request" -> Ic.Link
         "action.open_url" -> Ic.Globe
-        "action.vibrate", "action.flashlight", "condition.flashlight_state" -> Ic.Bolt
+        "action.vibrate", "action.flashlight", "condition.flashlight_state",
+        "condition.sensors_off", "condition.always_true" -> Ic.Bolt
         "action.media_control" -> Ic.Play
         "action.speak", "action.toast" -> Ic.Message
         "action.screen_timeout", "action.auto_rotate" -> Ic.Phone
@@ -485,6 +486,10 @@ object CommandCatalog {
         "action.airplane_mode", "condition.airplane_mode" -> "airplane flight 飞行模式"
         "action.mobile_data", "action.sim_network", "condition.mobile_data" -> "mobile data 4g 5g sim 流量 移动数据"
         "action.flashlight", "condition.flashlight_state" -> "flash torch light 手电筒 闪光灯"
+        "condition.screen_stay_awake" -> "stay awake screen 常亮 保持唤醒"
+        "action.sensors_off", "condition.sensors_off" -> "sensor privacy camera mic 传感器 隐私 关闭"
+        "condition.calendar_day_type" -> "calendar workday weekend date 日历 工作日 周末 月初 月末 单双日"
+        "condition.always_true" -> "true always 恒为真 无条件 占位"
         "action.vibrate" -> "vibrate haptic 震动 振动"
         "action.delay" -> "delay sleep wait timer 延迟 等待 延时 倒计时"
         "action.launch_app", "action.start_activity", "action.force_stop", "action.app_state" -> "app activity package launch kill stop 启动 打开 应用 页面 强行停止"

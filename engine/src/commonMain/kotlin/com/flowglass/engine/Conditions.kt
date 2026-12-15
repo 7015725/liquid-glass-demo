@@ -68,10 +68,15 @@ interface ConditionEnvironment {
     fun wifiEnabled(): Boolean? = null
     fun bluetoothEnabled(): Boolean? = null
     fun mobileDataEnabled(): Boolean? = null
+    /** Per-SIM-slot mobile data check; null slotId delegates to [mobileDataEnabled]. */
+    fun mobileDataEnabled(slotId: Int?): Boolean? = mobileDataEnabled()
     fun locationEnabled(): Boolean? = null
     fun darkModeEnabled(): Boolean? = null
     fun powerSaveEnabled(): Boolean? = null
     fun vpnConnected(): Boolean? = null
+    fun isScreenStayAwake(): Boolean? = null
+    /** Whether system sensor privacy ("Sensors Off") is currently active. */
+    fun isSensorsOff(layer: ExecutionLayer? = null): Boolean? = null
 
     /**
      * Last known process state from the LSPosed event cache. Null means unknown or stale; the
@@ -143,6 +148,8 @@ interface ConditionEnvironment {
     ): Boolean? = null
     fun screenNodeTexts(viewId: String): List<String>? = null
     fun screenOnDurationMinutesToday(atEpochMs: Long): Long? = null
+    /** Continuous screen-on duration in minutes since the latest screen-on/unlock session. */
+    fun screenOnDurationSinceLastUnlockMinutes(atEpochMs: Long): Long? = null
     fun screenPixelsMatch(
         points: List<ColorPointSpec>,
         tolerance: Int,
@@ -194,7 +201,17 @@ object Conditions {
         layer: ExecutionLayer? = null,
         ruleId: String = "",
         sideEffectFree: Boolean = false,
-    ): Boolean = evaluateDetailed(condition, variables, environment, nowEpochMs, layer, ruleId, sideEffectFree).passed
+        previewNextCounter: Boolean = false,
+    ): Boolean = evaluateDetailed(
+        condition,
+        variables,
+        environment,
+        nowEpochMs,
+        layer,
+        ruleId,
+        sideEffectFree,
+        previewNextCounter,
+    ).passed
 
     fun evaluateDetailed(
         condition: RuleComponent,
@@ -204,8 +221,18 @@ object Conditions {
         layer: ExecutionLayer? = null,
         ruleId: String = "",
         sideEffectFree: Boolean = false,
+        previewNextCounter: Boolean = false,
     ): ConditionEvaluation {
-        val raw = evaluateRaw(condition, variables, environment, nowEpochMs, layer, ruleId, sideEffectFree)
+        val raw = evaluateRaw(
+            condition,
+            variables,
+            environment,
+            nowEpochMs,
+            layer,
+            ruleId,
+            sideEffectFree,
+            previewNextCounter,
+        )
         if (!condition.invert || !raw.invertible) {
             return ConditionEvaluation(raw.passed, raw.detail)
         }
@@ -224,6 +251,7 @@ object Conditions {
         layer: ExecutionLayer?,
         ruleId: String,
         sideEffectFree: Boolean = false,
+        previewNextCounter: Boolean = false,
     ): RawEval = when (condition.type) {
         "condition.time_range" -> {
             val range = condition.params["range"] as? JsonObject ?: return errorResult("时间范围无效")
@@ -279,13 +307,14 @@ object Conditions {
             else -> return errorResult("屏幕状态参数无效")
         })
         "condition.app_process_state" -> {
-            val target = parseAppTarget(condition.params["package"]?.stringValue())
+            val targets = parseAppTargets(condition.params["package"]?.stringValue(), variables)
                 ?: return errorResult("应用标识无效")
-            val running = environment.appProcessRunning(target.first, target.second)
-                ?: return errorResult("进程状态未知")
+            val states = targets.map { environment.appProcessRunning(it.first, it.second) }
+            if (states.any { it == null }) return errorResult("进程状态未知")
+            val anyRunning = states.any { it == true }
             RawEval(when (condition.params["state"]?.stringValue()) {
-                "running" -> running
-                "not_running" -> !running
+                "running" -> anyRunning
+                "not_running" -> !anyRunning
                 else -> return errorResult("进程状态参数无效")
             })
         }
@@ -434,7 +463,13 @@ object Conditions {
             })
         }
         "condition.mobile_data" -> {
-            val enabled = environment.mobileDataEnabled() ?: return errorResult("无法读取移动数据状态")
+            val slot = when (condition.params["slot"]?.stringValue()?.trim().orEmpty()) {
+                "", "default" -> null
+                "sim_one", "0" -> 0
+                "sim_two", "1" -> 1
+                else -> return errorResult("SIM 卡槽参数无效")
+            }
+            val enabled = environment.mobileDataEnabled(slot) ?: return errorResult("无法读取移动数据状态")
             RawEval(when (condition.params["state"]?.stringValue()) {
                 "on" -> enabled
                 "off" -> !enabled
@@ -482,7 +517,8 @@ object Conditions {
                 ?: return errorResult("统计周期无效")
             val counterKey = "${ruleId.ifBlank { "rule" }}:${condition.id ?: condition.hashCode()}:$period"
             val current = (if (sideEffectFree) {
-                environment.readCounter(counterKey, periodKey)
+                val read = environment.readCounter(counterKey, periodKey)
+                if (previewNextCounter) read?.plus(1L) else read
             } else {
                 environment.incrementAndReadCounter(counterKey, periodKey)
             }) ?: return errorResult("计数存储不可用")
@@ -498,11 +534,13 @@ object Conditions {
 
         // --- Phase 2: App / Notification / SystemUI / Hook ---
         "condition.foreground_app" -> {
-            val target = parseAppTarget(condition.params["package"]?.stringValue())
+            val targets = parseAppTargets(condition.params["package"]?.stringValue(), variables)
                 ?: return errorResult("请选择应用")
             val current = environment.foregroundApp(layer)
                 ?: return errorResult("无法获取当前前台应用")
-            val isFront = current.first == target.first && (target.second == 0 || current.second == target.second)
+            val isFront = targets.any { target ->
+                current.first == target.first && (target.second == 0 || current.second == target.second)
+            }
             RawEval(when (condition.params["state"]?.stringValue()) {
                 "in_foreground" -> isFront
                 "not_in_foreground" -> !isFront
@@ -510,20 +548,28 @@ object Conditions {
             })
         }
         "condition.current_activity" -> {
-            val targetPkg = parseAppTarget(condition.params["package"]?.stringValue())?.first.orEmpty()
+            val rawPkg = condition.params["package"]?.stringValue()
+            val targetPkgs = if (rawPkg.isNullOrBlank()) emptyList() else {
+                parseAppTargets(rawPkg, variables)?.map { it.first }
+                    ?: return errorResult("应用标识无效")
+            }
             val pattern = ParamTemplate.expand(condition.params["activity"]?.stringValue().orEmpty(), variables).trim()
             val matchMode = condition.params["matchMode"]?.stringValue() ?: "contains"
-            if (targetPkg.isEmpty() && pattern.isEmpty()) return errorResult("请填写包名或页面名称")
+            if (targetPkgs.isEmpty() && pattern.isEmpty()) return errorResult("请填写包名或页面名称")
             val current = environment.currentActivity(layer)
                 ?: return errorResult("无法获取当前页面信息")
-            val pkgOk = targetPkg.isEmpty() || current.first == targetPkg
+            val pkgOk = targetPkgs.isEmpty() || current.first in targetPkgs
             val actOk = if (pattern.isEmpty()) true else {
                 matchText(pattern, current.second, matchMode) ?: return errorResult("页面名称正则无效")
             }
             RawEval(pkgOk && actOk)
         }
         "condition.app_has_notification" -> {
-            val targetPkg = parseAppTarget(condition.params["package"]?.stringValue())?.first.orEmpty()
+            val rawPkg = condition.params["package"]?.stringValue()
+            val targetPkgs = if (rawPkg.isNullOrBlank()) emptyList() else {
+                parseAppTargets(rawPkg, variables)?.map { it.first }
+                    ?: return errorResult("应用标识无效")
+            }
             val titlePattern = ParamTemplate.expand(condition.params["title"]?.stringValue().orEmpty(), variables).trim()
             val textPattern = ParamTemplate.expand(condition.params["text"]?.stringValue().orEmpty(), variables).trim()
             val matchMode = condition.params["matchMode"]?.stringValue() ?: "contains"
@@ -531,7 +577,7 @@ object Conditions {
                 ?: return errorResult("通知监听服务未开启")
             var hit = false
             for (item in list) {
-                if (targetPkg.isNotEmpty() && item.packageName != targetPkg) continue
+                if (targetPkgs.isNotEmpty() && item.packageName !in targetPkgs) continue
                 if (titlePattern.isNotEmpty()) {
                     val m = matchText(titlePattern, item.title, matchMode) ?: return errorResult("标题正则无效")
                     if (!m) continue
@@ -546,21 +592,21 @@ object Conditions {
             RawEval(hit)
         }
         "condition.app_window_focus" -> {
-            val targetPkg = parseAppTarget(condition.params["package"]?.stringValue())?.first
+            val targetPkgs = parseAppTargets(condition.params["package"]?.stringValue(), variables)?.map { it.first }
                 ?: return errorResult("请选择应用")
             val titlePattern = ParamTemplate.expand(condition.params["title"]?.stringValue().orEmpty(), variables).trim()
             val focus = environment.focusedWindow()
                 ?: return errorResult("无障碍服务未开启或暂无窗口焦点信息")
-            val pkgOk = focus.first == targetPkg
+            val pkgOk = focus.first in targetPkgs
             val titleOk = titlePattern.isEmpty() || focus.second.contains(titlePattern, ignoreCase = true)
             RawEval(pkgOk && titleOk)
         }
         "condition.app_audio_focus" -> {
-            val targetPkg = parseAppTarget(condition.params["package"]?.stringValue())?.first
+            val targetPkgs = parseAppTargets(condition.params["package"]?.stringValue(), variables)?.map { it.first }
                 ?: return errorResult("请选择应用")
             val active = environment.audioFocusPackages()
                 ?: return errorResult("音频焦点缓存不可用（需要 LSPosed 钩子）")
-            val playing = targetPkg in active
+            val playing = targetPkgs.any { it in active }
             RawEval(when (condition.params["state"]?.stringValue()) {
                 "playing" -> playing
                 "not_playing" -> !playing
@@ -597,7 +643,11 @@ object Conditions {
 
         // --- Phase 3: Accessibility Screen Content, Screen-On Time & Color Match ---
         "condition.screen_node_exists" -> {
-            val targetPkg = parseAppTarget(condition.params["package"]?.stringValue())?.first.orEmpty()
+            val rawPkg = condition.params["package"]?.stringValue()
+            val targetPkgs = if (rawPkg.isNullOrBlank()) emptyList() else {
+                parseAppTargets(rawPkg, variables)?.map { it.first }
+                    ?: return errorResult("应用标识无效")
+            }
             val text = ParamTemplate.expand(condition.params["text"]?.stringValue().orEmpty(), variables).trim()
             val viewId = ParamTemplate.expand(condition.params["viewId"]?.stringValue().orEmpty(), variables).trim()
             val matchMode = condition.params["matchMode"]?.stringValue() ?: "contains"
@@ -606,8 +656,21 @@ object Conditions {
                 if (text.isNotEmpty() && !isValidRegex(text)) return errorResult("节点文本正则无效")
                 if (viewId.isNotEmpty() && !isValidRegex(viewId)) return errorResult("视图 ID 正则无效")
             }
-            val found = environment.screenNodeExists(targetPkg, text, viewId, matchMode)
-                ?: return errorResult("无障碍服务未开启或无法读取屏幕节点")
+            val found = if (targetPkgs.isEmpty()) {
+                environment.screenNodeExists("", text, viewId, matchMode)
+                    ?: return errorResult("无障碍服务未开启或无法读取屏幕节点")
+            } else {
+                var matched = false
+                for (pkg in targetPkgs) {
+                    val res = environment.screenNodeExists(pkg, text, viewId, matchMode)
+                        ?: return errorResult("无障碍服务未开启或无法读取屏幕节点")
+                    if (res) {
+                        matched = true
+                        break
+                    }
+                }
+                matched
+            }
             RawEval(found)
         }
         "condition.screen_node_text" -> {
@@ -633,9 +696,48 @@ object Conditions {
         "condition.screen_on_duration" -> {
             val op = condition.params["op"]?.stringValue() ?: "ge"
             val minutes = condition.params["minutes"]?.longValue() ?: return errorResult("亮屏时长阈值无效")
-            val actual = environment.screenOnDurationMinutesToday(nowEpochMs)
-                ?: return errorResult("亮屏时长统计暂不可用")
+            val since = condition.params["since"]?.stringValue()?.trim().orEmpty().ifEmpty { "today" }
+            val actual = when (since) {
+                "today" -> environment.screenOnDurationMinutesToday(nowEpochMs)
+                "session" -> environment.screenOnDurationSinceLastUnlockMinutes(nowEpochMs)
+                else -> return errorResult("亮屏时长统计口径无效")
+            } ?: return errorResult("亮屏时长统计暂不可用")
             RawEval(compareLong(actual, op, minutes) ?: return errorResult("比较方式无效"))
+        }
+        "condition.always_true" -> RawEval(true)
+        "condition.screen_stay_awake" -> {
+            val awake = environment.isScreenStayAwake() ?: return errorResult("无法读取屏幕常亮状态")
+            RawEval(when (condition.params["state"]?.stringValue()) {
+                "on" -> awake
+                "off" -> !awake
+                else -> return errorResult("屏幕常亮参数无效")
+            })
+        }
+        "condition.sensors_off" -> {
+            val sensorsOff = environment.isSensorsOff(layer) ?: return errorResult("无法读取传感器隐私状态")
+            RawEval(when (condition.params["state"]?.stringValue()) {
+                "off" -> sensorsOff
+                "on" -> !sensorsOff
+                else -> return errorResult("传感器隐私参数无效")
+            })
+        }
+        "condition.calendar_day_type" -> {
+            val dayType = condition.params["dayType"]?.stringValue() ?: return errorResult("日期类型未设置")
+            val offset = environment.zoneOffsetMinutes(nowEpochMs)
+            val localEpochDays = Math.floorDiv(nowEpochMs + offset * 60_000L, 86_400_000L)
+            val (year, month, day) = civilFromDays(localEpochDays)
+            val weekday = TriggerMatcher.isoWeekday(nowEpochMs, offset)
+            val daysInMonth = daysInMonth(year, month)
+            val matched = when (dayType) {
+                "workday" -> weekday in 1..5
+                "weekend" -> weekday in 6..7
+                "month_start" -> day == 1
+                "month_end" -> day == daysInMonth
+                "odd_day" -> day % 2 == 1
+                "even_day" -> day % 2 == 0
+                else -> return errorResult("日期类型参数无效")
+            }
+            RawEval(matched)
         }
         "condition.screen_color_match" -> {
             val rawPoints = ParamTemplate.expand(condition.params["points"]?.stringValue().orEmpty(), variables).trim()
@@ -797,6 +899,27 @@ object Conditions {
     }
 
     private fun errorResult(detail: String): RawEval = RawEval(false, detail, invertible = false)
+
+    private fun parseAppTargets(raw: String?, variables: Map<String, Any?>): List<Pair<String, Int>>? {
+        val expanded = ParamTemplate.expand(raw.orEmpty(), variables).trim()
+        if (expanded.isEmpty() || expanded == "应用包名") return null
+        val parts = expanded.split(Regex("[,，;；\r\n]+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null
+        val result = ArrayList<Pair<String, Int>>(parts.size)
+        for (part in parts) {
+            result += parseAppTarget(part) ?: return null
+        }
+        return result
+    }
+
+    private fun daysInMonth(year: Int, month: Int): Int = when (month) {
+        1, 3, 5, 7, 8, 10, 12 -> 31
+        4, 6, 9, 11 -> 30
+        2 -> if ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0) 29 else 28
+        else -> 31
+    }
 
     private fun parseAppTarget(raw: String?): Pair<String, Int>? {
         val value = raw?.trim().orEmpty()

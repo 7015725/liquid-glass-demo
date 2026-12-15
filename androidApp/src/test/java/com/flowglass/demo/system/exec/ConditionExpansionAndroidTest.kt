@@ -172,4 +172,35 @@ class ConditionExpansionAndroidTest {
         assertFalse(restoredCond.enabled)
         assertEquals("condition.keyguard_locked", restoredCond.typeId)
     }
+
+    @Test
+    fun stayAwakeSensorsOffAndSessionScreenOnMinutesReadAndroidState() {
+        val provider = AndroidConditionProvider(context)
+        android.provider.Settings.Global.putInt(
+            context.contentResolver,
+            android.provider.Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+            3,
+        )
+        assertEquals(true, provider.isScreenStayAwake())
+        android.provider.Settings.Global.putInt(
+            context.contentResolver,
+            android.provider.Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+            0,
+        )
+        assertEquals(false, provider.isScreenStayAwake())
+
+        android.provider.Settings.Global.putInt(context.contentResolver, "sensor_privacy_enabled", 1)
+        assertEquals(true, provider.isSensorsOff(com.flowglass.engine.ExecutionLayer.NORMAL))
+        android.provider.Settings.Global.putInt(context.contentResolver, "sensor_privacy_enabled", 0)
+        assertEquals(false, provider.isSensorsOff(com.flowglass.engine.ExecutionLayer.NORMAL))
+
+        val base = 1_780_272_000_000L
+        ScreenOnTimeTracker.resetForTest(context)
+        val pm = context.getSystemService(android.os.PowerManager::class.java)
+        org.robolectric.Shadows.shadowOf(pm).setIsInteractive(true)
+        ScreenOnTimeTracker.onScreenOn(context, base)
+        assertEquals(15L, provider.screenOnDurationSinceLastUnlockMinutes(base + 15 * 60_000L))
+        org.robolectric.Shadows.shadowOf(pm).setIsInteractive(false)
+        assertEquals(0L, provider.screenOnDurationSinceLastUnlockMinutes(base + 20 * 60_000L))
+    }
 }
