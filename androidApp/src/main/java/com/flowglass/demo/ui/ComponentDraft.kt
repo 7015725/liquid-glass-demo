@@ -13,6 +13,8 @@ data class ComponentDraft(
     val branch: Int? = null,
     val category: Int? = null,
     val insertAfterId: Long? = null,
+    /** Optional custom save callback for sub-editors (Quit / Hooks) instead of mutating the main command tree. */
+    val customCommit: ((CommandItem) -> Unit)? = null,
 ) {
     val isNew: Boolean get() = original == null
     val dirty: Boolean

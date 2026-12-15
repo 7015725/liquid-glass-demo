@@ -157,9 +157,10 @@ internal class EditorSessionController(
         item: CommandItem,
         parentId: Long? = null,
         branch: Int? = null,
+        customCommit: ((CommandItem) -> Unit)? = null,
     ): Boolean {
         val meta = item.typeId?.let { BuiltInComponents.registry().find(it) }
-        if (meta?.block in EditorBlockNavigator.BlockPageKinds) {
+        if (customCommit == null && meta?.block in EditorBlockNavigator.BlockPageKinds) {
             blockNavigator.openBlock(item.id)
             return false
         }
@@ -169,9 +170,9 @@ internal class EditorSessionController(
         }
         // Parameterless triggers/conditions have no page of their own; opening one would only
         // show an empty top bar. Outputs stay reachable from the row's output button.
-        if (!hasParameterPage(meta, section)) return false
-        componentDraft = ComponentDraft(cmdId, section, item, item.copy(), parentId, branch)
-        if (section == CommandSection.ACTIONS) {
+        if (customCommit == null && !hasParameterPage(meta, section)) return false
+        componentDraft = ComponentDraft(cmdId, section, item, item.copy(), parentId, branch, customCommit = customCommit)
+        if (customCommit == null && section == CommandSection.ACTIONS) {
             actionEditingCmd = cmdId
             actionEditing = item.id
         }
@@ -186,11 +187,12 @@ internal class EditorSessionController(
         parentId: Long? = null,
         branch: Int? = null,
         insertAfterId: Long? = null,
+        customCommit: ((CommandItem) -> Unit)? = null,
     ): ComponentDraft {
         val item = tree.newCommandItem(cmdId, option)
         val draft = ComponentDraft(
             cmdId, section, item, original = null, parentId = parentId, branch = branch,
-            category = option.category, insertAfterId = insertAfterId,
+            category = option.category, insertAfterId = insertAfterId, customCommit = customCommit,
         )
         componentDraft = draft
         actionEditingCmd = null
@@ -310,13 +312,18 @@ internal class EditorSessionController(
         val session = componentEditSession ?: return false
         if (session.rawParameters.error != null) return false
         var draft = session.draft
-        val renames = outputRenames(draft.original?.outputs.orEmpty(), draft.item.outputs)
-        if (renames.isNotEmpty()) {
-            // Discard-safe: references move only when the draft is committed, not on 保存输出.
-            rewriteOutputReferences(draft.cmdId, renames)
-            draft = draft.copy(item = draft.item.withRenamedOutputs(renames))
+        val customCommit = draft.customCommit
+        if (customCommit != null) {
+            customCommit(draft.item)
+        } else {
+            val renames = outputRenames(draft.original?.outputs.orEmpty(), draft.item.outputs)
+            if (renames.isNotEmpty()) {
+                // Discard-safe: references move only when the draft is committed, not on 保存输出.
+                rewriteOutputReferences(draft.cmdId, renames)
+                draft = draft.copy(item = draft.item.withRenamedOutputs(renames))
+            }
+            if (draft.isNew) insertDraftItem(draft) else replaceDraftItem(draft)
         }
-        if (draft.isNew) insertDraftItem(draft) else replaceDraftItem(draft)
         componentDraft = null
         actionEditing = null
         actionEditingCmd = null

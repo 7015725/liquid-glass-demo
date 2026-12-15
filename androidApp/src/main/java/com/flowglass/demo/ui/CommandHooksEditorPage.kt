@@ -92,7 +92,7 @@ internal fun CommandHooksEditorPage(
     }
 
     fun updateSlot(slot: HookSlot, transform: (HookGroupConfig) -> HookGroupConfig) {
-        val h = cmd.hooks
+        val h = state.find(cmd.id)?.hooks ?: cmd.hooks
         val updated = when (slot) {
             HookSlot.ON_ENABLED -> h.copy(onEnabled = transform(h.onEnabled))
             HookSlot.ON_DISABLED -> h.copy(onDisabled = transform(h.onDisabled))
@@ -102,6 +102,43 @@ internal fun CommandHooksEditorPage(
             HookSlot.ON_START -> h.copy(onStart = transform(h.onStart))
         }
         state.setHooksConfig(cmd.id, updated)
+    }
+
+    fun editHookAction(slot: HookSlot, item: CommandItem) {
+        state.openComponentEditor(
+            cmdId = cmd.id,
+            section = CommandSection.ACTIONS,
+            item = item,
+            customCommit = { saved ->
+                updateSlot(slot) { g ->
+                    g.copy(actions = g.actions.map { if (it.id == saved.id) saved else it })
+                }
+            },
+        )
+    }
+
+    fun addHookOption(slot: HookSlot, option: CommandOption) {
+        val meta = option.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
+        val needsParams = meta != null && meta.params.isNotEmpty()
+        if (needsParams) {
+            state.startComponentDraft(
+                cmdId = cmd.id,
+                section = CommandSection.ACTIONS,
+                option = option,
+                customCommit = { created ->
+                    updateSlot(slot) { g -> g.copy(actions = g.actions + created) }
+                },
+            )
+        } else {
+            val created = CommandItem(
+                id = newId(),
+                name = option.name,
+                parameter = option.defaultParameter,
+                ic = option.ic,
+                typeId = option.typeId,
+            )
+            updateSlot(slot) { g -> g.copy(actions = g.actions + created) }
+        }
     }
 
     Box(Modifier.fillMaxSize().background(C.Bg).testTag("command-hooks-editor")) {
@@ -125,6 +162,7 @@ internal fun CommandHooksEditorPage(
                         description = slot.description,
                         group = group,
                         onAdd = { pickingSlot = slot },
+                        onEdit = { item -> editHookAction(slot, item) },
                         onToggle = { itemId ->
                             updateSlot(slot) { g ->
                                 g.copy(actions = g.actions.map { if (it.id == itemId) it.copy(enabled = !it.enabled) else it })
@@ -159,14 +197,7 @@ internal fun CommandHooksEditorPage(
                 },
                 onPick = { option ->
                     pickingSlot = null
-                    val created = CommandItem(
-                        id = newId(),
-                        name = option.name,
-                        parameter = option.defaultParameter,
-                        ic = option.ic,
-                        typeId = option.typeId,
-                    )
-                    updateSlot(activeSlot) { g -> g.copy(actions = g.actions + created) }
+                    addHookOption(activeSlot, option)
                 },
             )
         }
@@ -179,6 +210,7 @@ private fun HookGroupCard(
     description: String,
     group: HookGroupConfig,
     onAdd: () -> Unit,
+    onEdit: (CommandItem) -> Unit,
     onToggle: (Long) -> Unit,
     onRemove: (Long) -> Unit,
     onActionMode: (ActionExecutionMode) -> Unit,
@@ -205,22 +237,42 @@ private fun HookGroupCard(
         } else {
             group.actions.forEachIndexed { idx, item ->
                 if (idx > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-                val summary = ActionSummary.parameterText(item).ifBlank { if (item.enabled) "默认参数" else "已停用" }
+                val summary = ActionSummary.parameterText(item).ifBlank { if (item.enabled) "点击配置参数" else "已停用" }
                 if (AppStyle.current == UiStyle.MIUIX) {
                     BasicComponent(
                         modifier = Modifier.fillMaxWidth(),
                         title = if (item.enabled) item.name else "${item.name}（已停用）",
                         summary = summary,
                         insideMargin = PaddingValues(horizontal = 2.dp, vertical = 8.dp),
-                        onClick = { onToggle(item.id) },
+                        onClick = { onEdit(item) },
                         endActions = {
-                            Box(
-                                Modifier
-                                    .clip(RoundedRectangle(Corners.Md))
-                                    .editorAction("删除${item.name}") { onRemove(item.id) }
-                                    .padding(6.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                LineIcon(Ic.Trash, C.Bad, 20.dp)
+                                Box(
+                                    Modifier
+                                        .clip(RoundedRectangle(Corners.Md))
+                                        .editorAction(if (item.enabled) "停用${item.name}" else "启用${item.name}") {
+                                            onToggle(item.id)
+                                        }
+                                        .padding(6.dp),
+                                ) {
+                                    T(
+                                        if (item.enabled) "启用" else "停用",
+                                        Type.Caption,
+                                        FontWeight.SemiBold,
+                                        color = if (item.enabled) C.Primary else C.Muted,
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .clip(RoundedRectangle(Corners.Md))
+                                        .editorAction("删除${item.name}") { onRemove(item.id) }
+                                        .padding(6.dp),
+                                ) {
+                                    LineIcon(Ic.Trash, C.Bad, 20.dp)
+                                }
                             }
                         },
                     )
@@ -228,7 +280,7 @@ private fun HookGroupCard(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .editorAction("切换${item.name}启用状态") { onToggle(item.id) }
+                            .editorAction("编辑${item.name}参数") { onEdit(item) }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -240,6 +292,21 @@ private fun HookGroupCard(
                                 color = if (item.enabled) C.OnSurface else C.Muted,
                             )
                             T(summary, Type.Caption, color = C.Muted, maxLines = 2)
+                        }
+                        Box(
+                            Modifier
+                                .clip(RoundedRectangle(Corners.Md))
+                                .editorAction(if (item.enabled) "停用${item.name}" else "启用${item.name}") {
+                                    onToggle(item.id)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        ) {
+                            T(
+                                if (item.enabled) "启用" else "停用",
+                                Type.Caption,
+                                FontWeight.SemiBold,
+                                color = if (item.enabled) C.Primary else C.Muted,
+                            )
                         }
                         Box(
                             Modifier
