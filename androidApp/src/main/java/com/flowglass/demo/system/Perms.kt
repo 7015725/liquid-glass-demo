@@ -62,6 +62,19 @@ object Perms {
             { c -> c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED },
             Grant.Runtime(Manifest.permission.BLUETOOTH_CONNECT)
         ))
+        add(PermItem(
+            "bluetooth_scan", Ic.Bluetooth, "蓝牙扫描",
+            "扫描附近蓝牙设备以判断设备是否在附近", false,
+            { c ->
+                if (Build.VERSION.SDK_INT >= 31) {
+                    c.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                }
+            },
+            if (Build.VERSION.SDK_INT >= 31) Grant.Runtime(Manifest.permission.BLUETOOTH_SCAN)
+            else Grant.Runtime(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        ))
         // Android 17 起访问局域网/.local 地址需要运行时授权；低于 37 没有这个权限，按已满足处理，
         // 但目录条目必须始终存在，否则组件声明与权限目录会对不上。
         add(PermItem(

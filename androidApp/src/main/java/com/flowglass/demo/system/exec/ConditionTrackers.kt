@@ -507,3 +507,98 @@ internal object ScreenColorSampler {
         }
     }
 }
+
+/**
+ * Bounded BLE scan for `condition.bluetooth_nearby`.
+ * Strictly stops scanning on first match or timeout to avoid battery drain.
+ */
+internal object BluetoothNearbyScanner {
+    @Suppress("MissingPermission")
+    fun isNearby(
+        context: Context,
+        namePattern: String,
+        address: String,
+        matchMode: String,
+        timeoutSeconds: Int,
+    ): Boolean? {
+        val app = context.applicationContext
+        val hasScanPerm = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(app, android.Manifest.permission.BLUETOOTH_SCAN) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(app, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (!hasScanPerm) return null
+
+        val manager = runCatching {
+            app.getSystemService(android.bluetooth.BluetoothManager::class.java)
+        }.getOrNull() ?: return null
+        val adapter = manager.adapter ?: return null
+        if (!adapter.isEnabled) return false
+        val scanner = adapter.bluetoothLeScanner ?: return null
+
+        val compiledRegex = if (matchMode == "regex" && namePattern.isNotEmpty()) {
+            runCatching { Regex(namePattern, RegexOption.IGNORE_CASE) }.getOrNull() ?: return null
+        } else null
+        val normalizedAddr = address.trim().uppercase(Locale.US)
+
+        val matched = AtomicBoolean(false)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val callback = object : android.bluetooth.le.ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: android.bluetooth.le.ScanResult) {
+                if (matched.get()) return
+                val devAddr = runCatching { result.device?.address?.uppercase(Locale.US).orEmpty() }.getOrDefault("")
+                val recordName = runCatching { result.scanRecord?.deviceName.orEmpty() }.getOrDefault("")
+                val devName = recordName.ifEmpty {
+                    runCatching { result.device?.name.orEmpty() }.getOrDefault("")
+                }
+                if (deviceMatches(devName, devAddr, namePattern, normalizedAddr, matchMode, compiledRegex)) {
+                    if (matched.compareAndSet(false, true)) {
+                        latch.countDown()
+                    }
+                }
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                latch.countDown()
+            }
+        }
+
+        return try {
+            val settings = android.bluetooth.le.ScanSettings.Builder()
+                .setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build()
+            scanner.startScan(null, settings, callback)
+            latch.await(timeoutSeconds.coerceIn(2, 15).toLong(), java.util.concurrent.TimeUnit.SECONDS)
+            matched.get()
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { scanner.stopScan(callback) }
+        }
+    }
+
+    internal fun deviceMatches(
+        deviceName: String,
+        deviceAddress: String,
+        namePattern: String,
+        normalizedAddress: String,
+        matchMode: String,
+        compiledRegex: Regex? = null,
+    ): Boolean {
+        if (normalizedAddress.isNotEmpty() && !deviceAddress.equals(normalizedAddress, ignoreCase = true)) {
+            return false
+        }
+        if (namePattern.isNotEmpty()) {
+            val nameOk = when (matchMode) {
+                "exact" -> deviceName.equals(namePattern, ignoreCase = true)
+                "regex" -> (compiledRegex ?: runCatching { Regex(namePattern, RegexOption.IGNORE_CASE) }.getOrNull())
+                    ?.containsMatchIn(deviceName) == true
+                else -> deviceName.contains(namePattern, ignoreCase = true)
+            }
+            if (!nameOk) return false
+        }
+        return true
+    }
+}

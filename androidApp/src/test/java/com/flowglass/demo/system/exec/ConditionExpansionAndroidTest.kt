@@ -203,4 +203,31 @@ class ConditionExpansionAndroidTest {
         org.robolectric.Shadows.shadowOf(pm).setIsInteractive(false)
         assertEquals(0L, provider.screenOnDurationSinceLastUnlockMinutes(base + 20 * 60_000L))
     }
+
+    @Test
+    fun p2ServiceRecentTaskAndBluetoothNearbyParsersWorkAccurately() {
+        val dumpsysServices = """
+            * ServiceRecord{a1b2c3 u0 com.demo.app/.SyncService}
+              intent={cmp=com.demo.app/.SyncService}
+            * ServiceRecord{d4e5f6 u0 com.other.app/com.other.app.BgService}
+        """.trimIndent()
+        assertTrue(AndroidConditionProvider.parseRunningServicesContains(dumpsysServices, "com.demo.app", ""))
+        assertTrue(AndroidConditionProvider.parseRunningServicesContains(dumpsysServices, "com.demo.app", "SyncService"))
+        assertFalse(AndroidConditionProvider.parseRunningServicesContains(dumpsysServices, "com.demo.app", "MissingService"))
+        assertFalse(AndroidConditionProvider.parseRunningServicesContains(dumpsysServices, "com.none.app", ""))
+
+        val dumpsysRecents = """
+            * Recent #0: Task{12345 #42 type=standard A=10234:com.demo.app U=0 visible=true}
+            * Recent #1: Task{67890 #43 type=standard A=9990234:com.clone.app U=999 visible=false}
+        """.trimIndent()
+        assertTrue(AndroidConditionProvider.parseRecentTasksContains(dumpsysRecents, "com.demo.app", 0))
+        assertTrue(AndroidConditionProvider.parseRecentTasksContains(dumpsysRecents, "com.clone.app", 999))
+        assertFalse(AndroidConditionProvider.parseRecentTasksContains(dumpsysRecents, "com.clone.app", 10))
+        assertFalse(AndroidConditionProvider.parseRecentTasksContains(dumpsysRecents, "com.demo.app.extra", 0))
+
+        assertTrue(BluetoothNearbyScanner.deviceMatches("Pixel Buds Pro", "AA:BB:CC:DD:EE:FF", "Pixel", "", "contains"))
+        assertTrue(BluetoothNearbyScanner.deviceMatches("Pixel Buds Pro", "AA:BB:CC:DD:EE:FF", "", "AA:BB:CC:DD:EE:FF", "contains"))
+        assertFalse(BluetoothNearbyScanner.deviceMatches("Pixel Buds Pro", "AA:BB:CC:DD:EE:FF", "Sony", "", "contains"))
+        assertFalse(BluetoothNearbyScanner.deviceMatches("Pixel Buds Pro", "AA:BB:CC:DD:EE:FF", "Pixel", "11:22:33:44:55:66", "contains"))
+    }
 }

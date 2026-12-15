@@ -420,6 +420,57 @@ internal class AndroidConditionProvider(
     override fun qsTileState(tileSpec: String): String? =
         SystemEventCache.qsTileState(tileSpec)
 
+    override fun isServiceRunning(packageName: String, serviceClass: String, layer: ExecutionLayer?): Boolean? {
+        if (!SAFE_PACKAGE_PATTERN.matches(packageName)) return null
+        if (layer != ExecutionLayer.NORMAL) {
+            queryRootServiceRunning(packageName, serviceClass)?.let { return it }
+            if (layer == ExecutionLayer.ROOT) return null
+        }
+        // Normal fallback only sees own app services on Android 8+.
+        if (packageName != context.packageName) return null
+        return runCatching {
+            val am = context.getSystemService(ActivityManager::class.java) ?: return@runCatching null
+            @Suppress("DEPRECATION")
+            val running = am.getRunningServices(Int.MAX_VALUE).orEmpty()
+            running.any { info ->
+                val comp = info.service
+                comp.packageName == packageName &&
+                    (serviceClass.isEmpty() ||
+                        comp.className.equals(serviceClass, ignoreCase = true) ||
+                        comp.className.endsWith(serviceClass, ignoreCase = true) ||
+                        comp.shortClassName.endsWith(serviceClass, ignoreCase = true))
+            }
+        }.getOrNull()
+    }
+
+    override fun appHasRecentTask(packageName: String, userId: Int, layer: ExecutionLayer?): Boolean? {
+        if (!SAFE_PACKAGE_PATTERN.matches(packageName)) return null
+        if (layer == ExecutionLayer.NORMAL) return null
+        val root = runCatching {
+            kotlinx.coroutines.runBlocking { Root.check(request = false) }
+        }.getOrNull() ?: return null
+        if (!root.granted) return null
+        val res = runCatching {
+            kotlinx.coroutines.runBlocking {
+                RootSessions.run(
+                    root,
+                    "dumpsys activity recents",
+                    timeoutMs = 4_000,
+                    outputLimit = 64 * 1024,
+                )
+            }
+        }.getOrNull() ?: return null
+        if (res.timedOut) return null
+        return parseRecentTasksContains(res.output, packageName, userId)
+    }
+
+    override fun isBluetoothDeviceNearby(
+        namePattern: String,
+        address: String,
+        matchMode: String,
+        timeoutSeconds: Int,
+    ): Boolean? = BluetoothNearbyScanner.isNearby(context, namePattern, address, matchMode, timeoutSeconds)
+
     // --- Phase 3: Accessibility Screen Content, Screen-On Time & Color Match ---
     override fun screenNodeExists(
         packageName: String,
@@ -494,7 +545,73 @@ internal class AndroidConditionProvider(
         return Triple(pkg, fullClass, userId)
     }
 
-    private companion object {
+    private fun queryRootServiceRunning(packageName: String, serviceClass: String): Boolean? {
+        val root = runCatching {
+            kotlinx.coroutines.runBlocking { Root.check(request = false) }
+        }.getOrNull() ?: return null
+        if (!root.granted) return null
+        val res = runCatching {
+            kotlinx.coroutines.runBlocking {
+                RootSessions.run(
+                    root,
+                    "dumpsys activity services '$packageName'",
+                    timeoutMs = 4_000,
+                    outputLimit = 64 * 1024,
+                )
+            }
+        }.getOrNull() ?: return null
+        if (res.timedOut) return null
+        return parseRunningServicesContains(res.output, packageName, serviceClass)
+    }
+
+    internal companion object {
+        private val SAFE_PACKAGE_PATTERN = Regex("""[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*""")
+        private val SERVICE_RECORD_PATTERN = Regex(
+            """ServiceRecord\{[^\n]*?\bu\d+\s+([A-Za-z0-9_.]+)/([A-Za-z0-9_.$]+)""",
+        )
+        private val RECENT_TASK_LINE_PATTERN = Regex("""(?:Task\{|Recent #\d+:|affinity=|A=)""")
+
+        internal fun parseRunningServicesContains(
+            output: String,
+            packageName: String,
+            serviceClass: String,
+        ): Boolean {
+            for (match in SERVICE_RECORD_PATTERN.findAll(output)) {
+                val pkg = match.groupValues[1]
+                val rawCls = match.groupValues[2]
+                if (pkg != packageName) continue
+                if (serviceClass.isEmpty()) return true
+                val fullCls = if (rawCls.startsWith(".")) "$pkg$rawCls" else rawCls
+                if (fullCls.equals(serviceClass, ignoreCase = true) ||
+                    fullCls.endsWith(serviceClass, ignoreCase = true) ||
+                    rawCls.endsWith(serviceClass, ignoreCase = true)
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        internal fun parseRecentTasksContains(
+            output: String,
+            packageName: String,
+            userId: Int,
+        ): Boolean {
+            val escapedPkg = Regex.escape(packageName)
+            val pkgRegex = Regex("""(?<![A-Za-z0-9_.])$escapedPkg(?![A-Za-z0-9_.])""")
+            val userRegex = Regex("""\b(?:userId=|U=)(\d+)\b""")
+            for (line in output.lineSequence()) {
+                if (!RECENT_TASK_LINE_PATTERN.containsMatchIn(line)) continue
+                if (!pkgRegex.containsMatchIn(line)) continue
+                if (userId == 0) return true
+                val userMatch = userRegex.find(line)
+                if (userMatch != null && userMatch.groupValues[1].toIntOrNull() == userId) {
+                    return true
+                }
+            }
+            return false
+        }
+
         val TOP_ACTIVITY_PATTERN = Regex(
             """topResumedActivity=ActivityRecord\{[^\n]*?\bu(\d+)\s+([A-Za-z0-9_.]+)/([A-Za-z0-9_.$]+)""",
         )
