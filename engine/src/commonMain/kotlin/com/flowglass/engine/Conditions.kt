@@ -138,6 +138,17 @@ interface ConditionEnvironment {
     fun isNotificationPanelExpanded(): Boolean? = null
     /** QS tile state: "active", "inactive", "unavailable"; null when unknown. */
     fun qsTileState(tileSpec: String): String? = null
+    /** Whether a service of [packageName] (and optional [serviceClass] substring/suffix) is running. */
+    fun isServiceRunning(packageName: String, serviceClass: String = "", layer: ExecutionLayer? = null): Boolean? = null
+    /** Whether [packageName] (with optional [userId]) has an entry in recent tasks. */
+    fun appHasRecentTask(packageName: String, userId: Int = 0, layer: ExecutionLayer? = null): Boolean? = null
+    /** Bounded Bluetooth LE scan for a nearby device matching [namePattern] and/or [address]. */
+    fun isBluetoothDeviceNearby(
+        namePattern: String,
+        address: String,
+        matchMode: String,
+        timeoutSeconds: Int,
+    ): Boolean? = null
 
     // --- Phase 3: Accessibility Screen Content, Screen-On Time & Pixel Color ---
     fun screenNodeExists(
@@ -639,6 +650,44 @@ object Conditions {
             val actual = environment.qsTileState(tile)
                 ?: return errorResult("快捷磁贴状态不可用（需要 SystemUI 钩子）")
             RawEval(actual == expected)
+        }
+        "condition.service_running" -> {
+            val targets = parseAppTargets(condition.params["package"]?.stringValue(), variables)
+                ?: return errorResult("请选择应用")
+            val serviceClass = ParamTemplate.expand(condition.params["service"]?.stringValue().orEmpty(), variables).trim()
+            val states = targets.map { environment.isServiceRunning(it.first, serviceClass, layer) }
+            if (states.any { it == null }) return errorResult("无法读取服务运行状态（需要 Root 或本应用可见）")
+            val running = states.any { it == true }
+            RawEval(when (condition.params["state"]?.stringValue()) {
+                "running" -> running
+                "not_running" -> !running
+                else -> return errorResult("服务状态参数无效")
+            })
+        }
+        "condition.app_has_task" -> {
+            val targets = parseAppTargets(condition.params["package"]?.stringValue(), variables)
+                ?: return errorResult("请选择应用")
+            val states = targets.map { environment.appHasRecentTask(it.first, it.second, layer) }
+            if (states.any { it == null }) return errorResult("无法读取最近任务列表（需要 Root）")
+            val present = states.any { it == true }
+            RawEval(when (condition.params["state"]?.stringValue()) {
+                "present" -> present
+                "absent" -> !present
+                else -> return errorResult("最近任务状态参数无效")
+            })
+        }
+        "condition.bluetooth_nearby" -> {
+            val namePattern = ParamTemplate.expand(condition.params["device"]?.stringValue().orEmpty(), variables).trim()
+            val address = ParamTemplate.expand(condition.params["address"]?.stringValue().orEmpty(), variables).trim()
+            if (namePattern.isEmpty() && address.isEmpty()) return errorResult("请填写设备名称或蓝牙地址")
+            val matchMode = condition.params["matchMode"]?.stringValue() ?: "contains"
+            if (matchMode == "regex" && namePattern.isNotEmpty() && !isValidRegex(namePattern)) {
+                return errorResult("蓝牙设备名称正则无效")
+            }
+            val timeout = (condition.params["timeout"]?.longValue() ?: 5L).coerceIn(2L, 15L).toInt()
+            val found = environment.isBluetoothDeviceNearby(namePattern, address, matchMode, timeout)
+                ?: return errorResult("无法扫描附近蓝牙设备（请检查蓝牙开关与扫描权限）")
+            RawEval(found)
         }
 
         // --- Phase 3: Accessibility Screen Content, Screen-On Time & Color Match ---

@@ -1364,6 +1364,18 @@ object BuiltInComponents {
                 param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = textMatchModeOptions),
             ), permissions = listOf("bluetooth_connect"), supports = normalSupport("bluetooth_connect"),
             description = "判断当前是否连接了蓝牙设备（或指定名称的设备）。"),
+        ComponentMeta("condition.bluetooth_nearby", "附近存在蓝牙设备", "网络", ComponentKind.CONDITION,
+            listOf(
+                param("device", "设备名称", "", ParamType.TEXT, required = false,
+                    hint = "与蓝牙 MAC 地址至少填一项，支持 {变量}。",
+                    source = ParamSource.PAIRED_BLUETOOTH),
+                param("address", "蓝牙 MAC 地址", "", ParamType.TEXT, required = false,
+                    hint = "可选，例如 AA:BB:CC:DD:EE:FF。"),
+                param("matchMode", "名称匹配", "contains", ParamType.ENUM, options = textMatchModeOptions),
+                intParam("timeout", "扫描超时", 5, minValue = 2, maxValue = 15, suffix = "秒",
+                    hint = "扫描会短暂等待，建议避免挂在高频触发器上。"),
+            ), permissions = listOf("bluetooth_scan"), supports = normalSupport("bluetooth_scan"),
+            description = "在指定时间内扫描附近低功耗蓝牙广播，判断目标设备是否在附近。"),
         ComponentMeta("condition.mobile_data", "移动数据开关", "网络", ComponentKind.CONDITION,
             listOf(
                 param("state", "状态", "on", ParamType.ENUM, options = listOf(
@@ -1422,6 +1434,33 @@ object BuiltInComponents {
             ), supports = normalLayer,
             description = "读取最近一次 LSPosed 进程事件缓存；缓存过期返回不满足。",
         ),
+        ComponentMeta("condition.service_running", "服务正在运行", "应用", ComponentKind.CONDITION,
+            listOf(
+                ParamSpec("package", "应用", ParamType.APPLICATION, defaultValue = JsonPrimitive("应用包名"),
+                    hint = "支持多包名逗号分隔或 {变量}；查询其他应用需要 Root。",
+                    source = ParamSource.LAUNCHER_APPS),
+                param("service", "服务类名", "", ParamType.TEXT, required = false,
+                    hint = "可选；留空检查该应用任意活跃服务，或填类名后缀。"),
+                param("state", "状态", "running", ParamType.ENUM, options = listOf(
+                    ParamOption("running", "正在运行"), ParamOption("not_running", "未运行"))),
+            ),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL),
+            ),
+            description = "检查指定应用的后台服务是否正在运行；优先 Root 查询。"),
+        ComponentMeta("condition.app_has_task", "应用存在最近任务", "应用", ComponentKind.CONDITION,
+            listOf(
+                ParamSpec("package", "应用", ParamType.APPLICATION, defaultValue = JsonPrimitive("应用包名"),
+                    hint = "支持分身 pkg@userId、多包名逗号分隔或 {变量}。",
+                    applicationScope = ApplicationScope.ALL_PROFILES,
+                    source = ParamSource.LAUNCHER_APPS),
+                param("state", "状态", "present", ParamType.ENUM, options = listOf(
+                    ParamOption("present", "存在于最近任务"), ParamOption("absent", "不在最近任务"))),
+            ),
+            minTier = Tier.ROOT,
+            supports = listOf(LayerSupport(ExecutionLayer.ROOT)),
+            description = "通过 Root 检查指定应用是否仍在系统最近任务列表中。"),
         ComponentMeta("condition.app_has_notification", "应用存在通知", "应用", ComponentKind.CONDITION,
             listOf(
                 ParamSpec("package", "应用", ParamType.APPLICATION, required = false,

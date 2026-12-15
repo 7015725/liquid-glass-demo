@@ -59,6 +59,9 @@ class ExpandedConditionsTest {
         var ime: Boolean? = true
         var shade: Boolean? = true
         var tiles: MutableMap<String, String> = mutableMapOf("wifi" to "active", "bt" to "inactive")
+        var runningServices: MutableSet<Pair<String, String>> = mutableSetOf("com.demo.app" to "SyncService")
+        var recentTasks: MutableSet<Pair<String, Int>> = mutableSetOf("com.demo.app" to 0, "com.clone.app" to 999)
+        var nearbyBluetooth: Boolean? = true
         var nodeFound: Boolean? = true
         var nodeTexts: List<String>? = listOf("提交订单", "合计 ¥99")
         var screenOnMins: Long? = 95L
@@ -118,6 +121,16 @@ class ExpandedConditionsTest {
         override fun isImeVisible(layer: ExecutionLayer?): Boolean? = ime
         override fun isNotificationPanelExpanded(): Boolean? = shade
         override fun qsTileState(tileSpec: String): String? = tiles[tileSpec]
+        override fun isServiceRunning(packageName: String, serviceClass: String, layer: ExecutionLayer?): Boolean =
+            runningServices.any { it.first == packageName && (serviceClass.isEmpty() || it.second.endsWith(serviceClass)) }
+        override fun appHasRecentTask(packageName: String, userId: Int, layer: ExecutionLayer?): Boolean =
+            (packageName to userId) in recentTasks
+        override fun isBluetoothDeviceNearby(
+            namePattern: String,
+            address: String,
+            matchMode: String,
+            timeoutSeconds: Int,
+        ): Boolean? = nearbyBluetooth
         override fun screenNodeExists(packageName: String, text: String, viewId: String, matchMode: String): Boolean? = nodeFound
         override fun screenNodeTexts(viewId: String): List<String>? = nodeTexts
         override fun screenOnDurationMinutesToday(atEpochMs: Long): Long? = screenOnMins
@@ -513,5 +526,82 @@ class ExpandedConditionsTest {
         assertTrue(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("weekend")), emptyMap(), env, feb28Utc8))
         assertTrue(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("month_end")), emptyMap(), env, feb28Utc8))
         assertTrue(Conditions.evaluate(cond("condition.calendar_day_type", "dayType" to JsonPrimitive("even_day")), emptyMap(), env, feb28Utc8))
+    }
+
+    @Test
+    fun p2ServiceRecentTaskAndBluetoothNearbyConditionsEvaluateAccurately() {
+        val env = FakeEnv()
+        assertTrue(
+            Conditions.evaluate(
+                cond(
+                    "condition.service_running",
+                    "package" to JsonPrimitive("com.demo.app"),
+                    "service" to JsonPrimitive("SyncService"),
+                    "state" to JsonPrimitive("running"),
+                ),
+                emptyMap(),
+                env,
+                mondayEpochMs,
+            ),
+        )
+        assertTrue(
+            Conditions.evaluate(
+                cond(
+                    "condition.service_running",
+                    "package" to JsonPrimitive("com.demo.app"),
+                    "service" to JsonPrimitive("OtherService"),
+                    "state" to JsonPrimitive("not_running"),
+                ),
+                emptyMap(),
+                env,
+                mondayEpochMs,
+            ),
+        )
+        assertTrue(
+            Conditions.evaluate(
+                cond(
+                    "condition.app_has_task",
+                    "package" to JsonPrimitive("{pkg}"),
+                    "state" to JsonPrimitive("present"),
+                ),
+                mapOf("pkg" to "com.clone.app@999"),
+                env,
+                mondayEpochMs,
+            ),
+        )
+        assertTrue(
+            Conditions.evaluate(
+                cond(
+                    "condition.app_has_task",
+                    "package" to JsonPrimitive("com.absent.app"),
+                    "state" to JsonPrimitive("absent"),
+                ),
+                emptyMap(),
+                env,
+                mondayEpochMs,
+            ),
+        )
+        assertTrue(
+            Conditions.evaluate(
+                cond(
+                    "condition.bluetooth_nearby",
+                    "device" to JsonPrimitive("AirPods"),
+                    "matchMode" to JsonPrimitive("contains"),
+                    "timeout" to JsonPrimitive(4),
+                ),
+                emptyMap(),
+                env,
+                mondayEpochMs,
+            ),
+        )
+        // Missing both device and address fails closed even when inverted.
+        assertFalse(
+            Conditions.evaluate(
+                cond("condition.bluetooth_nearby", invert = true),
+                emptyMap(),
+                env,
+                mondayEpochMs,
+            ),
+        )
     }
 }

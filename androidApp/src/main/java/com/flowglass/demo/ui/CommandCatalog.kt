@@ -294,7 +294,7 @@ object CommandCatalog {
         "trigger.charging", "action.wifi_switch", "trigger.wifi", "trigger.wifi_changed",
         "condition.network_type", "condition.wifi_connected", "condition.wifi_signal" -> Ic.Wifi
         "trigger.bluetooth_connected", "trigger.bluetooth", "trigger.headset", "action.bluetooth_switch",
-        "condition.bluetooth_connected", "condition.headset_connected" -> Ic.Bluetooth
+        "condition.bluetooth_connected", "condition.bluetooth_nearby", "condition.headset_connected" -> Ic.Bluetooth
         "trigger.http_request" -> Ic.Link
         "trigger.intent_received", "trigger.share_received" -> Ic.Share
         "trigger.quick_setting" -> Ic.Tap
@@ -308,7 +308,8 @@ object CommandCatalog {
         "trigger.activity", "trigger.task_removed", "trigger.window_focus",
         "action.launch_app", "action.force_stop", "trigger.app_method_call",
         "condition.foreground_app", "condition.current_activity",
-        "condition.app_process_state", "condition.app_window_focus" -> Ic.Grid
+        "condition.app_process_state", "condition.service_running",
+        "condition.app_has_task", "condition.app_window_focus" -> Ic.Grid
         "trigger.audio_focus", "condition.app_audio_focus" -> Ic.Play
         "trigger.ime_visibility", "trigger.screen_node",
         "condition.ime_visible", "condition.screen_node_exists",
@@ -448,7 +449,9 @@ object CommandCatalog {
         "action.wifi_switch", "action.wifi_connect", "trigger.wifi", "trigger.wifi_changed",
         "condition.wifi_connected", "condition.wifi_signal" -> "wifi wlan 无线 局域网"
         "action.bluetooth_switch", "trigger.bluetooth", "trigger.bluetooth_connected",
-        "condition.bluetooth_connected" -> "bt bluetooth 蓝牙 耳机"
+        "condition.bluetooth_connected", "condition.bluetooth_nearby" -> "bt bluetooth ble 蓝牙 耳机 附近 扫描"
+        "condition.service_running" -> "service running background 服务 运行 后台"
+        "condition.app_has_task" -> "task recent app 任务 最近任务 多任务"
         "action.qr_code" -> "qr qrcode barcode 二维码 扫码 识别 生成"
         "action.speak" -> "tts speech voice 朗读 语音 播报"
         "action.root_shell" -> "shell sh bash cmd su root 命令行 终端 脚本"
