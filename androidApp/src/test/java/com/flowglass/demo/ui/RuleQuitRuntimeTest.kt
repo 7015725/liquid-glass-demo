@@ -150,4 +150,65 @@ class RuleQuitRuntimeTest {
         Unit
         }
     }
+
+    @Test
+    fun quitAndHookItemsCanBeEditedThroughSharedComponentDraft() {
+        val state = AppState()
+        val trigger = CommandItem(901L, "应用切换", "", Ic.Phone, "trigger.app_foreground")
+        val cond = CommandItem(902L, "电量范围", "<|20", Ic.Battery, "condition.battery_range")
+        val action = CommandItem(903L, "提示", "old", Ic.Message, "action.toast")
+        val cmd = Cmd(
+            id = 900L,
+            auto = true,
+            ic = Ic.Bolt,
+            title = "参数编辑测试",
+            desc = "",
+            triggers = listOf(CommandItem(904L, "亮屏", "", Ic.Phone, "trigger.screen_on")),
+            actions = listOf(CommandItem(905L, "提示", "main", Ic.Message, "action.toast")),
+            quit = QuitConfig(
+                enabled = true,
+                triggers = listOf(trigger),
+                conditions = listOf(cond),
+                actions = listOf(action),
+            ),
+        )
+        state.autoCmds.add(cmd)
+
+        // Edit quit trigger parameter via customCommit
+        assertTrue(
+            state.openComponentEditor(cmd.id, CommandSection.TRIGGERS, trigger) { saved ->
+                val cur = state.find(cmd.id)!!.quit
+                state.setQuitConfig(cmd.id, cur.copy(triggers = cur.triggers.map { if (it.id == saved.id) saved else it }))
+            },
+        )
+        state.updateComponentDraft(state.componentDraft!!.item.copy(parameter = "com.tencent.mm"))
+        assertTrue(state.saveComponentDraft())
+        assertEquals("com.tencent.mm", state.find(cmd.id)!!.quit.triggers.single().parameter)
+
+        // Edit quit condition parameter + invert via customCommit
+        assertTrue(
+            state.openComponentEditor(cmd.id, CommandSection.CONDITIONS, cond) { saved ->
+                val cur = state.find(cmd.id)!!.quit
+                state.setQuitConfig(cmd.id, cur.copy(conditions = cur.conditions.map { if (it.id == saved.id) saved else it }))
+            },
+        )
+        state.updateComponentDraft(state.componentDraft!!.item.copy(parameter = ">=|80", invert = true))
+        assertTrue(state.saveComponentDraft())
+        val savedCond = state.find(cmd.id)!!.quit.conditions.single()
+        assertEquals(">=|80", savedCond.parameter)
+        assertTrue(savedCond.invert)
+
+        // Edit quit action parameter via customCommit
+        assertTrue(
+            state.openComponentEditor(cmd.id, CommandSection.ACTIONS, action) { saved ->
+                val cur = state.find(cmd.id)!!.quit
+                state.setQuitConfig(cmd.id, cur.copy(actions = cur.actions.map { if (it.id == saved.id) saved else it }))
+            },
+        )
+        state.updateComponentDraft(state.componentDraft!!.item.copy(parameter = "new-quit-msg"))
+        assertTrue(state.saveComponentDraft())
+        assertEquals("new-quit-msg", state.find(cmd.id)!!.quit.actions.single().parameter)
+        // Main rule actions must remain untouched.
+        assertEquals("main", state.find(cmd.id)!!.actions.single().parameter)
+    }
 }

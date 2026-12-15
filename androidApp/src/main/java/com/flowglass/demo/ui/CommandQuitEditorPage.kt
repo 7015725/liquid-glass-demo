@@ -57,7 +57,61 @@ internal fun CommandQuitEditorPage(
     }
 
     fun updateQuit(transform: (QuitConfig) -> QuitConfig) {
-        state.setQuitConfig(cmd.id, transform(cmd.quit))
+        val latest = state.find(cmd.id)?.quit ?: cmd.quit
+        state.setQuitConfig(cmd.id, transform(latest))
+    }
+
+    fun editQuitItem(section: CommandSection, item: CommandItem) {
+        state.openComponentEditor(
+            cmdId = cmd.id,
+            section = section,
+            item = item,
+            customCommit = { saved ->
+                updateQuit { q ->
+                    when (section) {
+                        CommandSection.TRIGGERS -> q.copy(triggers = q.triggers.map { if (it.id == saved.id) saved else it })
+                        CommandSection.CONDITIONS -> q.copy(conditions = q.conditions.map { if (it.id == saved.id) saved else it })
+                        CommandSection.ACTIONS -> q.copy(actions = q.actions.map { if (it.id == saved.id) saved else it })
+                    }
+                }
+            },
+        )
+    }
+
+    fun addQuitOption(section: CommandSection, option: CommandOption) {
+        val meta = option.typeId?.let { com.flowglass.engine.BuiltInComponents.registry().find(it) }
+        val needsParams = meta != null && meta.params.isNotEmpty()
+        if (needsParams) {
+            state.startComponentDraft(
+                cmdId = cmd.id,
+                section = section,
+                option = option,
+                customCommit = { created ->
+                    updateQuit { q ->
+                        when (section) {
+                            CommandSection.TRIGGERS -> q.copy(triggers = q.triggers + created)
+                            CommandSection.CONDITIONS -> q.copy(conditions = q.conditions + created)
+                            CommandSection.ACTIONS -> q.copy(actions = q.actions + created)
+                        }
+                    }
+                },
+            )
+        } else {
+            val created = CommandItem(
+                id = newId(),
+                name = option.name,
+                parameter = option.defaultParameter,
+                ic = option.ic,
+                typeId = option.typeId,
+            )
+            updateQuit { q ->
+                when (section) {
+                    CommandSection.TRIGGERS -> q.copy(triggers = q.triggers + created)
+                    CommandSection.CONDITIONS -> q.copy(conditions = q.conditions + created)
+                    CommandSection.ACTIONS -> q.copy(actions = q.actions + created)
+                }
+            }
+        }
     }
 
     Box(Modifier.fillMaxSize().background(C.Bg).testTag("command-quit-editor")) {
@@ -170,6 +224,7 @@ internal fun CommandQuitEditorPage(
                     items = quit.triggers,
                     section = CommandSection.TRIGGERS,
                     onAdd = { pickingSection = CommandSection.TRIGGERS },
+                    onEdit = { item -> editQuitItem(CommandSection.TRIGGERS, item) },
                     onToggle = { itemId ->
                         updateQuit { q ->
                             q.copy(triggers = q.triggers.map { if (it.id == itemId) it.copy(enabled = !it.enabled) else it })
@@ -187,6 +242,7 @@ internal fun CommandQuitEditorPage(
                     items = quit.conditions,
                     section = CommandSection.CONDITIONS,
                     onAdd = { pickingSection = CommandSection.CONDITIONS },
+                    onEdit = { item -> editQuitItem(CommandSection.CONDITIONS, item) },
                     onToggle = { itemId ->
                         updateQuit { q ->
                             q.copy(conditions = q.conditions.map { if (it.id == itemId) it.copy(enabled = !it.enabled) else it })
@@ -250,6 +306,7 @@ internal fun CommandQuitEditorPage(
                     items = quit.actions,
                     section = CommandSection.ACTIONS,
                     onAdd = { pickingSection = CommandSection.ACTIONS },
+                    onEdit = { item -> editQuitItem(CommandSection.ACTIONS, item) },
                     onToggle = { itemId ->
                         updateQuit { q ->
                             q.copy(actions = q.actions.map { if (it.id == itemId) it.copy(enabled = !it.enabled) else it })
@@ -325,20 +382,7 @@ internal fun CommandQuitEditorPage(
                 },
                 onPick = { option ->
                     pickingSection = null
-                    val created = CommandItem(
-                        id = newId(),
-                        name = option.name,
-                        parameter = option.defaultParameter,
-                        ic = option.ic,
-                        typeId = option.typeId,
-                    )
-                    updateQuit { q ->
-                        when (activePick) {
-                            CommandSection.TRIGGERS -> q.copy(triggers = q.triggers + created)
-                            CommandSection.CONDITIONS -> q.copy(conditions = q.conditions + created)
-                            CommandSection.ACTIONS -> q.copy(actions = q.actions + created)
-                        }
-                    }
+                    addQuitOption(activePick, option)
                 },
             )
         }
@@ -352,6 +396,7 @@ private fun QuitListCard(
     items: List<CommandItem>,
     section: CommandSection,
     onAdd: () -> Unit,
+    onEdit: (CommandItem) -> Unit,
     onToggle: (Long) -> Unit,
     onRemove: (Long) -> Unit,
     footer: (@Composable () -> Unit)? = null,
@@ -380,7 +425,7 @@ private fun QuitListCard(
                 val summary = if (section == CommandSection.CONDITIONS) {
                     ActionSummary.conditionRowText(item)
                 } else {
-                    ActionSummary.parameterText(item).ifBlank { if (item.enabled) "默认参数" else "已停用" }
+                    ActionSummary.parameterText(item).ifBlank { if (item.enabled) "点击配置参数" else "已停用" }
                 }
                 if (AppStyle.current == UiStyle.MIUIX) {
                     BasicComponent(
@@ -388,15 +433,35 @@ private fun QuitListCard(
                         title = if (item.enabled) item.name else "${item.name}（已停用）",
                         summary = summary,
                         insideMargin = PaddingValues(horizontal = 2.dp, vertical = 8.dp),
-                        onClick = { onToggle(item.id) },
+                        onClick = { onEdit(item) },
                         endActions = {
-                            Box(
-                                Modifier
-                                    .clip(RoundedRectangle(Corners.Md))
-                                    .editorAction("删除${item.name}") { onRemove(item.id) }
-                                    .padding(6.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                LineIcon(Ic.Trash, C.Bad, 20.dp)
+                                Box(
+                                    Modifier
+                                        .clip(RoundedRectangle(Corners.Md))
+                                        .editorAction(if (item.enabled) "停用${item.name}" else "启用${item.name}") {
+                                            onToggle(item.id)
+                                        }
+                                        .padding(6.dp),
+                                ) {
+                                    T(
+                                        if (item.enabled) "启用" else "停用",
+                                        Type.Caption,
+                                        FontWeight.SemiBold,
+                                        color = if (item.enabled) C.Primary else C.Muted,
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .clip(RoundedRectangle(Corners.Md))
+                                        .editorAction("删除${item.name}") { onRemove(item.id) }
+                                        .padding(6.dp),
+                                ) {
+                                    LineIcon(Ic.Trash, C.Bad, 20.dp)
+                                }
                             }
                         },
                     )
@@ -404,7 +469,7 @@ private fun QuitListCard(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .editorAction("切换${item.name}启用状态") { onToggle(item.id) }
+                            .editorAction("编辑${item.name}参数") { onEdit(item) }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -416,6 +481,21 @@ private fun QuitListCard(
                                 color = if (item.enabled) C.OnSurface else C.Muted,
                             )
                             T(summary, Type.Caption, color = C.Muted, maxLines = 2)
+                        }
+                        Box(
+                            Modifier
+                                .clip(RoundedRectangle(Corners.Md))
+                                .editorAction(if (item.enabled) "停用${item.name}" else "启用${item.name}") {
+                                    onToggle(item.id)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        ) {
+                            T(
+                                if (item.enabled) "启用" else "停用",
+                                Type.Caption,
+                                FontWeight.SemiBold,
+                                color = if (item.enabled) C.Primary else C.Muted,
+                            )
                         }
                         Box(
                             Modifier

@@ -193,7 +193,8 @@ class AppState internal constructor(saved: PersistedAppState?) {
         item: CommandItem,
         parentId: Long? = null,
         branch: Int? = null,
-    ): Boolean = editorSession.openComponentEditor(cmdId, section, item, parentId, branch)
+        customCommit: ((CommandItem) -> Unit)? = null,
+    ): Boolean = editorSession.openComponentEditor(cmdId, section, item, parentId, branch, customCommit)
     fun startComponentDraft(
         cmdId: Long,
         section: CommandSection,
@@ -201,7 +202,10 @@ class AppState internal constructor(saved: PersistedAppState?) {
         parentId: Long? = null,
         branch: Int? = null,
         insertAfterId: Long? = null,
-    ): ComponentDraft = editorSession.startComponentDraft(cmdId, section, option, parentId, branch, insertAfterId)
+        customCommit: ((CommandItem) -> Unit)? = null,
+    ): ComponentDraft = editorSession.startComponentDraft(
+        cmdId, section, option, parentId, branch, insertAfterId, customCommit,
+    )
     fun updateComponentDraft(item: CommandItem) = editorSession.updateComponentDraft(item)
     fun updateComponentOutputs(outputs: List<OutputBinding>) = editorSession.updateComponentOutputs(outputs)
     fun updateBlockOutputs(cmdId: Long, itemId: Long, outputs: List<OutputBinding>) =

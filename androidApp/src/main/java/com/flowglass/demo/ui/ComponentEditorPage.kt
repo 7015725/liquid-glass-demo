@@ -281,7 +281,7 @@ private fun ComponentEditorPage(
                 onErrorChanged = { policy -> state.updateComponentDraft(item.copy(onError = policy)) },
             )
         }
-        if (draft.section == CommandSection.ACTIONS && !draft.isNew) {
+        if (draft.section == CommandSection.ACTIONS && !draft.isNew && draft.customCommit == null) {
             EditorPill("移动到…", "移动到其他位置") { moveOpen = true }
         }
         if (item.typeId == AppMethodCall.TYPE_ID) AppMethodCallStatus(cmd, item)
