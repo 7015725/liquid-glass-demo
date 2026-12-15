@@ -49,6 +49,68 @@ enum class OnError {
 }
 
 @Serializable
+enum class ActionExecutionMode {
+    @SerialName("serial") SERIAL,
+    @SerialName("parallel") PARALLEL,
+}
+
+@Serializable
+enum class RuleConcurrency {
+    @SerialName("async") ASYNC,
+    @SerialName("sync") SYNC,
+}
+
+@Serializable
+enum class QuitPolicy {
+    @SerialName("only_when_running") ONLY_WHEN_RUNNING,
+    @SerialName("always") ALWAYS,
+    @SerialName("once") ONCE,
+}
+
+@Serializable
+data class QuitSpec(
+    val enabled: Boolean = false,
+    val policy: QuitPolicy = QuitPolicy.ONLY_WHEN_RUNNING,
+    val triggers: List<RuleComponent> = emptyList(),
+    val conditionMatch: MatchSpec = MatchSpec(mode = MatchMode.ALL),
+    val conditions: List<RuleComponent> = emptyList(),
+    val actions: List<RuleComponent> = emptyList(),
+    val actionMode: ActionExecutionMode = ActionExecutionMode.SERIAL,
+) {
+    val isDefault: Boolean
+        get() = !enabled && triggers.isEmpty() && conditions.isEmpty() && actions.isEmpty()
+}
+
+@Serializable
+data class HookActionGroup(
+    val actions: List<RuleComponent> = emptyList(),
+    val actionMode: ActionExecutionMode = ActionExecutionMode.SERIAL,
+) {
+    val isEmpty: Boolean get() = actions.isEmpty()
+}
+
+@Serializable
+data class RuleHooks(
+    val onEnabled: HookActionGroup = HookActionGroup(),
+    val onDisabled: HookActionGroup = HookActionGroup(),
+    val onDeleted: HookActionGroup = HookActionGroup(),
+    val onUpdated: HookActionGroup = HookActionGroup(),
+    val onStopped: HookActionGroup = HookActionGroup(),
+    val onStart: HookActionGroup = HookActionGroup(),
+) {
+    val isEmpty: Boolean
+        get() = onEnabled.isEmpty && onDisabled.isEmpty && onDeleted.isEmpty &&
+            onUpdated.isEmpty && onStopped.isEmpty && onStart.isEmpty
+
+    val hasAutoOnlyHooks: Boolean
+        get() = !onEnabled.isEmpty || !onDisabled.isEmpty || !onDeleted.isEmpty || !onUpdated.isEmpty
+
+    fun allActions(): List<RuleComponent> =
+        onEnabled.actions + onDisabled.actions + onDeleted.actions +
+            onUpdated.actions + onStopped.actions + onStart.actions
+}
+
+@Serializable
 data class MatchSpec(
     val mode: MatchMode = MatchMode.ANY,
     val windowSeconds: Int = 60,
@@ -92,6 +154,14 @@ data class Rule(
     val conditions: List<RuleComponent> = emptyList(),
     val actions: List<RuleComponent> = emptyList(),
     val locals: List<LocalVariable> = emptyList(),
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val actionMode: ActionExecutionMode = ActionExecutionMode.SERIAL,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val ruleConcurrency: RuleConcurrency = RuleConcurrency.ASYNC,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val quit: QuitSpec? = null,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val hooks: RuleHooks? = null,
 )
 
 @Serializable
@@ -303,4 +373,4 @@ object RuleJson {
     )
 }
 
-const val CURRENT_FORMAT_VERSION = 7
+const val CURRENT_FORMAT_VERSION = 8

@@ -38,6 +38,8 @@ data class SystemRuleEntry(
     val runMode: RunMode = RunMode.DROP,
     /** "app" or "system"; computed by the whitelist, honoured by both sides. */
     val executionSide: String = SystemActionWhitelist.EXECUTION_APP,
+    /** True when the rule uses app-only concurrency/quit/hook features that must stay on the app side. */
+    val requiresAppSide: Boolean = false,
 )
 
 @Serializable

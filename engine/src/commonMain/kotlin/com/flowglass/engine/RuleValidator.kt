@@ -19,6 +19,9 @@ object RuleValidator {
         if (rule.type == RuleType.MANUAL && (rule.triggers.isNotEmpty() || rule.conditions.isNotEmpty())) {
             add(ValidationIssue("type", "一键指令不能包含触发器或条件"))
         }
+        if (rule.type == RuleType.MANUAL && rule.hooks?.hasAutoOnlyHooks == true) {
+            add(ValidationIssue("hooks", "一键指令仅支持「开始时」与「被停止时」钩子"))
+        }
         validateMatch("triggerMatch", rule.triggerMatch, rule.triggers.size, condition = false, addIssue = ::add)
         validateMatch("conditionMatch", rule.conditionMatch, rule.conditions.size, condition = true, addIssue = ::add)
         rule.triggers.forEachIndexed { index, component -> validateComponent("triggers[$index]", component, ComponentKind.TRIGGER, registry, ::add) }
@@ -26,6 +29,37 @@ object RuleValidator {
         rule.actions.forEachIndexed { index, component ->
             validateComponent("actions[$index]", component, ComponentKind.ACTION, registry, ::add)
             validateNested("actions[$index]", component, registry, insideLoop = false, depth = 1, addIssue = ::add)
+        }
+        rule.quit?.let { quit ->
+            validateMatch("quit.conditionMatch", quit.conditionMatch, quit.conditions.size, condition = true, addIssue = ::add)
+            quit.triggers.forEachIndexed { index, component ->
+                validateComponent("quit.triggers[$index]", component, ComponentKind.TRIGGER, registry, ::add)
+                if (component.children.isNotEmpty() || component.branches.isNotEmpty()) {
+                    add(ValidationIssue("quit.triggers[$index]", "触发器不能包含块"))
+                }
+            }
+            quit.conditions.forEachIndexed { index, component ->
+                validateComponent("quit.conditions[$index]", component, ComponentKind.CONDITION, registry, ::add)
+            }
+            quit.actions.forEachIndexed { index, component ->
+                validateComponent("quit.actions[$index]", component, ComponentKind.ACTION, registry, ::add)
+                validateNested("quit.actions[$index]", component, registry, insideLoop = false, depth = 1, addIssue = ::add)
+            }
+        }
+        rule.hooks?.let { hooks ->
+            listOf(
+                "onEnabled" to hooks.onEnabled.actions,
+                "onDisabled" to hooks.onDisabled.actions,
+                "onDeleted" to hooks.onDeleted.actions,
+                "onUpdated" to hooks.onUpdated.actions,
+                "onStopped" to hooks.onStopped.actions,
+                "onStart" to hooks.onStart.actions,
+            ).forEach { (slot, list) ->
+                list.forEachIndexed { index, component ->
+                    validateComponent("hooks.$slot[$index]", component, ComponentKind.ACTION, registry, ::add)
+                    validateNested("hooks.$slot[$index]", component, registry, insideLoop = false, depth = 1, addIssue = ::add)
+                }
+            }
         }
         rule.locals.forEachIndexed { index, local ->
             if (local.name.isBlank()) add(ValidationIssue("locals[$index].name", "变量名不能为空"))

@@ -9,6 +9,53 @@ import java.util.Locale
  * One command. Auto commands have triggers + conditions + actions;
  * one-tap commands only have actions and are fired manually.
  */
+data class QuitConfig(
+    val enabled: Boolean = false,
+    val policy: com.flowglass.engine.QuitPolicy = com.flowglass.engine.QuitPolicy.ONLY_WHEN_RUNNING,
+    val triggers: List<CommandItem> = emptyList(),
+    val conditionMatch: com.flowglass.engine.MatchSpec =
+        com.flowglass.engine.MatchSpec(mode = com.flowglass.engine.MatchMode.ALL),
+    val conditions: List<CommandItem> = emptyList(),
+    val actions: List<CommandItem> = emptyList(),
+    val actionMode: com.flowglass.engine.ActionExecutionMode = com.flowglass.engine.ActionExecutionMode.SERIAL,
+) {
+    val isDefault: Boolean
+        get() = !enabled && triggers.isEmpty() && conditions.isEmpty() && actions.isEmpty()
+
+    fun allItems(): List<CommandItem> =
+        (triggers + conditions + actions).allItems()
+}
+
+data class HookGroupConfig(
+    val actions: List<CommandItem> = emptyList(),
+    val actionMode: com.flowglass.engine.ActionExecutionMode = com.flowglass.engine.ActionExecutionMode.SERIAL,
+) {
+    val isEmpty: Boolean get() = actions.isEmpty()
+}
+
+data class HooksConfig(
+    val onEnabled: HookGroupConfig = HookGroupConfig(),
+    val onDisabled: HookGroupConfig = HookGroupConfig(),
+    val onDeleted: HookGroupConfig = HookGroupConfig(),
+    val onUpdated: HookGroupConfig = HookGroupConfig(),
+    val onStopped: HookGroupConfig = HookGroupConfig(),
+    val onStart: HookGroupConfig = HookGroupConfig(),
+) {
+    val isEmpty: Boolean
+        get() = onEnabled.isEmpty && onDisabled.isEmpty && onDeleted.isEmpty &&
+            onUpdated.isEmpty && onStopped.isEmpty && onStart.isEmpty
+
+    fun configuredGroupCount(auto: Boolean): Int = if (auto) {
+        listOf(onEnabled, onDisabled, onDeleted, onUpdated, onStopped).count { !it.isEmpty }
+    } else {
+        listOf(onStart, onStopped).count { !it.isEmpty }
+    }
+
+    fun allItems(): List<CommandItem> =
+        (onEnabled.actions + onDisabled.actions + onDeleted.actions +
+            onUpdated.actions + onStopped.actions + onStart.actions).allItems()
+}
+
 data class Cmd(
     val id: Long,
     val auto: Boolean,
@@ -36,6 +83,10 @@ data class Cmd(
     val userCategoryId: String? = null,
     /** Library icon id ("tabler:rocket"); null keeps the hand-drawn [ic]. */
     val iconId: String? = null,
+    val actionMode: com.flowglass.engine.ActionExecutionMode = com.flowglass.engine.ActionExecutionMode.SERIAL,
+    val ruleConcurrency: com.flowglass.engine.RuleConcurrency = com.flowglass.engine.RuleConcurrency.ASYNC,
+    val quit: QuitConfig = QuitConfig(),
+    val hooks: HooksConfig = HooksConfig(),
 ) {
     /** One persisted icon string: legacy enum name or "set:name". */
     val iconString: String get() = iconId ?: ic.name

@@ -540,6 +540,8 @@ class RuleExecutor(
     private val trace: TraceSink = NoopTraceSink,
     private val traceId: String = newTraceId(),
     private val parentSpanId: String? = null,
+    /** Optional parallel runner injected by coroutine-capable hosts; defaults to sequential. */
+    private val parallelRunner: (suspend (List<suspend () -> Unit>) -> Unit)? = null,
 ) {
     suspend fun run(
         rule: Rule,
@@ -587,7 +589,14 @@ class RuleExecutor(
         var stopped: StopSignal? = null
 
         try {
-            execSequence(normalized.actions, emptyList(), startDepth, context, scopes, budget, steps)
+            if (normalized.actionMode == ActionExecutionMode.PARALLEL &&
+                parallelRunner != null &&
+                normalized.actions.size > 1
+            ) {
+                execParallel(normalized.actions, emptyList(), startDepth, context, scopes, budget, steps)
+            } else {
+                execSequence(normalized.actions, emptyList(), startDepth, context, scopes, budget, steps)
+            }
         } catch (stop: StopSignal) {
             stopped = stop
         } catch (broken: BreakSignal) {
@@ -691,6 +700,40 @@ class RuleExecutor(
             detail = detail,
             steps = steps,
         )
+    }
+
+    private suspend fun execParallel(
+        nodes: List<RuleComponent>,
+        path: List<Int>,
+        depth: Int,
+        context: RunContext,
+        scopes: RunScopes,
+        budget: RunBudget,
+        steps: MutableList<StepResult>,
+    ): SequenceOutcome {
+        val perBranchSteps = Array(nodes.size) { mutableListOf<StepResult>() }
+        val outcomes = arrayOfNulls<SequenceOutcome>(nodes.size)
+        val tasks: List<suspend () -> Unit> = nodes.mapIndexed { index, node ->
+            suspend {
+                budget.consume()
+                cancellationCheckpoint.ensureActive()
+                if (!node.enabled) {
+                    perBranchSteps[index] += StepResult(node.type, StepStatus.SKIPPED, "动作已停用，已跳过", 0, path + index)
+                    outcomes[index] = SequenceOutcome(StepStatus.SKIPPED, "")
+                } else {
+                    outcomes[index] = execNode(node, path + index, depth, context, scopes, budget, perBranchSteps[index])
+                }
+            }
+        }
+        try {
+            parallelRunner?.invoke(tasks) ?: tasks.forEach { it() }
+        } finally {
+            for (branchSteps in perBranchSteps) {
+                steps += branchSteps
+            }
+        }
+        val firstFailure = outcomes.firstOrNull { it?.status == StepStatus.FAILURE }
+        return firstFailure ?: SequenceOutcome(StepStatus.SUCCESS, "")
     }
 
     private suspend fun execSequence(

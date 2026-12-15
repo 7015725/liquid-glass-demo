@@ -373,9 +373,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 }
             }
         }
-        if (cmd.auto) {
-            AdvancedOptionsCard(state, cmd, sections.size)
-        }
+        AdvancedOptionsCard(state, cmd, sections.size)
         Spacer(Modifier.height(16.dp))
     }
     } else {

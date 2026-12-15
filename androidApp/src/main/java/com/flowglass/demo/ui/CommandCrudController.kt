@@ -34,6 +34,18 @@ internal class CommandCrudController(
     fun setRunMode(id: Long, mode: RunMode) =
         doc.update(id) { it.copy(runMode = mode) }
 
+    fun setActionMode(id: Long, mode: com.flowglass.engine.ActionExecutionMode) =
+        doc.update(id) { it.copy(actionMode = mode) }
+
+    fun setRuleConcurrency(id: Long, concurrency: com.flowglass.engine.RuleConcurrency) =
+        doc.update(id) { it.copy(ruleConcurrency = concurrency) }
+
+    fun setQuitConfig(id: Long, quit: QuitConfig) =
+        doc.update(id) { it.copy(quit = quit) }
+
+    fun setHooksConfig(id: Long, hooks: HooksConfig) =
+        doc.update(id) { it.copy(hooks = hooks) }
+
     fun setExecutionSide(id: Long, side: String) =
         doc.update(id) { it.copy(executionSide = side) }
 
@@ -76,6 +88,19 @@ internal class CommandCrudController(
             triggers = copied(src.triggers),
             conditions = copied(src.conditions),
             actions = copied(src.actions),
+            quit = src.quit.copy(
+                triggers = copied(src.quit.triggers),
+                conditions = copied(src.quit.conditions),
+                actions = copied(src.quit.actions),
+            ),
+            hooks = HooksConfig(
+                onEnabled = src.hooks.onEnabled.copy(actions = copied(src.hooks.onEnabled.actions)),
+                onDisabled = src.hooks.onDisabled.copy(actions = copied(src.hooks.onDisabled.actions)),
+                onDeleted = src.hooks.onDeleted.copy(actions = copied(src.hooks.onDeleted.actions)),
+                onUpdated = src.hooks.onUpdated.copy(actions = copied(src.hooks.onUpdated.actions)),
+                onStopped = src.hooks.onStopped.copy(actions = copied(src.hooks.onStopped.actions)),
+                onStart = src.hooks.onStart.copy(actions = copied(src.hooks.onStart.actions)),
+            ),
         )
         l.add(i + 1, copy)
         val sourceRule = doc.ruleIdFor(src.id)?.let { rid -> doc.engineRules.firstOrNull { it.id == rid } }

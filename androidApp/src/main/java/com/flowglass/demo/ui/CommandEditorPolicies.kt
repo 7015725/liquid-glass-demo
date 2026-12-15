@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.system.trigger.toSystemRuleEntry
+import com.flowglass.engine.ActionExecutionMode
 import com.flowglass.engine.MatchMode
+import com.flowglass.engine.RuleConcurrency
 import com.flowglass.engine.RunMode
 import com.flowglass.engine.trigger.MAX_PARALLEL_RUNS
 import com.flowglass.engine.trigger.MAX_QUEUED_RUNS
@@ -58,7 +60,13 @@ import top.yukonga.miuix.kmp.preference.WindowSpinnerPreference
  * 列表行布局；液态玻璃模式保持卡片与分段控件。
  */
 @Composable
-internal fun AdvancedOptionsCard(state: AppState, cmd: Cmd, staggerIndex: Int) {
+internal fun AdvancedOptionsCard(
+    state: AppState,
+    cmd: Cmd,
+    staggerIndex: Int,
+    onOpenQuit: (() -> Unit)? = null,
+    onOpenHooks: (() -> Unit)? = null,
+) {
     var expanded by remember(cmd.id) { mutableStateOf(false) }
     val chevronAngle by animateFloatAsState(if (expanded) 0f else 180f, effect(), label = "advancedChevron")
     val sideLabel = when (cmd.executionSide) {
@@ -73,7 +81,13 @@ internal fun AdvancedOptionsCard(state: AppState, cmd: Cmd, staggerIndex: Int) {
         RunMode.RESTART -> "重启"
         RunMode.PARALLEL -> "并行"
     }
-    val collapsedSummary = "执行：$sideLabel · 触发：$matchLabel · 冲突：$runModeLabel"
+    val actionModeLabel = if (cmd.actionMode == ActionExecutionMode.PARALLEL) "并行" else "串行"
+    val concurrencyLabel = if (cmd.ruleConcurrency == RuleConcurrency.SYNC) "串行" else "并行"
+    val collapsedSummary = if (cmd.auto) {
+        "执行：$sideLabel · 触发：$matchLabel · 冲突：$runModeLabel"
+    } else {
+        "冲突：$runModeLabel · 动作：$actionModeLabel · 多指令：$concurrencyLabel"
+    }
     val toggleLabel = if (expanded) "收起进阶选项" else "展开进阶选项"
 
     Column(
@@ -100,10 +114,32 @@ internal fun AdvancedOptionsCard(state: AppState, cmd: Cmd, staggerIndex: Int) {
                 exit = shrinkVertically(spatial()) + fadeOut(effect()),
             ) {
                 Column(Modifier.fillMaxWidth()) {
-                    AdvancedRowDivider()
-                    ExecutionSideControls(state, cmd)
+                    if (cmd.auto) {
+                        AdvancedRowDivider()
+                        ExecutionSideControls(state, cmd)
+                    }
                     AdvancedRowDivider()
                     TriggerPolicyControls(state, cmd)
+                    AdvancedRowDivider()
+                    ExecutionConcurrencyControls(state, cmd)
+                    if (onOpenQuit != null) {
+                        AdvancedRowDivider()
+                        AdvancedSubpageRow(
+                            title = "退出指令",
+                            summary = quitSummaryText(cmd),
+                            testTag = "advanced-open-quit",
+                            onClick = onOpenQuit,
+                        )
+                    }
+                    if (onOpenHooks != null) {
+                        AdvancedRowDivider()
+                        AdvancedSubpageRow(
+                            title = "生命周期钩子",
+                            summary = hooksSummaryText(cmd),
+                            testTag = "advanced-open-hooks",
+                            onClick = onOpenHooks,
+                        )
+                    }
                 }
             }
         } else {
@@ -131,12 +167,158 @@ internal fun AdvancedOptionsCard(state: AppState, cmd: Cmd, staggerIndex: Int) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-                    ExecutionSideControls(state, cmd)
+                    if (cmd.auto) {
+                        ExecutionSideControls(state, cmd)
+                    }
                     TriggerPolicyControls(state, cmd)
+                    ExecutionConcurrencyControls(state, cmd)
+                    if (onOpenQuit != null) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
+                        AdvancedSubpageRow(
+                            title = "退出指令",
+                            summary = quitSummaryText(cmd),
+                            testTag = "advanced-open-quit",
+                            onClick = onOpenQuit,
+                        )
+                    }
+                    if (onOpenHooks != null) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
+                        AdvancedSubpageRow(
+                            title = "生命周期钩子",
+                            summary = hooksSummaryText(cmd),
+                            testTag = "advanced-open-hooks",
+                            onClick = onOpenHooks,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun quitSummaryText(cmd: Cmd): String {
+    val q = cmd.quit
+    if (!q.enabled) return "未开启"
+    val policy = when (q.policy) {
+        com.flowglass.engine.QuitPolicy.ONLY_WHEN_RUNNING -> "仅运行时"
+        com.flowglass.engine.QuitPolicy.ALWAYS -> "总是执行"
+        com.flowglass.engine.QuitPolicy.ONCE -> "每次仅一次"
+    }
+    return "已开启 · $policy · ${q.triggers.size} 触发 / ${q.actions.size} 动作"
+}
+
+private fun hooksSummaryText(cmd: Cmd): String {
+    val count = cmd.hooks.configuredGroupCount(cmd.auto)
+    val total = if (cmd.auto) 5 else 2
+    return if (count == 0) "未配置（共 $total 组时机）" else "已配置 $count/$total 组"
+}
+
+@Composable
+private fun AdvancedSubpageRow(
+    title: String,
+    summary: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        BasicComponent(
+            modifier = Modifier.fillMaxWidth().testTag(testTag),
+            title = title,
+            summary = summary,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            endActions = { LineIcon(Ic.ChevronRight, C.Muted, 20.dp) },
+            onClick = onClick,
+        )
+    } else {
+        Row(
+            Modifier.fillMaxWidth().testTag(testTag).editorAction("编辑$title", onClick).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                T(title, Type.BodySm, FontWeight.SemiBold)
+                T(summary, Type.Caption, color = C.Muted, maxLines = 1)
+            }
+            LineIcon(Ic.ChevronRight, C.Muted, 20.dp)
+        }
+    }
+}
+
+@Composable
+private fun ExecutionConcurrencyControls(state: AppState, cmd: Cmd) {
+    val actionSummary = if (cmd.actionMode == ActionExecutionMode.PARALLEL) {
+        "同一列表中的多个动作同时并发执行"
+    } else {
+        "按顺序逐条执行任务动作（默认）"
+    }
+    val concurrencySummary = if (cmd.ruleConcurrency == RuleConcurrency.SYNC) {
+        "与其他串行指令排队互斥执行"
+    } else {
+        "不同指令之间互不阻塞，可同时运行（默认）"
+    }
+    if (AppStyle.current == UiStyle.MIUIX) {
+        val actionItems = remember {
+            listOf(
+                DropdownItem(text = "串行执行", summary = "按顺序逐条执行任务动作"),
+                DropdownItem(text = "并行执行", summary = "同一列表中的多个动作同时并发执行"),
+            )
+        }
+        val concurrencyItems = remember {
+            listOf(
+                DropdownItem(text = "异步并行", summary = "不同指令之间互不阻塞"),
+                DropdownItem(text = "全局串行", summary = "与其他串行指令排队互斥执行"),
+            )
+        }
+        WindowSpinnerPreference(
+            items = actionItems,
+            selectedIndex = if (cmd.actionMode == ActionExecutionMode.PARALLEL) 1 else 0,
+            title = "任务内动作执行",
+            summary = actionSummary,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            onSelectedIndexChange = { index ->
+                state.setActionMode(
+                    cmd.id,
+                    if (index == 1) ActionExecutionMode.PARALLEL else ActionExecutionMode.SERIAL,
+                )
+            },
+        )
+        AdvancedRowDivider()
+        WindowSpinnerPreference(
+            items = concurrencyItems,
+            selectedIndex = if (cmd.ruleConcurrency == RuleConcurrency.SYNC) 1 else 0,
+            title = "多指令同异步",
+            summary = concurrencySummary,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            onSelectedIndexChange = { index ->
+                state.setRuleConcurrency(
+                    cmd.id,
+                    if (index == 1) RuleConcurrency.SYNC else RuleConcurrency.ASYNC,
+                )
+            },
+        )
+        return
+    }
+    T("任务内动作执行", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
+    PolicySegmented(
+        listOf("串行执行", "并行执行"),
+        if (cmd.actionMode == ActionExecutionMode.PARALLEL) 1 else 0,
+    ) { index ->
+        state.setActionMode(
+            cmd.id,
+            if (index == 1) ActionExecutionMode.PARALLEL else ActionExecutionMode.SERIAL,
+        )
+    }
+    T(actionSummary, Type.Caption, color = C.Muted)
+    T("多指令同异步", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
+    PolicySegmented(
+        listOf("异步并行", "全局串行"),
+        if (cmd.ruleConcurrency == RuleConcurrency.SYNC) 1 else 0,
+    ) { index ->
+        state.setRuleConcurrency(
+            cmd.id,
+            if (index == 1) RuleConcurrency.SYNC else RuleConcurrency.ASYNC,
+        )
+    }
+    T(concurrencySummary, Type.Caption, color = C.Muted)
 }
 
 @Composable
@@ -347,41 +529,43 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
                 DropdownItem(text = "并行", summary = "最多同时运行 $MAX_PARALLEL_RUNS 个实例"),
             )
         }
-        WindowSpinnerPreference(
-            items = matchItems,
-            selectedIndex = if (all) 1 else 0,
-            title = "触发器匹配",
-            summary = matchSummary,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            onSelectedIndexChange = { index ->
-                state.setTriggerMatch(
-                    cmd.id,
-                    if (index == 1) MatchMode.ALL else MatchMode.ANY,
-                )
-            },
-        )
-        AnimatedVisibility(
-            visible = all,
-            enter = expandVertically(spatial()) + fadeIn(effect()),
-            exit = shrinkVertically(spatial()) + fadeOut(effect()),
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                AdvancedRowDivider()
-                WindowDropdownPreference(
-                    items = windowLabels,
-                    selectedIndex = windowIndex,
-                    title = "有效时间窗口",
-                    summary = "事件型触发器需在该窗口内都发生过",
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    onSelectedIndexChange = { index -> state.setTriggerWindow(cmd.id, windows[index]) },
-                )
+        if (cmd.auto) {
+            WindowSpinnerPreference(
+                items = matchItems,
+                selectedIndex = if (all) 1 else 0,
+                title = "触发器匹配",
+                summary = matchSummary,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                onSelectedIndexChange = { index ->
+                    state.setTriggerMatch(
+                        cmd.id,
+                        if (index == 1) MatchMode.ALL else MatchMode.ANY,
+                    )
+                },
+            )
+            AnimatedVisibility(
+                visible = all,
+                enter = expandVertically(spatial()) + fadeIn(effect()),
+                exit = shrinkVertically(spatial()) + fadeOut(effect()),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    AdvancedRowDivider()
+                    WindowDropdownPreference(
+                        items = windowLabels,
+                        selectedIndex = windowIndex,
+                        title = "有效时间窗口",
+                        summary = "事件型触发器需在该窗口内都发生过",
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        onSelectedIndexChange = { index -> state.setTriggerWindow(cmd.id, windows[index]) },
+                    )
+                }
             }
+            AdvancedRowDivider()
         }
-        AdvancedRowDivider()
         WindowSpinnerPreference(
             items = runModeItems,
             selectedIndex = cmd.runMode.ordinal,
-            title = "重复触发策略",
+            title = if (cmd.auto) "重复触发策略" else "重复执行策略",
             summary = runModeSummary,
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             onSelectedIndexChange = { index -> state.setRunMode(cmd.id, RunMode.entries[index]) },
@@ -389,20 +573,22 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
         return
     }
 
-    T("触发器匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
-    PolicySegmented(listOf("任一满足", "全部满足"), if (all) 1 else 0) { index ->
-        state.setTriggerMatch(
-            cmd.id,
-            if (index == 1) MatchMode.ALL else MatchMode.ANY,
-        )
-    }
-    if (all) {
-        T("事件触发器的有效窗口", Type.Caption, color = C.Muted)
-        PolicySegmented(listOf("30 秒", "60 秒", "5 分钟"), windowIndex) {
-            state.setTriggerWindow(cmd.id, windows[it])
+    if (cmd.auto) {
+        T("触发器匹配", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
+        PolicySegmented(listOf("任一满足", "全部满足"), if (all) 1 else 0) { index ->
+            state.setTriggerMatch(
+                cmd.id,
+                if (index == 1) MatchMode.ALL else MatchMode.ANY,
+            )
+        }
+        if (all) {
+            T("事件触发器的有效窗口", Type.Caption, color = C.Muted)
+            PolicySegmented(listOf("30 秒", "60 秒", "5 分钟"), windowIndex) {
+                state.setTriggerWindow(cmd.id, windows[it])
+            }
         }
     }
-    T("重复触发策略", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
+    T(if (cmd.auto) "重复触发策略" else "重复执行策略", Type.Caption, FontWeight.SemiBold, C.OnSurfaceVar)
     PolicySegmented(
         RunMode.entries.map { mode ->
             when (mode) {
@@ -414,7 +600,9 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
         },
         cmd.runMode.ordinal,
     ) { state.setRunMode(cmd.id, RunMode.entries[it]) }
-    T(matchSummary, Type.Caption, color = C.Muted)
+    if (cmd.auto) {
+        T(matchSummary, Type.Caption, color = C.Muted)
+    }
     T(runModeSummary, Type.Caption, color = C.Muted)
 }
 

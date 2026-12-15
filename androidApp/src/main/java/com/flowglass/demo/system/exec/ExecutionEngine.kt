@@ -1,6 +1,9 @@
 package com.flowglass.demo.system.exec
 
 import android.content.Context
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.flowglass.demo.ui.Cmd
@@ -284,6 +287,8 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
             triggers = emptyList(),
             conditions = emptyList(),
             actions = built.actions,
+            actionMode = cmd.actionMode,
+            ruleConcurrency = cmd.ruleConcurrency,
         )
         val depth = startDepth ?: ((variables[CHAIN_DEPTH] as? Number)?.toInt() ?: 0)
         val initial = variables - CHAIN_DEPTH
@@ -303,6 +308,11 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
             sleeper = { kotlinx.coroutines.delay(it) },
             trace = traceSink,
             traceId = resolvedTraceId,
+            parallelRunner = { tasks ->
+                coroutineScope {
+                    tasks.map { task -> async { task() } }.awaitAll()
+                }
+            },
         ).run(rule, reason, initial, document.globals, sharedBudget ?: RunBudget(), depth, readOnlyNames)
         val steps = log.steps.map { step ->
             val item = cmd.itemAtPath(step.path)

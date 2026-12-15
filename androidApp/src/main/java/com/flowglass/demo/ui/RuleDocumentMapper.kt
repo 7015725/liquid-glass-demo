@@ -30,7 +30,9 @@ internal fun PersistedAppState.toRuleDocument(includeTriggersAndConditions: Bool
         val oldPresentation = oldRuleId?.let(engineUi.presentation::get)
         // Ids survive reordering; the positional fallback only serves pre-v3 files.
         val oldById = oldRule?.let { rule ->
-            (rule.triggers + rule.conditions + rule.actions).allComponents().associateBy { it.id }
+            val extra = (rule.quit?.let { it.triggers + it.conditions + it.actions }.orEmpty()) +
+                rule.hooks?.allActions().orEmpty()
+            (rule.triggers + rule.conditions + rule.actions + extra).allComponents().associateBy { it.id }
         }.orEmpty()
         fun prior(
             items: List<CommandItem>,
@@ -45,6 +47,28 @@ internal fun PersistedAppState.toRuleDocument(includeTriggersAndConditions: Bool
                 oldById,
             )
         }
+        fun priorGroup(group: HookGroupConfig): com.flowglass.engine.HookActionGroup =
+            com.flowglass.engine.HookActionGroup(
+                actions = prior(group.actions, ComponentKind.ACTION, emptyList(), emptyList()),
+                actionMode = group.actionMode,
+            )
+        val builtQuit = if (command.quit.isDefault) null else com.flowglass.engine.QuitSpec(
+            enabled = command.quit.enabled,
+            policy = command.quit.policy,
+            triggers = prior(command.quit.triggers, ComponentKind.TRIGGER, emptyList(), emptyList()),
+            conditionMatch = command.quit.conditionMatch,
+            conditions = prior(command.quit.conditions, ComponentKind.CONDITION, emptyList(), emptyList()),
+            actions = prior(command.quit.actions, ComponentKind.ACTION, emptyList(), emptyList()),
+            actionMode = command.quit.actionMode,
+        )
+        val builtHooks = if (command.hooks.isEmpty) null else com.flowglass.engine.RuleHooks(
+            onEnabled = if (command.auto) priorGroup(command.hooks.onEnabled) else com.flowglass.engine.HookActionGroup(),
+            onDisabled = if (command.auto) priorGroup(command.hooks.onDisabled) else com.flowglass.engine.HookActionGroup(),
+            onDeleted = if (command.auto) priorGroup(command.hooks.onDeleted) else com.flowglass.engine.HookActionGroup(),
+            onUpdated = if (command.auto) priorGroup(command.hooks.onUpdated) else com.flowglass.engine.HookActionGroup(),
+            onStopped = priorGroup(command.hooks.onStopped),
+            onStart = if (!command.auto) priorGroup(command.hooks.onStart) else com.flowglass.engine.HookActionGroup(),
+        )
         Rule(
             id = oldRule?.id ?: uuidFor(command.id),
             name = command.title,
@@ -63,6 +87,10 @@ internal fun PersistedAppState.toRuleDocument(includeTriggersAndConditions: Bool
                 prior(command.conditions, ComponentKind.CONDITION, oldRule?.conditions.orEmpty(), oldPresentation?.conditions.orEmpty())
             } else emptyList(),
             actions = prior(command.actions, ComponentKind.ACTION, oldRule?.actions.orEmpty(), oldPresentation?.actions.orEmpty()),
+            actionMode = command.actionMode,
+            ruleConcurrency = command.ruleConcurrency,
+            quit = if (includeTriggersAndConditions) builtQuit else null,
+            hooks = if (includeTriggersAndConditions) builtHooks else null,
         )
     },
     ui = engineUi.copy(
@@ -101,9 +129,11 @@ internal fun PersistedAppState.toRuleDocument(includeTriggersAndConditions: Bool
                     descriptionEdited = command.descriptionEdited,
                     legacyId = command.id,
                     // v3: one id -> icon entry per node, no positional lists.
-                    items = (command.triggers + command.conditions + command.actions).allItems()
+                    items = ((command.triggers + command.conditions + command.actions).allItems() +
+                        command.quit.allItems() + command.hooks.allItems())
                         .associate { it.id to ComponentPresentation(it.id, it.ic.name) },
-                    collapsed = (command.triggers + command.conditions + command.actions).allItems()
+                    collapsed = ((command.triggers + command.conditions + command.actions).allItems() +
+                        command.quit.allItems() + command.hooks.allItems())
                         .filter { it.collapsed }.map { it.id },
                     triggers = emptyList(),
                     conditions = emptyList(),
@@ -122,6 +152,9 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
     require(rules.map { it.id }.distinct().size == rules.size) { "规则标识重复" }
     require(rules.all { it.type != RuleType.MANUAL || (it.triggers.isEmpty() && it.conditions.isEmpty()) }) {
         "一键指令不能包含触发器或条件"
+    }
+    require(rules.all { it.type != RuleType.MANUAL || it.hooks?.hasAutoOnlyHooks != true }) {
+        "一键指令仅支持「开始时」与「被停止时」钩子"
     }
     require(metadata.presentation.values.all { it.category in 0..6 }) { "指令分类无效" }
     val commandIds = metadata.presentation.values.mapNotNull { it.legacyId }
@@ -147,9 +180,11 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
     require(steps.all { it.itemId > 0L && it.itemId < Long.MAX_VALUE && it.durationMs >= 0L }) {
         "执行记录步骤标识或耗时无效"
     }
-    val treeIdSet = rules.flatMap { it.triggers.allComponents() + it.conditions.allComponents() + it.actions.allComponents() }
-        .mapNotNull { it.id }
-        .toSet()
+    val treeIdSet = rules.flatMap { rule ->
+        val extra = (rule.quit?.let { it.triggers + it.conditions + it.actions }.orEmpty()) +
+            rule.hooks?.allActions().orEmpty()
+        (rule.triggers + rule.conditions + rule.actions + extra).allComponents()
+    }.mapNotNull { it.id }.toSet()
     // 声明与引用决定分配起点；树上的重号只用于避开，不参与「是否已用尽」的判断。
     val usedIds = (declaredIds + steps.map { it.itemId }).toMutableSet()
     var nextId = maxOf(1000L, (usedIds.maxOrNull() ?: 999L) + 1L)
@@ -186,6 +221,32 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
         val triggers = items(rule.triggers, sidecar.triggers)
         val conditions = items(rule.conditions, sidecar.conditions)
         val actions = items(normalizedActions[ruleIndex], sidecar.actions)
+        val quitConfig = rule.quit?.let { q ->
+            QuitConfig(
+                enabled = q.enabled,
+                policy = q.policy,
+                triggers = items(q.triggers, emptyList()),
+                conditionMatch = q.conditionMatch,
+                conditions = items(q.conditions, emptyList()),
+                actions = items(q.actions.map { it.normalizeElseIfBranches() }, emptyList()),
+                actionMode = q.actionMode,
+            )
+        } ?: QuitConfig()
+        fun mapHookGroup(g: com.flowglass.engine.HookActionGroup): HookGroupConfig =
+            HookGroupConfig(
+                actions = items(g.actions.map { it.normalizeElseIfBranches() }, emptyList()),
+                actionMode = g.actionMode,
+            )
+        val hooksConfig = rule.hooks?.let { h ->
+            HooksConfig(
+                onEnabled = mapHookGroup(h.onEnabled),
+                onDisabled = mapHookGroup(h.onDisabled),
+                onDeleted = mapHookGroup(h.onDeleted),
+                onUpdated = mapHookGroup(h.onUpdated),
+                onStopped = mapHookGroup(h.onStopped),
+                onStart = mapHookGroup(h.onStart),
+            )
+        } ?: HooksConfig()
         val command = Cmd(
             id = commandId,
             auto = auto,
@@ -206,8 +267,12 @@ internal fun RuleDocument.toPersistedAppState(): PersistedAppState {
             conditionMatch = rule.conditionMatch,
             runMode = rule.runMode,
             executionSide = rule.executionSide,
+            actionMode = rule.actionMode,
+            ruleConcurrency = rule.ruleConcurrency,
+            quit = quitConfig,
+            hooks = hooksConfig,
         )
-        val all = (triggers + conditions + actions).allItems()
+        val all = (triggers + conditions + actions).allItems() + quitConfig.allItems() + hooksConfig.allItems()
         normalizedPresentation[rule.id] = sidecar.copy(
             legacyId = commandId,
             items = all.associate { it.id to ComponentPresentation(it.id, it.ic.name) },
