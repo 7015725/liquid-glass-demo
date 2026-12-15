@@ -229,6 +229,8 @@ data class TriggerRule(
      * not the rule-level condition pass, but the hook subscription still has to observe them.
      */
     val nestedConditions: List<TriggerComponent> = emptyList(),
+    /** True for the internal companion rule projected from a command's QuitSpec. */
+    val isQuitRule: Boolean = false,
 )
 
 data class TriggerBinding(

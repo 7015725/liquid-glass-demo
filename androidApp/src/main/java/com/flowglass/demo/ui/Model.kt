@@ -32,14 +32,17 @@ class AppState internal constructor(saved: PersistedAppState?) {
     private val doc = AppDocumentState(saved)
     private val variables = VariableStoreController(doc) { VariableCatalog.forManager(this) }
     private val treeEditor = CommandTreeEditor(doc, variables)
+    private val execution = ExecutionController(doc, variables)
     private val editorSession = EditorSessionController(
         doc = doc,
         tree = treeEditor,
         availableTitle = doc::availableTitle,
         rewriteCallTargets = doc::rewriteCallTargets,
+        onCommandUpdated = { updated ->
+            execution.fireLifecycleHook(updated, ExecutionController.LifecycleHookEvent.ON_UPDATED)
+        },
     )
     private val blockNavigator: EditorBlockNavigator get() = editorSession.blockNavigator
-    private val execution = ExecutionController(doc, variables)
     private val commandCrud = CommandCrudController(
         doc = doc,
         editorSession = editorSession,
@@ -407,6 +410,15 @@ class AppState internal constructor(saved: PersistedAppState?) {
         variables: Map<String, Any?> = emptyMap(),
         readOnlyNames: Set<String> = emptySet(),
     ): Job? = execution.executeSingleAction(cmd, actionId, scope, variables, readOnlyNames)
+
+    fun triggerQuit(
+        cmd: Cmd,
+        scope: CoroutineScope,
+        reason: String,
+        variables: Map<String, Any?> = emptyMap(),
+        readOnlyNames: Set<String> = emptySet(),
+        traceId: String? = null,
+    ): Boolean = execution.triggerQuit(cmd, scope, reason, variables, readOnlyNames, traceId)
 
     fun executeWithPolicy(
         cmd: Cmd,

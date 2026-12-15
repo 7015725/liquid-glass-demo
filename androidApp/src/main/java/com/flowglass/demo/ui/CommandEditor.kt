@@ -114,6 +114,8 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     var batchSelection by remember { mutableStateOf<ActionBatchSelection?>(null) }
     var highlightedItemId by remember { mutableStateOf<Long?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var quitEditorOpen by remember { mutableStateOf(false) }
+    var hooksEditorOpen by remember { mutableStateOf(false) }
     var titleFocused by remember { mutableStateOf(false) }
     val exec = state.executing[cmd.id] ?: 0
     val currentBlock = state.blockPath.lastOrNull()?.let { cmd.actions.findActionNode(it) }
@@ -130,7 +132,9 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         }
     }
     fun back() {
-        if (panel != null) panel = null
+        if (hooksEditorOpen) hooksEditorOpen = false
+        else if (quitEditorOpen) quitEditorOpen = false
+        else if (panel != null) panel = null
         else if (batchSelection != null) batchSelection = null
         else if (state.blockPath.isNotEmpty()) state.backBlock()
         else state.closeEditor()
@@ -373,7 +377,13 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 }
             }
         }
-        AdvancedOptionsCard(state, cmd, sections.size)
+        AdvancedOptionsCard(
+            state = state,
+            cmd = cmd,
+            staggerIndex = sections.size,
+            onOpenQuit = { quitEditorOpen = true },
+            onOpenHooks = { hooksEditorOpen = true },
+        )
         Spacer(Modifier.height(16.dp))
     }
     } else {
@@ -489,6 +499,32 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     EditorPanel.Variables -> VariablePanel(state, cmd)
                 }
             }
+        }
+    }
+    if (hooksEditorOpen) {
+        Box(
+            Modifier.fillMaxSize().zIndex(3f)
+                .pointerInput(Unit) { detectTapGestures { } },
+        ) {
+            CommandHooksEditorPage(
+                state = state,
+                cmd = cmd,
+                onAuthorization = onAuthorization,
+                onBack = { hooksEditorOpen = false },
+            )
+        }
+    }
+    if (quitEditorOpen) {
+        Box(
+            Modifier.fillMaxSize().zIndex(3f)
+                .pointerInput(Unit) { detectTapGestures { } },
+        ) {
+            CommandQuitEditorPage(
+                state = state,
+                cmd = cmd,
+                onAuthorization = onAuthorization,
+                onBack = { quitEditorOpen = false },
+            )
         }
     }
     if (outputTarget != null) {

@@ -20,7 +20,18 @@ internal class CommandCrudController(
     private val clearTransferPayloads: () -> Unit,
     private val clearTransientOverlays: () -> Unit,
 ) {
-    fun setEnabled(id: Long, on: Boolean) = doc.update(id) { it.copy(enabled = on) }
+    fun setEnabled(id: Long, on: Boolean) {
+        val before = doc.find(id) ?: return
+        if (before.enabled == on) return
+        doc.update(id) { it.copy(enabled = on) }
+        val after = doc.find(id) ?: before.copy(enabled = on)
+        if (after.auto) {
+            execution.fireLifecycleHook(
+                after,
+                if (on) ExecutionController.LifecycleHookEvent.ON_ENABLED else ExecutionController.LifecycleHookEvent.ON_DISABLED,
+            )
+        }
+    }
 
     fun setTriggerMatch(id: Long, mode: MatchMode) =
         doc.update(id) { it.copy(triggerMatch = it.triggerMatch.copy(mode = mode)) }
@@ -151,6 +162,9 @@ internal class CommandCrudController(
             doc.engineUi = doc.engineUi.copy(presentation = doc.engineUi.presentation - ruleId)
         }
         doc.undo = UndoInfo(removed, i, engineRule = removedRule, presentation = removedPresentation)
+        if (removed.auto) {
+            execution.fireLifecycleHook(removed, ExecutionController.LifecycleHookEvent.ON_DELETED)
+        }
     }
 
     fun undoDelete() {
