@@ -396,6 +396,14 @@ class AppState internal constructor(saved: PersistedAppState?) {
         readOnlyNames: Set<String> = emptySet(),
     ): Job? = execution.execute(cmd, scope, reason, variables, readOnlyNames)
 
+    fun executeSingleAction(
+        cmd: Cmd,
+        actionId: Long,
+        scope: CoroutineScope,
+        variables: Map<String, Any?> = emptyMap(),
+        readOnlyNames: Set<String> = emptySet(),
+    ): Job? = execution.executeSingleAction(cmd, actionId, scope, variables, readOnlyNames)
+
     fun executeWithPolicy(
         cmd: Cmd,
         scope: CoroutineScope,

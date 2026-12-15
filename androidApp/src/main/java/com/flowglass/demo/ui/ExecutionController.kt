@@ -224,6 +224,28 @@ internal class ExecutionController(
         return launchExecution(cmd, scope, reason, variables, allowParallel = false, readOnlyNames = readOnlyNames)
     }
 
+    /** Runs one action (or block) inside [cmd] using the command's locals/globals without mutating it. */
+    fun executeSingleAction(
+        cmd: Cmd,
+        actionId: Long,
+        scope: CoroutineScope,
+        variables: Map<String, Any?> = emptyMap(),
+        readOnlyNames: Set<String> = emptySet(),
+    ): Job? {
+        if (activeExecutionCount(cmd.id) > 0) return null
+        val target = cmd.actions.findItem(actionId) ?: return null
+        val singleCmd = cmd.copy(actions = listOf(target.copy(enabled = true)))
+        return launchExecution(
+            cmd = singleCmd,
+            scope = scope,
+            reason = "单步测试 · ${target.name}",
+            variables = variables,
+            allowParallel = false,
+            readOnlyNames = readOnlyNames,
+            mergeLastRunSteps = true,
+        )
+    }
+
     /** Trigger-host entry point; queue policy is owned by TriggerDispatcher. */
     fun executeWithPolicy(
         cmd: Cmd,
@@ -287,6 +309,7 @@ internal class ExecutionController(
         allowParallel: Boolean = false,
         readOnlyNames: Set<String> = emptySet(),
         traceId: String? = null,
+        mergeLastRunSteps: Boolean = false,
     ): Job {
         val engine = executionEngine
         val token = Any()
@@ -298,7 +321,7 @@ internal class ExecutionController(
         prevBadge?.cancel()
         ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
             executionMessages.remove(cmd.id)
-            lastRunSteps.remove(cmd.id)
+            if (!mergeLastRunSteps) lastRunSteps.remove(cmd.id)
             executing[cmd.id] = 1
         }
         val job = ExecutionRuntime.scope.launch {
@@ -329,7 +352,12 @@ internal class ExecutionController(
                 withContext(Dispatchers.Main.immediate) {
                     if (epoch != doc.documentEpoch) return@withContext
                     executionMessages[cmd.id] = result.detail
-                    lastRunSteps[cmd.id] = result.steps.filter { it.itemId > 0L }.associateBy { it.itemId }
+                    val stepMap = result.steps.filter { it.itemId > 0L }.associateBy { it.itemId }
+                    lastRunSteps[cmd.id] = if (mergeLastRunSteps) {
+                        lastRunSteps[cmd.id].orEmpty() + stepMap
+                    } else {
+                        stepMap
+                    }
                     executing[cmd.id] = if (result.ok) 2 else 3
                     val t = now()
                     doc.update(cmd.id) { it.copy(lastRun = t) }

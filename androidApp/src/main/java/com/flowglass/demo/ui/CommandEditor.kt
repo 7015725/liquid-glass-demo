@@ -243,21 +243,6 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 }
             },
             trailing = {
-                val canRun = cmd.actions.isNotEmpty()
-                EditorRunButton(
-                    exec,
-                    Modifier.testTag("editor-execute"),
-                    height = TopBarControlVisual,
-                    ready = canRun,
-                    onClick = {
-                        if (canRun) {
-                            state.execute(cmd, scope, if (cmd.auto) "手动测试" else "手动执行")
-                        } else {
-                            state.editorNotice = "请先添加至少一个任务后再运行"
-                        }
-                    },
-                    onStop = if (exec == 1) ({ state.stopExecution(cmd.id) }) else null,
-                )
                 TopBarIconButton(
                     Ic.More, "更多",
                     modifier = Modifier.trackMenuAnchor(moreAnchor, moreOpen),
@@ -345,11 +330,23 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                         val countText = if (enabledCount < total) "已启用 $enabledCount/$total" else total.toString()
                         T(countText, Type.Label, color = C.Muted)
                     }
-                    if (section == CommandSection.ACTIONS && cmd.actions.isNotEmpty()) {
+                    if (section == CommandSection.ACTIONS) {
+                        val canRun = cmd.actions.isNotEmpty()
                         Spacer(Modifier.width(8.dp))
-                        EditorPill("大纲", "查看流程大纲", Modifier.testTag("editor-outline")) {
-                            panel = EditorPanel.Outline
-                        }
+                        EditorRunButton(
+                            exec = exec,
+                            modifier = Modifier.testTag("editor-execute"),
+                            height = 36.dp,
+                            ready = canRun,
+                            onClick = {
+                                if (canRun) {
+                                    state.execute(cmd, scope, if (cmd.auto) "手动测试" else "手动执行")
+                                } else {
+                                    state.editorNotice = "请先添加至少一个任务后再运行"
+                                }
+                            },
+                            onStop = if (exec == 1) ({ state.stopExecution(cmd.id) }) else null,
+                        )
                     }
                     Spacer(Modifier.width(8.dp))
                     EditorPill("添加", "添加${section.label}") { panel = EditorPanel.Add(section) }
@@ -597,6 +594,20 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                     CommandSection.ACTIONS -> if (iconMenuItem.enabled) "运行时跳过此步骤" else "运行时恢复执行"
                 }
                 buildList {
+                    if (section == CommandSection.ACTIONS) {
+                        add(
+                            QuickMenuAction(
+                                label = if (exec == 1) "正在运行中…" else "运行此动作",
+                                subtitle = if (isBlock) "单独运行此流程块及其内部步骤" else "立即单独执行此步骤",
+                                icon = Ic.Play,
+                                accent = true,
+                                enabled = exec != 1,
+                                testTag = "item-menu-run-single",
+                            ) {
+                                state.executeSingleAction(cmd, iconMenuItem.id, scope)
+                            },
+                        )
+                    }
                     add(
                         if (iconMenuItem.enabled) {
                             QuickMenuAction(
