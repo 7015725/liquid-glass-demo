@@ -27,12 +27,15 @@ internal class EditorSessionController(
     private val tree: CommandTreeEditor,
     private val availableTitle: (String, Boolean) -> String,
     private val rewriteCallTargets: (String, String) -> Unit,
+    private val onCommandUpdated: (Cmd) -> Unit = {},
 ) {
     var editing by mutableStateOf<Long?>(null)
     val blockNavigator = EditorBlockNavigator { editing?.let(doc::find) }
 
     /** The single command created by the current editor session, if it is still a blank draft. */
     private var newCommandId: Long? = null
+    /** Snapshot taken when opening an existing command to detect real edits on close. */
+    private var openedSnapshot: Cmd? = null
 
     /** 编辑页标题输入框的原始文本；null 表示显示已保存标题。空草稿不写回指令。 */
     var editorTitleDraft by mutableStateOf<String?>(null)
@@ -76,12 +79,12 @@ internal class EditorSessionController(
     }
 
     fun openEditor(id: Long) {
-        if (doc.find(id) != null) {
-            if (id != newCommandId) newCommandId = null
-            editing = id
-            editorTitleDraft = null
-            blockNavigator.reset()
-        }
+        val current = doc.find(id) ?: return
+        if (id != newCommandId) newCommandId = null
+        openedSnapshot = if (id == newCommandId) null else current
+        editing = id
+        editorTitleDraft = null
+        blockNavigator.reset()
     }
 
     fun closeEditor() = closeEditor(discardEmptyDraft = true)
@@ -89,6 +92,8 @@ internal class EditorSessionController(
     fun closeEditor(discardEmptyDraft: Boolean) {
         val id = editing
         val cmd = id?.let(doc::find)
+        val before = openedSnapshot
+        openedSnapshot = null
         if (discardEmptyDraft && cmd != null && id == newCommandId && cmd.hasNoContent()) {
             doc.listFor(cmd.auto).removeAll { it.id == cmd.id }
             doc.ruleIdFor(cmd.id)?.let { ruleId ->
@@ -98,6 +103,10 @@ internal class EditorSessionController(
         } else if (id != null) {
             doc.update(id) { current ->
                 if (current.title.isBlank()) current.copy(title = availableTitle("", current.auto)) else current
+            }
+            val after = doc.find(id)
+            if (discardEmptyDraft && before != null && after != null && after.auto && after != before) {
+                onCommandUpdated(after)
             }
         }
         newCommandId = null

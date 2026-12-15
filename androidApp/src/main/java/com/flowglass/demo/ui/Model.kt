@@ -32,14 +32,17 @@ class AppState internal constructor(saved: PersistedAppState?) {
     private val doc = AppDocumentState(saved)
     private val variables = VariableStoreController(doc) { VariableCatalog.forManager(this) }
     private val treeEditor = CommandTreeEditor(doc, variables)
+    private val execution = ExecutionController(doc, variables)
     private val editorSession = EditorSessionController(
         doc = doc,
         tree = treeEditor,
         availableTitle = doc::availableTitle,
         rewriteCallTargets = doc::rewriteCallTargets,
+        onCommandUpdated = { updated ->
+            execution.fireLifecycleHook(updated, ExecutionController.LifecycleHookEvent.ON_UPDATED)
+        },
     )
     private val blockNavigator: EditorBlockNavigator get() = editorSession.blockNavigator
-    private val execution = ExecutionController(doc, variables)
     private val commandCrud = CommandCrudController(
         doc = doc,
         editorSession = editorSession,

@@ -43,6 +43,8 @@ internal class ExecutionController(
     private val runGenerations = mutableMapOf<Long, Long>()
     /** Last run generation already consumed by QuitPolicy.ONCE. */
     private val quitConsumedGenerations = mutableMapOf<Long, Long>()
+    /** Active lifecycle hook keys (`cmdId:event`) used as a re-entrancy guard. */
+    private val activeHookKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     val executing: SnapshotStateMap<Long, Int> = mutableStateMapOf() // id -> 1 running, 2 done, 3 failed
     val executionMessages: SnapshotStateMap<Long, String> = mutableStateMapOf()
@@ -127,7 +129,12 @@ internal class ExecutionController(
                         "toggle" -> !target.enabled
                         else -> true
                     }
+                    val changed = target.enabled != next
                     doc.update(target.id) { it.copy(enabled = next) }
+                    if (changed) {
+                        val updated = doc.find(target.id) ?: target.copy(enabled = next)
+                        fireLifecycleHook(updated, if (next) LifecycleHookEvent.ON_ENABLED else LifecycleHookEvent.ON_DISABLED)
+                    }
                     com.flowglass.demo.system.exec.TaskOutcome(
                         StepStatus.SUCCESS,
                         if (next) "已启用自动指令「${target.title}」" else "已关闭自动指令「${target.title}」",
@@ -168,6 +175,62 @@ internal class ExecutionController(
             ),
         )
         if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
+        fireLifecycleHook(cmd, LifecycleHookEvent.ON_STOPPED)
+    }
+
+    enum class LifecycleHookEvent(val label: String) {
+        ON_ENABLED("钩子 · 被启用时"),
+        ON_DISABLED("钩子 · 被禁用时"),
+        ON_DELETED("钩子 · 被删除时"),
+        ON_UPDATED("钩子 · 更新时"),
+        ON_STOPPED("钩子 · 被停止时"),
+        ON_START("钩子 · 开始时"),
+    }
+
+    /**
+     * Runs a command's configured lifecycle hook group asynchronously with a per-(cmd, event)
+     * re-entrancy guard so a hook action that toggles/stops the same rule cannot loop forever.
+     */
+    fun fireLifecycleHook(cmd: Cmd, event: LifecycleHookEvent): Job? {
+        val group = when (event) {
+            LifecycleHookEvent.ON_ENABLED -> if (cmd.auto) cmd.hooks.onEnabled else HookGroupConfig()
+            LifecycleHookEvent.ON_DISABLED -> if (cmd.auto) cmd.hooks.onDisabled else HookGroupConfig()
+            LifecycleHookEvent.ON_DELETED -> if (cmd.auto) cmd.hooks.onDeleted else HookGroupConfig()
+            LifecycleHookEvent.ON_UPDATED -> if (cmd.auto) cmd.hooks.onUpdated else HookGroupConfig()
+            LifecycleHookEvent.ON_STOPPED -> cmd.hooks.onStopped
+            LifecycleHookEvent.ON_START -> if (!cmd.auto) cmd.hooks.onStart else HookGroupConfig()
+        }
+        val activeActions = group.actions.filter { it.enabled }
+        if (activeActions.isEmpty()) return null
+        val engine = executionEngine ?: return null
+        val key = "${cmd.id}:${event.name}"
+        if (!activeHookKeys.add(key)) return null
+        val hookCmd = cmd.copy(
+            title = "${cmd.title} · ${event.label}",
+            actions = activeActions,
+            actionMode = group.actionMode,
+            ruleConcurrency = com.flowglass.engine.RuleConcurrency.ASYNC,
+        )
+        return ExecutionRuntime.scope.launch {
+            try {
+                val res = runCatching {
+                    engine.run(hookCmd, event.label, emptyMap(), allowParallel = true)
+                }.getOrNull() ?: return@launch
+                withContext(Dispatchers.Main.immediate) {
+                    val t = now()
+                    doc.logs.add(
+                        0,
+                        RunLog(
+                            newId(), hookCmd.title, event.label, t, res.ok, cmd.ic, res.detail, res.steps.toList(),
+                            at = nowEpochMs(), durationMs = res.durationMs, iconId = cmd.iconId,
+                        ),
+                    )
+                    if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
+                }
+            } finally {
+                activeHookKeys.remove(key)
+            }
+        }
     }
 
     /** Cancels every active run without adding a manual-stop log row (used by RESTART). */
@@ -398,6 +461,9 @@ internal class ExecutionController(
             runGenerations[cmd.id] = (runGenerations[cmd.id] ?: 0L) + 1L
             executionTokens.getOrPut(cmd.id) { mutableSetOf() }.add(token)
             badgeJobs.remove(cmd.id)
+        }
+        if (!cmd.auto) {
+            fireLifecycleHook(cmd, LifecycleHookEvent.ON_START)
         }
         prevBadge?.cancel()
         ExecutionRuntime.scope.launch(Dispatchers.Main.immediate) {
