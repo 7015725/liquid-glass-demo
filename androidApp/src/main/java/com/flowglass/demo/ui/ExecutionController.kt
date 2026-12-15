@@ -39,6 +39,10 @@ internal class ExecutionController(
     private val pendingVariableWrites = java.util.concurrent.ConcurrentLinkedQueue<Job>()
     /** Cross-rule mutual exclusion lock used only by commands configured with RuleConcurrency.SYNC. */
     private val globalSyncMutex = Mutex()
+    /** Monotonic run generation per command id, used by QuitPolicy.ONCE. */
+    private val runGenerations = mutableMapOf<Long, Long>()
+    /** Last run generation already consumed by QuitPolicy.ONCE. */
+    private val quitConsumedGenerations = mutableMapOf<Long, Long>()
 
     val executing: SnapshotStateMap<Long, Int> = mutableStateMapOf() // id -> 1 running, 2 done, 3 failed
     val executionMessages: SnapshotStateMap<Long, String> = mutableStateMapOf()
@@ -260,6 +264,68 @@ internal class ExecutionController(
         )
     }
 
+    /**
+     * Evaluates the command's [QuitConfig.policy], cancels any running main jobs without firing
+     * the manual stop hook, and runs optional post-quit actions.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun triggerQuit(
+        cmd: Cmd,
+        scope: CoroutineScope,
+        reason: String,
+        variables: Map<String, Any?> = emptyMap(),
+        readOnlyNames: Set<String> = emptySet(),
+        traceId: String? = null,
+    ): Boolean {
+        val quit = cmd.quit
+        if (!quit.enabled) return false
+        val allowed = synchronized(jobsLock) {
+            val running = (executionJobs[cmd.id]?.count { it.isActive } ?: 0) > 0
+            val gen = runGenerations[cmd.id] ?: 0L
+            when (quit.policy) {
+                com.flowglass.engine.QuitPolicy.ONLY_WHEN_RUNNING -> running
+                com.flowglass.engine.QuitPolicy.ALWAYS -> true
+                com.flowglass.engine.QuitPolicy.ONCE -> {
+                    if (gen > 0L && quitConsumedGenerations[cmd.id] != gen) {
+                        quitConsumedGenerations[cmd.id] = gen
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
+        if (!allowed) return false
+        cancelExecution(cmd.id)
+        val activeQuitActions = quit.actions.filter { it.enabled }
+        if (activeQuitActions.isNotEmpty()) {
+            val quitCmd = cmd.copy(
+                title = "${cmd.title} · 退出指令",
+                actions = activeQuitActions,
+                actionMode = quit.actionMode,
+                ruleConcurrency = com.flowglass.engine.RuleConcurrency.ASYNC,
+            )
+            ExecutionRuntime.scope.launch {
+                val engine = executionEngine ?: return@launch
+                val res = runCatching {
+                    engine.run(quitCmd, reason, variables, allowParallel = true, readOnlyNames = readOnlyNames, traceId = traceId)
+                }.getOrNull() ?: return@launch
+                withContext(Dispatchers.Main.immediate) {
+                    val t = now()
+                    doc.logs.add(
+                        0,
+                        RunLog(
+                            newId(), quitCmd.title, reason, t, res.ok, cmd.ic, res.detail, res.steps.toList(),
+                            at = nowEpochMs(), durationMs = res.durationMs, iconId = cmd.iconId,
+                        ),
+                    )
+                    if (doc.logs.size > 50) doc.logs.removeAt(doc.logs.lastIndex)
+                }
+            }
+        }
+        return true
+    }
+
     /** Trigger-host entry point; queue policy is owned by TriggerDispatcher. */
     fun executeWithPolicy(
         cmd: Cmd,
@@ -329,6 +395,7 @@ internal class ExecutionController(
         val token = Any()
         val epoch = doc.documentEpoch
         val prevBadge = synchronized(jobsLock) {
+            runGenerations[cmd.id] = (runGenerations[cmd.id] ?: 0L) + 1L
             executionTokens.getOrPut(cmd.id) { mutableSetOf() }.add(token)
             badgeJobs.remove(cmd.id)
         }

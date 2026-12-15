@@ -35,6 +35,32 @@ internal fun Cmd.toTriggerRule(): TriggerRule = TriggerRule(
     runMode = runMode,
 )
 
+internal fun Cmd.toQuitTriggerRule(): TriggerRule? {
+    if (!quit.enabled) return null
+    val activeTriggers = quit.triggers.filter { it.enabled }
+    if (activeTriggers.isEmpty()) return null
+    // Auto commands only listen for quit while the parent rule itself is enabled;
+    // manual commands have no enable switch so their quit rule is active whenever quit.enabled.
+    val effectiveEnabled = if (auto) enabled else true
+    return TriggerRule(
+        id = "${LegacyCommandMigration.uuidForLegacyId(id)}#quit",
+        cmdId = id,
+        name = "$title · 退出指令",
+        enabled = effectiveEnabled,
+        triggers = quit.triggers.map { it.toTriggerComponent() },
+        conditions = quit.conditions.map { it.toTriggerComponent() },
+        nestedConditions = quit.actions.allItems().asSequence()
+            .filter { it.typeId?.startsWith("condition.") == true }
+            .map { it.toTriggerComponent() }
+            .toList(),
+        permissions = enabledRulePermissions(quit.triggers, quit.conditions, quit.actions),
+        triggerMatch = com.flowglass.engine.MatchSpec(mode = com.flowglass.engine.MatchMode.ANY),
+        conditionMatch = quit.conditionMatch,
+        runMode = com.flowglass.engine.RunMode.PARALLEL,
+        isQuitRule = true,
+    )
+}
+
 private fun enabledRulePermissions(
     triggers: List<CommandItem>,
     conditions: List<CommandItem>,

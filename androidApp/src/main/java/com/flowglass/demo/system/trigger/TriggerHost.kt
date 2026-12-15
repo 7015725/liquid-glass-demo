@@ -88,9 +88,10 @@ private fun AppState.triggerInput(): TriggerInput {
     val entries = runnable.mapNotNull { cmd ->
         runCatching { cmd.toSystemRuleEntry() }.getOrNull()
     }
+    val quitRules = (autoCmds + oneTaps).mapNotNull { it.toQuitTriggerRule() }
     return TriggerInput(
         running = running,
-        rules = runnable.map(Cmd::toTriggerRule),
+        rules = runnable.map(Cmd::toTriggerRule) + quitRules,
         permissionsEpoch = permissionsEpoch,
         systemRevision = entries.hashCode(),
     )
@@ -186,6 +187,16 @@ internal class TriggerHost(
             traceId: String,
         ): Boolean {
             val cmd = state.find(rule.cmdId) ?: return false
+            if (rule.isQuitRule) {
+                return state.triggerQuit(
+                    cmd = cmd,
+                    scope = scope,
+                    reason = "退出指令 · $reason",
+                    variables = variables,
+                    readOnlyNames = readOnlyNames,
+                    traceId = traceId.ifBlank { null },
+                )
+            }
             val job = state.executeWithPolicy(
                 cmd,
                 scope,
