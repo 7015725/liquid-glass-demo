@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,9 @@ internal fun FloatingToolButtonEditorPage(
     var showIconPicker by remember { mutableStateOf(false) }
     var showActionPicker by remember { mutableStateOf(false) }
     var editingActionIndex by remember { mutableStateOf<Int?>(null) }
+    val tapIds = remember(button.id) { ActionRowIds(button.tapActions.size) }
+    val longPressIds = remember(button.id) { ActionRowIds(button.longPressActions.size) }
+    val currentIds = if (activeTab == 0) tapIds else longPressIds
 
     val currentActions = if (activeTab == 0) button.tapActions else button.longPressActions
     fun updateCurrentActions(next: List<RuleComponent>) {
@@ -102,6 +106,8 @@ internal fun FloatingToolButtonEditorPage(
 
     BackHandler(enabled = true) { onBack() }
 
+    val listScroll = rememberScrollState()
+    val autoScroll = rememberEditorAutoScroll(listScroll)
     val fallbackIc = runCatching { Ic.valueOf(button.fallbackIc) }.getOrDefault(Ic.Bolt)
     val toneOptions = listOf(
         "default" to "默认",
@@ -118,7 +124,7 @@ internal fun FloatingToolButtonEditorPage(
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(listScroll)
             .padding(16.dp)
             .testTag("floating-tool-button-editor"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -301,57 +307,87 @@ internal fun FloatingToolButtonEditorPage(
                     color = C.Muted,
                 )
             } else {
-                currentActions.forEachIndexed { index, comp ->
-                    val meta = BuiltInComponents.registry().find(comp.type)
-                    val title = meta?.name ?: comp.type
-                    val summary = remember(comp) {
-                        if (meta == null) {
-                            ""
-                        } else {
-                            runCatching { ParameterCodec.formatComponent(meta, comp.params) }
-                                .getOrDefault("")
-                        }
-                    }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedRectangle(Corners.Md))
-                            .background(C.Tonal)
-                            .clickable { editingActionIndex = index }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            T("${index + 1}. $title", Type.BodySm, FontWeight.Medium, maxLines = 1)
-                            if (summary.isNotBlank()) {
-                                T(summary, Type.Caption, color = C.OnSurfaceVar, maxLines = 1)
+                key(activeTab) {
+                    currentIds.sync(currentActions.size)
+                    val rows = currentActions.mapIndexed { i, comp -> ActionRow(currentIds.ids()[i], comp) }
+                    DragReorderColumn(
+                        items = rows,
+                        keyOf = { it.id },
+                        spacing = 10.dp,
+                        stepGap = 10.dp,
+                        onDragPointer = autoScroll,
+                        onMove = { from, to ->
+                            currentIds.reorder(from, to)
+                            val next = currentActions.toMutableList()
+                            val moved = next.removeAt(from)
+                            next.add(to, moved)
+                            updateCurrentActions(next)
+                        },
+                        onItemClick = { row ->
+                            editingActionIndex = currentIds.indexOf(row.id).takeIf { it >= 0 }
+                        },
+                        itemLabel = { index, row ->
+                            val name = runCatching {
+                                BuiltInComponents.registry().find(row.component.type)?.name
+                            }.getOrNull() ?: row.component.type
+                            "编辑任务${index + 1} $name"
+                        },
+                        itemTag = { index, _ -> "floating-tool-subaction-row-$index" },
+                    ) { index, row, dragging ->
+                        val comp = row.component
+                        val meta = BuiltInComponents.registry().find(comp.type)
+                        val title = meta?.name ?: comp.type
+                        val summary = remember(comp) {
+                            if (meta == null) {
+                                ""
+                            } else {
+                                runCatching { ParameterCodec.formatComponent(meta, comp.params) }
+                                    .getOrDefault("")
                             }
                         }
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedRectangle(Corners.Md))
+                                .background(C.Tonal)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (index > 0) {
-                                RowIconButton(Ic.ChevronUp, "上移") {
-                                    val next = currentActions.toMutableList()
-                                    val item = next.removeAt(index)
-                                    next.add(index - 1, item)
-                                    updateCurrentActions(next)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                T("${index + 1}. $title", Type.BodySm, FontWeight.Medium, maxLines = 1)
+                                if (summary.isNotBlank()) {
+                                    T(summary, Type.Caption, color = C.OnSurfaceVar, maxLines = 1)
                                 }
                             }
-                            if (index < currentActions.lastIndex) {
-                                RowIconButton(Ic.ChevronUp, "下移", rotateDeg = 180f) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (index > 0) {
+                                    RowIconButton(Ic.ChevronUp, "上移", enabled = !dragging) {
+                                        val next = currentActions.toMutableList()
+                                        val item = next.removeAt(index)
+                                        next.add(index - 1, item)
+                                        currentIds.reorder(index, index - 1)
+                                        updateCurrentActions(next)
+                                    }
+                                }
+                                if (index < currentActions.lastIndex) {
+                                    RowIconButton(Ic.ChevronUp, "下移", rotateDeg = 180f, enabled = !dragging) {
+                                        val next = currentActions.toMutableList()
+                                        val item = next.removeAt(index)
+                                        next.add(index + 1, item)
+                                        currentIds.reorder(index, index + 1)
+                                        updateCurrentActions(next)
+                                    }
+                                }
+                                DeleteItemButton(label = "删除", enabled = !dragging) {
                                     val next = currentActions.toMutableList()
-                                    val item = next.removeAt(index)
-                                    next.add(index + 1, item)
+                                    next.removeAt(index)
+                                    currentIds.removeAt(index)
                                     updateCurrentActions(next)
                                 }
-                            }
-                            DeleteItemButton(label = "删除") {
-                                val next = currentActions.toMutableList()
-                                next.removeAt(index)
-                                updateCurrentActions(next)
                             }
                         }
                     }
@@ -391,6 +427,7 @@ internal fun FloatingToolButtonEditorPage(
                 if (meta != null) {
                     val defaultParams = meta.params.associate { it.key to it.defaultValue }
                     val newComp = RuleComponent(type = meta.typeId, params = defaultParams)
+                    currentIds.add()
                     val next = currentActions + newComp
                     updateCurrentActions(next)
                     showActionPicker = false
@@ -404,6 +441,37 @@ internal fun FloatingToolButtonEditorPage(
             onDismiss = { showActionPicker = false },
         )
     }
+}
+
+private data class ActionRow(val id: Long, val component: RuleComponent)
+
+/** Stable drag keys for an action list whose components have no persisted id. */
+private class ActionRowIds(initialCount: Int) {
+    private val ids = MutableList(initialCount) { it.toLong() }
+    private var nextId = initialCount.toLong()
+
+    fun ids(): List<Long> = ids
+
+    fun sync(count: Int) {
+        while (ids.size < count) add()
+        while (ids.size > count) ids.removeAt(ids.lastIndex)
+    }
+
+    fun add() {
+        ids += nextId++
+    }
+
+    fun removeAt(index: Int) {
+        if (index in ids.indices) ids.removeAt(index)
+    }
+
+    fun reorder(from: Int, to: Int) {
+        if (from !in ids.indices || to !in ids.indices || from == to) return
+        val moved = ids.removeAt(from)
+        ids.add(to, moved)
+    }
+
+    fun indexOf(id: Long): Int = ids.indexOf(id)
 }
 
 @Composable
