@@ -183,6 +183,7 @@ object ParameterCodec {
     private fun parseComponentRaw(meta: ComponentMeta, text: String): Map<String, JsonElement> {
         structuredCodeKeys[meta.typeId]?.let { codeKey -> return parseCode(meta, text, codeKey) }
         if (meta.typeId == "action.post_notification") return parseNotification(meta, text)
+        if (meta.typeId == "action.http_request") return parseHttpRequest(meta, text)
         if (meta.typeId == "action.toast") return parseToast(meta, text)
         if (meta.typeId == "action.run_rule") {
             val call = RunRuleParameter.fromDisplay(text)
@@ -298,6 +299,44 @@ object ParameterCodec {
         )
     }
 
+    private val httpRequestMethods = setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
+
+    private fun parseHttpRequest(meta: ComponentMeta, text: String): Map<String, JsonElement> {
+        val structured = jsonObjectOrNull(text)?.takeIf { obj -> meta.params.any { obj.containsKey(it.key) } }
+        if (structured != null) {
+            return meta.params.associate { spec ->
+                val raw = (structured[spec.key] as? JsonPrimitive)?.content
+                spec.key to if (raw != null) parse(spec, raw) else spec.defaultValue
+            }
+        }
+        val pipe = if ('|' in text) text.split('|') else emptyList()
+        if (pipe.size == meta.params.size) {
+            return meta.params.mapIndexed { index, spec -> spec.key to parse(spec, pipe[index]) }.toMap()
+        }
+        // 旧版单文本形态：`GET <url>` / `POST <url> <正文>`；也用于初始目录文本。
+        val stripped = text.trimStart()
+        val separator = stripped.indexOfFirst { it.isWhitespace() }
+        require(separator > 0) { "参数格式不正确：期望 请求方法 请求地址 [请求正文]" }
+        val method = stripped.substring(0, separator).uppercase(java.util.Locale.ROOT)
+        require(method in httpRequestMethods) { "参数格式不正确：不支持的请求方法 $method" }
+        val rest = stripped.substring(separator).trimStart()
+        val end = rest.indexOfFirst { it.isWhitespace() }.let { if (it < 0) rest.length else it }
+        val url = rest.substring(0, end)
+        require(url.isNotBlank()) { "参数格式不正确：缺少请求地址" }
+        val body = if (end < rest.length) rest.substring(end + 1) else ""
+        if (method == "GET" || method == "HEAD") {
+            require(body.isBlank()) { "参数格式不正确：$method 请求不能带请求正文" }
+        }
+        val byKey = meta.params.associateBy { it.key }
+        return mapOf(
+            "method" to parse(requireNotNull(byKey.getValue("method")), method),
+            "url" to parse(requireNotNull(byKey.getValue("url")), url),
+            "headers" to JsonPrimitive(""),
+            "body" to parse(requireNotNull(byKey.getValue("body")), body),
+            "timeout" to requireNotNull(byKey.getValue("timeout")).defaultValue,
+        )
+    }
+
     private fun parseToast(meta: ComponentMeta, text: String): Map<String, JsonElement> {
         val structured = jsonObjectOrNull(text)?.takeIf { it.containsKey("text") }
         if (structured != null) {
@@ -341,6 +380,20 @@ object ParameterCodec {
                 format(meta.params.single { it.key == "rule" }, params["rule"]),
                 format(meta.params.single { it.key == "wait" }, params["wait"]),
             ).display()
+        }
+        if (meta.typeId == "action.http_request") {
+            val byKey = meta.params.associateBy { it.key }
+            val method = format(byKey.getValue("method"), params["method"])
+            val url = format(byKey.getValue("url"), params["url"])
+            val headers = format(byKey.getValue("headers"), params["headers"])
+            val body = format(byKey.getValue("body"), params["body"])
+            val timeoutSpec = byKey.getValue("timeout")
+            val timeout = format(timeoutSpec, params["timeout"])
+            if (url.isNotBlank() && headers.isBlank() && body.isBlank() &&
+                timeout == format(timeoutSpec, timeoutSpec.defaultValue)
+            ) {
+                return "$method $url"
+            }
         }
         structuredCodeKeys[meta.typeId]?.let { codeKey ->
             return buildJsonObject {

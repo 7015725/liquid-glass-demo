@@ -17,6 +17,7 @@ import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.ParamType
 import com.flowglass.engine.RuleJson
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -124,6 +125,70 @@ class ParameterMetadataCompatibilityTest {
             controller.pause().stop().destroy()
             shadowOf(Looper.getMainLooper()).idle()
         }
+    }
+
+    @Test fun httpActionRendersStructuredFieldsAndPersistsThem() {
+        val file = File(folder.root, "commands.json")
+        val store = CommandStore(file)
+        val state = store.load().appState()
+        val command = state.create(auto = true)
+        val option = CommandCatalog.options(CommandSection.ACTIONS).single { it.typeId == "action.http_request" }
+        state.addItem(command.id, CommandSection.ACTIONS, option)
+        state.openEditor(command.id)
+        val itemId = requireNotNull(state.find(command.id)).actions.single().id
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        try {
+            activity.setContent {
+                val item = requireNotNull(state.find(command.id)).actions.single()
+                Column {
+                    ActionParameterEditor(
+                        CommandSection.ACTIONS, item,
+                        onParameter = { state.setItemParameter(command.id, CommandSection.ACTIONS, itemId, it) },
+                        onDone = {},
+                    )
+                }
+            }
+            pump(activity)
+            val all = nodes(activity.window.decorView)
+            assertTrue(
+                "HTTP 请求缺少方法选项",
+                all.any { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "GET" } == true
+                },
+            )
+            listOf("url", "headers", "body", "timeout").forEach { key ->
+                assertTrue(
+                    "HTTP 请求缺少字段 $key",
+                    all.any { it.config.getOrNull(SemanticsProperties.TestTag) == "param-$key" },
+                )
+            }
+            val urlField = all.single {
+                it.config.getOrNull(SemanticsProperties.TestTag) == "param-url"
+            }
+            val setText = requireNotNull(urlField.config[SemanticsActions.SetText].action)
+            assertTrue(setText(AnnotatedString("https://api.example.test/v1")))
+            pump(activity)
+            assertEquals(
+                "GET https://api.example.test/v1",
+                requireNotNull(state.find(command.id)).actions.single().parameter,
+            )
+            state.closeEditor()
+            store.save(state.snapshot())
+            val disk = RuleJson.decode(file.readText())
+            val action = disk.rules.single().actions.single()
+            assertEquals("action.http_request", action.type)
+            assertEquals("get", action.params["method"]?.jsonPrimitive?.content)
+            assertEquals("https://api.example.test/v1", action.params["url"]?.jsonPrimitive?.content)
+        } finally {
+            controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun httpRowSummaryKeepsMethodAndUrlReadable() {
+        val item = CommandItem(1L, "HTTP 请求", "GET|https://example.test/status|||30", Ic.Bolt, "action.http_request")
+        assertEquals("HTTP 请求 GET https://example.test/status", ActionSummary.summarize(item, 0, true))
     }
 
     private fun textField(activity: ComponentActivity): SemanticsNode = nodes(activity.window.decorView).single {

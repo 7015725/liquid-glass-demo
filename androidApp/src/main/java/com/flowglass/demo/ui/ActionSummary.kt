@@ -147,6 +147,11 @@ internal object ActionSummary {
             "action.toast" -> "提示「" + (field(item, "text") ?: item.parameter) + "」"
             "action.java_code" -> "Java 代码 · " +
                 (field(item, "code")?.lineSequence()?.count() ?: 0) + " 行"
+            "action.http_request" -> {
+                val method = field(item, "method") ?: "GET"
+                val url = field(item, "url")?.ifBlank { null } ?: "未设置地址"
+                "HTTP 请求 $method $url"
+            }
             else -> {
                 val value = parameterText(item)
                 if (value.isBlank() || value == item.name) item.name else "${item.name} $value"

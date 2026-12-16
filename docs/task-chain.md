@@ -93,7 +93,8 @@ data class RuleBranch(
         "conditions": [{ "type": "condition.variable",
                          "params": { "left": "{retry}", "op": "lt", "right": "5" } }],
         "children": [
-        { "type": "action.http_request", "params": { "request": "GET https://api.example/status" },
+        { "type": "action.http_request",
+          "params": { "method": "get", "url": "https://api.example/status", "headers": "", "body": "", "timeout": 30 },
           "onError": "continue" },
         { "type": "block.if", "params": {}, "children": [
           { "type": "action.post_notification", "params": { "content": "{HTTP响应}" } }
