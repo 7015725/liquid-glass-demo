@@ -8,7 +8,7 @@
 
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
-| [design-system.md](design-system.md) | 色彩明度阶梯、圆角、强调色、玻璃特效、字号图标、Miuix/玻璃双 UI、页头、纯平设置页架构、空态与交互规范、全局浮窗与覆盖窗规范、强制基线 | 强制 |
+| [design-system.md](design-system.md) | 色彩明度阶梯、圆角、强调色、玻璃特效、字号图标、Miuix/玻璃双 UI、页头、纯平设置页架构、空态与交互规范、全局浮窗与覆盖窗规范、Miuix 组件宿主与参数经验清单、强制基线 | 强制 |
 | [uiux-motion.md](uiux-motion.md) | UI/UX 动效规范分册：Miuix 原生动效优先、弹窗/弹层/菜单/页面切换、动效令牌、可见性与低动效、玻璃例外与审批记录 | 现行（规范审核通过；P0/P1 已整改，静态门禁已补；待真机复审） |
 | [uiux-motion-audit.md](uiux-motion-audit.md) | 动效规范审核报告：P0/P1/P2 不合规项、源码证据、解释与整改方案、整改执行记录 | 现行 |
 | [icons.md](icons.md) | 图标来源（Tabler / Lucide）、许可与新增图标 `editorLabel` 要求 | 现行 |

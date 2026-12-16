@@ -310,3 +310,23 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 - **安全区与系统栏**：覆盖窗保留全屏透明窗口以绘制遮罩，但 Miuix 分支只使用 `OverlayBottomSheet` 的默认安全区与 IME 处理，不再叠加 `navigationBarsPadding()` / `imePadding()`；`layoutInDisplayCutoutMode` 必须与宿主安全区一致。窗口附加时按覆盖层主题设置状态栏/导航栏图标明暗；状态栏位于遮罩上，导航栏随面板背景切换。
 - **控件与触控**：Miuix 分支的按钮、筛选、输入、卡片、详情弹层只使用 Miuix 公开组件或共享封装（`IconButton`、`TabRowWithContour`、`TextField` / `MiuixTextField`、`Card`、`Button` / `TextButton`、`Overlay*`）；触控目标不小于 40dp，图标只用 16/20/24dp，行内图标用 `C.OnSurfaceVar`，禁止新增 `C.Primary` 行内图标。四个分类标签（全部/已置顶/链接/一键指令）使用 `TabRowWithContour`，避免 `TabRow` 默认 76dp 最小宽度 + 12dp 水平内边距在 360dp 屏上截断“已置顶/一键指令”；玻璃分支如保留自绘面板，可保有品牌外观，但触控目标、图标尺寸、退场令牌与完成后再清理窗口的契约相同。
 - **自动门禁**：`UiDesignSpecTest` 同时扫描 `system/clipboard/ClipboardOverlayScreen.kt` 与 `ClipboardOverlay.kt`；新增全局覆盖层界面必须加入扫描范围，并至少有 Robolectric 用例覆盖原生宿主渲染、搜索框聚焦与 `onDismissFinished` 清理。覆盖窗必须另有使用 application context 的 ComposeView 组合回归测试（`ClipboardOverlayNavigationOwnerTest`），确保 `NavigationEventDispatcherOwner` 被显式提供。
+
+## 15. Miuix 组件宿主与参数经验清单
+
+以下规则来自全局剪贴板浮窗的真机整改，细节 API 以本机 Miuix skills（`miuix-guidelines` / `miuix-components`，`0.9.5-rc05` commit `a5e9370f2d553ff5c5c2c559df088a4312b0eced`）为准；开工前先加载两个 skill，禁止凭记忆猜 Miuix 参数、import 或 Defaults。
+
+- **应用上下文宿主必须补齐 owner**：独立 `WindowManager` 覆盖窗的 `ComposeView` 使用 application context，不经过 `ComponentActivity`。除 `LifecycleOwner` / `SavedStateRegistryOwner` / `OnBackPressedDispatcherOwner` 外，还必须显式提供 `LocalNavigationEventDispatcherOwner`（`NavigationEventDispatcher` + `DirectNavigationEventInput`，fallback 回到 `OnBackPressedDispatcher`）；平台返回转发到 `NavigationEventInput`。漏提供会在 Miuix `OverlayBottomSheet` 的 `NavigationBackHandler` 首次组合时抛 `No NavigationEventDispatcher was provided via LocalNavigationEventDispatcherOwner`。
+- **测试必须走真实上下文**：`ComponentActivity` 自带的 `NavigationEventDispatcherOwner` 会掩盖覆盖窗问题；全局覆盖窗至少有一个 application context `ComposeView` 组合回归用例（参考 `ClipboardOverlayNavigationOwnerTest`）。语义树中的 `Text` 即使在视觉上被省略号截断，仍可能是完整字符串；判定截断要看实际宽度/布局或真机截图。
+- **宿主选型**：Activity 页面内受页面范围约束 -> `Overlay*`；Activity 内跨页面独立窗口 -> `Window*`；独立 `WindowManager` 覆盖窗内部 -> 透明 `MiuixScaffold` + `OverlayBottomSheet` / `OverlayDialog`，不要在 application context 中再用 `Window*` 创建平台 Dialog。弹层保持组合，`show = false` 后等 `onDismissFinished` 再清理；不要用 `if (show)` 卸载。
+- **Miuix 默认安全区**：`Overlay*` / `Window*` 的 `defaultWindowInsetsPadding = true` 已处理状态栏、导航栏、输入法与 cutout；覆盖窗内不要再手动叠 `navigationBarsPadding()` / `imePadding()`。系统栏图标明暗随覆盖层主题设置，状态栏在遮罩上、导航栏随面板背景。
+- **四标签 TabRow 截断**：`TabRow` 默认 `minWidth = 76.dp`、`maxWidth = 98.dp`、标签左右各 `12.dp` 内边距、body1；360dp 屏浮窗内容四等分后每项约 75dp，扣内边距只剩约 51dp，四个中文字符必然省略。4 个短中文分类用 `TabRowWithContour`（`minWidth = 62.dp` / `maxWidth = 84.dp`、无标签内边距、body2、`itemSpacing = 5.dp`），或改用更少标签/原生选择器；保留 `Role.Tab`、选中态与水平滚动。
+- **Material 3 参数陷阱（先查 `miuix-components/references/`）**：
+  - `ButtonDefaults` 同时服务 `Button` 与 `TextButton`（无 `TextButtonDefaults`，无 `containerColor`）；
+  - 输入用 `TextField(state = rememberTextFieldState(), label = ...)`，无 `placeholder` / `isError` / `supportingText`；`Checkbox` 用 `ToggleableState`；
+  - `Card(cornerRadius, insideMargin)` 无 `shape` / `elevation` / `border`；
+  - Preference 行用 `startAction` / `endActions` / `bottomAction`；`OverlayDropdownMenu` / `OverlayIconDropdownMenu` 自带展开态（无 `expanded` 参数）；
+  - `SnackbarHost(state = ...)` 用 `state`（不是 `hostState`）；`NavigationBarItem` 图标是 `ImageVector`（symbol 用 `.toImageVector()`）；
+  - `TabRow` 用 `selectedTabIndex` / `onTabSelected`，`GlassTabRow` / `GlassScrollableTabRow` / `GlassSegmentedTabRow` 用 `selectedIndex` / `onSelect`；`Scaffold` 的 `topBar` / `bottomBar` / `content` 内直接读 `MutableState`（避免 Strong Skipping 下捕获旧值）；
+  - 低层锚定弹窗使用 Miuix `PopupPositionProvider`，列表菜单用 `DropdownImpl(item = DropdownItem(...), onSelectedIndexChange = ...)`；不要混用 Material/Compose 的 `PopupPositionProvider`；
+  - 引用 `MiuixIcons.Symbol.*` / `Symbol` / `rememberSymbolPainter` 时显式添加 `miuix-icons-symbol` 依赖，不要猜符号名。
+- **验收口径**：编译与 Robolectric 通过不等于 Miuix 视觉/手势达标；涉及弹层、页面切换、覆盖窗或 TabRow 的改动必须实屏（真机优先）核对并截图，分别报告 compile / 单测 / 真机视觉结果。
