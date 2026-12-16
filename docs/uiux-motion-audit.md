@@ -266,3 +266,8 @@
 - **现象**：真机截图显示 Miuix 浮窗顶部四个分类标签中「已置顶」「一键指令」出现省略号，标签间距与左右留白也显得拥挤。
 - **根因**：Miuix `TabRow` 默认最小宽度 76dp、每个标签左右各 12dp 内边距，且使用 body1 字号；360dp 屏减去浮窗左右 16dp 后，四个等宽标签每项约 75dp，扣掉 24dp 内边距只剩约 51dp，不足以放下 4 个中文字符。
 - **修复**：改用同属 Miuix 原生组件的 `TabRowWithContour`（最小 62dp / 最大 84dp、无标签内边距、body2 字号，四标签在 360dp 下各约 78dp，可完整显示「全部 / 已置顶 N / 链接 / 一键指令」）；标签仍保留原生 `Role.Tab`、选中态与水平滚动能力。`UiDesignSpecTest` 断言更新为 `TabRowWithContour`，规范见 `docs/design-system.md` §14。
+
+### 6.3 经验沉淀与门禁补强
+
+- **应用上下文是独立测试面**：`ComponentActivity` 测试会自带 `NavigationEventDispatcherOwner`，无法证明 `WindowManager` 覆盖窗可用；覆盖窗改动必须跑 application context `ComposeView` 用例。
+- **语义不等于可见文本**：Compose `Text` 的语义仍返回完整字符串，`TabRow` 视觉截断不会被语义断言捕获；四标签布局要按实际宽度/截图确认。已把宿主与 `TabRowWithContour` 经验写入 `docs/design-system.md` §15、`docs/uiux-motion.md` §5，并要求在 `AGENTS.md` 中先调用 `miuix-guidelines` 与 `miuix-components` skill。

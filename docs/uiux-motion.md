@@ -2,6 +2,7 @@
 
 > 定位：`docs/design-system.md` 的动效分册，约束应用内页面、弹层、菜单、反馈、列表拖动与装饰动效。
 > 基线：Miuix `0.9.5-rc05`（commit `a5e9370f2d553ff5c5c2c559df088a4312b0eced`）的 `miuix-guidelines` 与 `miuix-components`。
+> 执行要求：改 UI/动效前先调用 `skill_view(name='miuix-guidelines')` 与 `skill_view(name='miuix-components')`，用后者核对精确 API/参数/宿主播（`AGENTS.md`「Miuix Skill 调用规范」）。
 > 审核状态：规范文本**有条件通过**；现有实现 P0/P1 静态整改与自动门禁已完成，真机视觉/帧率复审前仍不得宣称全应用动效已符合 Miuix 规范。整改清单与记录见 [`uiux-motion-audit.md`](uiux-motion-audit.md)。
 
 本规范使用 `MUST`（强制）、`SHOULD`（推荐）、`MAY`（可选）。用户明确需求优先于规范；无法遵守时必须记录例外理由、替代行为和审批状态。
@@ -103,6 +104,7 @@
 5. **性能证据**：自定义连续动画需给出实际帧率/掉帧/耗电测量（渲染测试或真机），仅源码审查不得标记性能已达标。
 6. **运行时验收**：涉及 Miuix 弹层/页面/手势的改动必须在真机或模拟器实际点击、长按、返回，并分别在 Miuix 默认态与必要玻璃态核对；编译和 Robolectric 通过不等于视觉/手势通过。
 7. **全局覆盖窗**：Miuix 分支必须验证 `OverlayBottomSheet`/`OverlayDialog` 的显示、返回/外部点击与 `onDismissFinished` 后窗口移除；禁止 Miuix 分支自绘遮罩或另挂 `BackHandler` 与弹层争抢返回。玻璃分支退场使用 `MotionTokens` 并在完成后清理覆盖窗。
+8. **Miuix 经验回归**：覆盖窗至少有一个使用 application context `ComposeView` 的组合测试（`ComponentActivity` 自带 `NavigationEventDispatcherOwner` 会掩盖缺 owner）；涉及 4 个标签的 `TabRow` 必须改用 `TabRowWithContour` 或实屏测量无省略号，不能只依赖 semantics 文本（截断后语义仍是完整字符串）。
 
 ## 6. 例外表与审批记录
 
