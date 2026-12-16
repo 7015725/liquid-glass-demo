@@ -252,3 +252,10 @@
 **验证范围**：`ClipboardPrivacyContractTest`、`ClipboardOverlayBackTest`、`ClipboardOverlayMiuixTest`、`UiDesignSpecTest` 及全量 debug 单测；未运行真机/模拟器视觉与手势验收，保留待真机复审。
 
 **保留项**：剪贴板浮窗文案仍按仓库现状硬编码中文，未单独迁移 `strings.xml`（避免在全局文案规范未统一前形成局部特例）；Miuix 分支返回键统一按 `OverlayBottomSheet` 语义关闭面板，搜索可通过原生搜索框尾部清除按钮收起。真机/模拟器视觉与手势验收尚未执行。
+
+### 6.1 alpha258 真机崩溃与 alpha259 修复
+
+- **现象**：用户真机打开全局剪贴板浮窗（Miuix 分支）立即闪退；`channels/crash/2026-12-17.log` 显示 `java.lang.IllegalStateException: No NavigationEventDispatcher was provided via LocalNavigationEventDispatcherOwner`，栈顶为 Miuix `OverlayBottomSheet` 的 `NavigationBackHandler` 首次组合。
+- **根因**：覆盖窗 `ComposeView` 使用 application context，不经过 `ComponentActivity`，只注入了 Lifecycle/SavedState/OnBackPressedDispatcher owner，没有 `NavigationEventDispatcherOwner`；Robolectric 用例此前在 `ComponentActivity` 中运行，Activity context 自带 owner，未覆盖这一差异。
+- **修复**：`OverlayWindow` 实现 `NavigationEventDispatcherOwner`（`NavigationEventDispatcher` + `DirectNavigationEventInput`，fallback 回到 `OnBackPressedDispatcher`）；覆盖窗根部通过 `OverlayNavigationOwnerProvider`（`LocalNavigationEventDispatcherOwner`）显式提供 owner；`OverlayBackContainer` 的平台返回转发到 owner，再由 `DirectNavigationEventInput.backStarted/backCompleted` 驱动 Miuix `NavigationBackHandler`，无处理器时走 fallback；窗口移除时 dispose dispatcher。新增 `ClipboardOverlayNavigationOwnerTest` 用 application context 的 `ComposeView` 复现真实窗口组合并断言不崩溃。
+- **真机验收**：alpha259 需用户在真机确认打开浮窗、返回、外部点击、搜索、复制/输入与关闭均正常。

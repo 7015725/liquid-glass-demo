@@ -254,6 +254,16 @@ class UiDesignSpecTest {
             "全局覆盖窗销毁时必须释放全局引用",
             "ClipboardOverlay.onWindowClosed(this)" in overlayWindow,
         )
+        assertTrue(
+            "全局覆盖窗必须在应用上下文 ComposeView 中提供 NavigationEventDispatcherOwner",
+            "OverlayNavigationOwnerProvider(this@OverlayWindow)" in overlayWindow &&
+                "LocalNavigationEventDispatcherOwner provides owner" in overlayWindow,
+        )
+        assertTrue(
+            "全局覆盖窗必须把平台返回转发到 NavigationEventInput",
+            "navigationInput.backStarted(NavigationEvent())" in overlayWindow &&
+                "navigationInput.backCompleted()" in overlayWindow,
+        )
     }
 
     @Test
