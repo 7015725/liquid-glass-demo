@@ -78,4 +78,31 @@ class ActionButtonsTest {
             AppStyle.current = before
         }
     }
+
+    @Test fun sharedHookRowRoutesToggleAndDelete() {
+        val before = AppStyle.current
+        var toggled = 0
+        var removed = 0
+        val item = CommandItem(
+            id = 1L,
+            name = "测试动作",
+            parameter = "",
+            ic = Ic.Bolt,
+            enabled = true,
+            note = "",
+        )
+        try {
+            AppStyle.current = UiStyle.GLASS
+            ScreenHarness {
+                SimpleHookActionRow(item, "显示消息", onEdit = {}, onToggle = { toggled++ }, onRemove = { removed++ })
+            }.use { ui ->
+                ui.click("启用测试动作")
+                ui.click("删除测试动作")
+            }
+            assertEquals(1, toggled)
+            assertEquals(1, removed)
+        } finally {
+            AppStyle.current = before
+        }
+    }
 }
