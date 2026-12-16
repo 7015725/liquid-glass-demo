@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.Semaphore
 
 internal object HttpTask {
     internal const val MAX_CONCURRENT_REQUESTS = 8
+    private const val LOG_DETAIL_CHARS = 200
     private val workerThreads = AtomicInteger()
     private val cleanupThreads = AtomicInteger()
     private fun daemonThreads(prefix: String, counter: AtomicInteger) = ThreadFactory { task ->
@@ -36,7 +37,8 @@ internal object HttpTask {
 
     suspend fun run(
         spec: HttpRequestSpec,
-        timeoutMs: Long = 15_000,
+        timeoutMs: Long = spec.timeoutMs,
+        responseLimitChars: Int = spec.responseLimitChars,
         connectionFactory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
     ): TaskOutcome {
         currentCoroutineContext().ensureActive()
@@ -60,7 +62,7 @@ internal object HttpTask {
                     // saturated reads cannot starve disconnect() calls.
                     val worker = workerScope.launch(start = CoroutineStart.LAZY) {
                         try {
-                            val result = request(spec, timeoutMs, startedAt, active, connectionFactory)
+                            val result = request(spec, timeoutMs, startedAt, active, connectionFactory, responseLimitChars)
                             continuation.resumeWith(Result.success(result))
                         } catch (_: CancellationException) {
                             // Caller cancellation already completed the continuation.
@@ -104,10 +106,12 @@ internal object HttpTask {
         startedAt: Long,
         active: AtomicReference<HttpURLConnection?>,
         connectionFactory: (URL) -> HttpURLConnection,
+        responseLimitChars: Int,
     ): TaskOutcome {
         var url = spec.url
         var method = spec.method
         var requestBody = spec.body
+        var headers = spec.headers
         var redirects = 0
         val visited = mutableSetOf<String>()
         try {
@@ -129,20 +133,18 @@ internal object HttpTask {
                     connection.readTimeout = connection.connectTimeout
                     connection.instanceFollowRedirects = false
                     connection.requestMethod = method
-                    connection.setRequestProperty("Accept-Encoding", "identity")
-                    val reqHeaders = if (shouldCaptureHttpDetails()) {
-                        buildMap {
-                            put("Accept-Encoding", "identity")
-                            if (requestBody != null) put("Content-Type", "text/plain; charset=UTF-8")
-                        }
-                    } else {
-                        emptyMap()
+                    val appliedHeaders = LinkedHashMap<String, String>()
+                    if (requestBody != null && headers.none { it.first.equals("Content-Type", ignoreCase = true) }) {
+                        appliedHeaders["Content-Type"] = "text/plain; charset=UTF-8"
                     }
+                    headers.forEach { (name, value) -> appliedHeaders[name] = value }
+                    appliedHeaders["Accept-Encoding"] = "identity"
+                    appliedHeaders.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+                    val reqHeaders = if (shouldCaptureHttpDetails()) appliedHeaders else emptyMap()
                     requestBody?.let { body ->
                         val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                        require(bytes.size <= 1_048_576) { "参数格式不正确：期望 GET url / POST url 内容（内容最多 1 MiB）" }
+                        require(bytes.size <= 1_048_576) { "参数格式不正确：请求正文最多 1 MiB" }
                         connection.doOutput = true
-                        connection.setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
                         connection.setFixedLengthStreamingMode(bytes.size)
                         connection.outputStream.use { it.write(bytes) }
                     }
@@ -201,8 +203,15 @@ internal object HttpTask {
                             )
                             return TaskOutcome(StepStatus.FAILURE, "HTTPS 重定向不允许降级为 HTTP")
                         }
+                        if (!next.host.equals(url.host, ignoreCase = true)) {
+                            headers = headers.filterNot {
+                                it.first.equals("Authorization", ignoreCase = true) ||
+                                    it.first.equals("Cookie", ignoreCase = true) ||
+                                    it.first.equals("Proxy-Authorization", ignoreCase = true)
+                            }
+                        }
                         url = next
-                        if (method == "POST" && status in listOf(301, 302, 303)) {
+                        if (requestBody != null && status in listOf(301, 302, 303)) {
                             method = "GET"
                             requestBody = null
                         }
@@ -215,16 +224,9 @@ internal object HttpTask {
                     }
                     val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                     val body = stream?.reader(StandardCharsets.UTF_8)?.use { reader ->
-                        val chars = CharArray(200)
-                        var count = 0
-                        while (count < chars.size) {
-                            currentCoroutineContext().ensureActive()
-                            val read = reader.read(chars, count, chars.size - count)
-                            if (read < 0) break
-                            count += read
-                        }
-                        String(chars, 0, count)
+                        readLimited(reader, responseLimitChars)
                     }.orEmpty()
+                    val snippet = body.take(LOG_DETAIL_CHARS)
                     recordHttp(
                         method = method,
                         url = url,
@@ -233,11 +235,11 @@ internal object HttpTask {
                         requestHeaders = reqHeaders,
                         responseHeaders = respHeaders,
                         requestBody = requestBody,
-                        responseBody = body,
+                        responseBody = snippet,
                     )
                     return TaskOutcome(
                         if (status in 200..299) StepStatus.SUCCESS else StepStatus.FAILURE,
-                        "HTTP $status\n$body",
+                        "HTTP $status\n$snippet",
                         mapOf("http.body" to body, "http.status" to status),
                     )
                 } finally {
@@ -258,6 +260,19 @@ internal object HttpTask {
             )
             throw error
         }
+    }
+
+    private suspend fun readLimited(reader: java.io.Reader, limit: Int): String {
+        val max = limit.coerceAtLeast(1)
+        val buffer = CharArray(minOf(4096, max))
+        val out = StringBuilder(minOf(max, 4096))
+        while (out.length < max) {
+            currentCoroutineContext().ensureActive()
+            val read = reader.read(buffer, 0, minOf(buffer.size, max - out.length))
+            if (read < 0) break
+            out.append(buffer, 0, read)
+        }
+        return out.toString()
     }
 
     private fun shouldCaptureHttpDetails(): Boolean =

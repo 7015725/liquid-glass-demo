@@ -7,7 +7,14 @@ import kotlinx.serialization.json.jsonPrimitive
 
 internal enum class SwitchMode { ON, OFF, TOGGLE }
 
-internal data class HttpRequestSpec(val method: String, val url: java.net.URL, val body: String?)
+internal data class HttpRequestSpec(
+    val method: String,
+    val url: java.net.URL,
+    val body: String?,
+    val headers: List<Pair<String, String>> = emptyList(),
+    val timeoutMs: Long = 15_000,
+    val responseLimitChars: Int = 200,
+)
 internal data class NotificationSpec(
     val title: String,
     val content: String,
@@ -23,23 +30,74 @@ internal data class NotificationSpec(
 internal data class ToastSpec(val text: String, val duration: String)
 
 internal object TaskParameters {
-    fun http(text: String): HttpRequestSpec {
-        val expected = "GET url / POST url 内容"
-        val value = text.trimStart()
-        if (value.length > 1_048_576) invalid(expected)
-        val separator = value.indexOfFirst { it.isWhitespace() }
-        if (separator < 1) invalid(expected)
-        val method = value.substring(0, separator).uppercase(java.util.Locale.ROOT)
-        if (method != "GET" && method != "POST") invalid(expected)
-        val rest = value.substring(separator).trimStart()
-        val end = rest.indexOfFirst { it.isWhitespace() }.let { if (it < 0) rest.length else it }
-        val url = try { java.net.URL(rest.substring(0, end)).also { it.toURI() } }
-            catch (_: Exception) { invalid(expected) }
-        if (url.protocol !in listOf("http", "https") || url.host.isBlank()) invalid(expected)
-        val body = if (end < rest.length) rest.substring(end + 1) else ""
-        if (method == "GET" && body.isNotBlank()) invalid(expected)
-        return HttpRequestSpec(method, url, if (method == "POST") body else null)
+    private val httpMeta by lazy {
+        BuiltInActions.metadata.single { it.typeId == "action.http_request" }
     }
+    private const val HTTP_ACTION_RESPONSE_CHARS = 65_536
+    private const val HTTP_MAX_REQUEST_BYTES = 1_048_576
+    private val HTTP_BODY_METHODS = setOf("POST", "PUT", "PATCH")
+    private val HTTP_HEADER_NAME = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+    private val HTTP_RESERVED_HEADERS = setOf(
+        "host", "content-length", "connection", "transfer-encoding", "accept-encoding",
+    )
+
+    fun http(text: String): HttpRequestSpec {
+        val params = ParameterCodec.parseComponent(httpMeta, text)
+        fun field(key: String) = params[key]?.jsonPrimitive?.content.orEmpty()
+        val method = field("method").ifBlank { "GET" }.uppercase(java.util.Locale.ROOT)
+        require(method in setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")) {
+            "参数格式不正确：不支持的请求方法 $method"
+        }
+        val rawUrl = field("url").trim()
+        val url = try {
+            java.net.URL(rawUrl).also { it.toURI() }
+        } catch (_: Exception) {
+            throw IllegalArgumentException("参数格式不正确：请求地址不是有效的 URL")
+        }
+        require(url.protocol in listOf("http", "https") && url.host.isNotBlank()) {
+            "参数格式不正确：请求地址需以 http:// 或 https:// 开头"
+        }
+        val headers = httpHeaders(field("headers"))
+        val body = field("body")
+        require(body.toByteArray(Charsets.UTF_8).size <= HTTP_MAX_REQUEST_BYTES) {
+            "参数格式不正确：请求正文最多 1 MiB"
+        }
+        require(method in HTTP_BODY_METHODS || body.isBlank()) {
+            "参数格式不正确：$method 请求不能带请求正文（仅 POST / PUT / PATCH 支持正文）"
+        }
+        val timeout = field("timeout").toLongOrNull()
+        require(timeout != null && timeout in 1..120) {
+            "参数格式不正确：超时需在 1–120 秒之间"
+        }
+        return HttpRequestSpec(
+            method = method,
+            url = url,
+            body = if (method in HTTP_BODY_METHODS) body else null,
+            headers = headers,
+            timeoutMs = timeout * 1000L,
+            responseLimitChars = HTTP_ACTION_RESPONSE_CHARS,
+        )
+    }
+
+    private fun httpHeaders(text: String): List<Pair<String, String>> {
+        val result = ArrayList<Pair<String, String>>()
+        for ((index, rawLine) in text.lines().withIndex()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val colon = line.indexOf(':')
+            require(colon > 0) { "参数格式不正确：请求头第 ${index + 1} 行应为 名称: 值" }
+            val name = line.substring(0, colon).trim()
+            val value = line.substring(colon + 1).trim()
+            require(HTTP_HEADER_NAME.matches(name)) { "参数格式不正确：请求头名称无效：$name" }
+            require(name.lowercase(java.util.Locale.ROOT) !in HTTP_RESERVED_HEADERS) {
+                "参数格式不正确：请求头 $name 由应用自动设置，请删除"
+            }
+            require('\r' !in value && '\n' !in value) { "参数格式不正确：请求头值不能包含换行" }
+            result += name to value
+        }
+        return result
+    }
+
     fun mode(text: String): SwitchMode = when (text.trim().lowercase(java.util.Locale.ROOT)) {
         "开启", "开", "on", "true", "1" -> SwitchMode.ON
         "关闭", "关", "off", "false", "0" -> SwitchMode.OFF
