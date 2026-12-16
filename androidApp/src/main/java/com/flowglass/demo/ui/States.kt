@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,8 +85,17 @@ fun BadgePill(text: String, fg: androidx.compose.ui.graphics.Color, bg: androidx
  */
 @Composable
 fun LoadingScreen() {
+    val motionOk = rememberMotionEnabled()
     val pulse = rememberInfiniteTransition(label = "loading")
-    val scale by pulse.animateFloat(0.94f, 1.04f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
+    val scale by if (motionOk) {
+        pulse.animateFloat(
+            0.94f, 1.04f,
+            infiniteRepeatable(tween(MotionTokens.LoadingPulseMs), RepeatMode.Reverse),
+            label = "pulse",
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
     Box(Modifier.fillMaxSize().background(C.Bg).testTag("app-loading"), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(

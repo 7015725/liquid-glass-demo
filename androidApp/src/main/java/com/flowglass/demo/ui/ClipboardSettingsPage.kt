@@ -273,41 +273,40 @@ internal fun ClipboardSettingsPage(retentionDispatcher: CoroutineDispatcher, now
         )
     }
 
-    if (choosingRetention) {
-        val shownDays = retention
-        val shortening = shorterRetention?.takeIf { it.first == shownDays }
-        ClipboardRetentionDialog(
-            current = shownDays,
-            shorter = shortening?.second,
-            onSelect = { days ->
-                when {
-                    days < shownDays -> shorterRetention = shownDays to days
-                    days > shownDays -> changeRetention(shownDays, days, confirmedShortening = false)
-                    else -> dismissRetention()
-                }
-            },
-            onConfirm = { shortening?.let { (from, days) -> changeRetention(from, days, confirmedShortening = true) } },
-            onDismiss = ::dismissRetention,
-        )
-    }
+    val shownDays = retention
+    val shortening = shorterRetention?.takeIf { it.first == shownDays }
+    ClipboardRetentionDialog(
+        show = choosingRetention,
+        current = shownDays,
+        shorter = shortening?.second,
+        onSelect = { days ->
+            when {
+                days < shownDays -> shorterRetention = shownDays to days
+                days > shownDays -> changeRetention(shownDays, days, confirmedShortening = false)
+                else -> dismissRetention()
+            }
+        },
+        onConfirm = { shortening?.let { (from, days) -> changeRetention(from, days, confirmedShortening = true) } },
+        onDismiss = ::dismissRetention,
+    )
 
-    if (editingIgnoredApps) {
-        IgnoredPackagesDialog(
-            selected = ignoredPackages,
-            onToggle = { pkg ->
-                val updated = if (pkg in ignoredPackages) ignoredPackages - pkg else ignoredPackages + pkg
-                ignoredPackages = updated
-                settings.ignoredPackages = updated
-            },
-            onDismiss = { editingIgnoredApps = false },
-        )
-    }
+    IgnoredPackagesDialog(
+        show = editingIgnoredApps,
+        selected = ignoredPackages,
+        onToggle = { pkg ->
+            val updated = if (pkg in ignoredPackages) ignoredPackages - pkg else ignoredPackages + pkg
+            ignoredPackages = updated
+            settings.ignoredPackages = updated
+        },
+        onDismiss = { editingIgnoredApps = false },
+    )
 }
 
 private data class InstalledAppItem(val packageName: String, val label: String)
 
 @Composable
 private fun IgnoredPackagesDialog(
+    show: Boolean,
     selected: Set<String>,
     onToggle: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -351,7 +350,7 @@ private fun IgnoredPackagesDialog(
             .sortedWith(compareByDescending<InstalledAppItem> { it.packageName in selected }.thenBy { it.label.lowercase() })
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    AppDialog(show = show, onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -462,13 +461,14 @@ private fun IgnoredPackagesDialog(
 
 @Composable
 private fun ClipboardRetentionDialog(
+    show: Boolean,
     current: Int,
     shorter: Int?,
     onSelect: (Int) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    AppDialog(show = show, onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
                 .verticalScroll(rememberScrollState()).padding(16.dp),

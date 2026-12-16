@@ -251,6 +251,7 @@ internal fun IconPickerContent(
 
 @Composable
 internal fun IconPickerDialog(
+    show: Boolean,
     title: String,
     selectedIconId: String?,
     selectedBuiltin: Ic?,
@@ -258,9 +259,8 @@ internal fun IconPickerDialog(
     onSelectCatalog: (IconEntry) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    AppDialog(show = show,
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
             Modifier

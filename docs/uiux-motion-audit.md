@@ -3,6 +3,7 @@
 > 审核对象：[`uiux-motion.md`](uiux-motion.md) 及 `main`（`f3382f9`）对应实现。
 > 审核依据：Miuix `0.9.5-rc05` 的 `miuix-guidelines`（`references/rules/state-and-performance.md`、`page-shell.md`、`design-system.md`、`workflows.md`）与 `miuix-components`（`overlays-and-windows.md`、`controls-and-menus.md`、`rc05-migration.md`）。
 > 审核方式：源码静态审计 + 现有测试范围核对；**未进行新的真机帧率/视觉测量**。文中的修复方案为待实施方案，不在本次文档审计中改业务代码。
+> 整改记录：见 §5（已实施批次与剩余项）。
 
 ## 1. 审核结论
 
@@ -220,3 +221,18 @@
 3. **Batch C（P1-1/P1-2 菜单与面板）**：Miuix 分支迁 `*DropdownMenu`/`*ListPopup`/`WindowBottomSheet`；玻璃自绘菜单/面板保留并由 `onDismissFinished`/`show` 常驻约束。
 4. **Batch D（P1-3/P1-4）**：`rememberMotionEnabled` 可观察 + 无限动画门控 + 动效令牌集中 + P2-1 测试门禁；最后修 `docs/task-chain.md` §4.2 漂移。
 5. 每批合并前以真机/模拟器验证对应动效并记录实际执行范围；P0/P1 全部关闭后再把本报告状态改为“复审通过”。
+
+## 5. 整改执行记录（alpha257）
+
+**状态：P0/P1 已完成代码整改；静态门禁已补；尚待真机/模拟器视觉复审与运行时退场/性能验收，不宣称全应用合规。**
+
+- **P0-1 已关闭**：新增 `AppDialog.kt`（Miuix 分支 `WindowDialog` + `DialogMotion.Default`，玻璃分支保留品牌表面并等待退场完成）。30 处业务裸 `Dialog(` 全部迁移（唯一平台 `Dialog` 只在 `AppDialog.kt` 内部）；调用方改为 `show = ...` + 保留最后数据，删除 `if (show) XxxDialog` / `if (!show) return` 截断。
+- **P0-2 已关闭**：`PageSwitchHost` 在 Miuix 分支 4 个标签直接切换（`key(activePageKey) { pageContent(...) }`）；玻璃 `AnimatedContent` 保留为品牌例外并使用 `MotionTokens.GlassPage*`。
+- **P1-1 已关闭**：Miuix 的锚点菜单、`OverlayMenu`、`ItemQuickMenu`、长按 `CommandMenuOverlay`、`CommandCreateMenu` 统一走 `WindowListPopup` + `DropdownImpl`；`MenuTransitionHost` / `MenuSurface` 的玻璃动效仅在玻璃模式分支执行。
+- **P1-2 已关闭**：`EditorGlassPanel` Miuix 底部面板使用 `WindowBottomSheet`，居中面板使用 `AppDialog`/`WindowDialog`；`CommandEditorHost` Miuix 分支不再自定义缩放淡入；玻璃面板保留自绘表面并增加 `show` 退场生命周期。
+- **P1-3 已关闭**：`rememberMotionEnabled()` 观察系统 `ANIMATOR_DURATION_SCALE`；`ScallopButton` 旋转/光晕、`LoadingScreen` 脉冲、`Spinner`、`shimmer` 均受低动效门控；`EdgeHintOverlay` 启动前检查动画比例；`Blob`/`AmbientBackground` 维持活跃可见性门控。
+- **P1-4 已关闭**：新增 `MotionTokens` 集中玻璃页面/弹窗/面板/菜单/装饰循环/拖拽回位/按压弹簧令牌；`grep` UI 源码无未令牌化的 `tween(数字)` 或 `spring(dampingRatio=...)` 字面量。
+- **P2-1 部分关闭**：`UiDesignSpecTest` 新增 `rawDialog` 冻结规则（基线 0）及动效宿主断言（`WindowDialog`/`WindowListPopup`/`DropdownImpl`/`WindowBottomSheet`/`key(activePageKey)`/低动效门控）；Robolectric 测试 harness 支持原生弹窗窗口布局。待补：真实帧率/掉帧测量、退场生命周期和低动效专项运行时回归、真机录屏验收。
+- **P2-2 已关闭**：`docs/task-chain.md` §4.2 拆为「同级列表拖动排序（已实现）」与「跨层级整块拖动（蓝图，尚未实现）」，与 `DragReorderColumn`/编辑页实现一致。
+
+**本轮验证范围**：`UiDesignSpecTest`、`ActionButtonsTest`、`EditorPanelMiuixTest`、`UiLayoutAuditRegressionTest`、`CommandCreateMenuLayoutTest` 及菜单/弹窗/面板/编辑器定向 UI 回归批次全部通过；未运行模拟器/真机帧率或视觉测量，故保留“待真机复审”。

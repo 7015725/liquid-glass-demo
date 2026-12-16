@@ -362,42 +362,43 @@ internal fun LogCenterPage(
         }
     }
 
-    if (showExportChoice) {
-        LogExportChoiceDialog(
-            onDismiss = { showExportChoice = false },
-            onShare = {
-                showExportChoice = false
-                val exportFilter = LogFilter(limit = pageSize, minLevel = auditLevel)
-                launchShareExport(exportFilter, traceCount ?: LogExport.MAX_ROWS)
-            },
-            onSaveFile = {
-                showExportChoice = false
-                val exportFilter = LogFilter(limit = pageSize, minLevel = auditLevel)
-                launchSafExport(exportFilter, traceCount ?: LogExport.MAX_ROWS)
-            },
-        )
-    }
+    LogExportChoiceDialog(
+        show = showExportChoice,
+        onDismiss = { showExportChoice = false },
+        onShare = {
+            showExportChoice = false
+            val exportFilter = LogFilter(limit = pageSize, minLevel = auditLevel)
+            launchShareExport(exportFilter, traceCount ?: LogExport.MAX_ROWS)
+        },
+        onSaveFile = {
+            showExportChoice = false
+            val exportFilter = LogFilter(limit = pageSize, minLevel = auditLevel)
+            launchSafExport(exportFilter, traceCount ?: LogExport.MAX_ROWS)
+        },
+    )
 
-    if (confirmClearAll) {
-        LogConfirmDialog(
-            title = "清空全部日志？",
-            body = "会清空本地 SQLite 执行追踪记录与全部诊断日志文件，不影响规则和执行历史。此操作无法撤销。",
-            confirmLabel = "确认清空",
-            destructive = true,
-            onDismiss = { confirmClearAll = false },
-            onConfirm = {
-                confirmClearAll = false
-                store.clear()
-                scope.launch {
-                    withContext(Dispatchers.IO) { diagnostics?.clearAll() }
-                    refresh++
-                }
-            },
-        )
-    }
+    LogConfirmDialog(
+        show = confirmClearAll,
+        title = "清空全部日志？",
+        body = "会清空本地 SQLite 执行追踪记录与全部诊断日志文件，不影响规则和执行历史。此操作无法撤销。",
+        confirmLabel = "确认清空",
+        destructive = true,
+        onDismiss = { confirmClearAll = false },
+        onConfirm = {
+            confirmClearAll = false
+            store.clear()
+            scope.launch {
+                withContext(Dispatchers.IO) { diagnostics?.clearAll() }
+                refresh++
+            }
+        },
+    )
 
-    pendingShorterRetention?.let { (oldDays, nextDays) ->
+    var lastPendingRetention by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    pendingShorterRetention?.let { lastPendingRetention = it }
+    lastPendingRetention?.let { (oldDays, nextDays) ->
         LogConfirmDialog(
+            show = pendingShorterRetention != null,
             title = "缩短保留天数？",
             body = "保留天数将从 $oldDays 天缩短到 $nextDays 天。确认后会立即清理超期的执行追踪记录与过期诊断日志文件，且无法撤销。",
             confirmLabel = "确认缩短",
@@ -626,32 +627,29 @@ internal fun ExecutionTracePage(
             }
         }
     }
-    if (confirmClear) {
-        LogConfirmDialog(
-            title = "清空执行追踪日志？",
-            body = "会清空本地 SQLite 中的全部执行追踪记录，此操作无法撤销。",
-            confirmLabel = "确认清空",
-            destructive = true,
-            onDismiss = { confirmClear = false },
-            onConfirm = {
-                confirmClear = false
-                store.clear()
-                refresh++
-            },
-        )
-    }
+    LogConfirmDialog(
+        show = confirmClear,
+        title = "清空执行追踪日志？",
+        body = "会清空本地 SQLite 中的全部执行追踪记录，此操作无法撤销。",
+        confirmLabel = "确认清空",
+        destructive = true,
+        onDismiss = { confirmClear = false },
+        onConfirm = {
+            confirmClear = false
+            store.clear()
+            refresh++
+        },
+    )
 }
 
 @Composable
 private fun LogExportChoiceDialog(
+    show: Boolean,
     onDismiss: () -> Unit,
     onShare: () -> Unit,
     onSaveFile: () -> Unit,
 ) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    AppDialog(show = show, onDismissRequest = onDismiss) {
         Box(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center,
@@ -717,21 +715,20 @@ private fun LogLevelPicker(
             true,
         )
     }
-    if (open) {
-        AnchoredMenu(
-            anchor = anchor,
-            onDismiss = { open = false },
-            items = TraceLevel.entries.map { level ->
-                MenuItemSpec(
-                    label = (if (level == current) "✓ " else "") + level.logLabel(),
-                    icon = if (level == current) Ic.Check else null,
-                ) {
-                    open = false
-                    onSelect(level)
-                }
-            },
-        )
-    }
+    AnchoredMenu(
+        show = open,
+        anchor = anchor,
+        onDismiss = { open = false },
+        items = TraceLevel.entries.map { level ->
+            MenuItemSpec(
+                label = (if (level == current) "✓ " else "") + level.logLabel(),
+                icon = if (level == current) Ic.Check else null,
+            ) {
+                open = false
+                onSelect(level)
+            }
+        },
+    )
 }
 
 @Composable
@@ -758,21 +755,20 @@ private fun LogRetentionPicker(
             true,
         )
     }
-    if (open) {
-        AnchoredMenu(
-            anchor = anchor,
-            onDismiss = { open = false },
-            items = logRetentionOptions(current).map { days ->
-                MenuItemSpec(
-                    label = (if (days == current) "✓ " else "") + "$days 天",
-                    icon = if (days == current) Ic.Check else null,
-                ) {
-                    open = false
-                    onSelect(days)
-                }
-            },
-        )
-    }
+    AnchoredMenu(
+        show = open,
+        anchor = anchor,
+        onDismiss = { open = false },
+        items = logRetentionOptions(current).map { days ->
+            MenuItemSpec(
+                label = (if (days == current) "✓ " else "") + "$days 天",
+                icon = if (days == current) Ic.Check else null,
+            ) {
+                open = false
+                onSelect(days)
+            }
+        },
+    )
 }
 
 @Composable

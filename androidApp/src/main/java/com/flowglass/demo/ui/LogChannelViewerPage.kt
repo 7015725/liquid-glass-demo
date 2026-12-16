@@ -169,25 +169,30 @@ internal fun LogChannelViewerPage(
 
     NoteCard(k, "该通道日志仅保存在本机应用私有目录，不参与系统云备份或换机迁移。")
 
-    if (confirmClear) {
-        LogConfirmDialog(
-            title = "${spacedPrefix("清空", channel.title)}？",
-            body = "会清空该通道当前和已轮转的日志文件，并写入新的段首标记。此操作无法撤销。",
-            confirmLabel = "确认清空",
-            destructive = true,
-            onDismiss = { confirmClear = false },
-            onConfirm = {
-                confirmClear = false
-                scope.launch {
-                    withContext(Dispatchers.IO) { diagnostics.clearChannel(channel) }
-                    refresh++
-                }
-            },
-        )
-    }
+    LogConfirmDialog(
+        show = confirmClear,
+        title = "${spacedPrefix("清空", channel.title)}？",
+        body = "会清空该通道当前和已轮转的日志文件，并写入新的段首标记。此操作无法撤销。",
+        confirmLabel = "确认清空",
+        destructive = true,
+        onDismiss = { confirmClear = false },
+        onConfirm = {
+            confirmClear = false
+            scope.launch {
+                withContext(Dispatchers.IO) { diagnostics.clearChannel(channel) }
+                refresh++
+            }
+        },
+    )
 
-    selectedLine?.let { line ->
-        LogLineDetailDialog(line, onDismiss = { selectedLine = null }) {
+    var lastSelectedLine by remember { mutableStateOf<LogLineItem?>(null) }
+    selectedLine?.let { lastSelectedLine = it }
+    lastSelectedLine?.let { line ->
+        LogLineDetailDialog(
+            show = selectedLine != null,
+            line = line,
+            onDismiss = { selectedLine = null },
+        ) {
             copyTextToClipboard(context, "日志行", line.text)
             selectedLine = null
         }
@@ -236,6 +241,7 @@ private fun ChannelLogDivider() {
 
 @Composable
 internal fun LogConfirmDialog(
+    show: Boolean,
     title: String,
     body: String,
     confirmLabel: String,
@@ -243,9 +249,8 @@ internal fun LogConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    Dialog(
+    AppDialog(show = show,
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
             Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
@@ -298,13 +303,13 @@ private fun LogDialogConfirmButton(
 
 @Composable
 private fun LogLineDetailDialog(
+    show: Boolean,
     line: LogLineItem,
     onDismiss: () -> Unit,
     onCopy: () -> Unit,
 ) {
-    Dialog(
+    AppDialog(show = show,
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
             Modifier.padding(horizontal = 24.dp).widthIn(max = 400.dp).fillMaxWidth()

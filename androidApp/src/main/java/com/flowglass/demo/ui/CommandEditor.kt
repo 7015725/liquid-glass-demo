@@ -94,6 +94,13 @@ fun CommandEditorHost(state: AppState, backdrop: com.kyant.backdrop.backdrops.La
     var last by remember { mutableStateOf<Cmd?>(null) }
     if (cmd != null) last = cmd
     val shown = cmd ?: last
+    if (AppStyle.current == UiStyle.MIUIX) {
+        // Miuix host owns the editor route; no custom scale/fade on the full-screen editor.
+        if (cmd != null && shown != null) {
+            key(shown.id) { CommandEditor(state, shown, scope, onAuthorization, backdrop) }
+        }
+        return
+    }
     AnimatedVisibility(cmd != null,
         enter = fadeIn(effect()) + scaleIn(spatial(), initialScale = 0.96f),
         exit = fadeOut(effect()) + scaleOut(spatial(), targetScale = 0.96f)) {
@@ -108,6 +115,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     val tick = com.flowglass.demo.system.SysTick.tick
     val issues = state.validationItems(cmd)
     var panel by remember { mutableStateOf<EditorPanel?>(null) }
+    var lastPanel by remember { mutableStateOf<EditorPanel?>(null) }
     var moreOpen by remember { mutableStateOf(false) }
     val moreAnchor = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var itemIconMenu by remember { mutableStateOf<ItemIconMenuReq?>(null) }
@@ -455,8 +463,14 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
             },
         )
     } else {
-        panel?.let { active ->
-            EditorGlassPanel(backdrop, when (active) {
+        val activePanel = panel ?: lastPanel
+        panel?.let { lastPanel = it }
+        if (activePanel != null) {
+            val active = activePanel
+            EditorGlassPanel(
+                show = panel != null,
+                backdrop = backdrop,
+                title = when (active) {
                 is EditorPanel.Add -> "添加${active.section.label}"
                 is EditorPanel.Move, is EditorPanel.MoveBatch -> "移动到…"
                 EditorPanel.Outline -> "流程大纲"
@@ -1545,7 +1559,7 @@ private fun ConfigItemList(
                                 preview = null
                                 dragY = 0f
                                 scope.launch {
-                                    offset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                                    offset.animateTo(0f, MotionTokens.DragReturn)
                                     if (draggingId == item.id) draggingId = null
                                 }
                             }
@@ -1554,7 +1568,7 @@ private fun ConfigItemList(
                             preview = null
                             dragY = 0f
                             scope.launch {
-                                offset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                                offset.animateTo(0f, MotionTokens.DragReturn)
                                 if (draggingId == item.id) draggingId = null
                             }
                         },
@@ -1689,8 +1703,7 @@ internal fun DeleteCommandDialog(
         }
         return
     }
-    if (!show) return
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(show = show, onDismissRequest = onCancel) {
         Box(
             Modifier.fillMaxSize().background(C.ScrimSubtle)
                 .pointerInput(Unit) { detectTapGestures { onCancel() } },
@@ -1810,18 +1823,17 @@ internal fun BlockAddButton(
         ) {
             if (entries.size == 1) entries.single().action() else if (entries.size > 1) open = true
         }
-        if (open && entries.size > 1) {
-            AnchoredMenu(
-                anchor = anchor.value,
-                onDismiss = { open = false },
-                items = entries.map { entry ->
-                    MenuItemSpec(entry.label) {
-                        open = false
-                        entry.action()
-                    }
-                },
-            )
-        }
+        AnchoredMenu(
+            show = open && entries.size > 1,
+            anchor = anchor.value,
+            onDismiss = { open = false },
+            items = entries.map { entry ->
+                MenuItemSpec(entry.label) {
+                    open = false
+                    entry.action()
+                }
+            },
+        )
     }
 }
 
@@ -1952,7 +1964,7 @@ internal fun ActionList(
                                 preview = null
                                 dragY = 0f
                                 scope.launch {
-                                    offset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                                    offset.animateTo(0f, MotionTokens.DragReturn)
                                     if (draggingId == item.id) draggingId = null
                                 }
                             }
@@ -1961,7 +1973,7 @@ internal fun ActionList(
                             preview = null
                             dragY = 0f
                             scope.launch {
-                                offset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                                offset.animateTo(0f, MotionTokens.DragReturn)
                                 if (draggingId == item.id) draggingId = null
                             }
                         },

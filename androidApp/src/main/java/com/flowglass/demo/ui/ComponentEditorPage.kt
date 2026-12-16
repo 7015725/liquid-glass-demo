@@ -193,17 +193,16 @@ private fun ComponentEditorPage(
             onBack = ::requestClose,
             onOutputs = { outputPage = true },
         )
-        if (discardOpen) {
-            DiscardDraftDialog(
-                title = if (draft.isNew) "放弃添加？" else "放弃修改？",
-                message = if (draft.isNew) "还没有保存，返回后不会添加该组件。" else "返回后本次修改不会保留。",
-                onKeep = { discardOpen = false },
-                onDiscard = {
-                    discardOpen = false
-                    state.cancelComponentDraft()
-                },
-            )
-        }
+        DiscardDraftDialog(
+            show = discardOpen,
+            title = if (draft.isNew) "放弃添加？" else "放弃修改？",
+            message = if (draft.isNew) "还没有保存，返回后不会添加该组件。" else "返回后本次修改不会保留。",
+            onKeep = { discardOpen = false },
+            onDiscard = {
+                discardOpen = false
+                state.cancelComponentDraft()
+            },
+        )
         return
     }
 
@@ -221,17 +220,16 @@ private fun ComponentEditorPage(
             onOutputs = { outputPage = true },
             onHelp = { helpOpen = true },
         )
-        if (discardOpen) {
-            DiscardDraftDialog(
-                title = if (draft.isNew) "放弃添加？" else "放弃修改？",
-                message = if (draft.isNew) "还没有保存，返回后不会添加该组件。" else "返回后本次修改不会保留。",
-                onKeep = { discardOpen = false },
-                onDiscard = {
-                    discardOpen = false
-                    state.cancelComponentDraft()
-                },
-            )
-        }
+        DiscardDraftDialog(
+            show = discardOpen,
+            title = if (draft.isNew) "放弃添加？" else "放弃修改？",
+            message = if (draft.isNew) "还没有保存，返回后不会添加该组件。" else "返回后本次修改不会保留。",
+            onKeep = { discardOpen = false },
+            onDiscard = {
+                discardOpen = false
+                state.cancelComponentDraft()
+            },
+        )
         return
     }
 
@@ -287,17 +285,16 @@ private fun ComponentEditorPage(
         if (item.typeId == AppMethodCall.TYPE_ID) AppMethodCallStatus(cmd, item)
     }
 
-    if (discardOpen) {
-        DiscardDraftDialog(
-            title = if (draft.isNew) "放弃添加？" else "放弃修改？",
-            message = if (draft.isNew) "还没有保存，返回后不会添加该组件。" else "返回后本次修改不会保留。",
-            onKeep = { discardOpen = false },
-            onDiscard = {
-                discardOpen = false
-                state.cancelComponentDraft()
-            },
-        )
-    }
+    DiscardDraftDialog(
+        show = discardOpen,
+        title = if (draft.isNew) "放弃添加？" else "放弃修改？",
+        message = if (draft.isNew) "还没有保存，返回后不会添加该组件。" else "返回后本次修改不会保留。",
+        onKeep = { discardOpen = false },
+        onDiscard = {
+            discardOpen = false
+            state.cancelComponentDraft()
+        },
+    )
 }
 
 @Composable
@@ -554,12 +551,13 @@ internal fun ActionOptionsCard(
 
 @Composable
 private fun DiscardDraftDialog(
+    show: Boolean,
     title: String,
     message: String,
     onKeep: () -> Unit,
     onDiscard: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onKeep, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(show = show,onDismissRequest = onKeep, ) {
         Box(Modifier.fillMaxSize().background(C.ScrimSubtle).padding(24.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),

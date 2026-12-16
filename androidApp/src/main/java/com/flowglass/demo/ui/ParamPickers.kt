@@ -153,32 +153,30 @@ internal fun VariableTextField(
             }
         }
     }
-    if (menu) {
-        VariableListDialog(variables, onDismiss = { menu = false }) { option ->
-            val snippet = option.templateReference()
-            if (AppStyle.current == UiStyle.MIUIX) {
-                val text = miuixState.text
-                val start = miuixState.selection.min.coerceIn(0, text.length)
-                val end = miuixState.selection.max.coerceIn(start, text.length)
-                miuixState.edit {
-                    replace(start, end, snippet)
-                    selection = TextRange(start + snippet.length)
-                }
-            } else {
-                val start = field.selection.min.coerceIn(0, field.text.length)
-                val end = field.selection.max.coerceIn(start, field.text.length)
-                val next = field.text.substring(0, start) + snippet + field.text.substring(end)
-                field = TextFieldValue(next, TextRange(start + snippet.length))
-                onValue(next)
+    VariableListDialog(show = menu, variables, onDismiss = { menu = false }) { option ->
+        val snippet = option.templateReference()
+        if (AppStyle.current == UiStyle.MIUIX) {
+            val text = miuixState.text
+            val start = miuixState.selection.min.coerceIn(0, text.length)
+            val end = miuixState.selection.max.coerceIn(start, text.length)
+            miuixState.edit {
+                replace(start, end, snippet)
+                selection = TextRange(start + snippet.length)
             }
-            menu = false
+        } else {
+            val start = field.selection.min.coerceIn(0, field.text.length)
+            val end = field.selection.max.coerceIn(start, field.text.length)
+            val next = field.text.substring(0, start) + snippet + field.text.substring(end)
+            field = TextFieldValue(next, TextRange(start + snippet.length))
+            onValue(next)
         }
+        menu = false
     }
 }
 
 @Composable
-internal fun VariableListDialog(variables: List<VariableOption>, onDismiss: () -> Unit, onPick: (VariableOption) -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+internal fun VariableListDialog(show: Boolean, variables: List<VariableOption>, onDismiss: () -> Unit, onPick: (VariableOption) -> Unit) {
+    AppDialog(show = show,onDismissRequest = onDismiss, ) {
         Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(14.dp),
@@ -235,11 +233,9 @@ internal fun TimeField(value: String, tag: String, onValue: (String) -> Unit) {
             modifier = Modifier.weight(1f))
         T("选择", Type.Label, color = C.Primary)
     }
-    if (open) {
-        TimePickerDialog(value, onDismiss = { open = false }) {
-            onValue(it)
-            open = false
-        }
+    TimePickerDialog(show = open, value, onDismiss = { open = false }) {
+        onValue(it)
+        open = false
     }
 }
 
@@ -256,11 +252,11 @@ internal fun TimeRangeField(value: String, onValue: (String) -> Unit) {
 }
 
 @Composable
-private fun TimePickerDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+private fun TimePickerDialog(show: Boolean, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     val match = Regex("([01]?\\d|2[0-3]):([0-5]\\d)").matchEntire(initial.trim())
     var hour by remember(initial) { mutableIntStateOf(match?.groupValues?.get(1)?.toIntOrNull() ?: 8) }
     var minute by remember(initial) { mutableIntStateOf(match?.groupValues?.get(2)?.toIntOrNull() ?: 0) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(show = show,onDismissRequest = onDismiss, ) {
         Box(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center,

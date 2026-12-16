@@ -89,16 +89,22 @@ internal fun PermissionResumeEffect(state: AppState) {
 
 @Composable
 internal fun PermissionPromptHost(state: AppState) {
-    val request = PermissionGate.pending ?: return
+    val request = PermissionGate.pending
+    var lastRequest by remember { mutableStateOf<PermissionGate.Pending?>(null) }
+    if (request != null) lastRequest = request
+    val active = request != null
+    val effective = request ?: lastRequest ?: return
     val context = LocalContext.current
-    val cmd = state.find(request.cmdId)
+    val cmd = state.find(effective.cmdId)
     if (cmd == null) {
-        PermissionGate.dismiss()
+        if (active) PermissionGate.dismiss()
         return
     }
-    var missing by remember(cmd.id) { mutableStateOf(cmd.missingPermissionItems(context)) }
+    var missing by remember(cmd.id) {
+        mutableStateOf(if (active) cmd.missingPermissionItems(context) else emptyList())
+    }
     fun refresh() {
-        missing = cmd.missingPermissionItems(context)
+        if (active) missing = cmd.missingPermissionItems(context)
     }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -113,8 +119,8 @@ internal fun PermissionPromptHost(state: AppState) {
         owner?.lifecycle?.addObserver(observer)
         onDispose { owner?.lifecycle?.removeObserver(observer) }
     }
-    LaunchedEffect(missing, cmd.id) {
-        if (missing.isEmpty()) {
+    LaunchedEffect(missing, cmd.id, active) {
+        if (active && missing.isEmpty()) {
             state.setEnabled(cmd.id, true)
             state.permissionsEpoch += 1
             com.flowglass.demo.system.trigger.TriggerService.ensureStarted(context, allowLocationUpgrade = true)
@@ -122,9 +128,9 @@ internal fun PermissionPromptHost(state: AppState) {
         }
     }
 
-    Dialog(
+    AppDialog(
+        show = active,
         onDismissRequest = { PermissionGate.dismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
             Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp).testTag("permission-prompt"),

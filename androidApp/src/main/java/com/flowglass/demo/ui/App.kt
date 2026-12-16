@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -396,31 +397,8 @@ fun FlowGlassApp() {
         ) {
             val activeTab = nav.tab
             val activePageKey = if (activeTab == 3) 30 + state.settingsPage else activeTab
-            AnimatedContent(
-                targetState = activePageKey,
-                transitionSpec = {
-                    val targetDepth = if (targetState >= 30) SettingsPage.depth(targetState - 30) else 0
-                    val initialDepth = if (initialState >= 30) SettingsPage.depth(initialState - 30) else 0
-                    val forward = if (targetState >= 30 && initialState >= 30 && targetDepth != initialDepth) {
-                        targetDepth > initialDepth
-                    } else {
-                        targetState > initialState
-                    }
-                    val motion = tween<androidx.compose.ui.unit.IntOffset>(
-                        durationMillis = 220,
-                        easing = FastOutSlowInEasing,
-                    )
-                    val enter = slideInHorizontally(motion) { width ->
-                        if (forward) width / 12 else -width / 12
-                    } + fadeIn(tween(durationMillis = 160))
-                    val exit = slideOutHorizontally(motion) { width ->
-                        if (forward) -width / 12 else width / 12
-                    } + fadeOut(tween(durationMillis = 120))
-                    enter togetherWith exit
-                },
-                label = "page",
-            ) { page ->
-                androidx.compose.runtime.CompositionLocalProvider(LocalStaggerScope provides page) {
+            val pageContent: @Composable (Int) -> Unit = { page ->
+                CompositionLocalProvider(LocalStaggerScope provides page) {
                     PageColumn(
                         scrollOf(page), statusTop, navBottom, titleOf(page),
                         collapse = { if (page == activePageKey) collapse else 0f },
@@ -454,6 +432,37 @@ fun FlowGlassApp() {
                         }
                     }
                 }
+            }
+            if (AppStyle.current == UiStyle.MIUIX) {
+                // Miuix: four peer destinations switch directly (3+ sibling pages),
+                // and settings depth changes are owned by the stock navigation/back host.
+                key(activePageKey) { pageContent(activePageKey) }
+            } else {
+                // Glass brand transition; kept only for the glass style and tokenized below.
+                AnimatedContent(
+                    targetState = activePageKey,
+                    transitionSpec = {
+                        val targetDepth = if (targetState >= 30) SettingsPage.depth(targetState - 30) else 0
+                        val initialDepth = if (initialState >= 30) SettingsPage.depth(initialState - 30) else 0
+                        val forward = if (targetState >= 30 && initialState >= 30 && targetDepth != initialDepth) {
+                            targetDepth > initialDepth
+                        } else {
+                            targetState > initialState
+                        }
+                        val motion = tween<androidx.compose.ui.unit.IntOffset>(
+                            durationMillis = MotionTokens.GlassPageDurationMs,
+                            easing = FastOutSlowInEasing,
+                        )
+                        val enter = slideInHorizontally(motion) { width ->
+                            if (forward) width / 12 else -width / 12
+                        } + fadeIn(tween(durationMillis = MotionTokens.GlassPageFadeInMs))
+                        val exit = slideOutHorizontally(motion) { width ->
+                            if (forward) -width / 12 else width / 12
+                        } + fadeOut(tween(durationMillis = MotionTokens.GlassPageFadeOutMs))
+                        enter togetherWith exit
+                    },
+                    label = "page",
+                ) { page -> pageContent(page) }
             }
         }
 
@@ -728,25 +737,53 @@ fun FlowGlassApp() {
             CategoryCreateOverlay(state)
             CategoryAssignmentOverlay(state)
             val createMenuTab = (activeOverlay as? ActiveAppOverlay.CreateMenu)?.tab
-            MenuTransitionHost(createMenuTab) { menuTab, progress ->
-                CommandCreateMenu(
-                    anchor = createAnchor.value,
-                    auto = menuTab == 1,
-                    progress = progress,
-                    backdrop = backdrop,
-                    onDismiss = { activeOverlay = null },
-                    onCommand = {
-                        activeOverlay = null
-                        state.openEditor(state.create(auto = menuTab == 1).id)
-                    },
-                    onTemplate = {
-                        openOverlay(ActiveAppOverlay.TemplateGallery(initialAutoFilter = menuTab == 1))
-                    },
-                    onCategory = {
-                        activeOverlay = null
-                        state.categoryCreatingAuto = menuTab == 1
-                    },
-                )
+            var lastCreateMenuTab by remember { mutableStateOf<Int?>(null) }
+            createMenuTab?.let { lastCreateMenuTab = it }
+            val effectiveCreateMenuTab = createMenuTab ?: lastCreateMenuTab
+            if (AppStyle.current == UiStyle.MIUIX) {
+                if (effectiveCreateMenuTab != null) {
+                    CommandCreateMenu(
+                        show = createMenuTab != null,
+                        anchor = createAnchor.value,
+                        auto = effectiveCreateMenuTab == 1,
+                        progress = remember { androidx.compose.animation.core.Animatable(0f) },
+                        backdrop = backdrop,
+                        onDismiss = { activeOverlay = null },
+                        onCommand = {
+                            activeOverlay = null
+                            state.openEditor(state.create(auto = effectiveCreateMenuTab == 1).id)
+                        },
+                        onTemplate = {
+                            openOverlay(ActiveAppOverlay.TemplateGallery(initialAutoFilter = effectiveCreateMenuTab == 1))
+                        },
+                        onCategory = {
+                            activeOverlay = null
+                            state.categoryCreatingAuto = effectiveCreateMenuTab == 1
+                        },
+                    )
+                }
+            } else {
+                MenuTransitionHost(createMenuTab) { menuTab, progress ->
+                    CommandCreateMenu(
+                        show = true,
+                        anchor = createAnchor.value,
+                        auto = menuTab == 1,
+                        progress = progress,
+                        backdrop = backdrop,
+                        onDismiss = { activeOverlay = null },
+                        onCommand = {
+                            activeOverlay = null
+                            state.openEditor(state.create(auto = menuTab == 1).id)
+                        },
+                        onTemplate = {
+                            openOverlay(ActiveAppOverlay.TemplateGallery(initialAutoFilter = menuTab == 1))
+                        },
+                        onCategory = {
+                            activeOverlay = null
+                            state.categoryCreatingAuto = menuTab == 1
+                        },
+                    )
+                }
             }
             val galleryOverlay = activeOverlay as? ActiveAppOverlay.TemplateGallery
             if (galleryOverlay != null) {
@@ -776,9 +813,9 @@ private fun NavIcon(ic: Ic, selected: Boolean) {
     LaunchedEffect(selected) {
         if (selected) {
             s.animateTo(1f, keyframes {
-                durationMillis = 360
+                durationMillis = MotionTokens.GlassNavIconBounceMs
                 1.15f at 140
-                1f at 360
+                1f at MotionTokens.GlassNavIconBounceMs
             })
         }
     }

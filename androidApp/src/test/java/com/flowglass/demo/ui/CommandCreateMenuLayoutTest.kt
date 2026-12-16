@@ -34,7 +34,7 @@ class CommandCreateMenuLayoutTest {
                     val progress = remember { Animatable(1f) }
                     val backdrop = rememberLayerBackdrop()
                     Box(Modifier.width(280.dp).height(480.dp)) {
-                        if (open) CommandCreateMenu(anchor, auto, progress, backdrop,
+                        if (open) CommandCreateMenu(show = true, anchor, auto, progress, backdrop,
                             onDismiss = { calls += "dismiss"; open = false },
                             onCommand = { calls += "command" }, onCategory = { calls += "category" })
                     }

@@ -17,6 +17,7 @@ import com.kyant.backdrop.Backdrop
 /** Root-owned dropdown: outside touch consumes once, so pressing + cannot dismiss/reopen a Popup. */
 @Composable
 internal fun CommandCreateMenu(
+    show: Boolean,
     anchor: Rect?,
     auto: Boolean,
     progress: MenuProgress,
@@ -26,10 +27,6 @@ internal fun CommandCreateMenu(
     onCategory: () -> Unit,
     onTemplate: (() -> Unit)? = null,
 ) {
-    if (anchor == null) return
-    BackHandler(onBack = onDismiss)
-    val density = LocalDensity.current
-    var measured by remember { mutableStateOf(IntSize.Zero) }
     val items = buildList {
         add(MenuItemSpec(if (auto) "新建自动指令" else "新建一键指令", Ic.Plus, onClick = onCommand))
         if (onTemplate != null) {
@@ -37,6 +34,14 @@ internal fun CommandCreateMenu(
         }
         add(MenuItemSpec("新建分类", Ic.Grid, onClick = onCategory))
     }
+    if (AppStyle.current == UiStyle.MIUIX) {
+        AnchoredMenu(show = show, anchor = anchor, onDismiss = onDismiss, items = items)
+        return
+    }
+    if (anchor == null) return
+    BackHandler(onBack = onDismiss)
+    val density = LocalDensity.current
+    var measured by remember { mutableStateOf(IntSize.Zero) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
         val width = maxWidth.coerceAtMost(232.dp)

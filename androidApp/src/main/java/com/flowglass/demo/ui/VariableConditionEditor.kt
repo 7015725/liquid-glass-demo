@@ -118,11 +118,9 @@ internal fun VariableConditionEditor(
         error?.let { T("参数无效：$it", Type.Caption, color = C.Bad) }
     }
 
-    if (picker) {
-        VariableListDialog(variables, onDismiss = { picker = false }) { option ->
-            update("left", option.templateReference())
-            picker = false
-        }
+    VariableListDialog(show = picker, variables, onDismiss = { picker = false }) { option ->
+        update("left", option.templateReference())
+        picker = false
     }
 }
 
@@ -176,8 +174,7 @@ private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit)
         T(operatorLabels[current] ?: current, Type.Body, color = C.OnSurface, modifier = Modifier.weight(1f))
         T("展开", Type.Caption, color = C.Primary)
     }
-    if (open) {
-        Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(show = open, onDismissRequest = { open = false }) {
             Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(Corners.Md))
@@ -205,5 +202,4 @@ private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit)
                 }
             }
         }
-    }
 }
