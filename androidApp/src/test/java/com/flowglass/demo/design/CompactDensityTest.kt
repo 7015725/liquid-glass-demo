@@ -104,6 +104,10 @@ class CompactDensityTest {
         assertFalse("不应保留清空全部", "清空全部" in clipboard)
         assertFalse("不应保留二次确认状态", "confirmClear" in clipboard)
         assertFalse("不应保留清空回调", "onClear" in clipboard)
+        assertFalse("不应保留筛选标签分页", "TabRowWithContour" in clipboard || "FilterChip(" in clipboard)
+        assertFalse("不应保留一键指令筛选模式", "quickCommandsMode" in clipboard)
+        assertFalse("不应保留顶部条数/保留天数小字", "retentionDays" in clipboard || "仅本机" in clipboard)
+        assertTrue("标题行上下内距应紧凑", "padding(start = 12.dp, end = 8.dp, bottom = 4.dp)" in clipboard)
     }
 
     @Test

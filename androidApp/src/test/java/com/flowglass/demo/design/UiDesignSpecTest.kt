@@ -235,13 +235,14 @@ class UiDesignSpecTest {
             "MiuixScaffold(" in clipboard && "OverlayBottomSheet(" in clipboard,
         )
         assertTrue("全局浮窗详情必须使用 Miuix OverlayDialog", "OverlayDialog(" in clipboard)
-        assertTrue("全局浮窗标签页必须使用 Miuix TabRowWithContour", "TabRowWithContour(" in clipboard)
+        assertTrue("全局浮窗不再使用筛选标签分页", "TabRowWithContour(" !in clipboard && "FilterChip(" !in clipboard)
+        assertTrue("全局浮窗保留搜索与关闭入口", "\"搜索\"" in clipboard && "\"关闭\"" in clipboard)
         assertTrue(
             "全局浮窗关闭后必须等 onDismissFinished 再清理窗口",
             "onDismissFinished = { finishDismiss() }" in clipboard,
         )
         val miuixSearch = clipboard.substringAfter("private fun ClipboardMiuixSearchField(")
-            .substringBefore("@Composable\nprivate fun MiuixQuickCommandCard")
+            .substringBefore("@Composable\nprivate fun MiuixClipboardDetailDialog")
         assertTrue("全局浮窗 Miuix 搜索框必须使用 MiuixTextField", "MiuixTextField(" in miuixSearch)
         assertTrue("全局浮窗 Miuix 搜索框不得退回 BasicTextField", "BasicTextField(" !in miuixSearch)
 
