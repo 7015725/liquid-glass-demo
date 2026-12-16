@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,11 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -177,46 +180,104 @@ internal fun VariableTextField(
 
 @Composable
 internal fun VariableListDialog(show: Boolean, variables: List<VariableOption>, onDismiss: () -> Unit, onPick: (VariableOption) -> Unit) {
-    AppDialog(show = show,onDismissRequest = onDismiss, ) {
-        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+    AppDialog(show = show, onDismissRequest = onDismiss) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val groups = remember(variables) {
+                VariableScope.values().map { scope ->
+                    scope to variables.filter { it.scope == scope }
+                }.filter { it.second.isNotEmpty() }
+            }
+            var selectedScope by remember(show) { mutableStateOf<VariableScope?>(null) }
+            val activeScope = selectedScope?.takeIf { scope -> groups.any { it.first == scope } }
+                ?: groups.firstOrNull()?.first
+            val activeRows = groups.firstOrNull { it.first == activeScope }?.second.orEmpty()
+            val maxListHeight = if (maxHeight.value == Float.POSITIVE_INFINITY) {
+                380.dp
+            } else {
+                (maxHeight - 164.dp).coerceIn(180.dp, 380.dp)
+            }
             Column(
                 Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 T("插入变量", Type.CardTitle, FontWeight.SemiBold)
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VariableScope.values().forEach { scope ->
-                        val rows = variables.filter { it.scope == scope }
-                        if (rows.isNotEmpty()) {
-                            item(key = "group-$scope") {
-                                val label = when (scope) {
-                                    VariableScope.ENV -> "系统环境"
-                                    VariableScope.BUILTIN -> "内置变量"
-                                    VariableScope.OUTPUT -> "输出变量"
-                                    VariableScope.LOCAL -> "局部变量"
-                                    VariableScope.GLOBAL -> "全局变量"
+                if (groups.isEmpty()) {
+                    T(
+                        "没有可插入的变量",
+                        Type.BodySm,
+                        color = C.Muted,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    VariableScopeTabs(
+                        scopes = groups.map { it.first },
+                        selected = activeScope,
+                        onSelect = { selectedScope = it },
+                    )
+                    LazyColumn(
+                        Modifier.fillMaxWidth().heightIn(max = maxListHeight).testTag("variable-list"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(activeRows, key = { "${it.scope}-${it.ownerId}-${it.ownerItemId}-${it.name}" }) { option ->
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
+                                    .pressable { onPick(option) }.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                T(option.templateReference(), Type.Label, FontWeight.SemiBold)
+                                val detail = buildString {
+                                    append(VariableCatalog.typeLabel(option.type))
+                                    if (option.ownerTitle.isNotBlank()) append(" · ${option.ownerTitle}")
                                 }
-                                T(label, Type.Caption, FontWeight.SemiBold, color = C.Muted)
-                            }
-                            items(rows, key = { "${it.scope}-${it.ownerId}-${it.name}" }) { option ->
-                                Column(
-                                    Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Tonal)
-                                        .pressable { onPick(option) }.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    T(option.templateReference(), Type.Label, FontWeight.SemiBold)
-                                    val detail = buildString {
-                                        append(VariableCatalog.typeLabel(option.type))
-                                        if (option.ownerTitle.isNotBlank()) append(" · ${option.ownerTitle}")
-                                    }
-                                    T(detail, Type.Caption, color = C.Muted)
-                                    if (option.note.isNotBlank()) T(option.note, Type.Caption, color = C.OnSurfaceVar)
-                                }
+                                T(detail, Type.Caption, color = C.Muted)
+                                if (option.note.isNotBlank()) T(option.note, Type.Caption, color = C.OnSurfaceVar)
                             }
                         }
                     }
                 }
                 EditorPill("取消", "取消插入变量", action = onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VariableScopeTabs(
+    scopes: List<VariableScope>,
+    selected: VariableScope?,
+    onSelect: (VariableScope) -> Unit,
+) {
+    LazyRow(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).testTag("variable-scope-tabs"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(scopes, key = { it.name }) { scope ->
+            val on = scope == selected
+            val label = when (scope) {
+                VariableScope.ENV -> "系统环境"
+                VariableScope.BUILTIN -> "内置变量"
+                VariableScope.OUTPUT -> "输出变量"
+                VariableScope.LOCAL -> "局部变量"
+                VariableScope.GLOBAL -> "全局变量"
+            }
+            Box(
+                Modifier.heightIn(min = 40.dp).clip(Capsule())
+                    .background(if (on) C.PrimarySoft else C.Tonal)
+                    .selectable(selected = on, onClick = { onSelect(scope) }, role = Role.Tab)
+                    .testTag("variable-scope-${scope.name}")
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                T(
+                    label,
+                    Type.Label,
+                    if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    if (on) C.Primary else C.OnSurfaceVar,
+                    maxLines = 1,
+                )
             }
         }
     }
