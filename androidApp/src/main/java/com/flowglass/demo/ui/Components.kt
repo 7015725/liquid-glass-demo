@@ -689,14 +689,6 @@ fun Modifier.shimmer(active: Boolean): Modifier = composed {
 }
 
 @Composable
-fun CircleIconButton(ic: Ic, onClick: () -> Unit, bg: Color = C.Tonal, size: Dp = 40.dp) {
-    Box(
-        Modifier.size(size).clip(Capsule()).background(bg).pressable { onClick() },
-        contentAlignment = Alignment.Center
-    ) { LineIcon(ic, C.OnSurfaceVar, 20.dp) }
-}
-
-@Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         T(text, Type.Section, FontWeight.Bold, C.OnSurface, Modifier.weight(1f))
