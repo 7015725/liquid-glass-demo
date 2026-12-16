@@ -62,6 +62,8 @@ interface ConditionEnvironment {
     fun isScreenOn(): Boolean
     fun isDndOn(): Boolean? = null
     fun networkType(): NetworkType = NetworkType.NONE
+    /** Latest clipboard text captured by Flowglass; null when unavailable. */
+    fun clipboardText(): String? = null
 
     /** SSID of the current Wi-Fi connection, or null when unknown/not connected. */
     fun wifiSsid(): String? = null

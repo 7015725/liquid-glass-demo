@@ -158,6 +158,7 @@ private fun SetVariableEditor(
         // already a user variable is occupied.
         val exists = variables.any {
             it.scope != com.flowglass.engine.VariableScope.BUILTIN &&
+                it.scope != com.flowglass.engine.VariableScope.ENV &&
                 it.scope != com.flowglass.engine.VariableScope.OUTPUT && it.name == candidate
         }
         return if (!exists && variables.any { it.name == candidate }) "名字已被占用：$candidate" else null
@@ -185,6 +186,7 @@ private fun SetVariableEditor(
     val name = fields["name"].orEmpty().trim().removeSurrounding("{", "}")
     val exists = name.isNotEmpty() && variables.any {
         it.scope != com.flowglass.engine.VariableScope.BUILTIN &&
+            it.scope != com.flowglass.engine.VariableScope.ENV &&
             it.scope != com.flowglass.engine.VariableScope.OUTPUT && it.name == name
     }
     val scope = when (fields["scope"].orEmpty()) {

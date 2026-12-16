@@ -2,6 +2,7 @@ package com.flowglass.engine.trigger
 
 import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.Clock
+import com.flowglass.engine.EnvironmentVariables
 import com.flowglass.engine.ExecutionLayer
 import com.flowglass.engine.MatchMode
 import com.flowglass.engine.MatchSpec
@@ -144,6 +145,19 @@ object TriggerConditions {
         }
         val evaluations = mutableListOf<TriggerConditionEvaluation>()
         val pendingCounters = mutableListOf<com.flowglass.engine.RuleComponent>()
+        // Environment values use their own `env.` namespace; explicit persisted/trigger values
+        // cannot collide with them and stay authoritative if a caller already supplied one.
+        // Only snapshot the environment when an active condition actually references `{env.*}`.
+        val usesEnv = active.any { condition ->
+            condition.params.values.any { value ->
+                (value as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.takeIf { it.isString }?.content?.contains("{env.") == true
+            }
+        }
+        val scopedVariables = if (usesEnv) {
+            EnvironmentVariables.read(nowEpochMs, environment)
+                .mapKeys { (name, _) -> "env.$name" } + variables
+        } else variables
         var passed = when (mode) {
             MatchMode.ALL, MatchMode.NONE -> true
             MatchMode.ANY, MatchMode.CUSTOM -> false
@@ -159,7 +173,7 @@ object TriggerConditions {
             val isCounter = condition.typeId == "condition.trigger_count"
             val result = com.flowglass.engine.Conditions.evaluateDetailed(
                 component,
-                variables,
+                scopedVariables,
                 environment,
                 nowEpochMs,
                 ruleId = ruleId,
@@ -191,7 +205,7 @@ object TriggerConditions {
             pendingCounters.forEach { counterComp ->
                 com.flowglass.engine.Conditions.evaluateDetailed(
                     counterComp,
-                    variables,
+                    scopedVariables,
                     environment,
                     nowEpochMs,
                     ruleId = ruleId,

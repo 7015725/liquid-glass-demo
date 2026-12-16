@@ -146,6 +146,7 @@ internal class FlowglassScriptLanguage private constructor(
 
             for (option in variables) {
                 val scopeLabel = when (option.scope) {
+                    VariableScope.ENV -> "系统环境"
                     VariableScope.LOCAL -> "局部"
                     VariableScope.GLOBAL -> "全局"
                     VariableScope.BUILTIN -> "内置"

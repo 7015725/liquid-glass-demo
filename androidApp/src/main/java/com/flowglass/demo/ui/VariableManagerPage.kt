@@ -73,7 +73,7 @@ fun VariableManagerPage(state: AppState) {
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         T(
-                                            "{${option.name}}",
+                                            VariableCatalog.displayToken(scope, option.name),
                                             Type.Body,
                                             FontWeight.SemiBold,
                                             maxLines = 1,
@@ -118,7 +118,7 @@ fun VariableManagerPage(state: AppState) {
                 }
             }
         }
-        NoteCard(k, "内置变量和输出变量由组件提供，只读；自定义局部或全局变量可随时编辑和删除。")
+        NoteCard(k, "系统环境变量、内置变量和输出变量由引擎或组件提供，只读；自定义局部或全局变量可随时编辑和删除。")
     }
 
     var lastEditing by remember { mutableStateOf<VariableOption?>(null) }
@@ -238,6 +238,7 @@ private fun VariableDetailDialog(show: Boolean, state: AppState, option: Variabl
                     when {
                         editable -> "编辑变量"
                         option.scope == VariableScope.OUTPUT -> "输出变量"
+                        option.scope == VariableScope.ENV -> "系统环境变量"
                         else -> "内置变量"
                     },
                     Type.Section, FontWeight.SemiBold,
@@ -246,7 +247,7 @@ private fun VariableDetailDialog(show: Boolean, state: AppState, option: Variabl
                     T("变量名", Type.Caption, color = C.OnSurfaceVar)
                     ParameterTextField(name, "variable-name") { name = it }
                 } else {
-                    T("{${option.name}}", Type.Body, FontWeight.SemiBold)
+                    T(VariableCatalog.displayToken(option.scope, option.name), Type.Body, FontWeight.SemiBold)
                 }
                 T("备注", Type.Caption, color = C.OnSurfaceVar)
                 if (editable) {

@@ -25,6 +25,7 @@ class TrialVariablesTest {
             option("数字", VariableScope.GLOBAL, VariableType.INT, "42"),
             option("开关", VariableScope.GLOBAL, VariableType.BOOLEAN, "真"),
             option("上一步结果", VariableScope.BUILTIN, VariableType.TEXT, "运行时提供"),
+            option("电量", VariableScope.ENV, VariableType.INT, "运行时读取"),
             option("输出", VariableScope.OUTPUT, VariableType.TEXT, "运行时提供"),
         ),
     )
@@ -37,6 +38,7 @@ class TrialVariablesTest {
         assertEquals(42L, trial.read("global.数字"))
         assertEquals(true, trial.read("开关"))
         assertNull(trial.read("上一步结果"))
+        assertNull(trial.read("env.电量"))
         assertNull(trial.read("输出"))
         assertEquals(setOf("局部", "数字", "开关", "rule.局部", "global.数字", "global.开关"), trial.names())
     }
@@ -47,6 +49,13 @@ class TrialVariablesTest {
 
         trial.write("rule.局部", "乙")
         trial.write("global.数字", 7L)
+        var rejected = false
+        try {
+            trial.write("env.电量", 99L)
+        } catch (error: IllegalArgumentException) {
+            rejected = error.message.orEmpty().contains("只读")
+        }
+        assertTrue(rejected)
 
         assertEquals("乙", trial.read("局部"))
         assertEquals(7L, trial.read("数字"))

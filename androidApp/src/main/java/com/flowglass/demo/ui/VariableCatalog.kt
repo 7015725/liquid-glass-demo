@@ -2,6 +2,7 @@ package com.flowglass.demo.ui
 
 import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.BuiltInVariables
+import com.flowglass.engine.EnvironmentVariables
 import com.flowglass.engine.ParameterCodec
 import com.flowglass.engine.VariableName
 import com.flowglass.engine.VariableScope
@@ -38,6 +39,7 @@ object VariableCatalog {
         val available = if (cmd != null && context != null) {
             VariableAvailability.outputOwnerIds(cmd, context)
         } else null
+        addAll(environmentVariables(state))
         addAll(builtins(state))
         addAll(
             outputs(state, cmdId).distinctBy { it.name to it.ownerId }.filter { option ->
@@ -73,6 +75,7 @@ object VariableCatalog {
         managerEntries(state).distinctBy { Triple(it.name, it.scope, it.ownerRuleId ?: it.ownerId) }
 
     private fun managerEntries(state: AppState): List<VariableOption> = buildList {
+        addAll(environmentVariables(state))
         addAll(builtins(state))
         addAll(outputs(state, null))
         addAll(methodExtractionOptions(state, null))
@@ -115,7 +118,7 @@ object VariableCatalog {
         val sameRuleOnly = scope == VariableScope.OUTPUT
         // Validate all producers before the display catalog de-duplicates their names.
         val clash = managerEntries(state).firstOrNull {
-            it.name == name && it.scope != VariableScope.BUILTIN &&
+            it.name == name && it.scope != VariableScope.BUILTIN && it.scope != VariableScope.ENV &&
                 // Output names are unique per rule, not across the whole app.
                 (it.scope != VariableScope.OUTPUT || !sameRuleOnly || it.ownerId == ownerId) &&
                 !(ignoreItem != null && it.scope == scope && it.ownerId == ownerId && it.ownerItemId == ignoreItem) &&
@@ -129,10 +132,11 @@ object VariableCatalog {
      * VariableScopes.persisted 一致——同名局部遮蔽全局；显式 `rule.`/`global.` 始终按前缀归属。
      */
     fun references(state: AppState, name: String, scope: VariableScope, ownerId: Long?): Int {
-        val bare = "{$name}"
+        val bare = if (scope == VariableScope.ENV) null else "{$name}"
         val qualified = when (scope) {
             VariableScope.GLOBAL -> "{global.$name}"
             VariableScope.LOCAL -> "{rule.$name}"
+            VariableScope.ENV -> "{env.$name}"
             else -> null
         }
         return state.allCommands().sumOf { cmd ->
@@ -142,7 +146,7 @@ object VariableCatalog {
                 val bareShadowed = scope == VariableScope.GLOBAL &&
                     state.localsOf(cmd.id).any { it.name == name }
                 val tokens = buildList {
-                    if (!bareShadowed) add(bare)
+                    if (bare != null && !bareShadowed) add(bare)
                     if (qualified != null) add(qualified)
                 }
                 (cmd.triggers + cmd.conditions + cmd.actions).allItems().count { item ->
@@ -161,8 +165,15 @@ object VariableCatalog {
         VariableType.TEXT_LIST -> "文本列表"
     }
 
+    /** Token shown by the manager/detail UI for one catalogue entry. */
+    fun displayToken(scope: VariableScope, name: String): String = when (scope) {
+        VariableScope.ENV -> "{env.$name}"
+        else -> "{$name}"
+    }
+
     fun scopeLabel(scope: VariableScope): String = when (scope) {
-        VariableScope.BUILTIN -> "内置"
+        VariableScope.ENV -> "系统环境"
+        VariableScope.BUILTIN -> "内置变量"
         VariableScope.OUTPUT -> "输出"
         VariableScope.LOCAL -> "局部"
         VariableScope.GLOBAL -> "全局"
@@ -206,6 +217,18 @@ object VariableCatalog {
             walk(command.triggers + command.conditions + command.actions)
         }
     }
+
+    private fun environmentVariables(state: AppState): List<VariableOption> =
+        EnvironmentVariables.all.map { spec ->
+            VariableOption(
+                name = spec.name,
+                scope = VariableScope.ENV,
+                type = spec.type,
+                note = spec.description,
+                value = "运行时读取",
+                references = references(state, spec.name, VariableScope.ENV, null),
+            )
+        }
 
     private fun builtins(state: AppState): List<VariableOption> =
         BuiltInVariables.all.map { spec ->
