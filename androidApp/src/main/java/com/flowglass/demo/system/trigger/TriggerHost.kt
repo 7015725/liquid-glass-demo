@@ -965,7 +965,7 @@ internal class TriggerHost(
             .filter { it.id in systemOwned }
             .filter { rule -> SystemHookSubscriptions.keyCodes(rule).all { it in admittedKeys } }
             .map { it.cmdId }.toSet()
-        val listeningCount = listening.size + systemListening.size
+        val listeningCount = countListeningRules(listening.map { it.cmdId }, systemListening)
         val required = TriggerPlan.requiredSources(runnable)
         val appAlreadyRegistered = TriggerSource.APP in sourceRegistry.registered
         sourceRegistry.update(required)
@@ -1513,3 +1513,7 @@ internal class AlarmScheduler(
         private const val KEY = "scheduled"
     }
 }
+
+/** A command can be listening on both app and system sides; count its cmd id once. */
+internal fun countListeningRules(appRuleIds: Collection<Long>, systemRuleIds: Set<Long>): Int =
+    (appRuleIds.toSet() + systemRuleIds).size

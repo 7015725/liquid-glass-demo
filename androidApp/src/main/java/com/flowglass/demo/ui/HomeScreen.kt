@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -237,7 +238,7 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                         T(
                             when (exec) { 1 -> "执行中…"; 2 -> "已完成"; 3 -> "失败"; else -> cmd.desc.ifBlank { "轻点立即执行" } },
                             Type.Caption,
-                            color = when (exec) { 2 -> C.GoodText; 3 -> C.Bad; else -> C.Muted },
+                            color = when (exec) { 2 -> C.GoodText; 3 -> C.Bad; else -> C.OnSurfaceVar },
                             maxLines = 1,
                         )
                     }
@@ -270,7 +271,7 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                             effect(), label = "qBg",
                         )
                         Column(
-                            Modifier.weight(1f).height(88.dp).testTag("quick-execute-${cmd.id}")
+                            Modifier.weight(1f).heightIn(min = 88.dp).testTag("quick-execute-${cmd.id}")
                                 .clip(RoundedRectangle(Corners.Md)).background(bg)
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -291,10 +292,13 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                                 }
                             }
                             Spacer(Modifier.weight(1f))
-                            T(cmd.title, Type.BodySm, FontWeight.Bold, if (exec == 3) C.Bad else C.OnSurface, maxLines = 1)
                             T(
-                                when (exec) { 1 -> "执行中…"; 2 -> "已完成"; 3 -> "失败"; else -> "轻点执行" },
-                                Type.Caption, color = when (exec) { 2 -> C.GoodText; 3 -> C.Bad; else -> C.Muted }
+                                cmd.title,
+                                Type.BodySm,
+                                FontWeight.Bold,
+                                when (exec) { 2 -> C.GoodText; 3 -> C.Bad; else -> C.OnSurface },
+                                maxLines = 2,
+                                lineHeight = LineHeight.Label,
                             )
                         }
                     }

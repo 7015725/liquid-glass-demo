@@ -74,7 +74,9 @@ class CompactDensityTest {
     fun homeUsesCompactHeroAndQuickTiles() {
         val home = src("HomeScreen.kt")
         assertTrue("首页主数字应为 HeroCompact", "Type.HeroCompact" in home)
-        assertTrue("首页快捷指令卡应为 88dp", "height(88.dp)" in home)
+        assertTrue("首页快捷指令卡应使用最小 88dp 而非固定高度", "heightIn(min = 88.dp)" in home)
+        assertTrue("首页快捷卡标题应允许两行", "maxLines = 2" in home)
+        assertTrue("三列快捷卡不再重复轻点执行副文案", "轻点执行" !in home)
         assertTrue("首页快捷执行入口应使用共享文字动作", "InlineTextAction(" in home)
     }
 
@@ -88,6 +90,9 @@ class CompactDensityTest {
         assertTrue("指令卡描述应限制为 1 行", "maxLines = 1, lineHeight = LineHeight.Label" in command)
         assertFalse("指令卡不再显示 cmd.meta", "T(cmd.meta" in command)
         assertFalse("指令卡不再显示上次执行行", "上次 \${cmd.lastRun}" in command)
+        assertTrue("一键指令数量并入分类栏右侧", "trailing = if (all.isNotEmpty())" in command)
+        assertFalse("不再保留单独 ListHeader 行", "private fun ListHeader(" in command)
+        assertTrue("分类栏支持 trailing 槽", "trailing: (@Composable () -> Unit)?" in src("CommandCategoryBar.kt"))
     }
 
     @Test
