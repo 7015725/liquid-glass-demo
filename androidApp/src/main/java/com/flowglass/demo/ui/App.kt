@@ -129,7 +129,7 @@ internal fun TopBarSearchAction(state: AppState, tab: Int, setTab: (Int) -> Unit
                 state.query = ""
             },
         contentAlignment = Alignment.Center
-    ) { LineIcon(Ic.Search, C.OnSurface, 22.dp) }
+    ) { LineIcon(Ic.Search, C.OnSurface, 24.dp) }
 }
 
 @Composable
@@ -652,7 +652,7 @@ fun FlowGlassApp() {
                                     }
                                     .pressable(0.92f) { triggerCreateMenu() },
                                 contentAlignment = Alignment.Center
-                            ) { LineIcon(Ic.Plus, C.OnSurface, 22.dp) }
+                            ) { LineIcon(Ic.Plus, C.OnSurface, 24.dp) }
                         }
                     }
                     SearchBarOverlay(

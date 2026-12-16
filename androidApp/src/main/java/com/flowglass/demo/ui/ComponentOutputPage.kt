@@ -96,27 +96,6 @@ internal fun VariableTokenCopyBar(
     }
 }
 
-@Composable
-internal fun VariableRowIconButton(
-    ic: Ic,
-    label: String,
-    modifier: Modifier = Modifier,
-    tint: Color = C.OnSurfaceVar,
-    background: Color = C.Tonal,
-    action: () -> Unit,
-) {
-    Box(
-        modifier
-            .size(44.dp)
-            .clip(Capsule())
-            .background(background)
-            .editorAction(label, action),
-        contentAlignment = Alignment.Center,
-    ) {
-        LineIcon(ic, tint, 20.dp)
-    }
-}
-
 /**
  * Component-level output editor. It edits a copy and only calls [onSave] after every name is
  * valid and at least one row is enabled, so the command is never left with an invalid binding.
@@ -310,11 +289,11 @@ private fun OutputRow(
                         singleLine = true,
                     )
                 }
-                VariableRowIconButton(
+                RowIconButton(
                     ic = Ic.Check,
                     label = "完成修改${spec.label}",
                     modifier = Modifier.testTag("output-edit-done-${spec.key}-$index"),
-                    action = onFinishEdit,
+                    onClick = onFinishEdit,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -335,18 +314,17 @@ private fun OutputRow(
                     modifier = Modifier.weight(1f),
                     onCopy = { onCopy(fullToken) },
                 )
-                VariableRowIconButton(
+                RowIconButton(
                     ic = Ic.Edit,
                     label = "修改变量名${spec.label}",
                     modifier = Modifier.testTag("output-edit-${spec.key}-$index"),
-                    action = onStartEdit,
+                    onClick = onStartEdit,
                 )
                 if (isAlias) {
-                    VariableRowIconButton(
+                    RowIconButton(
                         ic = Ic.TrashMin,
                         label = "移除${spec.label}的别名",
-                        tint = C.Muted,
-                        action = onRemoveAlias,
+                        onClick = onRemoveAlias,
                     )
                 }
             }

@@ -91,7 +91,7 @@ fun LoadingScreen() {
                 Modifier.size(88.dp).graphicsLayer { scaleX = scale; scaleY = scale }
                     .clip(PolygonShape(M3EShapes.Clover4)).background(C.PrimarySoft),
                 contentAlignment = Alignment.Center,
-            ) { LineIcon(Ic.Bolt, C.Primary, 38.dp) }
+            ) { LineIcon(Ic.Bolt, C.Primary, 24.dp) }
             Spacer(Modifier.height(18.dp))
             T("流光自动化", Type.Title, FontWeight.Bold)
             Spacer(Modifier.height(10.dp))

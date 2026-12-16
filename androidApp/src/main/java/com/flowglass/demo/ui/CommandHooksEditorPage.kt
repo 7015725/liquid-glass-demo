@@ -229,7 +229,7 @@ private fun HookGroupCard(
                 T(description, Type.Caption, color = C.Muted)
             }
             Spacer(Modifier.width(8.dp))
-            EditorPill("添加", "添加${title}动作", action = onAdd)
+            EditorAddButton("添加", "添加${title}动作", action = onAdd)
         }
 
         if (group.actions.isEmpty()) {
@@ -238,86 +238,13 @@ private fun HookGroupCard(
             group.actions.forEachIndexed { idx, item ->
                 if (idx > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
                 val summary = ActionSummary.parameterText(item).ifBlank { if (item.enabled) "点击配置参数" else "已停用" }
-                if (AppStyle.current == UiStyle.MIUIX) {
-                    BasicComponent(
-                        modifier = Modifier.fillMaxWidth(),
-                        title = if (item.enabled) item.name else "${item.name}（已停用）",
-                        summary = summary,
-                        insideMargin = PaddingValues(horizontal = 2.dp, vertical = 8.dp),
-                        onClick = { onEdit(item) },
-                        endActions = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    Modifier
-                                        .clip(RoundedRectangle(Corners.Md))
-                                        .editorAction(if (item.enabled) "停用${item.name}" else "启用${item.name}") {
-                                            onToggle(item.id)
-                                        }
-                                        .padding(6.dp),
-                                ) {
-                                    T(
-                                        if (item.enabled) "启用" else "停用",
-                                        Type.Caption,
-                                        FontWeight.SemiBold,
-                                        color = if (item.enabled) C.Primary else C.Muted,
-                                    )
-                                }
-                                Box(
-                                    Modifier
-                                        .clip(RoundedRectangle(Corners.Md))
-                                        .editorAction("删除${item.name}") { onRemove(item.id) }
-                                        .padding(6.dp),
-                                ) {
-                                    LineIcon(Ic.Trash, C.Bad, 20.dp)
-                                }
-                            }
-                        },
-                    )
-                } else {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .editorAction("编辑${item.name}参数") { onEdit(item) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            T(
-                                if (item.enabled) item.name else "${item.name}（已停用）",
-                                Type.BodySm,
-                                FontWeight.SemiBold,
-                                color = if (item.enabled) C.OnSurface else C.Muted,
-                            )
-                            T(summary, Type.Caption, color = C.Muted, maxLines = 2)
-                        }
-                        Box(
-                            Modifier
-                                .clip(RoundedRectangle(Corners.Md))
-                                .editorAction(if (item.enabled) "停用${item.name}" else "启用${item.name}") {
-                                    onToggle(item.id)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                        ) {
-                            T(
-                                if (item.enabled) "启用" else "停用",
-                                Type.Caption,
-                                FontWeight.SemiBold,
-                                color = if (item.enabled) C.Primary else C.Muted,
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .clip(RoundedRectangle(Corners.Md))
-                                .editorAction("删除${item.name}") { onRemove(item.id) }
-                                .padding(6.dp),
-                        ) {
-                            LineIcon(Ic.Trash, C.Bad, 20.dp)
-                        }
-                    }
-                }
+                SimpleHookActionRow(
+                    item = item,
+                    summary = summary,
+                    onEdit = { onEdit(item) },
+                    onToggle = { onToggle(item.id) },
+                    onRemove = { onRemove(item.id) },
+                )
             }
             if (group.actions.size > 1) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))

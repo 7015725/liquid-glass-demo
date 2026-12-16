@@ -791,10 +791,7 @@ internal fun LogSearchField(
             leadingIcon = { LineIcon(Ic.Search, C.Muted, 20.dp) },
             trailingIcon = if (value.isNotEmpty()) {
                 {
-                    Box(
-                        Modifier.size(24.dp).clip(Capsule()).background(C.Tonal).pressable(0.92f) { onValueChange("") },
-                        contentAlignment = Alignment.Center,
-                    ) { LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp) }
+                    InlineClearButton("清空日志搜索") { onValueChange("") }
                 }
             } else {
                 null
@@ -807,7 +804,7 @@ internal fun LogSearchField(
             .heightIn(min = 46.dp).clip(Capsule()).background(C.Field).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LineIcon(Ic.Search, C.Muted, 18.dp)
+        LineIcon(Ic.Search, C.Muted, 20.dp)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             if (value.isEmpty()) T(placeholder, Type.BodySm, color = C.Muted)
             BasicTextField(
@@ -821,11 +818,7 @@ internal fun LogSearchField(
             )
         }
         if (value.isNotEmpty()) {
-            Box(
-                Modifier.width(30.dp).height(30.dp).clip(Capsule()).background(C.Tonal)
-                    .pressable(0.92f) { onValueChange("") },
-                contentAlignment = Alignment.Center,
-            ) { LineIcon(Ic.Close, C.OnSurfaceVar, 15.dp) }
+            InlineClearButton("清空日志搜索") { onValueChange("") }
         }
     }
 }

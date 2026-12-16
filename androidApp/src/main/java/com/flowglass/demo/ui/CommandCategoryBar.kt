@@ -77,7 +77,7 @@ internal fun CommandCategoryBar(
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LineIcon(Ic.Plus, C.Muted, 15.dp)
+                    LineIcon(Ic.Plus, C.Muted, 16.dp)
                     Spacer(Modifier.width(4.dp))
                     T("新建分类", Type.Label, FontWeight.Medium, C.OnSurfaceVar, maxLines = 1)
                 }

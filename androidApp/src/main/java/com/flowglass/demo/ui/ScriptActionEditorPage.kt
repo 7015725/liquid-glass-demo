@@ -311,16 +311,7 @@ internal fun ScriptActionEditorPage(
                     ) {
                         T(if (copied) "已复制" else "复制", Type.Caption, FontWeight.SemiBold, C.Primary)
                     }
-                    Box(
-                        Modifier.heightIn(min = 28.dp)
-                            .clip(Capsule())
-                            .background(C.Card.copy(alpha = 0.75f))
-                            .editorAction("关闭运行结果") { runResult = null }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp)
-                    }
+                    InlineClearButton("关闭运行结果") { runResult = null }
                 }
                 T(
                     info.detail.ifBlank { "没有输出" }, Type.Caption, color = C.OnSurfaceVar,

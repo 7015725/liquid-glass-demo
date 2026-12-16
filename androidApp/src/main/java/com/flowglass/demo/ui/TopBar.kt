@@ -33,6 +33,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 /** Shared header tokens: 44dp of visible surface inside a 48dp touch target. */
 internal val TopBarControlVisual: Dp = 44.dp
 internal val TopBarControlTouch: Dp = 48.dp
+internal val TopBarGlyph: Dp = 24.dp
 
 /**
  * Detail pages keep the header row inside the same 16dp page inset as their content.
@@ -51,8 +52,8 @@ internal fun TopBarIconButton(
         // Flat header: a bare icon button instead of the glass circle on a card.
         IconButton(
             onClick = onClick,
-            modifier = modifier.semantics { contentDescription = label },
-        ) { LineIcon(ic, C.OnSurface, 24.dp) }
+            modifier = modifier.size(TopBarControlTouch).semantics { contentDescription = label },
+        ) { LineIcon(ic, C.OnSurface, TopBarGlyph) }
         return
     }
     Box(
@@ -68,7 +69,7 @@ internal fun TopBarIconButton(
                 .background(C.Card),
             contentAlignment = Alignment.Center,
         ) {
-            LineIcon(ic, C.OnSurface, 22.dp)
+            LineIcon(ic, C.OnSurface, TopBarGlyph)
         }
     }
 }
@@ -134,7 +135,7 @@ internal fun TopBarTextButton(
     if (AppStyle.current == UiStyle.MIUIX) {
         Button(
             onClick = onClick,
-            modifier = modifier.semantics { contentDescription = label },
+            modifier = modifier.height(TopBarControlVisual).semantics { contentDescription = label },
             colors = ButtonDefaults.buttonColors(color = C.PrimarySoft, contentColor = C.Primary),
             insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         ) {

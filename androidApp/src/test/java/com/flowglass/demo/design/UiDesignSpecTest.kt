@@ -254,6 +254,8 @@ class UiDesignSpecTest {
         // stay in order and the chromatic/depth flags cannot drift per call site.
         "rawGlassEffect" -> Regex("""themedVibrancy\(\)|themedBlur\(|themedLens[XY]\(|\blens\(|\bblur\(""")
             .findAll(text).count()
+        "legacyButton" -> Regex("""\b(?:EditorIconButton|VariableRowIconButton|CircleIconButton|IconActionButton|MiniActionChip)\s*\(""")
+            .findAll(text).count()
         else -> error("unknown rule $rule")
     }
 
@@ -360,7 +362,7 @@ class UiDesignSpecTest {
     private fun fmt(value: Double) = String.format(java.util.Locale.US, "%.2f", value)
 
     private companion object {
-        val RULES = listOf("rawColor", "rawRadius", "hardcodedSp", "iconSize", "primaryIcon", "rawGlassEffect")
+        val RULES = listOf("rawColor", "rawRadius", "hardcodedSp", "iconSize", "primaryIcon", "rawGlassEffect", "legacyButton")
         val ICON_SIZES = setOf(16f, 20f, 24f)
 
         /** Floating chrome may blur the backdrop; content surfaces must stay opaque. */

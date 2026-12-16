@@ -188,7 +188,7 @@ private fun ConditionSection(
             condition = condition,
         )
     }
-    EditorPill("＋ 添加条件", "添加条件") {
+    EditorAddButton("添加条件", "添加条件") {
         onPanel(EditorPanel.Add(CommandSection.CONDITIONS, block.id))
     }
 }
@@ -240,7 +240,7 @@ private fun IfBlockSections(
     val elseIndex = block.branches.indexOfFirst { it.conditions.isEmpty() }
     PageSection("否则", "block-page-section-else") {
         if (elseIndex < 0) {
-            EditorPill("＋ 添加否则", "添加否则", Modifier.testTag("block-page-add-else-${block.id}")) {
+            EditorAddButton("添加否则", "添加否则", Modifier.testTag("block-page-add-else-${block.id}")) {
                 state.addBranch(cmd.id, block.id, withCondition = false)
             }
         } else {
@@ -549,7 +549,7 @@ private fun SwitchBlockSections(
                         FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    EditorIconButton(Ic.Close, "删除分支${branchIndex + 1}") {
+                    DeleteItemButton(label = "删除分支${branchIndex + 1}") {
                         state.removeBranch(cmd.id, block.id, branchIndex)
                     }
                 }
@@ -569,11 +569,11 @@ private fun SwitchBlockSections(
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            EditorPill("＋ 添加匹配分支", "添加匹配分支", Modifier.testTag("switch-add-case-${block.id}")) {
+            EditorAddButton("添加匹配分支", "添加匹配分支", Modifier.testTag("switch-add-case-${block.id}")) {
                 state.addCaseBranch(cmd.id, block.id, "分支${block.branches.size + 1}")
             }
             if (block.branches.none { it.caseValue.isBlank() && it.conditions.isEmpty() }) {
-                EditorPill("＋ 添加默认分支", "添加默认分支", Modifier.testTag("switch-add-default-${block.id}")) {
+                EditorAddButton("添加默认分支", "添加默认分支", Modifier.testTag("switch-add-default-${block.id}")) {
                     state.addCaseBranch(cmd.id, block.id, "")
                 }
             }
@@ -656,12 +656,10 @@ internal fun ConditionDeleteButton(
     item: CommandItem,
     condition: CommandItem,
     branch: Int?,
-    compact: Boolean = false,
 ) {
     DeleteItemButton(
         label = "删除条件${condition.name}",
         testTag = "delete-item-${condition.id}",
-        size = if (compact) 36.dp else 44.dp,
     ) {
         state.removeConditionItemWithUndo(cmd.id, item.id, branch, condition.id)
     }
@@ -703,6 +701,6 @@ internal fun ConditionLine(
                 T(condition.note, Type.Caption, color = C.Primary, maxLines = 1)
             }
         }
-        ConditionDeleteButton(state, cmd, item, condition, branch, compact)
+        ConditionDeleteButton(state, cmd, item, condition, branch)
     }
 }

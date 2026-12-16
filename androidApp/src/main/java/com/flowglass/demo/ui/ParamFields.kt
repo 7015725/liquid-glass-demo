@@ -267,12 +267,12 @@ private fun ExtractionEditorField(
                     else -> null
                 }
                 error?.let { T(it, Type.Caption, color = C.Bad) }
-                EditorPill("删除提取项", "删除") {
+                EditorPill("删除提取项", "删除", danger = true) {
                     publish(rows.toMutableList().also { it.removeAt(index) })
                 }
             }
         }
-        EditorPill("+ 添加提取项", "添加提取项") {
+        EditorAddButton("添加提取项", "添加提取项") {
             publish(rows + MethodExtraction(name = "", source = MethodExtractionSource.ARGUMENT, argIndex = 0))
         }
     }

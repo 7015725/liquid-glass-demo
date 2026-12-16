@@ -359,7 +359,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    EditorPill("添加", "添加${section.label}") { panel = EditorPanel.Add(section) }
+                    EditorAddButton("添加", "添加${section.label}") { panel = EditorPanel.Add(section) }
                 }
                 if (cmd.items(section).isEmpty()) T("尚未添加${section.label}", Type.BodySm, color = C.Muted)
                 if (section == CommandSection.ACTIONS) {
@@ -937,10 +937,10 @@ internal fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<Validation
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LineIcon(Ic.Info, C.Bad, 17.dp)
+            LineIcon(Ic.Info, C.Bad, 16.dp)
             Spacer(Modifier.width(8.dp))
             T("${issues.size} 个问题", Type.Label, FontWeight.SemiBold, C.Bad, modifier = Modifier.weight(1f))
-            LineIcon(if (expanded) Ic.ChevronUp else Ic.ChevronRight, C.Bad, 17.dp)
+            LineIcon(if (expanded) Ic.ChevronUp else Ic.ChevronRight, C.Bad, 16.dp)
         }
         if (expanded) {
             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, bottom = 10.dp)) {
@@ -961,7 +961,7 @@ internal fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<Validation
                         Spacer(Modifier.width(6.dp))
                         T(issue.text, Type.Caption, color = C.Bad, lineHeight = LineHeight.Caption, maxLines = 3,
                             modifier = Modifier.weight(1f))
-                        if (ownerId != null) LineIcon(Ic.ChevronRight, C.Bad, 15.dp)
+                        if (ownerId != null) LineIcon(Ic.ChevronRight, C.Bad, 16.dp)
                     }
                 }
             }
@@ -1031,24 +1031,17 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
 @Composable
 internal fun DeleteItemButton(
     label: String,
-    testTag: String,
-    size: Dp = 48.dp,
+    testTag: String? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Box(
-        Modifier.size(size).testTag(testTag)
-            // Neutral until the user actually commits a removal; danger colour lives in menus and dialogs.
-            .clip(Capsule()).background(C.Tonal)
-            .then(
-                if (enabled) Modifier.editorAction(label, onClick)
-                else Modifier.clearAndSetSemantics { },
-            )
-            .alpha(if (enabled) 1f else 0.45f),
-        contentAlignment = Alignment.Center,
-    ) {
-        LineIcon(Ic.TrashMin, C.Muted, if (size < 48.dp) 20.dp else 22.dp)
-    }
+    RowIconButton(
+        ic = Ic.TrashMin,
+        label = label,
+        modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 private data class ItemIconMenuReq(
@@ -1584,7 +1577,7 @@ private fun NoticeCard(text: String, color: androidx.compose.ui.graphics.Color, 
     Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(background).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         T(text, Type.Caption, color = color, lineHeight = LineHeight.Caption, modifier = Modifier.weight(1f))
-        if (onDismiss != null) EditorIconButton(Ic.Close, "关闭提示") { onDismiss() }
+        if (onDismiss != null) RowIconButton(Ic.Close, "关闭提示", onClick = onDismiss)
     }
 }
 
@@ -1646,7 +1639,7 @@ private fun EditorRunButton(
                         exec == 3 -> Ic.Info
                         else -> Ic.Play
                     },
-                    fg, 16.dp,
+                    fg, 20.dp,
                     modifier = if (!running && exec == 0) Modifier.testTag("editor-execute-play") else Modifier,
                 )
                 Spacer(Modifier.width(4.dp))
@@ -1740,13 +1733,11 @@ private fun ActionDeleteButton(
     state: AppState,
     cmd: Cmd,
     item: CommandItem,
-    compact: Boolean = false,
     enabled: Boolean = true,
 ) {
     DeleteItemButton(
         label = "删除动作${item.name}",
         testTag = "delete-item-${item.id}",
-        size = if (compact) 40.dp else 48.dp,
         enabled = enabled,
     ) {
         state.removeActionItemWithUndo(cmd.id, item.id)
@@ -1770,20 +1761,14 @@ private fun ActionOutputButton(
     compact: Boolean = false,
     enabled: Boolean = true,
 ) {
-    val size = if (compact) 40.dp else 48.dp
-    Box(
-        Modifier.size(size).testTag("output-item-${item.id}")
-            // Secondary affordance: blue marks the output action without competing with delete.
-            .clip(Capsule()).background(C.PrimarySoft)
-            .then(
-                if (enabled) Modifier.editorAction("配置输出变量${item.name}") { state.outputItemId = item.id }
-                else Modifier.clearAndSetSemantics { },
-            )
-            .alpha(if (enabled) 1f else 0.45f),
-        contentAlignment = Alignment.Center,
-    ) {
-        LineIcon(Ic.OutputVars, C.Primary, if (size < 48.dp) 20.dp else 22.dp)
-    }
+    RowIconButton(
+        ic = Ic.OutputVars,
+        label = "配置输出变量${item.name}",
+        modifier = Modifier.testTag("output-item-${item.id}"),
+        enabled = enabled,
+        style = RowIconStyle.PrimarySoft,
+        onClick = { state.outputItemId = item.id },
+    )
 }
 
 /** Shared by the block add menu and the component picker; returns the new condition id. */
@@ -1837,20 +1822,6 @@ internal fun BlockAddButton(
                 },
             )
         }
-    }
-}
-
-@Composable
-internal fun EditorIconButton(
-    ic: Ic,
-    label: String,
-    modifier: Modifier = Modifier,
-    size: Dp = 48.dp,
-    action: () -> Unit,
-) {
-    Box(modifier.size(size).clip(Capsule()).background(C.Card).editorAction(label, action),
-        contentAlignment = Alignment.Center) {
-        LineIcon(ic, C.OnSurface, if (size < 48.dp) 20.dp else 22.dp)
     }
 }
 
@@ -2140,9 +2111,9 @@ private fun BlockCardRow(
             }
             if (!inBatch) {
                 Spacer(Modifier.width(4.dp))
-                LineIcon(Ic.ChevronRight, C.Muted, 18.dp)
+                LineIcon(Ic.ChevronRight, C.Muted, 20.dp)
                 Spacer(Modifier.width(2.dp))
-                ActionDeleteButton(state, cmd, item, compact, enabled = !dragging)
+                ActionDeleteButton(state, cmd, item, enabled = !dragging)
             }
         }
     }
@@ -2275,7 +2246,7 @@ private fun ActionTreeRow(
                     .editorAction(if (open) "折叠${item.name}" else "展开${item.name}") {
                         state.toggleCollapsed(cmd.id, item.id)
                     }, contentAlignment = Alignment.Center) {
-                    LineIcon(Ic.ChevronRight, C.OnSurface, if (compact) 18.dp else 20.dp,
+                    LineIcon(Ic.ChevronRight, C.OnSurface, 20.dp,
                         modifier = Modifier.rotate(if (open) 90f else 0f))
                 }
                 Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
@@ -2365,7 +2336,7 @@ private fun ActionTreeRow(
                     ActionOutputButton(state, item, compact, enabled = !dragging)
                     Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
                 }
-                ActionDeleteButton(state, cmd, item, compact, enabled = !dragging)
+                ActionDeleteButton(state, cmd, item, enabled = !dragging)
             }
         }
         if (open) {
@@ -2381,7 +2352,7 @@ private fun ActionTreeRow(
                     Spacer(Modifier.width(8.dp))
                     T(ActionSummary.conditionRowText(condition),
                         Type.Caption, color = C.OnSurfaceVar, maxLines = 1, modifier = Modifier.weight(1f))
-                    ConditionDeleteButton(state, cmd, item, condition, null, compact)
+                    ConditionDeleteButton(state, cmd, item, condition, null)
                 }
             }
             if (timesLoop && item.conditions.isNotEmpty()) {
@@ -2413,7 +2384,7 @@ private fun ActionTreeRow(
                             branch.caseValue.ifBlank { "默认分支" }
                         } else "否则"
                         T(branchTitle, Type.Caption, color = C.Mid, modifier = Modifier.weight(1f))
-                        EditorIconButton(Ic.Close, "删除分支${branchIndex + 1}") {
+                        DeleteItemButton(label = "删除分支${branchIndex + 1}") {
                             state.removeBranch(cmd.id, item.id, branchIndex)
                         }
                     }
@@ -2425,7 +2396,7 @@ private fun ActionTreeRow(
                             verticalAlignment = Alignment.CenterVertically) {
                             T(ActionSummary.conditionRowText(condition), Type.Caption, color = C.OnSurfaceVar,
                                 maxLines = 1, modifier = Modifier.weight(1f))
-                            ConditionDeleteButton(state, cmd, item, condition, branchIndex, compact)
+                            ConditionDeleteButton(state, cmd, item, condition, branchIndex)
                         }
                     }
                     ActionList(state, cmd, branch.children, depth + 1, item.id, branchIndex, onPanel,

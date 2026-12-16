@@ -455,7 +455,7 @@ private fun IgnoredPackagesDialog(
                 }
             }
 
-            EditorPill("完成", "关闭忽略应用列表", Modifier.fillMaxWidth(), onDismiss)
+            EditorPill("完成", "关闭忽略应用列表", Modifier.fillMaxWidth(), action = onDismiss)
         }
     }
 }
@@ -484,7 +484,7 @@ private fun ClipboardRetentionDialog(
                         }
                     }
                 }
-                EditorPill("取消", "取消更改保留天数", Modifier.fillMaxWidth(), onDismiss)
+                EditorPill("取消", "取消更改保留天数", Modifier.fillMaxWidth(), action = onDismiss)
             } else {
                 T("缩短保留期限？", Type.Section, FontWeight.Bold)
                 T(
@@ -492,8 +492,8 @@ private fun ClipboardRetentionDialog(
                     Type.Label, color = C.OnSurfaceVar,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EditorPill("取消", "取消更改保留天数", Modifier.weight(1f), onDismiss)
-                    EditorPill("确认缩短", "确认缩短保留天数", Modifier.weight(1f), onConfirm)
+                    EditorPill("取消", "取消更改保留天数", Modifier.weight(1f), action = onDismiss)
+                    EditorPill("确认缩短", "确认缩短保留天数", Modifier.weight(1f), action = onConfirm)
                 }
             }
         }

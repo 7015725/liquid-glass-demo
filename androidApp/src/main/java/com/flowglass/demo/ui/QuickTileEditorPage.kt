@@ -488,17 +488,7 @@ private fun QuickTileBorderedInputRow(
                 )
             }
             if (value.isNotEmpty()) {
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(C.Tonal)
-                        .clickable(role = Role.Button) { onValueChange("") }
-                        .semantics { contentDescription = clearContentDesc },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp)
-                }
+                InlineClearButton(clearContentDesc) { onValueChange("") }
             }
         }
     }

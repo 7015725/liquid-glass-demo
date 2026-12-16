@@ -90,7 +90,7 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
             },
         )
     } else {
-        EditorPill("＋指令变量", "添加指令变量") { addingLocal = true }
+        EditorAddButton("指令变量", "添加指令变量") { addingLocal = true }
     }
     Spacer(Modifier.height(6.dp))
     T("全局变量", Type.Body, FontWeight.SemiBold)
@@ -145,7 +145,7 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
             },
         )
     } else {
-        EditorPill("＋全局变量", "添加全局变量") { addingGlobal = true }
+        EditorAddButton("全局变量", "添加全局变量") { addingGlobal = true }
     }
     Spacer(Modifier.height(6.dp))
     T(
@@ -196,7 +196,7 @@ private fun VariableRow(
                     draftName = it
                     error = null
                 }
-                VariableRowIconButton(Ic.Check, "保存变量名$name") {
+                RowIconButton(Ic.Check, "保存变量名$name") {
                     val trimmed = draftName.trim()
                     if (trimmed == name) {
                         editing = false
@@ -209,7 +209,7 @@ private fun VariableRow(
                         }
                     }
                 }
-                VariableRowIconButton(Ic.Close, "取消修改变量名$name", tint = C.Muted) {
+                RowIconButton(Ic.Close, "取消修改变量名$name") {
                     draftName = name
                     error = null
                     editing = false
@@ -226,7 +226,7 @@ private fun VariableRow(
                     tag = "variable-token-$name",
                     modifier = Modifier.weight(1f),
                 ) { copyVariableToken(context, fullToken) }
-                VariableRowIconButton(
+                RowIconButton(
                     ic = Ic.Edit,
                     label = "修改变量名$name",
                     modifier = Modifier.testTag("variable-edit-$name"),
@@ -235,10 +235,9 @@ private fun VariableRow(
                     error = null
                     editing = true
                 }
-                VariableRowIconButton(
+                RowIconButton(
                     ic = Ic.TrashMin,
                     label = "删除变量$name",
-                    tint = C.Muted,
                 ) { onDelete() }
             }
         }

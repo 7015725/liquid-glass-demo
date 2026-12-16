@@ -7,24 +7,9 @@
             "Components.kt": 1
         },
         "hardcodedSp": {},
-        "iconSize": {
-            "AddComponentPanel.kt": 5,
-            "AnchoredMenu.kt": 1,
-            "App.kt": 2,
-            "CommandCategoryBar.kt": 1,
-            "CommandEditor.kt": 4,
-            "CommandList.kt": 4,
-            "Components.kt": 2,
-            "HomeScreen.kt": 2,
-            "LogCenterPage.kt": 2,
-            "SettingsScreens.kt": 4,
-            "States.kt": 1,
-            "TaskAuthorizationUi.kt": 1,
-            "TopBar.kt": 1
-        },
+        "iconSize": {},
         "primaryIcon": {
             "AddComponentPanel.kt": 1,
-            "CommandEditor.kt": 1,
             "CommandList.kt": 2,
             "HomeScreen.kt": 3,
             "ParamPickers.kt": 2,
@@ -32,6 +17,7 @@
             "SettingsScreens.kt": 2,
             "States.kt": 1
         },
-        "rawGlassEffect": {}
+        "rawGlassEffect": {},
+        "legacyButton": {}
     }
 }

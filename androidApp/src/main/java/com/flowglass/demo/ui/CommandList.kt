@@ -128,7 +128,7 @@ fun AutoCommandsScreen(state: AppState) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (filterActive) {
-                            LineIcon(Ic.Check, C.Primary, 14.dp)
+                            LineIcon(Ic.Check, C.Primary, 16.dp)
                             Spacer(Modifier.width(4.dp))
                         }
                         T("仅已开启", Type.Label, if (filterActive) FontWeight.SemiBold else FontWeight.Medium,
@@ -218,7 +218,7 @@ private fun EnginePausedBanner(state: AppState, modifier: Modifier) {
             }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        LineIcon(Ic.Info, C.OnSurfaceVar, 18.dp)
+        LineIcon(Ic.Info, C.OnSurfaceVar, 20.dp)
         Spacer(Modifier.width(10.dp))
         T("引擎已暂停，自动指令不会触发", Type.Label, color = C.OnSurfaceVar, modifier = Modifier.weight(1f))
         T("恢复", Type.Label, FontWeight.Bold, C.Primary)
@@ -306,10 +306,10 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
                     if (cmd.pinned) {
                         Spacer(Modifier.width(6.dp))
                         Box(
-                            Modifier.size(20.dp).clip(Capsule()).background(C.PrimarySoft),
+                            Modifier.size(24.dp).clip(Capsule()).background(C.PrimarySoft),
                             contentAlignment = Alignment.Center,
                         ) {
-                            LineIcon(Ic.Pin, C.Primary, 12.dp, filled = true)
+                            LineIcon(Ic.Pin, C.Primary, 16.dp, filled = true)
                         }
                     }
                 }
@@ -424,11 +424,11 @@ internal fun ExecButton(exec: Int, modifier: Modifier = Modifier, large: Boolean
                 when (s) {
                     1 -> {
                         if (onStop != null) {
-                            LineIcon(Ic.Stop, C.OnPrimary, if (large) 20.dp else 14.dp)
+                            LineIcon(Ic.Stop, C.OnPrimary, if (large) 20.dp else 16.dp)
                             Spacer(Modifier.width(6.dp))
                             T("停止", if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.OnPrimary)
                         } else {
-                            Spinner(C.OnPrimary, if (large) 20.dp else 14.dp)
+                            Spinner(C.OnPrimary, if (large) 20.dp else 16.dp)
                             Spacer(Modifier.width(6.dp))
                             T("执行中", if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.OnPrimary)
                         }
@@ -439,12 +439,12 @@ internal fun ExecButton(exec: Int, modifier: Modifier = Modifier, large: Boolean
                         T("已完成", if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.GoodText)
                     }
                     3 -> {
-                        LineIcon(Ic.Info, C.Bad, if (large) 20.dp else 14.dp)
+                        LineIcon(Ic.Info, C.Bad, if (large) 20.dp else 16.dp)
                         Spacer(Modifier.width(6.dp))
                         T(failureLabel, if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.Bad)
                     }
                     else -> {
-                        LineIcon(Ic.Play, C.OnPrimary, if (large) 20.dp else 14.dp,
+                        LineIcon(Ic.Play, C.OnPrimary, if (large) 20.dp else 16.dp,
                             modifier = if (large) Modifier.testTag("editor-execute-play") else Modifier)
                         Spacer(Modifier.width(4.dp))
                         T(idleLabel, if (large) Type.CardTitle else Type.Caption, FontWeight.SemiBold, C.OnPrimary)
@@ -788,12 +788,7 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             leadingIcon = { LineIcon(Ic.Search, C.OnSurfaceVar, 20.dp) },
             trailingIcon = {
-                Box(
-                    Modifier.size(32.dp).clip(Capsule()).background(C.Tonal)
-                        .semantics { contentDescription = "关闭搜索" }
-                        .pressable { state.query = null },
-                    contentAlignment = Alignment.Center,
-                ) { LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp) }
+                InlineClearButton("关闭搜索") { state.query = null }
             },
         )
         return
@@ -834,16 +829,6 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
                 modifier = Modifier.fillMaxWidth().imeAutoScroll().focusRequester(focus)
             )
         }
-        Box(
-            Modifier.size(48.dp)
-                .semantics { contentDescription = "关闭搜索" }
-                .pressable { state.query = null },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier.size(40.dp).clip(Capsule()).background(C.Tonal.copy(alpha = 0.7f)),
-                contentAlignment = Alignment.Center,
-            ) { LineIcon(Ic.Close, C.OnSurfaceVar, 18.dp) }
-        }
+        InlineClearButton("关闭搜索") { state.query = null }
     }
 }

@@ -283,7 +283,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
             modifier = Modifier.fillMaxWidth(),
             title = row.label,
             summary = row.sub,
-            startAction = { LineIcon(row.ic, C.OnSurfaceVar, 22.dp) },
+            startAction = { LineIcon(row.ic, C.OnSurfaceVar, 20.dp) },
             endActions = {
                 if (trailing != null) {
                     trailing()
@@ -326,7 +326,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                     .then(if (contentClickable) Modifier.pressable(0.98f) { row.onClick.invoke() } else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LineIcon(row.ic, C.OnSurfaceVar, 22.dp)
+                LineIcon(row.ic, C.OnSurfaceVar, 20.dp)
                 Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
                     T(row.label, Type.CardTitle, FontWeight.Medium)
@@ -345,7 +345,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                     Spacer(Modifier.width(4.dp))
                 }
                 if (row.onClick != null || row.upDown) {
-                    LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.OnSurfaceVar, 18.dp)
+                    LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.OnSurfaceVar, 20.dp)
                 }
             }
         }
@@ -390,28 +390,7 @@ internal fun StatusPillButton(
 
 @Composable
 internal fun PrimaryButton(text: String, ic: Ic, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        Button(
-            onClick = onClick,
-            modifier = modifier,
-            colors = ButtonDefaults.buttonColors(color = C.Primary, contentColor = C.OnPrimary),
-        ) {
-            LineIcon(ic, C.OnPrimary, 20.dp)
-            Spacer(Modifier.width(8.dp))
-            T(text, Type.Body, FontWeight.SemiBold, C.OnPrimary)
-        }
-        return
-    }
-    Row(
-        modifier.clip(Capsule()).background(C.Primary).pressable { onClick() }
-            .padding(horizontal = 20.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        LineIcon(ic, C.OnPrimary, 18.dp)
-        Spacer(Modifier.width(8.dp))
-        T(text, Type.Body, FontWeight.SemiBold, C.OnPrimary)
-    }
+    EditorPrimaryPill(text, text, modifier, icon = ic, action = onClick)
 }
 
 /** Lightweight flat footnote text on the page surface (no card box). */

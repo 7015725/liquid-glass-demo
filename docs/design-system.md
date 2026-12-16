@@ -52,17 +52,17 @@
 2. 选中态（当前分类、当前导航、开关）
 3. 链接
 
-另有一个受控例外：**组件条目的输出变量按钮**允许使用 `C.PrimarySoft` 底 + `C.Primary` 图标，作为工具入口；每个条目最多一个，不得扩散到其他行内图标。
+另有一个受控例外：**组件条目的输出变量按钮**使用 `RowIconButton(style = RowIconStyle.PrimarySoft)`（`C.PrimarySoft` 底 + `C.Primary` 图标），作为工具入口；每个条目最多一个，不得扩散到其他行内图标。
 
 其余一律中性：
 
 - 行内图标：`C.OnSurfaceVar`（禁用态 `C.Muted`）
 - 普通/次级按钮胶囊：`C.Tonal` 底 + `C.OnSurface` 字（`EditorPill`、`StatusPillButton(primary = false)`）
 - 危险操作按钮/文案：`C.BadSoft` 底 + `C.Bad` 字（二次确认激活态 `C.Bad` 底 + `C.OnPrimary` 字），仅用于不可逆清除/删除动作；空数据时置灰禁用，**禁止用 `C.Primary` 蓝色承载危险操作**
-- 行内删除：`C.Tonal` 底 + `C.Muted` 图标（`Ic.TrashMin`，不用裸 `×`）；危险红只出现在危险操作、菜单项和确认对话框
+- 行内删除：统一 `DeleteItemButton`（内部 `RowIconButton(Ic.TrashMin)`）：`C.Tonal` 底 + `C.OnSurfaceVar` 图标、禁用 `C.Muted`；危险红只出现在菜单项、确认对话框和 `EditorPill(danger = true)` / `EditorPrimaryPill(danger = true)`；**禁止用 `Ic.Close` 承担删除语义**
 - 状态色（成功/危险/警告）只用于真实状态，不用于装饰；**纯只读已达标状态（「已授予」「已允许」）使用 `LineIcon(Ic.Check, C.GoodText, 16.dp)` + 文字展示，不得包成可点击样式的胶囊按钮**
 
-基线禁止增加 `LineIcon(..., C.Primary` 的数量；输出变量按钮的例外已计入基线，不能再用它扩大其它行内图标。
+基线禁止增加 `primaryIcon`（`LineIcon(..., C.Primary`）数量；输出变量按钮的例外已计入基线，不能再用它扩大其它行内图标。
 
 ## 4. 玻璃
 
@@ -100,9 +100,33 @@
 
 ## 6. 图标
 
-- 尺寸只允许 16、20、24dp。
+- 尺寸只允许 16、20、24dp，按角色选值，禁止在调用点手写其它尺寸（12/13/14/15/17/18/22/34/36/38 等）：
+  - 16dp：胶囊/标签/状态徽标辅助图形、字段内清除（`InlineClearButton`）；
+  - 20dp：`RowIconButton`、`EditorPill` / `EditorAddButton` / `PrimaryButton` 内图标、菜单项图标；
+  - 24dp：`TopBarIconButton` 与页面级大图标（空态/加载/引擎主控）。
+- 共享 token 与组件：`ActionGlyph`（20dp）、`TopBarGlyph`（24dp）、`InlineClearButton`（ClearGlyph 16dp）；新增交互图标必须复用 `ActionButtons.kt` / `EditorGlassPanels.kt` / `TopBar.kt` 的既有入口，不在调用点写字面量。
+- 语义固定：`Ic.TrashMin`=删除实体/条目，`Ic.Close`=关闭/取消/清除，`Ic.Plus`/`Ic.Minus`=增/减，排序只用 `Ic.ChevronUp`（下移 `rotate(180f)`），`Ic.Check`=完成编辑。禁止用字符 `＋`、`+`、`－`、`×`、`›` 掩饰图标。
 - 图标颜色遵循第 3 节。
 - 新增图标必须补 `editorLabel`（穷举 `when` 会强制你补）。
+
+### 6.1 按钮角色与唯一实现（强制）
+
+| 角色 | 唯一组件 | MIUIX | 玻璃 | 尺寸 | 图标 | 用途 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 文本胶囊 | `EditorPill` | Miuix `Button` | 透明 / `C.Tonal` 胶囊 | 触达高 ≥48dp | `Ic?` 20dp | 普通次级操作 |
+| 主操作 | `EditorPrimaryPill` / `PrimaryButton` | Miuix `Button` | 主色胶囊 | 触达高 ≥48dp | `Ic?` 20dp | 面板唯一蓝色 CTA |
+| 新增/添加 | `EditorAddButton` | Miuix `Button` | 胶囊 | 触达高 ≥48dp | 强制 `Ic.Plus` 20dp | 列表/条件添加 |
+| 行内图标 | `RowIconButton` | Miuix `IconButton` | 40dp 触达 + 32dp 圆底 | 40dp 触达 / 32dp 视觉 / 20dp 字形 | 任意 | 行内工具动作 |
+| 字段清除 | `InlineClearButton` | `RowIconButton` | 同上 | 40dp / 32dp / 16dp Close | `Ic.Close` | 输入框尾清除 |
+| 行内删除 | `DeleteItemButton` | `RowIconButton` | 同上 | 40dp / 32dp / 20dp | `Ic.TrashMin` | 删除条目/条件/分支 |
+| 顶栏图标 | `TopBarIconButton` | Miuix `IconButton` | 玻璃按钮 | 48dp 触达 / 24dp 图标 | 任意 | 页头/顶栏操作 |
+| 顶栏文字 | `TopBarTextButton` | Miuix `Button` | 玻璃胶囊 | 48dp 触达 / 24dp 图标 | `Ic?` | 页头文字操作 |
+
+- MIUIX 必须落到 Miuix `Button` / `IconButton`；玻璃分支由共享 primitive 的 `editorAction` 提供按钮角色与语义标签。
+- 禁止页面内新建 `Box + clickable/pressable + LineIcon` 的私有按钮；确需新角色时先改本规范，并只在 `ActionButtons.kt` / `EditorGlassPanels.kt` / `TopBar.kt` 增加唯一实现。
+- 触达是硬下限：`RowIconButton` 40dp、`TopBarIconButton` 48dp、`EditorPill*` / `EditorAddButton` 高 ≥48dp；视觉圆底 32dp 只是外观，不得缩小触达。
+- `EditorAddButton` 文本禁止再写 `+` / `＋`；`StatusPillButton` 仅作状态/权限动作，`EditorRunButton`、`ExecButton`、`ToolbarChip` / `ToolbarIconChip` 是稠密工作台专用按钮例外，不在普通编辑器行内使用。
+- 列表操作范式：新增=`EditorAddButton`，行内图标=`RowIconButton`，删除=`DeleteItemButton`，上下移=`RowIconButton(Ic.ChevronUp, rotateDeg = 180f)`，步进=`RowIconButton(Ic.Minus / Ic.Plus)`，布尔启停=`LiquidToggle` / `Switch` 而不是文字按钮。
 
 ## 7. 双 UI（液态玻璃 / Miuix）
 
@@ -121,7 +145,7 @@
 | 设置页容器（`GroupCard` / `NoteCard`） | **纯平通栏 `Column` + 内缩分割线 / 无框脚注** | **纯平通栏 `Column` + 内缩分割线 / 无框脚注** |
 | 开关 | `LiquidToggle` | `Switch` |
 | 滑块 | `LiquidSlider` | `Slider` |
-| 按钮 | `EditorPill` / `PrimaryButton` / `StatusPillButton` | `TextButton` / `Button` / `StatusPillButton` |
+| 按钮 | `EditorPill` / `EditorAddButton` / `EditorPrimaryPill` / `PrimaryButton` / `RowIconButton` / `DeleteItemButton` / `TopBarIconButton` / `TopBarTextButton` | Miuix `Button` / `IconButton` |
 | 设置行 / 摘要行 | `ListRow` 自绘（`trailing != null` 时 `pressable` 仅绑左侧内容，防与开关双触发） | `BasicComponent` |
 | 选项选择器（策略/枚举） | `GlassSegmented` | `WindowSpinnerPreference` / `WindowDropdownPreference` |
 | 轻量页签切换 | `GlassSegmented` | `TabRow`（含 3dp 内轨背景防同色融合） |
@@ -134,6 +158,7 @@
 
 新增共享组件时必须同时提供两种渲染分支；玻璃规范只约束玻璃分支。
 Miuix 模式下的颜色、圆角由 `MiuixLightPalette` / `MiuixDarkPalette` 与 `Corners` 动态提供。
+顶栏与行内图标尺寸在两种风格下相同（24dp / 20dp）。
 
 ### Miuix 与双风格安全区约束
 
@@ -165,9 +190,10 @@ Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此�
 | `rawColor` | `Color(0x...)` 只能出现在 `Tokens.kt` | 强制 |
 | `rawRadius` | 圆角不得写死 dp | 强制 |
 | `hardcodedSp` | 字号不得写死 sp | 强制（基线冻结） |
-| `iconSize` | `LineIcon` 尺寸必须在 16/20/24 | 强制（基线冻结） |
+| `iconSize` | `LineIcon` 尺寸必须在 16/20/24 | 强制（基线清零） |
 | `primaryIcon` | 行内图标不得新增主色用法 | 强制（基线冻结） |
 | `rawGlassEffect` | 玻璃参数只能出现在 `GlassTheme.kt` | 强制 |
+| `legacyButton` | 禁止已删除的私有图标按钮 API 回流（`EditorIconButton` 等） | 强制 |
 | 明度阶梯 / 文本对比 | 第 1 节的所有比值 | 强制（数值断言） |
 | 玻璃白名单 | 只有浮动层可以 `drawBackdrop` | 强制 |
 | 页头 | 详情页统一 `DetailTopBar`；页头行与内容同为 16dp 内边距；标题只用 `Type.Title` | 强制（`TopBarLayoutTest` + 评审） |
@@ -197,6 +223,8 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 | --- | --- | --- |
 | 根页面（底部导航的四个主页） | `LargePageHeader` | 无返回；大标题 `Type.PageTitle` 28sp（Miuix 用 `Type.MiuixPageTitle` 32sp）；左右 16dp，顶部 statusTop + 8dp（与右上浮动胶囊同一条中线） |
 | 详情页（任何带返回的页面：指令编辑、块页、参数页、输出页、选择器、执行记录、执行日志、代码帮助、脚本编辑、设置子页、权限页） | `DetailTopBar` | 48dp 行高；左侧返回按钮（44dp 可视 / 48dp 触摸）；标题左对齐 `Type.Title` 20sp Bold；可选副标题 `Type.Caption`；尾部操作使用 `TopBarIconButton` / `TopBarTextButton` |
+
+`TopBarIconButton` 图标 24dp（MIUIX/玻璃一致），触达 48dp。
 
 - 详情页页头整行左右与顶部内边距统一为 `TopBarPageInset`（16dp）。页面的 Column 已经 `padding(16.dp)` 时，页头不要再重复加内边距。
 - 标题必须留在页头行内并垂直居中。禁止在页头下方再画第二行标题，也禁止把标题改成居中或移到按钮行之外。
@@ -256,6 +284,7 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 - **空态引导（`EmptyState`）**：主 CTA 一律采用实心主色胶囊（`C.Primary` 底 + `C.OnPrimary` 字），紧凑纵向间距，确保空屏视觉焦点高于上方筛选芯片。
 - **纯平页复选框（`SelectionMark`）**：在纯平背景（`C.Bg`）上渲染未勾选态时，**必须**绘制清晰描边（`1.5.dp`，`C.OnSurfaceVar.copy(alpha = 0.55f)` + `C.Field` 底），避免未勾选框与背景融合隐身；勾选态使用 `C.Primary` 实心圆 + `Ic.Check`。
 - **纯平页文本输入**：纯平列表内的单行输入（如「磁贴名称」）必须带明确视觉边界（`C.Field` 实底 + `Corners.Md` + `1.dp` `C.Divider` 描边），禁止无边框悬浮占位文字。
+- **字段内清除**：一律 `InlineClearButton`（40dp 触达、32dp 视觉圆底、16dp `Ic.Close` 字形）；`StatusPillButton` 不作为普通行内操作按钮。
 - **状态与操作分层**：
   - 必需权限缺失使用 `StatusPillButton(primary = true)` + 汇总 `C.WarnText` 高亮「缺 N 项必需」；可选权限缺失使用 `StatusPillButton(primary = false)`；已授予/已允许一律使用绿色对勾 + 文字（非按钮形态）。
   - 不可逆清空操作（清空剪贴板、清空全部日志）使用危险红（`StatusPillButton(danger = true)` 或 `valueColor = C.Bad`），数据为空时置灰禁用或配合二次确认。

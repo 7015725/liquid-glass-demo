@@ -302,7 +302,7 @@ private fun PickerCategoryBar(
                     Box(
                         Modifier.size(28.dp).clip(Capsule()).background(surfaceColor),
                         contentAlignment = Alignment.Center,
-                    ) { T("›", Type.Section, FontWeight.Medium, C.Muted, maxLines = 1) }
+                    ) { LineIcon(Ic.ChevronRight, C.Muted, 16.dp) }
                 }
             }
         }
@@ -330,7 +330,7 @@ private fun PickerCategoryTab(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        LineIcon(icon, fg, 15.dp)
+        LineIcon(icon, fg, 16.dp)
         T(
             label, Type.Label, FontWeight.SemiBold, fg, maxLines = 1,
             modifier = Modifier.widthIn(max = 200.dp),
@@ -344,7 +344,7 @@ private fun CategoryHeader(name: String, count: Int, section: CommandSection) {
         Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LineIcon(CommandCatalog.categoryIcon(name, section.kindOf()), C.Muted, 15.dp)
+        LineIcon(CommandCatalog.categoryIcon(name, section.kindOf()), C.Muted, 16.dp)
         Spacer(Modifier.width(6.dp))
         T(name, Type.Caption, FontWeight.Bold, C.Muted, modifier = Modifier.weight(1f))
         T("$count", Type.Caption, color = C.Muted)
@@ -369,11 +369,7 @@ private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
             leadingIcon = { LineIcon(Ic.Search, C.Muted, 20.dp) },
             trailingIcon = if (query.isNotEmpty()) {
                 {
-                    Box(
-                        Modifier.size(24.dp).clip(Capsule()).background(C.Tonal)
-                            .editorAction("清空搜索") { onQuery("") },
-                        contentAlignment = Alignment.Center,
-                    ) { LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp) }
+                    InlineClearButton("清空搜索") { onQuery("") }
                 }
             } else {
                 null
@@ -386,7 +382,7 @@ private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
             .background(C.Field).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LineIcon(Ic.Search, C.Muted, 18.dp)
+        LineIcon(Ic.Search, C.Muted, 20.dp)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             if (query.isEmpty()) T("搜索组件名称或分类", Type.BodySm, color = C.Muted)
             BasicTextField(
@@ -400,11 +396,7 @@ private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
             )
         }
         if (query.isNotEmpty()) {
-            Box(
-                Modifier.size(30.dp).clip(Capsule()).background(C.Tonal)
-                    .editorAction("清空搜索") { onQuery("") },
-                contentAlignment = Alignment.Center,
-            ) { LineIcon(Ic.Close, C.OnSurfaceVar, 15.dp) }
+            InlineClearButton("清空搜索") { onQuery("") }
         }
     }
 }
@@ -476,7 +468,7 @@ private fun ComponentRow(
             option.comingSoon -> BadgePill("即将支持", C.OnSurfaceVar, C.TonalStrong)
             checking -> T("检查中…", Type.Caption, FontWeight.Medium, C.Muted)
             lock != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                LineIcon(Ic.Lock, C.Muted, 14.dp)
+                LineIcon(Ic.Lock, C.Muted, 16.dp)
                 Spacer(Modifier.width(4.dp))
                 T(lock.reason, Type.Caption, FontWeight.Medium, C.Muted)
             }

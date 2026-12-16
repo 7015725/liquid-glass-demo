@@ -27,6 +27,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
 
@@ -102,13 +103,41 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
 }
 
 @Composable
-internal fun EditorPill(text: String, label: String, modifier: Modifier = Modifier, action: () -> Unit) =
-    EditorPillStyled(text, label, modifier, primary = false, action = action)
+internal fun EditorPill(
+    text: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    icon: Ic? = null,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    action: () -> Unit,
+) = EditorPillStyled(text, label, modifier, primary = false, icon = icon, danger = danger, enabled = enabled, action = action)
 
 /** The one blue action in a panel footer; use sparingly. */
 @Composable
-internal fun EditorPrimaryPill(text: String, label: String, modifier: Modifier = Modifier, action: () -> Unit) =
-    EditorPillStyled(text, label, modifier, primary = true, action = action)
+internal fun EditorPrimaryPill(
+    text: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    icon: Ic? = null,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    action: () -> Unit,
+) = EditorPillStyled(
+    text, label, modifier, primary = true, icon = icon, danger = danger, enabled = enabled, action = action,
+)
+
+/** Every list "add" affordance uses Ic.Plus; never write "+" or "＋" into the label text. */
+@Composable
+internal fun EditorAddButton(
+    text: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    action: () -> Unit,
+) = EditorPillStyled(
+    text, label, modifier, primary = false, icon = Ic.Plus, enabled = enabled, action = action,
+)
 
 @Composable
 private fun EditorPillStyled(
@@ -116,24 +145,56 @@ private fun EditorPillStyled(
     label: String,
     modifier: Modifier,
     primary: Boolean,
+    icon: Ic? = null,
+    danger: Boolean = false,
+    enabled: Boolean = true,
     action: () -> Unit,
 ) {
+    val background = when {
+        !enabled -> C.Tonal
+        danger -> C.Bad
+        primary -> C.Primary
+        else -> C.Tonal
+    }
+    val foreground = when {
+        !enabled -> C.Muted
+        danger -> C.OnBad
+        primary -> C.OnPrimary
+        else -> C.OnSurface
+    }
+    val glassBackground = when {
+        !enabled -> C.Tonal
+        danger -> C.Bad
+        primary -> C.Primary
+        else -> C.TonalStrong
+    }
     if (AppStyle.current == UiStyle.MIUIX) {
-        TextButton(
-            text = text,
+        Button(
             onClick = action,
+            enabled = enabled,
             modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
-            colors = if (primary) {
-                ButtonDefaults.textButtonColorsPrimary(color = C.Primary, textColor = C.OnPrimary)
-            } else {
-                ButtonDefaults.textButtonColors(color = C.Tonal, textColor = C.OnSurface)
-            },
-        )
+            colors = ButtonDefaults.buttonColors(color = background, contentColor = foreground),
+            insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+        ) {
+            if (icon != null) {
+                LineIcon(icon, foreground, ActionGlyph)
+                Spacer(Modifier.width(8.dp))
+            }
+            T(text, Type.BodySm, FontWeight.SemiBold, foreground, maxLines = 1)
+        }
         return
     }
-    // Ordinary actions are neutral; blue is reserved for selection and the single primary action.
-    Box(modifier.heightIn(min = 48.dp).clip(Capsule()).background(if (primary) C.Primary else C.TonalStrong)
-        .editorAction(label, action).padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-        T(text, Type.BodySm, FontWeight.SemiBold, if (primary) C.OnPrimary else C.OnSurface, maxLines = 1)
+    Row(
+        modifier.heightIn(min = 48.dp).clip(Capsule()).background(glassBackground)
+            .then(
+                if (enabled) Modifier.editorAction(label, action)
+                else Modifier.semantics { contentDescription = label },
+            )
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) LineIcon(icon, foreground, ActionGlyph)
+        T(text, Type.BodySm, FontWeight.SemiBold, foreground, maxLines = 1)
     }
 }

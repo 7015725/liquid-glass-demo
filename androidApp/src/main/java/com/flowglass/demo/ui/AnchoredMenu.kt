@@ -301,7 +301,7 @@ private fun MenuItemRow(item: MenuItemSpec, height: Dp, flexible: Boolean, onCli
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item.icon != null) {
-            LineIcon(item.icon, color, 18.dp)
+            LineIcon(item.icon, color, 20.dp)
             Spacer(Modifier.width(10.dp))
         }
         T(item.label, Type.BodySm, if (item.danger) FontWeight.SemiBold else FontWeight.Medium, color, maxLines = 1)
