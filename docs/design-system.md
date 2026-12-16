@@ -184,7 +184,7 @@ Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此�
 
 ## 8. 强制执行与基线
 
-`UiDesignSpecTest` 扫描 `androidApp/src/main/java/com/flowglass/demo/ui/*.kt`（`Tokens.kt` 除外）：
+`UiDesignSpecTest` 扫描 `androidApp/src/main/java/com/flowglass/demo/ui/*.kt`（`Tokens.kt` 除外）以及全局浮窗 `system/clipboard/ClipboardOverlayScreen.kt`、`ClipboardOverlay.kt`：
 
 | 规则 | 含义 | 状态 |
 | --- | --- | --- |
@@ -293,10 +293,20 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 
 ## 13. 动效
 
-动效规范独立维护于 [`docs/uiux-motion.md`](uiux-motion.md)（规范文本已按 Miuix `0.9.5-rc05` 的 `miuix-guidelines` / `miuix-components` 审核，P0/P1 整改与自动门禁待补），审核清单与整改方案见 [`docs/uiux-motion-audit.md`](uiux-motion-audit.md)。本章只保留与视觉规范交叉的入口，详细规则不在此重复。
+动效规范独立维护于 [`docs/uiux-motion.md`](uiux-motion.md)（规范文本已按 Miuix `0.9.5-rc05` 的 `miuix-guidelines` / `miuix-components` 审核，P0/P1 静态整改与自动门禁已补，尚待真机复审），审核清单与整改记录见 [`docs/uiux-motion-audit.md`](uiux-motion-audit.md)。本章只保留与视觉规范交叉的入口，详细规则不在此重复。
 
 - **Miuix 默认分支**：`MUST` 使用原生组件动效（`WindowDialog` / `OverlayDialog`、`WindowBottomSheet` / `OverlayBottomSheet`、`*DropdownMenu` / `*ListPopup`、`NavigationBarItem`），弹窗/弹层/菜单在 `show = false` 时保持组合直到退场完成；禁止 `if (show) Dialog` 或 `if (!show) return` 截断退场。
 - **同级页切换**：`3+` 个同级页（本项目底部 4 个标签）直接切换；只有 `2` 页关系允许约 `300 ms` 的 `EaseInOut` 平移，并共用单一选中协调者；不得让所有同级页共用一套自定义横滑淡入淡出。
 - **玻璃模式**：允许 §1–6 的玻璃品牌外观与自定义动效，但必须使用共享令牌/已登记例外，并受活跃可见性与低动效门控；装饰性动效不得进入 Miuix 分支。
 - **长按拖动排序**：沿用 §6.1 的 `DragReorderColumn` 契约（整行长按、无把手、2dp 主色插入线、邻居半行阈值、松手一次提交、边缘自动滚动）；已支持拖动的列表不再重复显示上移/下移箭头。
-- **审核/审批状态**：规范文本有条件通过；现有实现 P0/P1 项未整改前不得宣称动效合规，复审通过后更新 `docs/uiux-motion.md` 的审批记录与 [`uiux-motion-audit.md`](uiux-motion-audit.md)。
+- **审核/审批状态**：规范文本有条件通过；P0/P1 静态整改与自动门禁已补，真机/模拟器视觉与帧率复审通过前不得宣称动效合规，复审通过后更新 `docs/uiux-motion.md` 的审批记录与 [`uiux-motion-audit.md`](uiux-motion-audit.md)。
+
+## 14. 全局浮窗与独立覆盖窗
+
+全局覆盖窗（如全局剪贴板 `ClipboardOverlay`）运行在页面树之外，由 `WindowManager` 承载 `ComposeView`；其内部界面与页面同级受本规范约束。
+
+- **Miuix 宿主**：Miuix 分支必须在覆盖窗根部使用单一 `MiuixTheme` + `MiuixScaffold`，底部面板用 `OverlayBottomSheet`，详情/确认用 `OverlayDialog`。不得在覆盖窗 ComposeView 中再创建平台 `Dialog`，也不得用自绘遮罩、拖拽头部或 `BackHandler` 替代 Miuix 宿主；返回、预测性返回与外部点击由 `Overlay*` 的 `onDismissRequest` 统一处理。
+- **窗口生命周期**：关闭动作只置面板 `show = false`，等待 `onDismissFinished` 后才 `WindowManager.removeView` 并销毁窗口 lifecycle；窗口保留兜底清理超时，避免 Compose 异常导致覆盖层常驻。`onClose` 对界面是关闭请求，不得直接移除视图。
+- **安全区与系统栏**：覆盖窗保留全屏透明窗口以绘制遮罩，但 Miuix 分支只使用 `OverlayBottomSheet` 的默认安全区与 IME 处理，不再叠加 `navigationBarsPadding()` / `imePadding()`；`layoutInDisplayCutoutMode` 必须与宿主安全区一致。窗口附加时按覆盖层主题设置状态栏/导航栏图标明暗；状态栏位于遮罩上，导航栏随面板背景切换。
+- **控件与触控**：Miuix 分支的按钮、筛选、输入、卡片、详情弹层只使用 Miuix 公开组件或共享封装（`IconButton`、`TabRow`、`TextField` / `MiuixTextField`、`Card`、`Button` / `TextButton`、`Overlay*`）；触控目标不小于 40dp，图标只用 16/20/24dp，行内图标用 `C.OnSurfaceVar`，禁止新增 `C.Primary` 行内图标。玻璃分支如保留自绘面板，可保有品牌外观，但触控目标、图标尺寸、退场令牌与完成后再清理窗口的契约相同。
+- **自动门禁**：`UiDesignSpecTest` 同时扫描 `system/clipboard/ClipboardOverlayScreen.kt` 与 `ClipboardOverlay.kt`；新增全局覆盖层界面必须加入扫描范围，并至少有 Robolectric 用例覆盖原生宿主渲染、搜索框聚焦与 `onDismissFinished` 清理。

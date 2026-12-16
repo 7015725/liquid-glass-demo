@@ -4,10 +4,13 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -48,10 +51,11 @@ internal object ClipboardOverlay {
         val app = context.applicationContext
         if (!Settings.canDrawOverlays(app)) return false
         val existing = window
-        if (existing != null) {
+        if (existing != null && !existing.closeRequested.value) {
             existing.refresh()
             return true
         }
+        if (existing != null) existing.finishHide()
         val created = OverlayWindow(
             app,
             canInsert = TextInputTask.hasFocusedEditable() || Root.findSu() != null,
@@ -65,8 +69,11 @@ internal object ClipboardOverlay {
     }
 
     fun hide() {
-        window?.hide()
-        window = null
+        window?.requestClose()
+    }
+
+    internal fun onWindowClosed(closed: OverlayWindow) {
+        if (window === closed) window = null
     }
 
     /**
@@ -77,7 +84,9 @@ internal object ClipboardOverlay {
         val app = context.applicationContext
         hide()
         insertScope.launch {
-            delay(250)
+            val deadline = System.currentTimeMillis() + 1_200L
+            while (window != null && System.currentTimeMillis() < deadline) delay(16)
+            delay(220)
             val root = resolveRoot()
             // Root can inject without a separate focus probe: on newer ROMs the
             // dumpsys input_method format no longer exposes mServedView reliably.
@@ -178,18 +187,21 @@ internal class OverlayBackContainer(
     }
 }
 
-private class OverlayWindow(
+internal class OverlayWindow(
     private val context: Context,
     private val canInsert: Boolean,
 ) :
     LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
-    private val backDispatcher = OnBackPressedDispatcher { ClipboardOverlay.hide() }
+    private val backDispatcher = OnBackPressedDispatcher { requestClose() }
     private val windowManager = context.getSystemService(WindowManager::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var view: View? = null
     private var params: WindowManager.LayoutParams? = null
+    private var closeFallbackScheduled = false
     private val refreshTick = mutableStateOf(0)
+    internal val closeRequested = mutableStateOf(false)
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
@@ -246,7 +258,7 @@ private class OverlayWindow(
                         store = store,
                         refreshTick = refreshTick.value,
                         canInsert = canInsert,
-                        onClose = { ClipboardOverlay.hide() },
+                        onClose = { requestClose() },
                         onCopy = { entry ->
                             ClipboardArchive.suppressNext(entry.content)
                             context.getSystemService(android.content.ClipboardManager::class.java)
@@ -255,6 +267,8 @@ private class OverlayWindow(
                                 )
                         },
                         onInsert = { entry -> ClipboardOverlay.insertText(context, entry.content) },
+                        closeRequested = closeRequested.value,
+                        onDismissFinished = { finishHide() },
                     )
                 }
                 if (com.flowglass.demo.ui.AppStyle.current == com.flowglass.demo.ui.UiStyle.MIUIX) {
@@ -290,6 +304,7 @@ private class OverlayWindow(
             container.requestFocus()
             view = container
             params = layout
+            applySystemBarsAppearance(container)
             true
         } catch (_: Throwable) {
             lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
@@ -297,11 +312,46 @@ private class OverlayWindow(
         }
     }
 
-    fun hide() {
+    fun requestClose() {
+        if (view == null) return
+        closeRequested.value = true
+        if (closeFallbackScheduled) return
+        closeFallbackScheduled = true
+        mainHandler.postDelayed(
+            {
+                closeFallbackScheduled = false
+                if (view != null) finishHide()
+            },
+            1_100L,
+        )
+    }
+
+    internal fun finishHide() {
+        mainHandler.removeCallbacksAndMessages(null)
+        closeFallbackScheduled = false
         val wm = windowManager ?: return
         view?.let { runCatching { wm.removeView(it) } }
         view = null
         params = null
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        ClipboardOverlay.onWindowClosed(this)
+    }
+
+    private fun applySystemBarsAppearance(container: View) {
+        val dark = com.flowglass.demo.ui.C.dark
+        if (Build.VERSION.SDK_INT >= 30) {
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            val appearance = if (dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            container.windowInsetsController?.setSystemBarsAppearance(appearance, mask)
+        } else {
+            @Suppress("DEPRECATION")
+            val clear = container.systemUiVisibility and
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv() and
+                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+            @Suppress("DEPRECATION")
+            container.systemUiVisibility =
+                if (dark) clear else clear or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
     }
 }

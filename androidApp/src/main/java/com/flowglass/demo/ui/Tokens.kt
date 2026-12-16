@@ -397,6 +397,9 @@ object MotionTokens {
     const val GlassPageFadeInMs = 160
     const val GlassPageFadeOutMs = 120
     const val GlassDialogExitMs = 160
+    const val GlassClipboardSearchMs = 220
+    const val GlassSheetDismissDp = 108
+    const val GlassSheetDismissVelocity = 1_100f
     const val GlassNavIconBounceMs = 360
     const val GlassPanelStartScale = 0.96f
     const val GlassMenuMinScale = 0.25f

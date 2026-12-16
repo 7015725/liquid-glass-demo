@@ -228,6 +228,32 @@ class UiDesignSpecTest {
         val app = stripComments(UI_DIR.resolve("App.kt").readText())
         assertTrue("Miuix 3+ 同级标签必须直接切换", "key(activePageKey) { pageContent(activePageKey) }" in app)
         assertTrue("玻璃页面转场必须使用共享 token", "MotionTokens.GlassPageDurationMs" in app)
+
+        val clipboard = stripComments(SRC_DIR.resolve("system/clipboard/ClipboardOverlayScreen.kt").readText())
+        assertTrue(
+            "全局浮窗 Miuix 分支必须使用 Miuix Scaffold + OverlayBottomSheet 宿主",
+            "MiuixScaffold(" in clipboard && "OverlayBottomSheet(" in clipboard,
+        )
+        assertTrue("全局浮窗详情必须使用 Miuix OverlayDialog", "OverlayDialog(" in clipboard)
+        assertTrue("全局浮窗标签页必须使用 Miuix TabRow", "TabRow(" in clipboard)
+        assertTrue(
+            "全局浮窗关闭后必须等 onDismissFinished 再清理窗口",
+            "onDismissFinished = { finishDismiss() }" in clipboard,
+        )
+        val miuixSearch = clipboard.substringAfter("private fun ClipboardMiuixSearchField(")
+            .substringBefore("@Composable\nprivate fun MiuixQuickCommandCard")
+        assertTrue("全局浮窗 Miuix 搜索框必须使用 MiuixTextField", "MiuixTextField(" in miuixSearch)
+        assertTrue("全局浮窗 Miuix 搜索框不得退回 BasicTextField", "BasicTextField(" !in miuixSearch)
+
+        val overlayWindow = stripComments(SRC_DIR.resolve("system/clipboard/ClipboardOverlay.kt").readText())
+        assertTrue(
+            "全局覆盖窗必须等面板 onDismissFinished 后再移除窗口",
+            "onDismissFinished = { finishHide() }" in overlayWindow,
+        )
+        assertTrue(
+            "全局覆盖窗销毁时必须释放全局引用",
+            "ClipboardOverlay.onWindowClosed(this)" in overlayWindow,
+        )
     }
 
     @Test
@@ -359,10 +385,15 @@ class UiDesignSpecTest {
 
     // ---------------------------------------------------------------- files
 
-    private fun uiSources(): List<File> =
-        UI_DIR.listFiles { file -> file.isFile && file.name.endsWith(".kt") && file.name != "Tokens.kt" }
+    private fun uiSources(): List<File> {
+        val ui = UI_DIR.listFiles { file -> file.isFile && file.name.endsWith(".kt") && file.name != "Tokens.kt" }
             ?.sortedBy { it.name }
             ?: error("找不到 UI 源码目录：$UI_DIR")
+        val overlay = listOf("ClipboardOverlayScreen.kt", "ClipboardOverlay.kt")
+            .map { SRC_DIR.resolve("system/clipboard").resolve(it) }
+            .filter { it.isFile }
+        return ui + overlay
+    }
 
     private fun readBaseline(): Map<String, Map<String, Int>> {
         if (!BASELINE_FILE.exists()) return emptyMap()
@@ -420,7 +451,8 @@ class UiDesignSpecTest {
             while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) dir = dir.parentFile
             dir
         }
-        val UI_DIR: File by lazy { REPO_ROOT.resolve("androidApp/src/main/java/com/flowglass/demo/ui") }
+        val UI_DIR: File by lazy { SRC_DIR.resolve("ui") }
+        val SRC_DIR: File by lazy { REPO_ROOT.resolve("androidApp/src/main/java/com/flowglass/demo") }
         val BASELINE_FILE: File by lazy { REPO_ROOT.resolve(".github/ui-design-baseline.json") }
     }
 }
