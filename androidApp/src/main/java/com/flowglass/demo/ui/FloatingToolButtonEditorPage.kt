@@ -328,49 +328,43 @@ internal fun FloatingToolButtonEditorPage(
                                 T(summary, Type.Caption, color = C.OnSurfaceVar, maxLines = 1)
                             }
                         }
-                        if (index > 0) {
-                            MiniActionChip("上移") {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (index > 0) {
+                                RowIconButton(Ic.ChevronUp, "上移") {
+                                    val next = currentActions.toMutableList()
+                                    val item = next.removeAt(index)
+                                    next.add(index - 1, item)
+                                    updateCurrentActions(next)
+                                }
+                            }
+                            if (index < currentActions.lastIndex) {
+                                RowIconButton(Ic.ChevronUp, "下移", rotateDeg = 180f) {
+                                    val next = currentActions.toMutableList()
+                                    val item = next.removeAt(index)
+                                    next.add(index + 1, item)
+                                    updateCurrentActions(next)
+                                }
+                            }
+                            DeleteItemButton(label = "删除") {
                                 val next = currentActions.toMutableList()
-                                val item = next.removeAt(index)
-                                next.add(index - 1, item)
+                                next.removeAt(index)
                                 updateCurrentActions(next)
                             }
-                        }
-                        if (index < currentActions.lastIndex) {
-                            MiniActionChip("下移") {
-                                val next = currentActions.toMutableList()
-                                val item = next.removeAt(index)
-                                next.add(index + 1, item)
-                                updateCurrentActions(next)
-                            }
-                        }
-                        MiniActionChip("删除", danger = true) {
-                            val next = currentActions.toMutableList()
-                            next.removeAt(index)
-                            updateCurrentActions(next)
                         }
                     }
                 }
             }
 
             if (currentActions.size < FloatingToolButton.MAX_ACTIONS_PER_TRIGGER) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(Capsule())
-                        .background(C.PrimarySoft)
-                        .clickable { showActionPicker = true }
-                        .padding(vertical = 10.dp)
-                        .testTag("floating-tool-add-subaction"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    T(
-                        if (activeTab == 0) "+ 添加单击动作" else "+ 添加长按动作",
-                        Type.BodySm,
-                        FontWeight.SemiBold,
-                        C.Primary,
-                    )
-                }
+                val label = if (activeTab == 0) "添加单击动作" else "添加长按动作"
+                EditorAddButton(
+                    text = label,
+                    label = label,
+                    modifier = Modifier.fillMaxWidth().testTag("floating-tool-add-subaction"),
+                ) { showActionPicker = true }
             }
         }
     }
@@ -409,19 +403,6 @@ internal fun FloatingToolButtonEditorPage(
             },
             onDismiss = { showActionPicker = false },
         )
-    }
-}
-
-@Composable
-private fun MiniActionChip(label: String, danger: Boolean = false, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(Capsule())
-            .background(if (danger) C.BadSoft else C.Card)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
-        T(label, Type.Caption, FontWeight.Medium, if (danger) C.Bad else C.OnSurfaceVar, maxLines = 1)
     }
 }
 
