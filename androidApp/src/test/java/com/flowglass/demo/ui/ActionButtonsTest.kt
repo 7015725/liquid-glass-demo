@@ -24,6 +24,7 @@ class ActionButtonsTest {
         assertEquals(20.dp, ActionGlyph)
         assertEquals(44.dp, TopBarControlVisual)
         assertEquals(48.dp, TopBarControlTouch)
+        assertEquals(24.dp, TopBarGlyph)
     }
 
     @Test fun glassRowIconButtonKeepsTouchTargetAndLabel() {
