@@ -165,7 +165,7 @@ internal fun <T> DragReorderColumn(
                                         previewOrder = null
                                         dragY = 0f
                                         scope.launch {
-                                            offset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                                            offset.animateTo(0f, MotionTokens.DragReturn)
                                             if (draggingKey == itemKey) draggingKey = null
                                         }
                                     }
@@ -174,7 +174,7 @@ internal fun <T> DragReorderColumn(
                                     previewOrder = null
                                     dragY = 0f
                                     scope.launch {
-                                        offset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                                        offset.animateTo(0f, MotionTokens.DragReturn)
                                         if (draggingKey == itemKey) draggingKey = null
                                     }
                                 },

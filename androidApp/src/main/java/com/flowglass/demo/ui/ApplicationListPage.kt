@@ -253,23 +253,22 @@ internal fun ApplicationListPage(
         }
     }
 
-    if (manualOpen) {
-        ManualApplicationDialog(
-            value = manualText,
-            error = manualError,
-            scope = scope,
-            onValueChange = { manualText = it; manualError = null },
-            onDismiss = { manualOpen = false },
-            onConfirm = {
-                ApplicationCatalog.normalizeTarget(manualText, scope)
-                    .onSuccess { value ->
-                        manualOpen = false
-                        onPick(value)
-                    }
-                    .onFailure { manualError = it.message ?: "包名格式不正确" }
-            },
-        )
-    }
+    ManualApplicationDialog(
+        show = manualOpen,
+        value = manualText,
+        error = manualError,
+        scope = scope,
+        onValueChange = { manualText = it; manualError = null },
+        onDismiss = { manualOpen = false },
+        onConfirm = {
+            ApplicationCatalog.normalizeTarget(manualText, scope)
+                .onSuccess { value ->
+                    manualOpen = false
+                    onPick(value)
+                }
+                .onFailure { manualError = it.message ?: "包名格式不正确" }
+        },
+    )
 }
 
 @Composable
@@ -372,6 +371,7 @@ private fun ApplicationRow(app: LaunchableApp, selected: Boolean, onClick: () ->
 
 @Composable
 private fun ManualApplicationDialog(
+    show: Boolean,
     value: String,
     error: String?,
     scope: ApplicationScope,
@@ -379,9 +379,9 @@ private fun ManualApplicationDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    Dialog(
+    AppDialog(
+        show = show,
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Box(
             Modifier.fillMaxSize().background(C.ScrimSubtle).imePadding().padding(24.dp),

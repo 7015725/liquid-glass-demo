@@ -121,16 +121,21 @@ fun VariableManagerPage(state: AppState) {
         NoteCard(k, "内置变量和输出变量由组件提供，只读；自定义局部或全局变量可随时编辑和删除。")
     }
 
-    editing?.let { option ->
-        VariableDetailDialog(state, option, onDismiss = { editing = null })
+    var lastEditing by remember { mutableStateOf<VariableOption?>(null) }
+    editing?.let { lastEditing = it }
+    lastEditing?.let { option ->
+        VariableDetailDialog(
+            show = editing != null,
+            state = state,
+            option = option,
+            onDismiss = { editing = null },
+        )
     }
-    if (creating) {
-        NewVariableDialog(state, onDismiss = { creating = false })
-    }
+    NewVariableDialog(show = creating, state = state, onDismiss = { creating = false })
 }
 
 @Composable
-private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
+private fun NewVariableDialog(show: Boolean, state: AppState, onDismiss: () -> Unit) {
     var scope by remember { mutableStateOf(VariableScope.LOCAL) }
     var name by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -142,7 +147,7 @@ private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
     val commands = state.allCommands()
     val target = commands.getOrNull(commandIndex)
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(show = show,onDismissRequest = onDismiss, ) {
         Box(Modifier.fillMaxWidth().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(Corners.Sheet))
@@ -211,7 +216,7 @@ private fun NewVariableDialog(state: AppState, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun VariableDetailDialog(state: AppState, option: VariableOption, onDismiss: () -> Unit) {
+private fun VariableDetailDialog(show: Boolean, state: AppState, option: VariableOption, onDismiss: () -> Unit) {
     var name by remember(option) { mutableStateOf(option.name) }
     var note by remember(option) { mutableStateOf(option.note) }
     var value by remember(option) { mutableStateOf(option.value) }
@@ -222,7 +227,7 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
     var confirmDelete by remember(option) { mutableStateOf(false) }
     val editable = option.scope == VariableScope.LOCAL || option.scope == VariableScope.GLOBAL
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(show = show,onDismissRequest = onDismiss, ) {
         Box(Modifier.fillMaxWidth().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedRectangle(Corners.Sheet))

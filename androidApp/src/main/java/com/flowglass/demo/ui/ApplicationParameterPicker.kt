@@ -82,22 +82,20 @@ internal fun ApplicationParameterPicker(
         )
     }
 
-    if (open) {
-        Dialog(
-            onDismissRequest = { open = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        ) {
-            ApplicationListPage(
-                current = current,
-                scope = spec.applicationScope,
-                allowEmpty = !spec.required,
-                onDismiss = { open = false },
-                onPick = { value ->
-                    open = false
-                    onParameter(value)
-                },
-            )
-        }
+    AppDialog(
+        show = open,
+        onDismissRequest = { open = false },
+    ) {
+        ApplicationListPage(
+            current = current,
+            scope = spec.applicationScope,
+            allowEmpty = !spec.required,
+            onDismiss = { open = false },
+            onPick = { value ->
+                open = false
+                onParameter(value)
+            },
+        )
     }
 }
 

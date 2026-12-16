@@ -526,11 +526,7 @@ private fun KeyCodeField(current: String, tag: String, onValue: (String) -> Unit
         )
         NumberTextField(current, tag) { onValue(it.filter(Char::isDigit).take(4)) }
     }
-    if (!open) return
-    Dialog(
-        onDismissRequest = { open = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    AppDialog(show = open, onDismissRequest = { open = false }) {
         Column(
             Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Md))
                 .background(C.Card).padding(16.dp),

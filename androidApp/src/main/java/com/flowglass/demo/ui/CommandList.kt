@@ -457,9 +457,18 @@ internal fun ExecButton(exec: Int, modifier: Modifier = Modifier, large: Boolean
 
 @Composable
 fun Spinner(color: Color, size: androidx.compose.ui.unit.Dp) {
+    val motionOk = rememberMotionEnabled()
     val t = rememberInfiniteTransition(label = "spin")
-    val a by t.animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "spinA")
-    val sweep by t.animateFloat(60f, 250f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "sweep")
+    val a by if (motionOk) {
+        t.animateFloat(0f, 360f, infiniteRepeatable(tween(MotionTokens.SpinMs, easing = LinearEasing)), label = "spinA")
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    }
+    val sweep by if (motionOk) {
+        t.animateFloat(60f, 250f, infiniteRepeatable(tween(MotionTokens.SpinnerSweepMs), RepeatMode.Reverse), label = "sweep")
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(120f) }
+    }
     Canvas(Modifier.size(size)) {
         val w = this.size.minDimension * 0.16f
         drawArc(color, a, sweep, false, style = Stroke(w, cap = StrokeCap.Round))
@@ -473,8 +482,74 @@ private data class MenuAction(val ic: Ic, val label: String, val danger: Boolean
 /** Long-press action menu anchored to the press point, rendered as a liquid-glass surface. */
 @Composable
 fun CommandMenuOverlay(state: AppState, backdrop: Backdrop) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        var lastReq by remember { mutableStateOf<MenuReq?>(null) }
+        state.menu?.let { lastReq = it }
+        val req = state.menu ?: lastReq
+        if (req != null) {
+            MiuixCommandActionMenu(state, req, show = state.menu != null)
+        }
+        return
+    }
     MenuTransitionHost(state.menu) { r, progress ->
         CommandActionMenu(state, r, progress, backdrop)
+    }
+}
+
+@Composable
+private fun MiuixCommandActionMenu(state: AppState, r: MenuReq, show: Boolean) {
+    val cmd = state.find(r.cmdId)
+    if (cmd == null) {
+        LaunchedEffect(r.cmdId) { if (state.menu?.cmdId == r.cmdId) state.menu = null }
+        return
+    }
+    val ctx = LocalContext.current
+    val actions = buildList {
+        add(MenuAction(Ic.Pin, if (cmd.pinned) "取消置顶" else "置顶"))
+        add(MenuAction(Ic.Edit, "重命名"))
+        add(MenuAction(Ic.Grid, "设置分类"))
+        if (!cmd.auto) add(MenuAction(Ic.Tap, "添加到桌面"))
+        add(MenuAction(Ic.Share, "分享"))
+        add(MenuAction(Ic.Copy, "创建副本"))
+        add(MenuAction(Ic.Trash, "删除", danger = true))
+    }
+    val items = actions.map { a ->
+        MenuItemSpec(
+            a.label, a.ic, danger = a.danger, dismissOnClick = a.label != "分享",
+        ) {
+            if (a.label == "分享") {
+                state.sharingCmdId = cmd.id
+            } else {
+                state.menu = null
+                when (a.label) {
+                    "置顶", "取消置顶" -> state.togglePin(cmd.id)
+                    "重命名" -> state.renaming = cmd
+                    "设置分类" -> state.categoryAssigningId = cmd.id
+                    "添加到桌面" -> com.flowglass.demo.system.ShortcutPins.pin(ctx, cmd)
+                    "创建副本" -> state.duplicate(cmd.id)
+                    "删除" -> state.delete(cmd.id)
+                }
+            }
+        }
+    }
+    MiuixAnchoredMenu(
+        show = show,
+        anchor = androidx.compose.ui.geometry.Rect(r.anchor.x, r.anchor.y, r.anchor.x, r.anchor.y),
+        onDismiss = { state.menu = null },
+    ) {
+        items.forEachIndexed { index, item ->
+            MiuixMenuRow(items.size, index, item, onDismiss = { state.menu = null })
+        }
+    }
+    var lastShareCommand by remember { mutableStateOf<Cmd?>(null) }
+    val shareCommand = state.sharingCmdId?.let(state::find)
+    if (shareCommand != null) lastShareCommand = shareCommand
+    lastShareCommand?.let { command ->
+        ShareCommandDialog(show = shareCommand != null, state, command) {
+            state.sharingCmdId = null
+            state.pendingShareJson = null
+            state.menu = null
+        }
     }
 }
 
@@ -555,8 +630,11 @@ private fun CommandActionMenu(state: AppState, r: MenuReq, progress: MenuProgres
             backdrop = backdrop,
         )
     }
-    shareCmdId?.let(state::find)?.let { command ->
-        ShareCommandDialog(state, command) {
+    var lastShareCommand by remember { mutableStateOf<Cmd?>(null) }
+    val shareCommand = state.sharingCmdId?.let(state::find)
+    if (shareCommand != null) lastShareCommand = shareCommand
+    lastShareCommand?.let { command ->
+        ShareCommandDialog(show = shareCommand != null, state, command) {
             state.sharingCmdId = null
             state.pendingShareJson = null
             state.menu = null

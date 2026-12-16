@@ -387,6 +387,33 @@ fun <T> spatial(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
 /** Effect springs (color / alpha). */
 fun <T> effect(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 1600f)
 
+/**
+ * Motion values owned by the glass brand branch. Miuix-branch components use Miuix's native
+ * defaults directly; these tokens are only for the registered glass exceptions and shared
+ * drag/dialog primitives. See docs/uiux-motion.md.
+ */
+object MotionTokens {
+    const val GlassPageDurationMs = 220
+    const val GlassPageFadeInMs = 160
+    const val GlassPageFadeOutMs = 120
+    const val GlassDialogExitMs = 160
+    const val GlassNavIconBounceMs = 360
+    const val GlassPanelStartScale = 0.96f
+    const val GlassMenuMinScale = 0.25f
+    const val LoadingPulseMs = 900
+    const val StatusBreathMs = 3200
+    const val ScallopRotateMs = 20_000
+    const val ScallopGlowMs = 2400
+    const val ShimmerMs = 1100
+    const val SpinMs = 800
+    const val SpinnerSweepMs = 700
+    const val EdgeHintPhaseMs = 1150L
+    val DragReturn: SpringSpec<Float> = spring(dampingRatio = 0.78f, stiffness = 420f)
+}
+fun <T> pressSpring(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
+fun <T> pressMorphSpring(): SpringSpec<T> = spring(dampingRatio = 0.45f, stiffness = 500f)
+fun <T> pressDrawSpring(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 300f)
+
 val AppFont: FontFamily = FontFamily.SansSerif
 
 @Composable

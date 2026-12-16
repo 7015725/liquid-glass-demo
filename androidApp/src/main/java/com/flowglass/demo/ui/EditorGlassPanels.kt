@@ -1,6 +1,7 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -27,15 +28,74 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
 
 @Composable
-internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean, onClose: () -> Unit,
+internal fun EditorGlassPanel(
+    show: Boolean,
+    backdrop: Backdrop,
+    title: String,
+    bottom: Boolean,
+    onClose: () -> Unit,
     contentScrollable: Boolean = true,
     maxHeightFraction: Float = 0.78f,
-    content: @Composable ColumnScope.() -> Unit) {
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+        val panelMaxHeight = screenHeight * maxHeightFraction
+        val body: @Composable ColumnScope.() -> Unit = {
+            SheetTopBar(title, onClose)
+            Spacer(Modifier.height(12.dp))
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (contentScrollable) Modifier.verticalScroll(rememberScrollState())
+                        else Modifier.weight(1f),
+                    ),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content,
+            )
+        }
+        if (bottom) {
+            top.yukonga.miuix.kmp.window.WindowBottomSheet(
+                show = show,
+                title = null,
+                backgroundColor = C.Card,
+                enableWindowDim = true,
+                cornerRadius = Corners.Sheet,
+                onDismissRequest = onClose,
+                enableNestedScroll = false,
+                defaultWindowInsetsPadding = true,
+            ) {
+                Box(Modifier.fillMaxWidth().testTag("editor-panel")) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = panelMaxHeight)
+                            .testTag("editor-panel-surface")
+                            .padding(horizontal = 16.dp).padding(bottom = 16.dp),
+                    ) { body() }
+                }
+            }
+        } else {
+            AppDialog(show = show, onDismissRequest = onClose) {
+                Box(
+                    Modifier.fillMaxWidth().testTag("editor-panel").padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = panelMaxHeight)
+                            .testTag("editor-panel-surface")
+                            .clip(RoundedRectangle(Corners.Sheet)).background(C.Card).padding(16.dp),
+                    ) { body() }
+                }
+            }
+        }
+        return
+    }
+
     val close by rememberUpdatedState(onClose)
     // Export the panel surface so nested controls can refract the sheet itself, not just the page.
     val panelSurface = rememberLayerBackdrop()
@@ -45,12 +105,23 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
     } else {
         panelSurface
     }
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    val scale by animateFloatAsState(if (entered) 1f else 0.96f, spatial(), label = "panelScale")
-    val alpha by animateFloatAsState(if (entered) 1f else 0f, effect(), label = "panelAlpha")
+    var visible by remember { mutableStateOf(show) }
+    LaunchedEffect(show) {
+        if (show) {
+            visible = true
+        } else if (visible) {
+            kotlinx.coroutines.delay(MotionTokens.GlassDialogExitMs.toLong())
+            visible = false
+        }
+    }
+    if (!visible) return
+    val progress by animateFloatAsState(
+        targetValue = if (show) 1f else 0f,
+        animationSpec = tween(durationMillis = MotionTokens.GlassDialogExitMs),
+        label = "panel",
+    )
     BoxWithConstraints(Modifier.fillMaxSize().testTag("editor-panel").imePadding()) {
-        Box(Modifier.fillMaxSize().background(C.Scrim.copy(alpha = C.Scrim.alpha * alpha))
+        Box(Modifier.fillMaxSize().background(C.Scrim.copy(alpha = C.Scrim.alpha * progress))
             .testTag("editor-scrim").semantics {
                 role = Role.Button
                 contentDescription = "关闭面板"
@@ -60,7 +131,10 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
         val base = Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.Center)
             .navigationBarsPadding().statusBarsPadding().padding(16.dp).fillMaxWidth()
             .heightIn(max = maxHeight * maxHeightFraction)
-            .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
+            .graphicsLayer {
+                val scale = MotionTokens.GlassPanelStartScale + (1f - MotionTokens.GlassPanelStartScale) * progress
+                scaleX = scale; scaleY = scale; alpha = progress
+            }
             .testTag("editor-panel-surface")
         val body: @Composable ColumnScope.() -> Unit = {
             SheetTopBar(title, onClose)
@@ -69,35 +143,24 @@ internal fun EditorGlassPanel(backdrop: Backdrop, title: String, bottom: Boolean
                 Modifier.fillMaxWidth()
                     .then(
                         if (contentScrollable) Modifier.verticalScroll(rememberScrollState())
-                        // The header sits in the same bounded Column; using fillMaxHeight here
-                        // would request the panel height again and push the footer past the
-                        // rounded edge. Weight takes only the remaining viewport.
+                        // Weight takes only the remaining viewport instead of requesting the panel height again.
                         else Modifier.weight(1f),
                     ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 content = content,
             )
         }
-        if (AppStyle.current == UiStyle.MIUIX) {
-            // Flat Miuix panel: opaque card surface, no backdrop recording or shader pass.
-            Column(
-                base.clip(shape).background(C.Card)
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .padding(16.dp),
-            ) { body() }
-        } else {
-            Column(
-                base.drawBackdrop(backdrop, shape = { shape }, effects = {
-                    glassEffects(GlassTokens.PanelBlur, GlassTokens.PanelLensHeight, GlassTokens.PanelLensAmount)
-                }, highlight = { GlassHighlight.Panel }, innerShadow = { glassInnerPanel() },
-                    exportedBackdrop = panelSurface,
-                    shadow = { sheetShadow(32.dp) }, onDrawSurface = { drawRect(glassFill(C.GlassStrong)) })
-                .glassFallbackRim(shape)
-                .pointerInput(Unit) { detectTapGestures { } }
-                .padding(16.dp),
-            ) {
-                CompositionLocalProvider(LocalGlassBackdrop provides nestedBackdrop) { body() }
-            }
+        Column(
+            base.drawBackdrop(backdrop, shape = { shape }, effects = {
+                glassEffects(GlassTokens.PanelBlur, GlassTokens.PanelLensHeight, GlassTokens.PanelLensAmount)
+            }, highlight = { GlassHighlight.Panel }, innerShadow = { glassInnerPanel() },
+                exportedBackdrop = panelSurface,
+                shadow = { sheetShadow(32.dp) }, onDrawSurface = { drawRect(glassFill(C.GlassStrong)) })
+            .glassFallbackRim(shape)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(16.dp),
+        ) {
+            CompositionLocalProvider(LocalGlassBackdrop provides nestedBackdrop) { body() }
         }
     }
 }

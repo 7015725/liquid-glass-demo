@@ -66,6 +66,10 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.ListPopupColumn
+import top.yukonga.miuix.kmp.window.WindowListPopup
 
 typealias MenuProgress = Animatable<Float, AnimationVector1D>
 
@@ -83,13 +87,100 @@ internal data class MenuItemSpec(
  * Shared dropdown surface. It has no fixed negative offsets: the provider flips above the anchor
  * and clamps to the window so a menu near an edge is never cut off.
  */
+internal class MiuixMenuPositionProvider(private val anchor: Rect) : top.yukonga.miuix.kmp.basic.PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowBounds: IntRect,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+        popupMargin: IntRect,
+        alignment: top.yukonga.miuix.kmp.basic.PopupPositionProvider.Align,
+    ): IntOffset {
+        val rect = IntRect(
+            left = anchor.left.roundToInt(),
+            top = anchor.top.roundToInt(),
+            right = anchor.right.roundToInt(),
+            bottom = anchor.bottom.roundToInt(),
+        )
+        return menuOffset(
+            rect,
+            window = IntSize(windowBounds.width, windowBounds.height),
+            popup = popupContentSize,
+            marginPx = 8,
+            gapPx = 6,
+        )
+    }
+
+    override fun getMargins(): androidx.compose.foundation.layout.PaddingValues =
+        androidx.compose.foundation.layout.PaddingValues(0.dp)
+}
+
+@Composable
+internal fun MiuixAnchoredMenu(
+    show: Boolean,
+    anchor: Rect,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    WindowListPopup(
+        show = show,
+        popupPositionProvider = remember(anchor) { MiuixMenuPositionProvider(anchor) },
+        onDismissRequest = onDismiss,
+    ) {
+        ListPopupColumn { content() }
+    }
+}
+
+@Composable
+internal fun MiuixMenuRow(
+    optionSize: Int,
+    index: Int,
+    item: MenuItemSpec,
+    onDismiss: () -> Unit,
+) {
+    val selected = item.label.startsWith("✓ ")
+    val color = when {
+        !item.enabled -> C.Muted
+        item.danger -> C.Bad
+        else -> C.OnSurface
+    }
+    DropdownImpl(
+        item = DropdownItem(
+            text = item.label.removePrefix("✓ "),
+            enabled = item.enabled,
+            selected = selected,
+            icon = item.icon?.let { ic ->
+                { modifier -> LineIcon(ic, color, 20.dp, modifier = modifier) }
+            },
+        ),
+        optionSize = optionSize,
+        isSelected = selected,
+        index = index,
+        enabled = item.enabled,
+        onSelectedIndexChange = {
+            if (item.dismissOnClick) onDismiss()
+            if (item.enabled) item.onClick()
+        },
+    )
+}
+
 @Composable
 internal fun AnchoredMenu(
+    show: Boolean,
     anchor: Rect?,
     onDismiss: () -> Unit,
     items: List<MenuItemSpec>,
 ) {
     if (anchor == null || items.isEmpty()) return
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixAnchoredMenu(show = show, anchor = anchor, onDismiss = onDismiss) {
+            items.forEachIndexed { index, item ->
+                MiuixMenuRow(items.size, index, item, onDismiss)
+            }
+        }
+        return
+    }
+    if (!show) return
     Popup(
         popupPositionProvider = remember(anchor) { MenuPositionProvider(anchor) },
         onDismissRequest = onDismiss,
@@ -114,6 +205,10 @@ internal fun OverlayMenu(
     width: Dp = 208.dp,
     itemHeight: Dp = 44.dp,
 ) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        AnchoredMenu(show = open, anchor = anchor, onDismiss = onDismiss, items = items)
+        return
+    }
     // No early return: the transition host must stay composed to play the exit frame.
     BackHandler(enabled = open, onBack = onDismiss)
     // Unit stands in as the request payload; a null value is what starts the close animation.
@@ -212,7 +307,7 @@ internal fun <T : Any> MenuTransitionHost(request: T?, content: @Composable (T, 
     content(current, progress)
 }
 
-private const val MENU_MIN_SCALE = 0.25f
+private const val MENU_MIN_SCALE = MotionTokens.GlassMenuMinScale
 
 /** Grows from the press point with the fade: [pivotX]/[pivotY] are fractions of the menu box and may sit just outside it. */
 internal fun Modifier.pressOriginTransition(progress: MenuProgress, pivotX: Float, pivotY: Float): Modifier =
@@ -361,6 +456,59 @@ internal fun ItemQuickMenu(
     }
     var lastPayload by remember { mutableStateOf<QuickMenuPayload?>(null) }
     if (livePayload != null) lastPayload = livePayload
+    if (AppStyle.current == UiStyle.MIUIX) {
+        val shown = livePayload ?: lastPayload ?: return
+        MiuixAnchoredMenu(
+            show = open && livePayload != null,
+            anchor = shown.anchor,
+            onDismiss = onDismiss,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LineIcon(shown.header.icon, C.OnSurface, 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    T(shown.header.title, Type.BodySm, FontWeight.SemiBold, maxLines = 1)
+                    T(
+                        shown.header.statusLabel,
+                        Type.Caption,
+                        color = if (shown.header.statusActive) C.Primary else C.Muted,
+                    )
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
+            shown.actions.forEachIndexed { index, action ->
+                if (action.dividerBefore) {
+                    Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(C.Divider))
+                }
+                val color = when {
+                    !action.enabled -> C.Muted
+                    action.danger -> C.Bad
+                    else -> C.OnSurface
+                }
+                DropdownImpl(
+                    item = DropdownItem(
+                        text = action.label,
+                        summary = action.subtitle,
+                        enabled = action.enabled,
+                        selected = false,
+                        icon = { modifier -> LineIcon(action.icon, color, 20.dp, modifier = modifier) },
+                    ),
+                    optionSize = shown.actions.size,
+                    isSelected = false,
+                    index = index,
+                    enabled = action.enabled,
+                    onSelectedIndexChange = {
+                        if (action.dismissOnClick) onDismiss()
+                        if (action.enabled) action.onClick()
+                    },
+                )
+            }
+        }
+        return
+    }
     // Key the transition on the anchor Rect (value-equal across recompositions) instead of
     // livePayload so unrelated ticks never replay the open animation, while lastPayload keeps
     // the card populated throughout the exit fade/scale.

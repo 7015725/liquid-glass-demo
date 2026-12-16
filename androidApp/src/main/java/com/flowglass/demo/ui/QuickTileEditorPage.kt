@@ -348,73 +348,67 @@ internal fun QuickTileEditorPage(state: AppState) {
         )
     }
 
-    if (showCommandPicker) {
-        QuickTileCommandPickerDialog(
-            commands = allCommands,
-            selectedCmdId = config.cmdId,
-            onSelect = { chosenId ->
-                persist(config.copy(cmdId = chosenId))
-                showCommandPicker = false
-            },
-            onDismiss = { showCommandPicker = false },
-        )
-    }
+    QuickTileCommandPickerDialog(
+        show = showCommandPicker,
+        commands = allCommands,
+        selectedCmdId = config.cmdId,
+        onSelect = { chosenId ->
+            persist(config.copy(cmdId = chosenId))
+            showCommandPicker = false
+        },
+        onDismiss = { showCommandPicker = false },
+    )
 
-    if (showVariablePicker) {
-        QuickTileVariablePickerDialog(
-            globals = globals,
-            selectedVar = config.stateVar,
-            onSelect = { chosenVar ->
-                persist(
-                    config.copy(
-                        stateVar = chosenVar,
-                        toggleStateVarOnClick = config.toggleStateVarOnClick && chosenVar.isNotBlank(),
-                    ),
-                )
-                showVariablePicker = false
-            },
-            onDismiss = { showVariablePicker = false },
-        )
-    }
+    QuickTileVariablePickerDialog(
+        show = showVariablePicker,
+        globals = globals,
+        selectedVar = config.stateVar,
+        onSelect = { chosenVar ->
+            persist(
+                config.copy(
+                    stateVar = chosenVar,
+                    toggleStateVarOnClick = config.toggleStateVarOnClick && chosenVar.isNotBlank(),
+                ),
+            )
+            showVariablePicker = false
+        },
+        onDismiss = { showVariablePicker = false },
+    )
 
-    if (showIconPicker) {
-        IconPickerDialog(
-            title = "选择磁贴图标",
-            selectedIconId = config.iconId,
-            selectedBuiltin = resolved.fallbackIc,
-            onSelectBuiltin = { ic ->
-                persist(config.copy(iconId = null, fallbackIc = ic.name))
-                showIconPicker = false
-            },
-            onSelectCatalog = { entry ->
-                persist(config.copy(iconId = entry.id, fallbackIc = null))
-                showIconPicker = false
-            },
-            onDismiss = { showIconPicker = false },
-        )
-    }
+    IconPickerDialog(
+        show = showIconPicker,
+        title = "选择磁贴图标",
+        selectedIconId = config.iconId,
+        selectedBuiltin = resolved.fallbackIc,
+        onSelectBuiltin = { ic ->
+            persist(config.copy(iconId = null, fallbackIc = ic.name))
+            showIconPicker = false
+        },
+        onSelectCatalog = { entry ->
+            persist(config.copy(iconId = entry.id, fallbackIc = null))
+            showIconPicker = false
+        },
+        onDismiss = { showIconPicker = false },
+    )
 
-    if (showManualGuide) {
-        QuickTileManualGuideDialog(
-            tileTitle = resolved.title,
-            onDismiss = { showManualGuide = false },
-        )
-    }
+    QuickTileManualGuideDialog(
+        show = showManualGuide,
+        tileTitle = resolved.title,
+        onDismiss = { showManualGuide = false },
+    )
 
-    if (showRemoveConfirm) {
-        QuickTileRemoveConfirmDialog(
-            tileTitle = resolved.title,
-            onConfirm = {
-                QuickTileCoordinator.removeFromControlCenter(ctx, slot)
-                AppFeedback.show("已从系统控制中心移除「${resolved.title}」")
-                showRemoveConfirm = false
-            },
-            onDismiss = { showRemoveConfirm = false },
-        )
-    }
+    QuickTileRemoveConfirmDialog(
+        show = showRemoveConfirm,
+        tileTitle = resolved.title,
+        onConfirm = {
+            QuickTileCoordinator.removeFromControlCenter(ctx, slot)
+            AppFeedback.show("已从系统控制中心移除「${resolved.title}」")
+            showRemoveConfirm = false
+        },
+        onDismiss = { showRemoveConfirm = false },
+    )
 
-    if (showResetConfirm) {
-        Dialog(onDismissRequest = { showResetConfirm = false }) {
+    AppDialog(show = showResetConfirm, onDismissRequest = { showResetConfirm = false }) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -441,7 +435,6 @@ internal fun QuickTileEditorPage(state: AppState) {
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -503,6 +496,7 @@ private fun QuickTileBorderedInputRow(
 
 @Composable
 private fun QuickTileCommandPickerDialog(
+    show: Boolean,
     commands: List<Cmd>,
     selectedCmdId: Long,
     onSelect: (Long) -> Unit,
@@ -522,7 +516,7 @@ private fun QuickTileCommandPickerDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    AppDialog(show = show,onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -636,6 +630,7 @@ private fun QuickTileCommandPickerDialog(
 
 @Composable
 private fun QuickTileVariablePickerDialog(
+    show: Boolean,
     globals: Map<String, kotlinx.serialization.json.JsonElement>,
     selectedVar: String,
     onSelect: (String) -> Unit,
@@ -643,7 +638,7 @@ private fun QuickTileVariablePickerDialog(
 ) {
     val entries = remember(globals) { globals.entries.sortedBy { it.key } }
 
-    Dialog(onDismissRequest = onDismiss) {
+    AppDialog(show = show,onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()

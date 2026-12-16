@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -250,7 +251,7 @@ fun Modifier.animatePlacement(): Modifier = composed {
         .offset {
             val a = anim ?: Animatable(target, IntOffset.VectorConverter).also { anim = it }
             if (a.targetValue != target) {
-                scope.launch { a.animateTo(target, spring(dampingRatio = 0.8f, stiffness = 380f)) }
+                scope.launch { a.animateTo(target, pressSpring()) }
             }
             a.value - target
         }
@@ -296,7 +297,7 @@ fun StatusPill(text: String, active: Boolean) {
     val a by if (active && motionOk) {
         breath.animateFloat(
             0.55f, 1f,
-            infiniteRepeatable(tween(3200), RepeatMode.Reverse), label = "dot"
+            infiniteRepeatable(tween(MotionTokens.StatusBreathMs), RepeatMode.Reverse), label = "dot"
         )
     } else {
         remember { mutableFloatStateOf(1f) }
@@ -411,19 +412,42 @@ fun rememberTime(): Float {
     return t
 }
 
-/** Whether system animator duration scale allows ambient decorative motion. */
+private fun readMotionEnabled(context: android.content.Context): Boolean =
+    runCatching {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) > 0f
+    }.getOrDefault(true)
+
+/**
+ * Whether system animator duration scale allows ambient/decorative motion.
+ * Observes the system setting while composed so low-motion changes take effect without restart.
+ */
 @Composable
 fun rememberMotionEnabled(): Boolean {
     val context = androidx.compose.ui.platform.LocalContext.current
-    return remember(context) {
-        runCatching {
-            android.provider.Settings.Global.getFloat(
-                context.contentResolver,
-                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) > 0f
-        }.getOrDefault(true)
+    var enabled by remember(context) { mutableStateOf(readMotionEnabled(context)) }
+    DisposableEffect(context) {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                enabled = readMotionEnabled(context)
+            }
+        }
+        val uri = android.provider.Settings.Global.getUriFor(
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE
+        )
+        val registered = runCatching {
+            context.contentResolver.registerContentObserver(uri, false, observer)
+        }.isSuccess
+        onDispose {
+            if (registered) {
+                runCatching { context.contentResolver.unregisterContentObserver(observer) }
+            }
+        }
     }
+    return enabled
 }
 
 /** A slowly drifting, softly deforming fluid blob. Pauses when [active] is false or reduced-motion is set. */
@@ -482,17 +506,29 @@ fun ScallopButton(running: Boolean, onToggle: () -> Unit, size: Dp = 120.dp) {
         }
         return
     }
+    val motionOk = rememberMotionEnabled()
     val rotation = remember { Animatable(0f) }
-    LaunchedEffect(running) {
-        if (running) {
+    LaunchedEffect(running, motionOk) {
+        if (running && motionOk) {
             while (isActive) {
-                rotation.animateTo(rotation.value + 360f, tween(20_000, easing = LinearEasing))
+                rotation.animateTo(
+                    rotation.value + 360f,
+                    tween(MotionTokens.ScallopRotateMs, easing = LinearEasing),
+                )
             }
         }
     }
     val glow = rememberInfiniteTransition(label = "glow")
-    val glowA by glow.animateFloat(0.25f, 0.45f, infiniteRepeatable(tween(2400), RepeatMode.Reverse), label = "glowA")
-    val glowS by glow.animateFloat(1.0f, 1.08f, infiniteRepeatable(tween(2400), RepeatMode.Reverse), label = "glowS")
+    val glowA by if (motionOk) {
+        glow.animateFloat(0.25f, 0.45f, infiniteRepeatable(tween(MotionTokens.ScallopGlowMs), RepeatMode.Reverse), label = "glowA")
+    } else {
+        remember { mutableFloatStateOf(0.25f) }
+    }
+    val glowS by if (motionOk) {
+        glow.animateFloat(1.0f, 1.08f, infiniteRepeatable(tween(MotionTokens.ScallopGlowMs), RepeatMode.Reverse), label = "glowS")
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
 
     var pressed by remember { mutableStateOf(false) }
     val press by animateFloatAsState(if (pressed) 1f else 0f, spatial(), label = "press")
@@ -606,7 +642,7 @@ fun CheckBadge(visible: Boolean, size: Dp = 24.dp, modifier: Modifier = Modifier
     LaunchedEffect(visible) {
         if (visible) {
             draw.snapTo(0f)
-            scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 500f))
+            scale.animateTo(1f, pressMorphSpring())
         } else {
             scale.animateTo(0f, spatial())
         }
@@ -614,7 +650,7 @@ fun CheckBadge(visible: Boolean, size: Dp = 24.dp, modifier: Modifier = Modifier
     LaunchedEffect(visible) {
         if (visible) {
             delay(80)
-            draw.animateTo(1f, spring(dampingRatio = 1f, stiffness = 300f))
+            draw.animateTo(1f, pressDrawSpring())
         }
     }
     val full = remember { Path() }
@@ -665,13 +701,14 @@ fun Modifier.staggerIn(index: Int): Modifier = composed {
 fun Modifier.shimmer(active: Boolean): Modifier = composed {
     // Only a running card owns an infinite animation. Previously every card, including off-screen
     // rows, subscribed to the frame clock while idle.
+    val motionOk = rememberMotionEnabled()
     val tr = rememberInfiniteTransition(label = "shimmer")
-    val x by if (active) {
-        tr.animateFloat(-1f, 2f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "shimmerX")
+    val x by if (active && motionOk) {
+        tr.animateFloat(-1f, 2f, infiniteRepeatable(tween(MotionTokens.ShimmerMs, easing = LinearEasing)), label = "shimmerX")
     } else {
         remember { mutableFloatStateOf(0f) }
     }
-    val a by animateFloatAsState(if (active) 1f else 0f, effect(), label = "shimmerA")
+    val a by animateFloatAsState(if (active && motionOk) 1f else 0f, effect(), label = "shimmerA")
     drawWithContent {
         drawContent()
         if (a > 0.01f) {

@@ -411,21 +411,24 @@ internal fun QuickPanelEditorPage(state: AppState) {
         text = "外观当前自动跟随应用主题（Miuix / 液态玻璃与深浅色）；所有更改会自动保存。",
     )
 
-    if (pickingPanelIcon) {
-        IconPickerDialog(
-            title = "选择面板图标",
-            selectedIconId = current.iconId,
-            selectedBuiltin = resolveQuickPanelIc(current.fallbackIc, Ic.Grid),
-            onSelectBuiltin = { ic -> persist(current.copy(iconId = null, fallbackIc = ic.name)) },
-            onSelectCatalog = { entry -> persist(current.copy(iconId = entry.id)) },
-            onDismiss = { pickingPanelIcon = false },
-        )
-    }
+    IconPickerDialog(
+        show = pickingPanelIcon,
+        title = "选择面板图标",
+        selectedIconId = current.iconId,
+        selectedBuiltin = resolveQuickPanelIc(current.fallbackIc, Ic.Grid),
+        onSelectBuiltin = { ic -> persist(current.copy(iconId = null, fallbackIc = ic.name)) },
+        onSelectCatalog = { entry -> persist(current.copy(iconId = entry.id)) },
+        onDismiss = { pickingPanelIcon = false },
+    )
 
     val activeSlotIndex = editingSlotIndex
-    if (activeSlotIndex != null) {
-        val slot = current.visibleSlots().getOrElse(activeSlotIndex) { QuickPanelSlot(activeSlotIndex) }
+    var lastEditedSlot by remember { mutableStateOf<QuickPanelSlot?>(null) }
+    activeSlotIndex?.let { idx ->
+        lastEditedSlot = current.visibleSlots().getOrElse(idx) { QuickPanelSlot(idx) }
+    }
+    lastEditedSlot?.let { slot ->
         QuickPanelSlotDialog(
+            show = activeSlotIndex != null,
             slot = slot,
             oneTaps = oneTaps,
             onSave = { updated ->
@@ -436,8 +439,7 @@ internal fun QuickPanelEditorPage(state: AppState) {
         )
     }
 
-    if (confirmDelete) {
-        Dialog(onDismissRequest = { confirmDelete = false }) {
+    AppDialog(show = confirmDelete, onDismissRequest = { confirmDelete = false }) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -466,7 +468,6 @@ internal fun QuickPanelEditorPage(state: AppState) {
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -663,6 +664,7 @@ private fun QuickPanelPositionCanvas(
 
 @Composable
 private fun QuickPanelSlotDialog(
+    show: Boolean,
     slot: QuickPanelSlot,
     oneTaps: List<Cmd>,
     onSave: (QuickPanelSlot) -> Unit,
@@ -676,9 +678,8 @@ private fun QuickPanelSlotDialog(
 
     val selectedCmd = remember(selectedCmdId, oneTaps) { oneTaps.firstOrNull { it.id == selectedCmdId } }
 
-    Dialog(
+    AppDialog(show = show,
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
             Modifier
@@ -827,20 +828,19 @@ private fun QuickPanelSlotDialog(
         }
     }
 
-    if (pickingIcon) {
-        IconPickerDialog(
-            title = "选择格子图标",
-            selectedIconId = customIconId,
-            selectedBuiltin = customFallbackIc?.let { resolveQuickPanelIc(it, Ic.Tap) } ?: selectedCmd?.ic,
-            onSelectBuiltin = { ic ->
-                customIconId = null
-                customFallbackIc = ic.name
-            },
-            onSelectCatalog = { entry ->
-                customIconId = entry.id
-                customFallbackIc = null
-            },
-            onDismiss = { pickingIcon = false },
-        )
-    }
+    IconPickerDialog(
+        show = pickingIcon,
+        title = "选择格子图标",
+        selectedIconId = customIconId,
+        selectedBuiltin = customFallbackIc?.let { resolveQuickPanelIc(it, Ic.Tap) } ?: selectedCmd?.ic,
+        onSelectBuiltin = { ic ->
+            customIconId = null
+            customFallbackIc = ic.name
+        },
+        onSelectCatalog = { entry ->
+            customIconId = entry.id
+            customFallbackIc = null
+        },
+        onDismiss = { pickingIcon = false },
+    )
 }

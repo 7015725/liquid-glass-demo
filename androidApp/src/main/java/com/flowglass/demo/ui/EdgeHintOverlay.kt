@@ -157,8 +157,15 @@ internal class EdgeHintView(context: Context) : View(context) {
 
     private fun startMotion() {
         if (motionAnimator != null) return
+        val motionOk = runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+        if (!motionOk) {
+            stopMotion()
+            return
+        }
         motionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1_150L
+            duration = MotionTokens.EdgeHintPhaseMs
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
             interpolator = DecelerateInterpolator(1.3f)

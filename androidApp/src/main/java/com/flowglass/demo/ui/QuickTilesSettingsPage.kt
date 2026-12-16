@@ -160,15 +160,21 @@ internal fun QuickTilesPage(state: AppState) {
         ),
     )
 
-    manualGuideTitle?.let { title ->
+    var lastManualGuideTitle by remember { mutableStateOf<String?>(null) }
+    manualGuideTitle?.let { lastManualGuideTitle = it }
+    lastManualGuideTitle?.let { title ->
         QuickTileManualGuideDialog(
+            show = manualGuideTitle != null,
             tileTitle = title,
             onDismiss = { manualGuideTitle = null },
         )
     }
 
-    pendingRemove?.let { (slotNum, tileTitle) ->
+    var lastPendingRemove by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    pendingRemove?.let { lastPendingRemove = it }
+    lastPendingRemove?.let { (slotNum, tileTitle) ->
         QuickTileRemoveConfirmDialog(
+            show = pendingRemove != null,
             tileTitle = tileTitle,
             onConfirm = {
                 QuickTileCoordinator.removeFromControlCenter(ctx, slotNum)
@@ -422,10 +428,11 @@ internal fun QuickTileFooterNotes(notes: List<String>) {
 
 @Composable
 internal fun QuickTileManualGuideDialog(
+    show: Boolean,
     tileTitle: String,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    AppDialog(show = show,onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -452,11 +459,12 @@ internal fun QuickTileManualGuideDialog(
 
 @Composable
 internal fun QuickTileRemoveConfirmDialog(
+    show: Boolean,
     tileTitle: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    AppDialog(show = show,onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()

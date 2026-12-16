@@ -18,6 +18,7 @@
             "States.kt": 1
         },
         "rawGlassEffect": {},
-        "legacyButton": {}
+        "legacyButton": {},
+        "rawDialog": {}
     }
 }

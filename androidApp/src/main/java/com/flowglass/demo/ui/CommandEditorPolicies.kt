@@ -400,25 +400,25 @@ private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
             color = if (isWarning) C.Bad else C.Muted,
         )
     }
-    if (confirmSystem) {
-        SystemSideWarningDialog(
-            blocked = blocked,
-            onCancel = { confirmSystem = false },
-            onConfirm = {
-                confirmSystem = false
-                state.setExecutionSide(cmd.id, "system")
-            },
-        )
-    }
+    SystemSideWarningDialog(
+        show = confirmSystem,
+        blocked = blocked,
+        onCancel = { confirmSystem = false },
+        onConfirm = {
+            confirmSystem = false
+            state.setExecutionSide(cmd.id, "system")
+        },
+    )
 }
 
 @Composable
 private fun SystemSideWarningDialog(
+    show: Boolean,
     blocked: List<String>,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(show = show, onDismissRequest = onCancel) {
         Box(
             Modifier.fillMaxSize().background(C.ScrimSubtle)
                 .pointerInput(Unit) { detectTapGestures { onCancel() } },

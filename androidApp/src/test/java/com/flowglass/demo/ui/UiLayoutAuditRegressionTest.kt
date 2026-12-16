@@ -101,6 +101,7 @@ class UiLayoutAuditRegressionTest {
 
         ScreenHarness {
             ImportPreviewDialog(
+                show = true,
                 preview = preview,
                 onDismiss = {},
                 onConfirm = {},

@@ -197,8 +197,50 @@ class UiDesignSpecTest {
         )
     }
 
+    @Test
+    fun motionDialogsMenusAndPanelsUseNativeHosts() {
+        val rawDialog = Regex("""(?<![A-Za-z0-9_.])Dialog\(""")
+        val dialogOffenders = uiSources()
+            .filter { it.name != "AppDialog.kt" }
+            .filter { rawDialog.containsMatchIn(stripComments(it.readText())) }
+            .map { it.name }
+        assertTrue(
+            "业务页面不得直接使用平台 Dialog，统一走 AppDialog：$dialogOffenders",
+            dialogOffenders.isEmpty(),
+        )
+        val appDialog = stripComments(UI_DIR.resolve("AppDialog.kt").readText())
+        assertTrue("AppDialog 的 Miuix 分支必须使用 WindowDialog", "WindowDialog(" in appDialog)
+        assertTrue("AppDialog 必须保留玻璃分支的退场生命周期", "GlassDialogExitMs" in appDialog)
+
+        val anchored = stripComments(UI_DIR.resolve("AnchoredMenu.kt").readText())
+        assertTrue("Miuix 锚点菜单必须使用 WindowListPopup", "WindowListPopup(" in anchored)
+        assertTrue("Miuix 菜单行必须使用原生 DropdownImpl", "DropdownImpl(" in anchored)
+        assertTrue("玻璃菜单的 raw Popup 只能是例外分支", "if (!show) return" in anchored)
+
+        val panels = stripComments(UI_DIR.resolve("EditorGlassPanels.kt").readText())
+        assertTrue("Miuix 底部面板必须使用 WindowBottomSheet", "WindowBottomSheet(" in panels)
+        assertTrue("Miuix 居中面板必须复用 AppDialog/WindowDialog", "AppDialog(show = show" in panels)
+
+        val components = stripComments(UI_DIR.resolve("Components.kt").readText())
+        val scallop = components.substringAfter("fun ScallopButton(").substringBefore("// ---------------------------------------------------------------- selection controls")
+        assertTrue("ScallopButton 必须读取低动效设置", "rememberMotionEnabled()" in scallop)
+        assertTrue("ScallopButton 光晕必须受 motionOk 门控", "if (motionOk)" in scallop)
+        val app = stripComments(UI_DIR.resolve("App.kt").readText())
+        assertTrue("Miuix 3+ 同级标签必须直接切换", "key(activePageKey) { pageContent(activePageKey) }" in app)
+        assertTrue("玻璃页面转场必须使用共享 token", "MotionTokens.GlassPageDurationMs" in app)
+    }
+
+    @Test
+    fun motionSourceRulesStayFrozenAtZero() {
+        val text = stripComments(UI_DIR.resolve("AnchoredMenu.kt").readText())
+        assertTrue("AnchoredMenu 只允许一个玻璃 Popup 例外", Regex("""(?<![A-Za-z0-9_.])Popup\(""").findAll(text).count() == 1)
+        val all = uiSources().filter { it.name != "AppDialog.kt" }.joinToString("\n") { stripComments(it.readText()) }
+        assertTrue("禁止再出现裸 DialogProperties", "DialogProperties(" !in all)
+    }
+
     private fun countViolations(rule: String): Map<String, Int> = uiSources()
         .filter { file -> rule != "rawGlassEffect" || file.name != "GlassTheme.kt" }
+        .filter { file -> rule != "rawDialog" || file.name != "AppDialog.kt" }
         .map { file -> file.name to violations(rule, stripComments(file.readText())) }
         .filter { it.second > 0 }
         .toMap()
@@ -256,6 +298,7 @@ class UiDesignSpecTest {
             .findAll(text).count()
         "legacyButton" -> Regex("""\b(?:EditorIconButton|VariableRowIconButton|CircleIconButton|IconActionButton|MiniActionChip)\s*\(""")
             .findAll(text).count()
+        "rawDialog" -> Regex("""(?<![A-Za-z0-9_.])Dialog\(""").findAll(text).count()
         else -> error("unknown rule $rule")
     }
 
@@ -362,7 +405,7 @@ class UiDesignSpecTest {
     private fun fmt(value: Double) = String.format(java.util.Locale.US, "%.2f", value)
 
     private companion object {
-        val RULES = listOf("rawColor", "rawRadius", "hardcodedSp", "iconSize", "primaryIcon", "rawGlassEffect", "legacyButton")
+        val RULES = listOf("rawColor", "rawRadius", "hardcodedSp", "iconSize", "primaryIcon", "rawGlassEffect", "legacyButton", "rawDialog")
         val ICON_SIZES = setOf(16f, 20f, 24f)
 
         /** Floating chrome may blur the backdrop; content surfaces must stay opaque. */

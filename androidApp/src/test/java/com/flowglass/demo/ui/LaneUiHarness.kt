@@ -38,6 +38,8 @@ internal class ScreenHarness(content: @Composable () -> Unit) : AutoCloseable {
     init {
         // The log hero animates continuously. Auto-advancing vsync from every frame can
         // keep idleFor() draining newly enqueued frames forever.
+        val dialogsToDismiss = ShadowDialog.getShownDialogs()
+        dialogsToDismiss.forEach { runCatching { it.dismiss() } }
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
     }
@@ -66,6 +68,17 @@ internal class ScreenHarness(content: @Composable () -> Unit) : AutoCloseable {
             )
             decor.layout(0, 0, 1080, 1920)
             roots(decor).forEach { it.measureAndLayoutForTest() }
+            // Stock Miuix dialogs/sheets/popups render in a separate dialog window; lay it out too so
+            // semantics assertions and clicks can see the native surface.
+            val dialogDecorViews = ShadowDialog.getShownDialogs().mapNotNull { it.window?.decorView }
+            dialogDecorViews.forEach { dialogDecor ->
+                dialogDecor.measure(
+                    View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                )
+                dialogDecor.layout(0, 0, 1080, 1920)
+                roots(dialogDecor).forEach { it.measureAndLayoutForTest() }
+            }
         }
     }
 
@@ -96,17 +109,19 @@ internal class ScreenHarness(content: @Composable () -> Unit) : AutoCloseable {
     }
 
     fun nodes(dialog: Boolean = false): List<SemanticsNode> {
-        val view: View = if (dialog) {
+        val views: List<View> = if (dialog) {
             // Absence is a valid outcome for the assertions; only clicks demand a node.
-            val shown = ShadowDialog.getLatestDialog() ?: return emptyList()
-            shown.window?.decorView ?: return emptyList()
+            ShadowDialog.getShownDialogs().mapNotNull { it.window?.decorView }
         } else {
-            activity.window.decorView
+            listOf(activity.window.decorView)
         }
-        return roots(view).flatMap { root ->
-            val owner = root.semanticsOwner ?: return@flatMap emptyList()
-            val top = owner.unmergedRootSemanticsNode ?: return@flatMap emptyList()
-            descendants(top)
+        if (views.isEmpty()) return emptyList()
+        return views.flatMap { view ->
+            roots(view).flatMap { root ->
+                val owner = root.semanticsOwner ?: return@flatMap emptyList()
+                val top = owner.unmergedRootSemanticsNode ?: return@flatMap emptyList()
+                descendants(top)
+            }
         }
     }
 

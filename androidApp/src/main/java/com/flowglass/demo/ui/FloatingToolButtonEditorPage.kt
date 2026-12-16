@@ -387,42 +387,40 @@ internal fun FloatingToolButtonEditorPage(
         }
     }
 
-    if (showIconPicker) {
-        IconPickerDialog(
-            title = "选择按钮图标",
-            selectedIconId = button.iconId,
-            selectedBuiltin = fallbackIc,
-            onSelectBuiltin = { ic ->
-                onUpdate(button.copy(iconId = null, fallbackIc = ic.name))
-            },
-            onSelectCatalog = { entry ->
-                onUpdate(button.copy(iconId = entry.id))
-            },
-            onDismiss = { showIconPicker = false },
-        )
-    }
+    IconPickerDialog(
+        show = showIconPicker,
+        title = "选择按钮图标",
+        selectedIconId = button.iconId,
+        selectedBuiltin = fallbackIc,
+        onSelectBuiltin = { ic ->
+            onUpdate(button.copy(iconId = null, fallbackIc = ic.name))
+        },
+        onSelectCatalog = { entry ->
+            onUpdate(button.copy(iconId = entry.id))
+        },
+        onDismiss = { showIconPicker = false },
+    )
 
-    if (showActionPicker) {
-        FloatingToolActionPickerDialog(
-            onSelect = { option ->
-                val meta = option.typeId?.let { BuiltInComponents.registry().find(it) }
-                if (meta != null) {
-                    val defaultParams = meta.params.associate { it.key to it.defaultValue }
-                    val newComp = RuleComponent(type = meta.typeId, params = defaultParams)
-                    currentIds.add()
-                    val next = currentActions + newComp
-                    updateCurrentActions(next)
-                    showActionPicker = false
-                    if (meta.params.isNotEmpty()) {
-                        editingActionIndex = next.lastIndex
-                    }
-                } else {
-                    showActionPicker = false
+    FloatingToolActionPickerDialog(
+        show = showActionPicker,
+        onSelect = { option ->
+            val meta = option.typeId?.let { BuiltInComponents.registry().find(it) }
+            if (meta != null) {
+                val defaultParams = meta.params.associate { it.key to it.defaultValue }
+                val newComp = RuleComponent(type = meta.typeId, params = defaultParams)
+                currentIds.add()
+                val next = currentActions + newComp
+                updateCurrentActions(next)
+                showActionPicker = false
+                if (meta.params.isNotEmpty()) {
+                    editingActionIndex = next.lastIndex
                 }
-            },
-            onDismiss = { showActionPicker = false },
-        )
-    }
+            } else {
+                showActionPicker = false
+            }
+        },
+        onDismiss = { showActionPicker = false },
+    )
 }
 
 private data class ActionRow(val id: Long, val component: RuleComponent)
@@ -458,6 +456,7 @@ private class ActionRowIds(initialCount: Int) {
 
 @Composable
 private fun FloatingToolActionPickerDialog(
+    show: Boolean,
     onSelect: (CommandOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -485,9 +484,8 @@ private fun FloatingToolActionPickerDialog(
         }
     }
 
-    Dialog(
+    AppDialog(show = show,
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
             Modifier

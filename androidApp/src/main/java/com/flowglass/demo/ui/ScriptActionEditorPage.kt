@@ -352,16 +352,14 @@ internal fun ScriptActionEditorPage(
         }
     }
 
-    if (variableMenu) {
-        VariableListDialog(variables, onDismiss = { variableMenu = false }) { option ->
-            val snippet = if (meta.typeId == "action.java_code") {
-                "host.getVariable(\"${option.referenceName}\")"
-            } else {
-                option.templateReference()
-            }
-            controller.insertAtCursor(snippet)
-            variableMenu = false
+    VariableListDialog(show = variableMenu, variables, onDismiss = { variableMenu = false }) { option ->
+        val snippet = if (meta.typeId == "action.java_code") {
+            "host.getVariable(\"${option.referenceName}\")"
+        } else {
+            option.templateReference()
         }
+        controller.insertAtCursor(snippet)
+        variableMenu = false
     }
 }
 

@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 
 /** Share text or export one command as a JSON file, both from the list long-press menu. */
 @Composable
-internal fun ShareCommandDialog(state: AppState, cmd: Cmd, onDismiss: () -> Unit) {
+internal fun ShareCommandDialog(show: Boolean, state: AppState, cmd: Cmd, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pendingJson = state.pendingShareJson
@@ -66,10 +66,7 @@ internal fun ShareCommandDialog(state: AppState, cmd: Cmd, onDismiss: () -> Unit
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    AppDialog(show = show, onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(28.dp).clip(RoundedRectangle(Corners.Card))
                 .background(C.Card).padding(20.dp),
@@ -122,6 +119,7 @@ internal fun safeFileName(value: String): String =
 /** Preview is deliberately shown before any command or backup touches live state. */
 @Composable
 internal fun ImportPreviewDialog(
+    show: Boolean,
     preview: ImportPreview,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
@@ -129,10 +127,7 @@ internal fun ImportPreviewDialog(
     statusMessage: String? = null,
 ) {
     val isBackup = preview.kind == ImportKind.BACKUP
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    AppDialog(show = show, onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Card))
                 .background(C.Card).padding(20.dp),

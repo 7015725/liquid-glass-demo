@@ -1048,8 +1048,8 @@ private fun PrivilegedAccessPage(state: AppState) {
 }
 
 @Composable
-private fun RootGrantDialog(count: Int, busy: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+private fun RootGrantDialog(show: Boolean, count: Int, busy: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    AppDialog(show = show, onDismissRequest = onCancel) {
         Box(
             Modifier.fillMaxSize().background(C.ScrimSubtle),
             contentAlignment = Alignment.Center,
@@ -1222,9 +1222,9 @@ private fun PermissionsPage(state: AppState) {
         }
     }
     NoteCard(k++, "每项权限都只用于上面写明的用途，不收集、不上传任何数据。授权后返回本页会自动刷新状态。")
-    if (grantConfirm && rootInfo != null) {
-        RootGrantDialog(
-            count = RootGrants.specs(ctx).size,
+    RootGrantDialog(
+        show = grantConfirm && rootInfo != null,
+        count = RootGrants.specs(ctx).size,
             busy = grantBusy,
             onCancel = { if (!grantBusy) grantConfirm = false },
             onConfirm = {
@@ -1232,18 +1232,18 @@ private fun PermissionsPage(state: AppState) {
                     grantConfirm = false
                     scope.launch {
                         grantBusy = true
-                        grantResults = runCatching {
-                            RootGrants.grant(ctx, rootInfo)
-                        }.getOrElse { error ->
-                            listOf(
-                                RootGrantResult(
-                                    key = "root_grants",
-                                    label = "Root 辅助授权",
-                                    success = false,
-                                    detail = error.message ?: "执行失败",
-                                ),
-                            )
-                        }
+                        grantResults = rootInfo?.let { info ->
+                            runCatching { RootGrants.grant(ctx, info) }.getOrElse { error ->
+                                listOf(
+                                    RootGrantResult(
+                                        key = "root_grants",
+                                        label = "Root 辅助授权",
+                                        success = false,
+                                        detail = error.message ?: "执行失败",
+                                    ),
+                                )
+                            }
+                        } ?: emptyList()
                         grantBusy = false
                         SysTick.tick++
                         AppRuntime.of(ctx).state?.permissionsEpoch =
@@ -1252,7 +1252,6 @@ private fun PermissionsPage(state: AppState) {
                 }
             },
         )
-    }
 }
 
 
@@ -1411,10 +1410,12 @@ private fun BackupRestorePage(
     )
     notice?.let { NoteCard(k++, it) }
 
-    safetyFiles?.let { files ->
-        Dialog(
+    var lastSafetyFiles by remember { mutableStateOf<List<File>?>(null) }
+    safetyFiles?.let { lastSafetyFiles = it }
+    lastSafetyFiles?.let { files ->
+        AppDialog(
+            show = safetyFiles != null,
             onDismissRequest = { safetyFiles = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Card))
@@ -1455,8 +1456,11 @@ private fun BackupRestorePage(
         }
     }
 
-    pending?.let { parsed ->
+    var lastPendingImport by remember { mutableStateOf<ParsedImport?>(null) }
+    pending?.let { lastPendingImport = it }
+    lastPendingImport?.let { parsed ->
         ImportPreviewDialog(
+            show = pending != null,
             preview = parsed.preview,
             onDismiss = {
                 // Dismissing (button, back or outside tap) during a restore or append cancels the
