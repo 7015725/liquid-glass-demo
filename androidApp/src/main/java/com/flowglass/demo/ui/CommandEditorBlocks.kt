@@ -549,7 +549,7 @@ private fun SwitchBlockSections(
                         FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    EditorIconButton(Ic.Close, "删除分支${branchIndex + 1}") {
+                    DeleteItemButton(label = "删除分支${branchIndex + 1}") {
                         state.removeBranch(cmd.id, block.id, branchIndex)
                     }
                 }
@@ -656,12 +656,10 @@ internal fun ConditionDeleteButton(
     item: CommandItem,
     condition: CommandItem,
     branch: Int?,
-    compact: Boolean = false,
 ) {
     DeleteItemButton(
         label = "删除条件${condition.name}",
         testTag = "delete-item-${condition.id}",
-        size = if (compact) 36.dp else 44.dp,
     ) {
         state.removeConditionItemWithUndo(cmd.id, item.id, branch, condition.id)
     }
@@ -703,6 +701,6 @@ internal fun ConditionLine(
                 T(condition.note, Type.Caption, color = C.Primary, maxLines = 1)
             }
         }
-        ConditionDeleteButton(state, cmd, item, condition, branch, compact)
+        ConditionDeleteButton(state, cmd, item, condition, branch)
     }
 }

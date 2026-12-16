@@ -1031,24 +1031,17 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
 @Composable
 internal fun DeleteItemButton(
     label: String,
-    testTag: String,
-    size: Dp = 48.dp,
+    testTag: String? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Box(
-        Modifier.size(size).testTag(testTag)
-            // Neutral until the user actually commits a removal; danger colour lives in menus and dialogs.
-            .clip(Capsule()).background(C.Tonal)
-            .then(
-                if (enabled) Modifier.editorAction(label, onClick)
-                else Modifier.clearAndSetSemantics { },
-            )
-            .alpha(if (enabled) 1f else 0.45f),
-        contentAlignment = Alignment.Center,
-    ) {
-        LineIcon(Ic.TrashMin, C.Muted, if (size < 48.dp) 20.dp else 22.dp)
-    }
+    RowIconButton(
+        ic = Ic.TrashMin,
+        label = label,
+        modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 private data class ItemIconMenuReq(
@@ -1584,7 +1577,7 @@ private fun NoticeCard(text: String, color: androidx.compose.ui.graphics.Color, 
     Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(background).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         T(text, Type.Caption, color = color, lineHeight = LineHeight.Caption, modifier = Modifier.weight(1f))
-        if (onDismiss != null) EditorIconButton(Ic.Close, "关闭提示") { onDismiss() }
+        if (onDismiss != null) RowIconButton(Ic.Close, "关闭提示", onClick = onDismiss)
     }
 }
 
@@ -1740,13 +1733,11 @@ private fun ActionDeleteButton(
     state: AppState,
     cmd: Cmd,
     item: CommandItem,
-    compact: Boolean = false,
     enabled: Boolean = true,
 ) {
     DeleteItemButton(
         label = "删除动作${item.name}",
         testTag = "delete-item-${item.id}",
-        size = if (compact) 40.dp else 48.dp,
         enabled = enabled,
     ) {
         state.removeActionItemWithUndo(cmd.id, item.id)
@@ -1770,20 +1761,14 @@ private fun ActionOutputButton(
     compact: Boolean = false,
     enabled: Boolean = true,
 ) {
-    val size = if (compact) 40.dp else 48.dp
-    Box(
-        Modifier.size(size).testTag("output-item-${item.id}")
-            // Secondary affordance: blue marks the output action without competing with delete.
-            .clip(Capsule()).background(C.PrimarySoft)
-            .then(
-                if (enabled) Modifier.editorAction("配置输出变量${item.name}") { state.outputItemId = item.id }
-                else Modifier.clearAndSetSemantics { },
-            )
-            .alpha(if (enabled) 1f else 0.45f),
-        contentAlignment = Alignment.Center,
-    ) {
-        LineIcon(Ic.OutputVars, C.Primary, if (size < 48.dp) 20.dp else 22.dp)
-    }
+    RowIconButton(
+        ic = Ic.OutputVars,
+        label = "配置输出变量${item.name}",
+        modifier = Modifier.testTag("output-item-${item.id}"),
+        enabled = enabled,
+        style = RowIconStyle.PrimarySoft,
+        onClick = { state.outputItemId = item.id },
+    )
 }
 
 /** Shared by the block add menu and the component picker; returns the new condition id. */
@@ -1837,20 +1822,6 @@ internal fun BlockAddButton(
                 },
             )
         }
-    }
-}
-
-@Composable
-internal fun EditorIconButton(
-    ic: Ic,
-    label: String,
-    modifier: Modifier = Modifier,
-    size: Dp = 48.dp,
-    action: () -> Unit,
-) {
-    Box(modifier.size(size).clip(Capsule()).background(C.Card).editorAction(label, action),
-        contentAlignment = Alignment.Center) {
-        LineIcon(ic, C.OnSurface, if (size < 48.dp) 20.dp else 22.dp)
     }
 }
 
@@ -2142,7 +2113,7 @@ private fun BlockCardRow(
                 Spacer(Modifier.width(4.dp))
                 LineIcon(Ic.ChevronRight, C.Muted, 18.dp)
                 Spacer(Modifier.width(2.dp))
-                ActionDeleteButton(state, cmd, item, compact, enabled = !dragging)
+                ActionDeleteButton(state, cmd, item, enabled = !dragging)
             }
         }
     }
@@ -2365,7 +2336,7 @@ private fun ActionTreeRow(
                     ActionOutputButton(state, item, compact, enabled = !dragging)
                     Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
                 }
-                ActionDeleteButton(state, cmd, item, compact, enabled = !dragging)
+                ActionDeleteButton(state, cmd, item, enabled = !dragging)
             }
         }
         if (open) {
@@ -2381,7 +2352,7 @@ private fun ActionTreeRow(
                     Spacer(Modifier.width(8.dp))
                     T(ActionSummary.conditionRowText(condition),
                         Type.Caption, color = C.OnSurfaceVar, maxLines = 1, modifier = Modifier.weight(1f))
-                    ConditionDeleteButton(state, cmd, item, condition, null, compact)
+                    ConditionDeleteButton(state, cmd, item, condition, null)
                 }
             }
             if (timesLoop && item.conditions.isNotEmpty()) {
@@ -2413,7 +2384,7 @@ private fun ActionTreeRow(
                             branch.caseValue.ifBlank { "默认分支" }
                         } else "否则"
                         T(branchTitle, Type.Caption, color = C.Mid, modifier = Modifier.weight(1f))
-                        EditorIconButton(Ic.Close, "删除分支${branchIndex + 1}") {
+                        DeleteItemButton(label = "删除分支${branchIndex + 1}") {
                             state.removeBranch(cmd.id, item.id, branchIndex)
                         }
                     }
@@ -2425,7 +2396,7 @@ private fun ActionTreeRow(
                             verticalAlignment = Alignment.CenterVertically) {
                             T(ActionSummary.conditionRowText(condition), Type.Caption, color = C.OnSurfaceVar,
                                 maxLines = 1, modifier = Modifier.weight(1f))
-                            ConditionDeleteButton(state, cmd, item, condition, branchIndex, compact)
+                            ConditionDeleteButton(state, cmd, item, condition, branchIndex)
                         }
                     }
                     ActionList(state, cmd, branch.children, depth + 1, item.id, branchIndex, onPanel,
