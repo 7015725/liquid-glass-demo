@@ -327,22 +327,6 @@ internal fun FloatingToolEditorPage(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (idx > 0) {
-                            RowIconButton(Ic.ChevronUp, "上移", enabled = !dragging) {
-                                val list = spec.buttons.toMutableList()
-                                val moved = list.removeAt(idx)
-                                list.add(idx - 1, moved)
-                                publish(nextSpec = spec.copy(buttons = list))
-                            }
-                        }
-                        if (idx < spec.buttons.lastIndex) {
-                            RowIconButton(Ic.ChevronUp, "下移", rotateDeg = 180f, enabled = !dragging) {
-                                val list = spec.buttons.toMutableList()
-                                val moved = list.removeAt(idx)
-                                list.add(idx + 1, moved)
-                                publish(nextSpec = spec.copy(buttons = list))
-                            }
-                        }
                         if (spec.buttons.size > 1) {
                             DeleteItemButton(label = "删除", enabled = !dragging) {
                                 val list = spec.buttons.toMutableList()

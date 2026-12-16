@@ -61,6 +61,8 @@ class FloatingToolDragReorderTest {
             ui.click("添加悬浮按钮")
             ui.click("添加悬浮按钮")
             assertTrue("应有 3 个按钮", ui.hasTextContaining("悬浮按钮（3）"))
+            assertFalse("有长按拖动后不应再显示上移按钮", ui.hasLabel("上移"))
+            assertFalse("有长按拖动后不应再显示下移按钮", ui.hasLabel("下移"))
 
             val targetY = ui.nodes().first { tag(it) == "floating-tool-btn-row-0" }.boundsInRoot.top + 8f
             ui.dragRowAbove("floating-tool-btn-row-1", targetY)
@@ -127,6 +129,8 @@ class FloatingToolDragReorderTest {
             ui.click("Toast 提示", dialog = true)
             assertTrue("Toast 提示应打开子动作参数页", ui.hasTag("floating-tool-subaction-editor"))
             ui.click("完成")
+            assertFalse("任务列表有长按拖动后不应再显示上移按钮", ui.hasLabel("上移"))
+            assertFalse("任务列表有长按拖动后不应再显示下移按钮", ui.hasLabel("下移"))
 
             val tapTargetY = ui.nodes().first { tag(it) == "floating-tool-subaction-row-0" }.boundsInRoot.top + 8f
             ui.dragRowAbove("floating-tool-subaction-row-1", tapTargetY)

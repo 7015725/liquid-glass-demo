@@ -127,7 +127,7 @@
 - 触达是硬下限：`RowIconButton` 40dp、`TopBarIconButton` 48dp、`EditorPill*` / `EditorAddButton` 高 ≥48dp；视觉圆底 32dp 只是外观，不得缩小触达。
 - `EditorAddButton` 文本禁止再写 `+` / `＋`；`StatusPillButton` 仅作状态/权限动作，`EditorRunButton`、`ExecButton`、`ToolbarChip` / `ToolbarIconChip` 是稠密工作台专用按钮例外，不在普通编辑器行内使用。
 - 列表操作范式：新增=`EditorAddButton`，行内图标=`RowIconButton`，删除=`DeleteItemButton`，上下移=`RowIconButton(Ic.ChevronUp, rotateDeg = 180f)`，步进=`RowIconButton(Ic.Minus / Ic.Plus)`，布尔启停=`LiquidToggle` / `Switch` 而不是文字按钮。
-- 列表排序：编辑器列表与悬浮工具按钮/按钮内单击、长按任务列表统一用 `DragReorderColumn` 支持**整行长按拖动**，不新增拖拽把手；松手后才提交一次顺序变更并持久化，拖动期间禁用该行输出/删除/上下移按钮，页面滚动用 `rememberEditorAutoScroll` 在视口上下 72dp 自动滚动。
+- 列表排序：编辑器列表与悬浮工具按钮/按钮内单击、长按任务列表统一用 `DragReorderColumn` 支持**整行长按拖动**，不新增拖拽把手；松手后才提交一次顺序变更并持久化，拖动期间禁用该行输出/删除按钮，页面滚动用 `rememberEditorAutoScroll` 在视口上下 72dp 自动滚动。拖起行顶部画 2dp 主色插入线，命中位置按邻居行高 + 间距的半程切换；已支持拖动排序的悬浮工具按钮/任务列表移除重复的「上移/下移」图标按钮，只保留删除。
 
 ## 7. 双 UI（液态玻璃 / Miuix）
 
