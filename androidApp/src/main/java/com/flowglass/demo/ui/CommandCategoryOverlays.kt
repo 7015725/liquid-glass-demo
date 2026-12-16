@@ -131,7 +131,7 @@ private fun CategoryModal(title: String, close: () -> Unit, content: @Composable
         Box(Modifier.fillMaxSize().background(C.Scrim).pointerInput(close) { detectTapGestures { close() } })
         Column(Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
             .clip(RoundedRectangle(Corners.Sheet)).background(C.Card).pointerInput(Unit) { detectTapGestures { } }
-            .verticalScroll(rememberScrollState()).padding(20.dp),
+            .verticalScroll(rememberScrollState()).padding(Compact.PageInset),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             T(title, Type.Title, FontWeight.Bold)
             content()

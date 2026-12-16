@@ -14,6 +14,16 @@ class TopBarLayoutTest {
 
     @Test
     fun detailPageHeaderKeepsTheSameInsetAsPageContent() {
-        assertEquals("详情页页头与内容共用 16dp 页面内边距", 16.dp, TopBarPageInset)
+        val saved = AppStyle.current
+        try {
+            AppStyle.current = UiStyle.MIUIX
+            assertEquals(12.dp, TopBarPageInset)
+            assertEquals(Compact.PageInset, TopBarPageInset)
+            AppStyle.current = UiStyle.GLASS
+            assertEquals(16.dp, TopBarPageInset)
+            assertEquals(Compact.PageInset, TopBarPageInset)
+        } finally {
+            AppStyle.current = saved
+        }
     }
 }

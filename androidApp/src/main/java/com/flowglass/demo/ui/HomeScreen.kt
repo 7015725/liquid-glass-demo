@@ -123,12 +123,12 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LineIcon(Ic.Bolt, C.OnSurface, 20.dp)
                 Spacer(Modifier.width(8.dp))
-                T("自动化引擎", Type.Section, FontWeight.Bold)
+                T("自动化引擎", Type.CardTitle, FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 StatusPill(if (state.running) "运行中" else "已暂停", state.running)
             }
             if (warningText != null) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.WarnSoft)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -139,10 +139,10 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
                     T(warningText, Type.Label, FontWeight.Medium, C.WarnText)
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 RollingText(
-                    "$heroNum", Type.Hero, FontWeight.Bold,
+                    "$heroNum", Type.HeroCompact, FontWeight.Bold,
                     if (state.running) C.OnSurface else C.Muted,
                 )
                 Spacer(Modifier.width(4.dp))
@@ -163,9 +163,9 @@ private fun HeroCard(state: AppState, modifier: Modifier) {
                 Spacer(Modifier.height(4.dp))
                 T(statusNote, Type.Label, color = C.Muted, maxLines = 1)
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     T("运行时长", Type.Caption, color = C.Muted)
@@ -187,16 +187,14 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
         Column {
             SectionTitle("常用一键指令") {
                 if (picks.isNotEmpty()) {
-                    Row(
-                        Modifier.clip(Capsule()).pressable(0.96f) { onOpenTab(2) }.padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        T("全部", Type.Label, FontWeight.Medium, C.Primary)
-                        LineIcon(Ic.ChevronRight, C.Primary, 16.dp)
-                    }
+                    InlineTextAction(
+                        text = "全部",
+                        icon = Ic.ChevronRight,
+                        style = InlineActionStyle.Link,
+                    ) { onOpenTab(2) }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             if (picks.isEmpty()) {
                 EmptyState(
                     Ic.Tap, "还没有一键指令",
@@ -218,11 +216,11 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                             if (exec == 0) onClick { state.execute(cmd, scope); true } else disabled()
                         }
                         .pressable(0.97f) { if (exec == 0) state.execute(cmd, scope) }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = Compact.PageInset, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        Modifier.size(42.dp).clip(PolygonShape(M3EShapes.Cookie9)).background(C.Card),
+                        Modifier.size(Compact.IconTile).clip(PolygonShape(M3EShapes.Cookie9)).background(C.Card),
                         contentAlignment = Alignment.Center,
                     ) {
                         when (exec) {
@@ -232,7 +230,7 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                             else -> CommandGlyph(cmd.iconId, cmd.ic, C.OnSurface, 20.dp)
                         }
                     }
-                    Spacer(Modifier.width(14.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         T(cmd.title, Type.Body, FontWeight.Bold, if (exec == 3) C.Bad else C.OnSurface, maxLines = 1)
                         Spacer(Modifier.height(2.dp))
@@ -264,7 +262,7 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                     }
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     picks.forEach { cmd ->
                         val exec = state.executing[cmd.id] ?: 0
                         val bg by animateColorAsState(
@@ -272,17 +270,17 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                             effect(), label = "qBg",
                         )
                         Column(
-                            Modifier.weight(1f).height(112.dp).testTag("quick-execute-${cmd.id}")
+                            Modifier.weight(1f).height(88.dp).testTag("quick-execute-${cmd.id}")
                                 .clip(RoundedRectangle(Corners.Md)).background(bg)
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
                                     if (exec == 0) onClick { state.execute(cmd, scope); true } else disabled()
                                 }
                                 .pressable(0.94f) { if (exec == 0) state.execute(cmd, scope) }
-                                .padding(12.dp)
+                                .padding(10.dp)
                         ) {
                             Box(
-                                Modifier.size(34.dp).clip(PolygonShape(M3EShapes.Cookie9)).background(C.Card),
+                                Modifier.size(Compact.IconTile).clip(PolygonShape(M3EShapes.Cookie9)).background(C.Card),
                                 contentAlignment = Alignment.Center
                             ) {
                                 when (exec) {
@@ -311,12 +309,12 @@ private fun RecentRuns(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modi
     val backdrop = rememberLayerBackdrop()
     PressCard(modifier.fillMaxWidth().layerBackdrop(backdrop), contentPadding = 0.dp) {
         Column {
-            SectionTitle("最近执行", Modifier.padding(start = 20.dp, end = 14.dp, top = 20.dp, bottom = 6.dp)) {
-                Row(Modifier.clip(Capsule()).pressable(0.96f) { state.historyOpen = true }.padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    T("全部记录", Type.Label, FontWeight.Medium, C.Primary)
-                    LineIcon(Ic.ChevronRight, C.Primary, 16.dp)
-                }
+            SectionTitle("最近执行", Modifier.padding(start = Compact.PageInset, end = 12.dp, top = 12.dp, bottom = 4.dp)) {
+                InlineTextAction(
+                    text = "全部记录",
+                    icon = Ic.ChevronRight,
+                    style = InlineActionStyle.Link,
+                ) { state.historyOpen = true }
             }
             val logs = state.logs.take(4)
             if (logs.isEmpty()) {
@@ -333,14 +331,14 @@ private fun RecentRuns(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modi
                         Row(
                             Modifier.fillMaxWidth().testTag("home-run-${log.id}")
                                 .pressable(0.985f) { state.selectedLog = log }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .padding(horizontal = Compact.PageInset, vertical = Compact.RowVertical),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
-                                Modifier.size(36.dp).clip(Capsule()).background(C.Tonal),
+                                Modifier.size(32.dp).clip(Capsule()).background(C.Tonal),
                                 contentAlignment = Alignment.Center
                             ) { CommandGlyph(log.iconId, log.ic, C.OnSurfaceVar, 20.dp) }
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 T(log.title, Type.Body, FontWeight.SemiBold, maxLines = 1)
                                 T("${log.reason} · ${log.time}", Type.Caption, color = C.Muted, lineHeight = LineHeight.Caption)
@@ -357,12 +355,12 @@ private fun RecentRuns(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modi
                             }
                         }
                         if (i < logs.lastIndex) {
-                            Box(Modifier.padding(start = 68.dp, end = 20.dp).fillMaxWidth().height(1.dp).background(C.Divider))
+                            Box(Modifier.padding(start = 52.dp, end = Compact.PageInset).fillMaxWidth().height(1.dp).background(C.Divider))
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -389,22 +387,16 @@ private fun MetricsCard(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mod
     PressCard(modifier.fillMaxWidth()) {
         Column {
             SectionTitle("执行统计") {
-                Row(
-                    Modifier
-                        .clip(Capsule())
-                        .semantics(mergeDescendants = true) {}
-                        .pressable(0.96f) {
-                            state.settingsPage = SettingsPage.Logs
-                            onOpenTab(3)
-                        }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                InlineTextAction(
+                    text = "完整日志",
+                    icon = Ic.ChevronRight,
+                    style = InlineActionStyle.Link,
                 ) {
-                    T("完整日志", Type.Label, FontWeight.Medium, C.Primary)
-                    LineIcon(Ic.ChevronRight, C.Primary, 16.dp)
+                    state.settingsPage = SettingsPage.Logs
+                    onOpenTab(3)
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
             if (!stats.hasData) {
                 EmptyState(
                     Ic.Gauge, "还没有执行数据",
@@ -416,14 +408,14 @@ private fun MetricsCard(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mod
                 Sparkline(
                     LiveSeries(stats.hourly.map { it.toFloat() }, 0f),
                     C.Primary,
-                    Modifier.fillMaxWidth().height(72.dp),
+                    Modifier.fillMaxWidth().height(56.dp),
                 )
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                     T("24 小时前", Type.Caption, color = C.Muted, modifier = Modifier.weight(1f))
                     T("现在", Type.Caption, color = C.Muted)
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatBlock(
                         "今日执行", "${stats.todayCount}", "次",
                         stats.successPercent?.let { "成功率 $it%" } ?: "暂无成功数据",
@@ -442,10 +434,10 @@ private fun MetricsCard(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mod
 
 @Composable
 private fun StatBlock(label: String, value: String, unit: String, hint: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(14.dp)) {
+    Column(modifier.clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(10.dp)) {
         T(label, Type.Caption, color = C.OnSurfaceVar)
-        Spacer(Modifier.height(6.dp))
-        BigValue(value, unit, Type.HeroCompact)
+        Spacer(Modifier.height(4.dp))
+        BigValue(value, unit, Type.Title)
         T(hint, Type.Caption, color = C.Muted, lineHeight = LineHeight.Tight)
     }
 }

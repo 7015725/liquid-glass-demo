@@ -42,7 +42,7 @@ internal fun RunLogPanel(log: RunLog, onClose: () -> Unit) {
             title = { T("执行日志", Type.Title, FontWeight.Bold, maxLines = 1) },
         )
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Compact.PageInset),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             T(log.title, Type.Section, FontWeight.Bold)

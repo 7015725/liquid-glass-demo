@@ -133,7 +133,7 @@ internal fun ComponentOutputPage(
     Column(
         Modifier.fillMaxSize().background(C.Bg).testTag("component-output-page")
             .statusBarsPadding().navigationBarsPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(16.dp),
+        .verticalScroll(rememberScrollState()).padding(Compact.PageInset),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         DetailTopBar(

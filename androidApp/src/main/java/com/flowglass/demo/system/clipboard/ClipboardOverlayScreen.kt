@@ -78,6 +78,8 @@ import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.Corners
 import com.flowglass.demo.ui.Ic
+import com.flowglass.demo.ui.InlineActionStyle
+import com.flowglass.demo.ui.InlineTextAction
 import com.flowglass.demo.ui.LineIcon
 import com.flowglass.demo.ui.MiuixTextField
 import com.flowglass.demo.ui.MotionTokens
@@ -153,7 +155,6 @@ internal fun ClipboardOverlayScreen(
     var loadingMore by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var copiedId by remember { mutableStateOf<Long?>(null) }
-    var confirmClear by remember { mutableStateOf(false) }
     var previewEntry by remember { mutableStateOf<ClipboardEntry?>(null) }
     var quickCommandsMode by remember { mutableStateOf(false) }
     var quickCommands by remember { mutableStateOf<List<com.flowglass.demo.ui.Cmd>>(emptyList()) }
@@ -238,13 +239,6 @@ internal fun ClipboardOverlayScreen(
         }
     }
 
-    LaunchedEffect(confirmClear) {
-        if (confirmClear) {
-            delay(2_500)
-            confirmClear = false
-        }
-    }
-
     if (!miuix) {
         BackHandler(enabled = sheetVisible) {
             when {
@@ -280,7 +274,6 @@ internal fun ClipboardOverlayScreen(
             searchFocus = searchFocus,
             filter = filter,
             copiedId = copiedId,
-            confirmClear = confirmClear,
             retentionDays = retentionDays,
             canInsert = canInsert,
             quickCommandsMode = quickCommandsMode,
@@ -345,18 +338,6 @@ internal fun ClipboardOverlayScreen(
                     withContext(Dispatchers.IO) { store.delete(entry.id) }
                     ClipboardArchive.notifyChanged()
                     refresh += 1
-                }
-            },
-            onClear = {
-                if (confirmClear) {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { store.clear(includePinned = false) }
-                        ClipboardArchive.notifyChanged()
-                        confirmClear = false
-                        refresh += 1
-                    }
-                } else {
-                    confirmClear = true
                 }
             },
             onClose = { requestClose() },
@@ -528,7 +509,6 @@ private fun ClipboardSheet(
     searchFocus: FocusRequester,
     filter: ClipboardFilter,
     copiedId: Long?,
-    confirmClear: Boolean,
     retentionDays: Int,
     canInsert: Boolean,
     quickCommandsMode: Boolean,
@@ -547,7 +527,6 @@ private fun ClipboardSheet(
     onTogglePin: (ClipboardEntry) -> Unit,
     onPreview: (ClipboardEntry) -> Unit,
     onDelete: (ClipboardEntry) -> Unit,
-    onClear: () -> Unit,
     onClose: () -> Unit,
 ) {
     val miuix = AppStyle.current == UiStyle.MIUIX
@@ -606,7 +585,7 @@ private fun ClipboardSheet(
             Column(Modifier.fillMaxWidth()) {
                 T(subtitle, Type.Caption, color = C.Muted, maxLines = 1)
                 if (searchOpen) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     ClipboardMiuixSearchField(
                         value = search,
                         focusRequester = searchFocus,
@@ -615,7 +594,7 @@ private fun ClipboardSheet(
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
         } else {
             val dragModifier = Modifier.draggable(
                 orientation = Orientation.Vertical,
@@ -631,8 +610,8 @@ private fun ClipboardSheet(
             ) {
                 Box(
                     Modifier
-                        .padding(top = 10.dp, bottom = 4.dp)
-                        .width(36.dp)
+                        .padding(top = 6.dp, bottom = 2.dp)
+                        .width(32.dp)
                         .height(4.dp)
                         .clip(CircleShape)
                         .background(C.Muted.copy(alpha = 0.35f)),
@@ -649,7 +628,7 @@ private fun ClipboardSheet(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+                        .padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -745,7 +724,7 @@ private fun ClipboardSheet(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 6.dp),
             )
         } else {
             // Compact filter chips row.
@@ -753,7 +732,7 @@ private fun ClipboardSheet(
                 Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                    .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -809,8 +788,8 @@ private fun ClipboardSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    contentPadding = PaddingValues(start = listPadH, end = listPadH, top = 2.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(start = listPadH, end = listPadH, top = 2.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(quickCommands, key = { it.id }) { cmd ->
                         if (nativeHost) {
@@ -887,8 +866,8 @@ private fun ClipboardSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(start = listPadH, end = listPadH, top = 2.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(start = listPadH, end = listPadH, top = 2.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(rows, key = { it.id }) { entry ->
                     ClipboardRow(
@@ -918,72 +897,6 @@ private fun ClipboardSheet(
             }
         }
 
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = if (nativeHost) 0.dp else 16.dp,
-                    vertical = if (nativeHost) 4.dp else 10.dp,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            T(
-                when {
-                    quickCommandsMode -> "轻点指令立即执行并关闭面板"
-                    canInsert -> "轻点输入 · 长按看全文"
-                    else -> "轻点复制 · 长按看全文"
-                },
-                Type.Caption,
-                color = C.Muted,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            val hasClearable = !quickCommandsMode && when (filter) {
-                ClipboardFilter.PINNED -> false
-                ClipboardFilter.ALL -> total > pinnedCount
-                ClipboardFilter.LINKS -> total > 0
-            }
-            if (hasClearable || confirmClear) {
-                val clearLabel = when {
-                    confirmClear -> "再点一次清空"
-                    pinnedCount > 0 -> "清空未置顶"
-                    else -> "清空全部"
-                }
-                if (nativeHost) {
-                    TextButton(
-                        text = clearLabel,
-                        onClick = onClear,
-                        modifier = Modifier
-                            .heightIn(min = 40.dp)
-                            .semantics { contentDescription = clearLabel },
-                        minHeight = 40.dp,
-                        colors = ButtonDefaults.textButtonColors(
-                            color = Color.Transparent,
-                            textColor = if (confirmClear) C.WarnText else C.Muted,
-                        ),
-                        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    )
-                } else {
-                    Box(
-                        Modifier
-                            .heightIn(min = 40.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onClear)
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .semantics { contentDescription = clearLabel },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        T(
-                            clearLabel,
-                            Type.Caption,
-                            FontWeight.Medium,
-                            if (confirmClear) C.WarnText else C.Muted,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1099,7 +1012,7 @@ private fun ClipboardRow(
         Card(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = Corners.Md,
-            insideMargin = PaddingValues(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+            insideMargin = PaddingValues(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
             colors = CardDefaults.defaultColors(color = C.Card, contentColor = C.OnSurface),
             onClick = onSelect,
             onLongPress = onPreview,
@@ -1128,7 +1041,7 @@ private fun ClipboardRow(
                 onClick = onSelect,
                 onLongClick = onPreview,
             )
-            .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 8.dp)
+            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 6.dp)
         Column(cardModifier) {
             ClipboardRowBody(
                 entry = entry,
@@ -1204,17 +1117,10 @@ private fun ClipboardRowBody(
                 }
             }
             if (showFullButton) {
-                Box(
-                    Modifier
-                        .heightIn(min = 40.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onPreview)
-                        .padding(horizontal = 8.dp)
-                        .semanticsDescription("查看全文"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    T("全文", Type.Caption, FontWeight.Medium, C.Primary, maxLines = 1)
-                }
+                InlineTextAction(
+                    text = "全文",
+                    style = InlineActionStyle.Link,
+                ) { onPreview() }
             }
         }
         RowIconAction(
@@ -1499,7 +1405,7 @@ private fun ClipboardMiuixSearchField(
             fontWeight = FontWeight.Normal,
         ),
         containerColor = C.Field,
-        insideMargin = DpSize(12.dp, 10.dp),
+        insideMargin = DpSize(12.dp, 8.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         onDone = { focusManager.clearFocus() },
         leadingIcon = { LineIcon(Ic.Search, C.Muted, 16.dp) },

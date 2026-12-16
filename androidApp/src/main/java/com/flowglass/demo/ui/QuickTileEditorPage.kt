@@ -83,7 +83,7 @@ internal fun QuickTileEditorPage(state: AppState) {
         QuickTileCoordinator.saveSlot(ctx, next)
     }
 
-    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val inset = Compact.PageInset
     val toggleBackdrop = LocalGlassBackdrop.current ?: rememberLayerBackdrop()
     var k = 0
 
@@ -186,7 +186,7 @@ internal fun QuickTileEditorPage(state: AppState) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = inset, vertical = 12.dp),
+                .padding(horizontal = inset, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -446,7 +446,7 @@ private fun QuickTileBorderedInputRow(
     clearContentDesc: String,
     onValueChange: (String) -> Unit,
 ) {
-    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val inset = Compact.PageInset
     val fieldShape = RoundedRectangle(Corners.Md)
     Column(
         Modifier

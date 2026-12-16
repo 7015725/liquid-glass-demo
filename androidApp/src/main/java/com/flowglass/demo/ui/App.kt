@@ -503,11 +503,10 @@ fun FlowGlassApp() {
                                     },
                                 )
                             } else {
-                                TopAppBar(
+                                SmallTopAppBar(
                                     title = titleOf(barPageKey),
                                     color = C.Bg,
                                     titleColor = C.OnSurface,
-                                    largeTitleColor = C.OnSurface,
                                     scrollBehavior = miuixScrollBehavior,
                                     actions = {
                                         if (state.query == null && (barTab == 1 || barTab == 2)) {
@@ -852,9 +851,9 @@ private fun PageColumn(
         Modifier.verticalScroll(scroll)
     }
     val topInset = if (scaffoldPadding != null) {
-        scaffoldPadding.calculateTopPadding() + if (flat) 0.dp else 8.dp
+        scaffoldPadding.calculateTopPadding() + if (flat) 0.dp else Compact.SectionGap
     } else {
-        statusTop + (if (onBack == null) 8.dp else TopBarPageInset)
+        statusTop + Compact.SectionGap
     }
     val bottomClearance = if (scaffoldPadding != null) {
         scaffoldPadding.calculateBottomPadding() + 24.dp
@@ -876,11 +875,11 @@ private fun PageColumn(
                 // Root pages share the top of the floating actions (8dp). Detail pages use the
                 // same 16dp inset as every other detail page, so back headers line up.
                 .padding(
-                    start = if (flat) 0.dp else 16.dp,
-                    end = if (flat) 0.dp else 16.dp,
+                    start = if (flat) 0.dp else Compact.PageInset,
+                    end = if (flat) 0.dp else Compact.PageInset,
                     top = topInset,
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (flat) 0.dp else 16.dp)
+            verticalArrangement = Arrangement.spacedBy(if (flat) 0.dp else Compact.SectionGap)
         ) {
             if (includeInlineHeader) {
                 val headerMod = if (flat) Modifier.padding(horizontal = TopBarPageInset) else Modifier
@@ -894,7 +893,7 @@ private fun PageColumn(
                         )
                     }
                 }
-                if (flat) Spacer(Modifier.height(8.dp))
+                if (flat) Spacer(Modifier.height(6.dp))
             }
             content()
             Spacer(Modifier.height(bottomClearance))

@@ -188,16 +188,11 @@ internal fun EdgeGesturePreviewStrip(
                     lineHeight = LineHeight.Label,
                     modifier = Modifier.weight(1f),
                 )
-                Box(
-                    Modifier
-                        .clip(Capsule())
-                        .background(C.Tonal)
-                        .pressable(0.95f) { dispatcher.show(fields) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag("edge-gesture-replay-preview"),
-                ) {
-                    T("预览位置", Type.Caption, FontWeight.Medium, C.OnSurface, maxLines = 1)
-                }
+                InlineTextAction(
+                    text = "预览位置",
+                    style = InlineActionStyle.Pill,
+                    tag = "edge-gesture-replay-preview",
+                ) { dispatcher.show(fields) }
             }
         } else {
             FlowRow(
@@ -215,15 +210,10 @@ internal fun EdgeGesturePreviewStrip(
                     color = C.OnSurfaceVar,
                     lineHeight = LineHeight.Label,
                 )
-                Box(
-                    Modifier
-                        .clip(Capsule())
-                        .background(C.Primary)
-                        .pressable { onAuthorization(SettingsPage.Permissions) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                ) {
-                    T("去授权", Type.Caption, FontWeight.SemiBold, C.OnPrimary, maxLines = 1)
-                }
+                EditorPrimaryPill(
+                    text = "去授权",
+                    label = "去授权",
+                ) { onAuthorization(SettingsPage.Permissions) }
             }
         }
 

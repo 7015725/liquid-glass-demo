@@ -137,9 +137,9 @@ internal fun FloatingToolEditorPage(
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(listScroll)
-            .padding(16.dp)
+            .padding(Compact.PageInset)
             .testTag("floating-tool-editor"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DetailTopBar(
             onBack = onBack,
@@ -154,8 +154,8 @@ internal fun FloatingToolEditorPage(
                 .fillMaxWidth()
                 .clip(RoundedRectangle(Corners.Card))
                 .background(C.Card)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(Compact.CardPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),

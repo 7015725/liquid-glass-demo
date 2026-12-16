@@ -155,7 +155,7 @@ fun PressCard(
     color: Color = C.Card,
     onClick: (() -> Unit)? = null,
     onLongPress: ((rootPosition: Offset) -> Unit)? = null,
-    contentPadding: Dp = 20.dp,
+    contentPadding: Dp = Compact.CardPadding,
     background: (@Composable BoxScope.() -> Unit)? = null,
     foreground: Modifier? = null,
     content: @Composable () -> Unit,
@@ -617,19 +617,19 @@ fun SegmentedSelector(options: List<Pair<Ic, String>>, selected: Int, onSelect: 
 fun FilterChips(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     FlowRow(
         modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items.forEachIndexed { i, label ->
             val on = i == selected
             val bg by animateColorAsState(if (on) C.Primary else C.Card, effect(), label = "chipBg")
             val fg by animateColorAsState(if (on) C.OnPrimary else C.OnSurfaceVar, effect(), label = "chipFg")
             Box(
-                Modifier.height(38.dp).clip(Capsule()).background(bg)
+                Modifier.heightIn(min = 40.dp).clip(Capsule()).background(bg)
                     .pressable(0.94f) { onSelect(i) }
-                    .padding(horizontal = 18.dp),
+                    .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
-            ) { T(label, Type.BodySm, FontWeight.SemiBold, fg, maxLines = 1) }
+            ) { T(label, Type.Label, FontWeight.SemiBold, fg, maxLines = 1) }
         }
     }
 }
@@ -728,7 +728,7 @@ fun Modifier.shimmer(active: Boolean): Modifier = composed {
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        T(text, Type.Section, FontWeight.Bold, C.OnSurface, Modifier.weight(1f))
+        T(text, Type.CardTitle, FontWeight.Bold, C.OnSurface, Modifier.weight(1f))
         trailing()
     }
 }

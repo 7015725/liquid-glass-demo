@@ -299,10 +299,10 @@ private fun MultiParameterEditor(
         ) {
             T("未授予「精确闹钟」权限，触发时间可能有几分钟误差。", Type.Caption, color = C.OnSurfaceVar,
                 lineHeight = LineHeight.Label)
-            Box(
-                Modifier.clip(Capsule()).background(C.Primary).pressable { onAuthorization(SettingsPage.Permissions) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-            ) { T("去授权", Type.Caption, FontWeight.SemiBold, C.OnPrimary, maxLines = 1) }
+            EditorPrimaryPill(
+                text = "去授权",
+                label = "去授权",
+            ) { onAuthorization(SettingsPage.Permissions) }
         }
     }
     rawDraft.error?.let { T("参数无效：$it", Type.Caption, color = C.Bad) }

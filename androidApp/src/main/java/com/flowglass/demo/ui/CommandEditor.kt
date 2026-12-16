@@ -204,8 +204,8 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         .then(if (panel != null) Modifier.clearAndSetSemantics { } else Modifier)
         .statusBarsPadding().navigationBarsPadding().imePadding()
         .then(if (AppStyle.current == UiStyle.MIUIX) Modifier.scrollEndHaptic().overScrollVertical() else Modifier)
-        .verticalScroll(editorScroll).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        .verticalScroll(editorScroll).padding(Compact.PageInset),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DetailTopBar(
             onBack = { back() },
             title = {
@@ -337,8 +337,8 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         val sections = if (cmd.auto) CommandSection.entries else listOf(CommandSection.ACTIONS)
         sections.forEachIndexed { i, section ->
             Column(Modifier.fillMaxWidth().testTag("section-${section.name}")
-                .staggerIn(i).background(C.Card, RoundedRectangle(Corners.Card)).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                .staggerIn(i).background(C.Card, RoundedRectangle(Corners.Card)).padding(Compact.CardPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     T(section.label, Type.Title, FontWeight.Bold, modifier = Modifier.weight(1f))
                     val sectionItems = cmd.items(section)
@@ -1016,8 +1016,8 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
     } else {
         BasicTextField(
             text, { text = it.take(500) },
-            Modifier.fillMaxWidth().heightIn(min = 104.dp).testTag("description-editor").imeAutoScroll()
-                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 84.dp).testTag("description-editor").imeAutoScroll()
+                .clip(RoundedRectangle(Corners.Md)).background(C.Tonal).padding(10.dp),
             textStyle = TextStyle(color = C.OnSurface, fontSize = Type.BodySm, lineHeight = LineHeight.BodySm),
             maxLines = 5,
             cursorBrush = SolidColor(C.Primary),
@@ -1710,23 +1710,24 @@ internal fun DeleteCommandDialog(
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
-                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.padding(horizontal = 16.dp).widthIn(max = 380.dp).fillMaxWidth()
+                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 T("删除指令？", Type.Section, FontWeight.Bold)
                 T("「$title」删除后可在提示条撤销。", Type.BodySm, color = C.OnSurfaceVar, lineHeight = LineHeight.BodySm)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
-                            .editorAction("取消删除") { onCancel() }.padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { T("取消", Type.BodySm, FontWeight.SemiBold, maxLines = 1) }
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Bad)
-                            .editorAction("确认删除") { onConfirm() }.padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { T("删除", Type.BodySm, FontWeight.SemiBold, C.OnBad, maxLines = 1) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EditorPill(
+                        text = "取消",
+                        label = "取消删除",
+                        modifier = Modifier.weight(1f),
+                    ) { onCancel() }
+                    EditorPrimaryPill(
+                        text = "删除",
+                        label = "确认删除",
+                        modifier = Modifier.weight(1f),
+                        danger = true,
+                    ) { onConfirm() }
                 }
             }
         }

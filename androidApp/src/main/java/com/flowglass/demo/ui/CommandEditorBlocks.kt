@@ -102,8 +102,8 @@ internal fun BlockPage(
         Modifier.fillMaxSize().background(C.Bg).testTag("block-page")
             .statusBarsPadding().navigationBarsPadding().imePadding()
             .then(if (AppStyle.current == UiStyle.MIUIX) Modifier.scrollEndHaptic().overScrollVertical() else Modifier)
-            .verticalScroll(blockScroll).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .verticalScroll(blockScroll).padding(Compact.PageInset),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DetailTopBar(
             onBack = { state.backBlock() },
@@ -166,7 +166,7 @@ internal fun BlockPage(
 @Composable
 private fun PageSection(title: String, tag: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().testTag(tag).background(C.Card, RoundedRectangle(Corners.Card)).padding(14.dp),
+        Modifier.fillMaxWidth().testTag(tag).background(C.Card, RoundedRectangle(Corners.Card)).padding(Compact.CardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         T(title, Type.Section, FontWeight.Bold)

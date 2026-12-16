@@ -659,33 +659,22 @@ private fun LogExportChoiceDialog(
                     .fillMaxWidth()
                     .clip(com.kyant.shapes.RoundedRectangle(Corners.Card))
                     .background(C.Card)
-                    .padding(20.dp),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    .padding(16.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
             ) {
                 T("导出日志 ZIP", Type.Section, FontWeight.Bold)
                 T("包含执行追踪（logs.txt / logs.json）与全部诊断通道文件。", Type.Label, color = C.OnSurfaceVar)
                 PrimaryButton("直接分享 ZIP", Ic.Share, onShare, Modifier.fillMaxWidth())
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .clip(Capsule())
-                        .background(C.Tonal)
-                        .pressable { onSaveFile() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    T("保存 ZIP 到文件", Type.BodySm, FontWeight.SemiBold, C.OnSurface)
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 40.dp)
-                        .clip(Capsule())
-                        .pressable { onDismiss() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    T("取消", Type.BodySm, FontWeight.Medium, C.Muted)
-                }
+                EditorPill(
+                    text = "保存 ZIP 到文件",
+                    label = "保存 ZIP 到文件",
+                    modifier = Modifier.fillMaxWidth(),
+                ) { onSaveFile() }
+                EditorPill(
+                    text = "取消",
+                    label = "取消",
+                    modifier = Modifier.fillMaxWidth(),
+                ) { onDismiss() }
             }
         }
     }

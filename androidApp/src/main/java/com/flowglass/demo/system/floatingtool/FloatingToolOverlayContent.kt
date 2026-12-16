@@ -90,8 +90,8 @@ internal fun FloatingToolOverlayContent(
     val haptic = LocalHapticFeedback.current
 
     val isHorizontal = clean.layout == FloatingToolLayout.HORIZONTAL
-    val outerPaddingH = if (clean.appearance.showDragHandle) 10.dp else 8.dp
-    val outerPaddingV = if (clean.appearance.showDragHandle) 8.dp else 7.dp
+    val outerPaddingH = if (clean.appearance.showDragHandle) 8.dp else 8.dp
+    val outerPaddingV = if (clean.appearance.showDragHandle) 6.dp else 6.dp
 
     Box(
         Modifier
@@ -338,9 +338,9 @@ private fun metricsFor(size: String, showLabel: Boolean): ToolMetrics = when (si
     )
     else -> ToolMetrics(
         iconSize = 20.dp,
-        padH = if (showLabel) 11.dp else 11.dp,
-        padV = if (showLabel) 8.dp else 11.dp,
-        gap = 6.dp,
+        padH = if (showLabel) 10.dp else 10.dp,
+        padV = if (showLabel) 7.dp else 9.dp,
+        gap = 5.dp,
         maxLabelWidth = 76.dp,
     )
 }

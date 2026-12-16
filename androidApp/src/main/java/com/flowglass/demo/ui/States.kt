@@ -46,26 +46,24 @@ fun EmptyState(
     onAction: (() -> Unit)? = null,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 20.dp),
+        modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = Compact.PageInset),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            Modifier.size(54.dp).clip(Capsule()).background(C.Tonal),
+            Modifier.size(Compact.EmptyIconTile).clip(Capsule()).background(C.Tonal),
             contentAlignment = Alignment.Center,
         ) { LineIcon(ic, C.OnSurfaceVar, 24.dp) }
         T(title, Type.Body, FontWeight.SemiBold, C.OnSurface, textAlign = TextAlign.Center)
         T(hint, Type.Label, color = C.OnSurfaceVar, textAlign = TextAlign.Center, lineHeight = LineHeight.BodySm)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(2.dp))
-            Box(
-                Modifier.height(44.dp)
-                    .clip(Capsule()).background(C.Primary)
-                    .then(if (actionTag != null) Modifier.testTag(actionTag) else Modifier)
-                    .editorAction(actionLabel) { onAction() }
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center,
-            ) { T(actionLabel, Type.BodySm, FontWeight.SemiBold, C.OnPrimary) }
+            EditorPrimaryPill(
+                text = actionLabel,
+                label = actionLabel,
+                modifier = if (actionTag != null) Modifier.testTag(actionTag) else Modifier,
+                action = onAction,
+            )
         }
     }
 }

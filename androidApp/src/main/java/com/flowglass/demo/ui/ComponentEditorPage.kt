@@ -144,7 +144,7 @@ private fun ComponentEditorPage(
         Column(
             Modifier.fillMaxSize().background(C.Bg).testTag("action-editor-move")
                 .statusBarsPadding().navigationBarsPadding()
-                .verticalScroll(rememberScrollState()).padding(16.dp),
+                .verticalScroll(rememberScrollState()).padding(Compact.PageInset),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             DetailTopBar(
@@ -236,7 +236,7 @@ private fun ComponentEditorPage(
     Column(
         Modifier.fillMaxSize().background(C.Bg).testTag("action-editor")
             .statusBarsPadding().navigationBarsPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(16.dp),
+            .verticalScroll(rememberScrollState()).padding(Compact.PageInset),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         DetailTopBar(

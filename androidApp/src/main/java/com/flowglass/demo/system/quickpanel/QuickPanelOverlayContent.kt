@@ -118,7 +118,7 @@ internal fun QuickPanelOverlayContent(
         val slots = remember(preset) { preset.visibleSlots() }
         val span = preset.grid.span
         val compact = span >= 4
-        val cellGap = if (span >= 5) 6.dp else 8.dp
+        val cellGap = if (span >= 5) 5.dp else 6.dp
 
         Column(
             Modifier
@@ -134,7 +134,7 @@ internal fun QuickPanelOverlayContent(
                     indication = null,
                     onClick = {},
                 )
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("quick-panel-card"),
         ) {
             Row(
@@ -157,7 +157,7 @@ internal fun QuickPanelOverlayContent(
                 )
                 Box(
                     Modifier
-                        .size(36.dp)
+                        .size(40.dp)
                         .clip(RoundedRectangle(Corners.Md))
                         .clickable(role = Role.Button, onClick = onDismiss)
                         .semantics { contentDescription = "关闭快捷面板" },
@@ -166,7 +166,7 @@ internal fun QuickPanelOverlayContent(
                     LineIcon(Ic.Close, C.Muted, 16.dp)
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             Column(
                 Modifier.fillMaxWidth(),
@@ -209,12 +209,12 @@ private fun QuickPanelGridCell(
     val shape = RoundedRectangle(Corners.Md)
     val missing = slot.isBound && boundCmd == null
     val tileHeight = when {
-        veryCompact && !showLabels -> 48.dp
-        veryCompact -> 62.dp
-        compact && !showLabels -> 56.dp
-        compact -> 72.dp
-        !showLabels -> 64.dp
-        else -> 82.dp
+        veryCompact && !showLabels -> 44.dp
+        veryCompact -> 54.dp
+        compact && !showLabels -> 50.dp
+        compact -> 64.dp
+        !showLabels -> 56.dp
+        else -> 72.dp
     }
     val iconSize = if (compact) 20.dp else 24.dp
     val displayTitle = when {
