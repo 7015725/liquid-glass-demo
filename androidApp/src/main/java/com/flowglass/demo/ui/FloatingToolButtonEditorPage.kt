@@ -349,7 +349,7 @@ internal fun FloatingToolButtonEditorPage(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedRectangle(Corners.Md))
-                                .background(C.Tonal)
+                                .background(if (dragging) C.Card else C.Tonal)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -364,24 +364,6 @@ internal fun FloatingToolButtonEditorPage(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (index > 0) {
-                                    RowIconButton(Ic.ChevronUp, "上移", enabled = !dragging) {
-                                        val next = currentActions.toMutableList()
-                                        val item = next.removeAt(index)
-                                        next.add(index - 1, item)
-                                        currentIds.reorder(index, index - 1)
-                                        updateCurrentActions(next)
-                                    }
-                                }
-                                if (index < currentActions.lastIndex) {
-                                    RowIconButton(Ic.ChevronUp, "下移", rotateDeg = 180f, enabled = !dragging) {
-                                        val next = currentActions.toMutableList()
-                                        val item = next.removeAt(index)
-                                        next.add(index + 1, item)
-                                        currentIds.reorder(index, index + 1)
-                                        updateCurrentActions(next)
-                                    }
-                                }
                                 DeleteItemButton(label = "删除", enabled = !dragging) {
                                     val next = currentActions.toMutableList()
                                     next.removeAt(index)
