@@ -312,7 +312,7 @@ internal fun FloatingToolEditorPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (idx > 0) {
-                            IconActionButton(Ic.ChevronUp, "上移") {
+                            RowIconButton(Ic.ChevronUp, "上移") {
                                 val list = spec.buttons.toMutableList()
                                 val moved = list.removeAt(idx)
                                 list.add(idx - 1, moved)
@@ -320,7 +320,7 @@ internal fun FloatingToolEditorPage(
                             }
                         }
                         if (idx < spec.buttons.lastIndex) {
-                            IconActionButton(Ic.ChevronUp, "下移", rotateDeg = 180f) {
+                            RowIconButton(Ic.ChevronUp, "下移", rotateDeg = 180f) {
                                 val list = spec.buttons.toMutableList()
                                 val moved = list.removeAt(idx)
                                 list.add(idx + 1, moved)
@@ -328,7 +328,7 @@ internal fun FloatingToolEditorPage(
                             }
                         }
                         if (spec.buttons.size > 1) {
-                            IconActionButton(Ic.Trash, "删除", danger = true) {
+                            DeleteItemButton(label = "删除") {
                                 val list = spec.buttons.toMutableList()
                                 list.removeAt(idx)
                                 publish(nextSpec = spec.copy(buttons = list))
@@ -339,22 +339,15 @@ internal fun FloatingToolEditorPage(
             }
 
             if (spec.buttons.size < FloatingToolSpec.MAX_BUTTONS) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(Capsule())
-                        .background(C.PrimarySoft)
-                        .clickable {
-                            val nextNum = spec.buttons.size + 1
-                            val nextId = "btn_${System.currentTimeMillis()}_$nextNum"
-                            val added = FloatingToolButton(id = nextId, label = "按钮 $nextNum", fallbackIc = "Bolt")
-                            publish(nextSpec = spec.copy(buttons = spec.buttons + added))
-                        }
-                        .padding(vertical = 10.dp)
-                        .testTag("floating-tool-add-button"),
-                    contentAlignment = Alignment.Center,
+                EditorAddButton(
+                    text = "添加按钮",
+                    label = "添加悬浮按钮",
+                    modifier = Modifier.fillMaxWidth().testTag("floating-tool-add-button"),
                 ) {
-                    T("+ 添加按钮", Type.BodySm, FontWeight.SemiBold, C.Primary)
+                    val nextNum = spec.buttons.size + 1
+                    val nextId = "btn_${System.currentTimeMillis()}_$nextNum"
+                    val added = FloatingToolButton(id = nextId, label = "按钮 $nextNum", fallbackIc = "Bolt")
+                    publish(nextSpec = spec.copy(buttons = spec.buttons + added))
                 }
             }
         }
@@ -640,31 +633,6 @@ private fun ToggleRow(
             onSelect = onChange,
             backdrop = backdrop,
             label = title,
-        )
-    }
-}
-
-@Composable
-private fun IconActionButton(
-    ic: Ic,
-    label: String,
-    danger: Boolean = false,
-    rotateDeg: Float = 0f,
-    onClick: () -> Unit,
-) {
-    Box(
-        Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(if (danger) C.BadSoft else C.Tonal)
-            .editorAction(label, onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        LineIcon(
-            ic,
-            if (danger) C.Bad else C.OnSurfaceVar,
-            16.dp,
-            modifier = if (rotateDeg != 0f) Modifier.rotate(rotateDeg) else Modifier,
         )
     }
 }

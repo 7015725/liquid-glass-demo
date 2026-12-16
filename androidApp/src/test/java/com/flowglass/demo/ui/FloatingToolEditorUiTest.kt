@@ -40,7 +40,7 @@ class FloatingToolEditorUiTest {
             h.type("floating-tool-tag-input", "otp_bar")
 
             // Add a second button
-            h.click("+ 添加按钮")
+            h.click("添加悬浮按钮")
             assertTrue("应显示 2 个按钮", h.hasTextContaining("悬浮按钮（2）"))
 
             // Switch layout to 纵向 and style to 大号 + 胶囊
