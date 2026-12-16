@@ -236,3 +236,19 @@
 - **P2-2 已关闭**：`docs/task-chain.md` §4.2 拆为「同级列表拖动排序（已实现）」与「跨层级整块拖动（蓝图，尚未实现）」，与 `DragReorderColumn`/编辑页实现一致。
 
 **本轮验证范围**：`UiDesignSpecTest`、`ActionButtonsTest`、`EditorPanelMiuixTest`、`UiLayoutAuditRegressionTest`、`CommandCreateMenuLayoutTest` 及菜单/弹窗/面板/编辑器定向 UI 回归批次全部通过；未运行模拟器/真机帧率或视觉测量，故保留“待真机复审”。
+
+## 6. 补充审查：全局剪贴板浮窗（2026-12-17）
+
+**审查对象**：`system/clipboard/ClipboardOverlay.kt`、`ClipboardOverlayScreen.kt` 与浮窗截图；依据 `miuix-guidelines` / `miuix-components`（`0.9.5-rc05`）。**结论：Miuix 分支不通过；整改已完成静态验证，待真机复审。**
+
+| 问题 | 证据 | 整改 |
+| --- | --- | --- |
+| Miuix 分支没有原生 BottomSheet/弹层宿主，关闭即 `removeView` | 旧实现只包 `MiuixTheme`，自绘遮罩/拖拽/`BackHandler`，关闭无退场 | 覆盖窗根部 `MiuixScaffold` + `OverlayBottomSheet` 承载面板、`OverlayDialog` 承载详情；`onClose` 变为关闭请求，`show=false` 后等 `onDismissFinished` 再 `finishHide()`；保留超时兜底；Miuix 分支移除竞争 `BackHandler` |
+| 自绘控件与过小触控目标 | 旧实现 `OverlayIconButton` 36dp、`RowIconAction` 32dp、`FilterChip` 与清空文字约 26dp、`BasicTextField` 搜索 | Miuix 分支改用原生 `IconButton`（≥40dp）、`TabRow`、`MiuixTextField`、`Card`、`Button`/`TextButton`、`OverlayDialog`；玻璃分支操作区也扩到 40/48dp |
+| 图标/动效令牌越界 | 快捷指令图标 18dp、置顶与详情图标 `C.Primary`、搜索 `tween(220)` 与拖拽 `108dp`/`1_100f` 字面量 | 图标统一 16/20/24dp 且行内用 `C.OnSurfaceVar`；玻璃搜索/拖拽改走 `MotionTokens.GlassClipboardSearchMs` / `GlassSheetDismissDp` / `GlassSheetDismissVelocity`，玻璃退场用 `GlassDialogExitMs`；Miuix 分支不执行自绘动画 |
+| 安全区与系统栏双重处理 | 旧实现 `LAYOUT_NO_LIMITS` + 手动 `navigationBarsPadding().imePadding()`，未设系统栏图标外观 | Miuix 分支由 `OverlayBottomSheet` 默认安全区/IME 处理，不再手动叠加；覆盖窗附加时按 `C.dark` 设置状态栏/导航栏图标明暗（状态栏位于遮罩上、导航栏随面板背景） |
+| 门禁漏扫 `system/clipboard` | `UiDesignSpecTest.uiSources()` 只扫描 `ui/` | 扫描范围扩展到 `ClipboardOverlayScreen.kt`、`ClipboardOverlay.kt`，并新增浮窗宿主/详情 `OverlayDialog`/`TabRow`/`onDismissFinished`/搜索原生输入断言；新增 `ClipboardOverlayMiuixTest` 验证原生宿主渲染、搜索框聚焦与退场清理 |
+
+**验证范围**：`ClipboardPrivacyContractTest`、`ClipboardOverlayBackTest`、`ClipboardOverlayMiuixTest`、`UiDesignSpecTest` 及全量 debug 单测；未运行真机/模拟器视觉与手势验收，保留待真机复审。
+
+**保留项**：剪贴板浮窗文案仍按仓库现状硬编码中文，未单独迁移 `strings.xml`（避免在全局文案规范未统一前形成局部特例）；Miuix 分支返回键统一按 `OverlayBottomSheet` 语义关闭面板，搜索可通过原生搜索框尾部清除按钮收起。真机/模拟器视觉与手势验收尚未执行。

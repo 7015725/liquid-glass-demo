@@ -2,7 +2,7 @@
 
 > 定位：`docs/design-system.md` 的动效分册，约束应用内页面、弹层、菜单、反馈、列表拖动与装饰动效。
 > 基线：Miuix `0.9.5-rc05`（commit `a5e9370f2d553ff5c5c2c559df088a4312b0eced`）的 `miuix-guidelines` 与 `miuix-components`。
-> 审核状态：规范文本**有条件通过**；现有实现审核结论为**不通过**，整改清单见 [`uiux-motion-audit.md`](uiux-motion-audit.md)。P0/P1 整改并复审前，不得宣称全应用动效已符合 Miuix 规范。
+> 审核状态：规范文本**有条件通过**；现有实现 P0/P1 静态整改与自动门禁已完成，真机视觉/帧率复审前仍不得宣称全应用动效已符合 Miuix 规范。整改清单与记录见 [`uiux-motion-audit.md`](uiux-motion-audit.md)。
 
 本规范使用 `MUST`（强制）、`SHOULD`（推荐）、`MAY`（可选）。用户明确需求优先于规范；无法遵守时必须记录例外理由、替代行为和审批状态。
 
@@ -43,7 +43,8 @@
 
 ### 2.2 弹层动效的判定
 
-- **先决定表面拥有者**：需要页面 `Scaffold` 弹层宿主且受页面范围约束 -> `Overlay*`；跨页面/独立窗口 -> `Window*`。不要为了省宿主而在 Miuix 页面直接使用裸 `Dialog`/`Popup`。
+- **先决定表面拥有者**：需要页面 `Scaffold` 弹层宿主且受页面范围约束 -> `Overlay*`；仍在 Activity 窗口内但跨页面/需要独立窗口 -> `Window*`。若宿主自身已经是独立 `WindowManager` 覆盖窗（如全局剪贴板浮窗），覆盖窗就是窗口拥有者：在覆盖窗根部放入透明 `MiuixScaffold`，内部使用 `OverlayBottomSheet` / `OverlayDialog`，不要用 `Window*` 在 application context 里再创建平台 Dialog。不要为了省宿主而在 Miuix 页面直接使用裸 `Dialog`/`Popup`。
+- **覆盖窗生命周期**：覆盖窗中的 Miuix 面板关闭时只置 `show = false`，等 `Overlay*` 的 `onDismissFinished` 后再 `WindowManager.removeView` 并销毁 lifecycle；禁止点击关闭立即卸载，也禁止在 Miuix 分支另挂一套 `BackHandler`/外部点击遮罩与 `Overlay*` 争抢返回。玻璃分支保留自绘面板时必须同样使用 `MotionTokens` 退场时长并在退场完成后清理窗口。
 - **先决定动效预设**：居中对话框用 `DialogMotion.Default`（居中 `Glass` 复用默认缩放/淡入淡出，`0.8` 起始缩放，进入约 `300 ms`、退出约 `200 ms`）；底部附着玻璃弹层用 `SheetMotion.Glass` 的弹簧预设（进入约 `0.84` 缩放/`300 ms`，退出约 `0.97`/`330 ms`）。预设由组件默认提供，业务层不得复制数字或覆盖重启。
 - **退场完成再清理**：需要重置草稿/焦点/请求状态时使用 `onDismissFinished`，不要在 `show = false` 的同一次重组中立即清掉内容或卸载宿主。
 - **同一时刻只保留一个页级模态**：`ActiveAppOverlay` 或各页唯一 overlay 槽位互斥，避免两个弹层各自播放进入/退场造成双遮罩、双返回争抢。
@@ -101,6 +102,7 @@
 4. **低动效/可见性**：系统动画比例置 0、应用后台/离屏、引擎暂停后再恢复，装饰动画停止或恢复；状态文字/语义仍完整。
 5. **性能证据**：自定义连续动画需给出实际帧率/掉帧/耗电测量（渲染测试或真机），仅源码审查不得标记性能已达标。
 6. **运行时验收**：涉及 Miuix 弹层/页面/手势的改动必须在真机或模拟器实际点击、长按、返回，并分别在 Miuix 默认态与必要玻璃态核对；编译和 Robolectric 通过不等于视觉/手势通过。
+7. **全局覆盖窗**：Miuix 分支必须验证 `OverlayBottomSheet`/`OverlayDialog` 的显示、返回/外部点击与 `onDismissFinished` 后窗口移除；禁止 Miuix 分支自绘遮罩或另挂 `BackHandler` 与弹层争抢返回。玻璃分支退场使用 `MotionTokens` 并在完成后清理覆盖窗。
 
 ## 6. 例外表与审批记录
 
@@ -113,6 +115,7 @@
 | 玻璃面板 | `EditorGlassPanels.kt` | 自绘面板抬起/退场 | 仅玻璃模式；退场生命周期按 Miuix 契约；Miuix 分支应改用原生弹层 |
 | 长按拖动排序 | `DragReorderColumn.kt`、`CommandEditor.kt` | 共享自定义排序交互 | 整行长按、无把手、阈值/插入线/阴影按 §2.3；Miuix 与玻璃共用（无原生等价组件） |
 | 玻璃菜单/胶囊提示 | `AnchoredMenu.kt`、`AppSnackbar.kt` | 玻璃表面动效 | 仅玻璃模式；Miuix 分支必须使用原生命令/弹层组件 |
+| 全局剪贴板玻璃面板 | `system/clipboard/ClipboardOverlayScreen.kt` | 玻璃分支保留自绘底部面板与品牌遮罩 | 仅玻璃模式；退场使用 `MotionTokens.GlassDialogExitMs`，完成后才移除覆盖窗；Miuix 分支必须使用 `OverlayBottomSheet` + `OverlayDialog` 宿主 |
 
 ### 6.2 审批记录
 
