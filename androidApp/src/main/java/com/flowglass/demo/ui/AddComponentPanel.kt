@@ -369,11 +369,7 @@ private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
             leadingIcon = { LineIcon(Ic.Search, C.Muted, 20.dp) },
             trailingIcon = if (query.isNotEmpty()) {
                 {
-                    Box(
-                        Modifier.size(24.dp).clip(Capsule()).background(C.Tonal)
-                            .editorAction("清空搜索") { onQuery("") },
-                        contentAlignment = Alignment.Center,
-                    ) { LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp) }
+                    InlineClearButton("清空搜索") { onQuery("") }
                 }
             } else {
                 null
@@ -400,11 +396,7 @@ private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
             )
         }
         if (query.isNotEmpty()) {
-            Box(
-                Modifier.size(30.dp).clip(Capsule()).background(C.Tonal)
-                    .editorAction("清空搜索") { onQuery("") },
-                contentAlignment = Alignment.Center,
-            ) { LineIcon(Ic.Close, C.OnSurfaceVar, 15.dp) }
+            InlineClearButton("清空搜索") { onQuery("") }
         }
     }
 }

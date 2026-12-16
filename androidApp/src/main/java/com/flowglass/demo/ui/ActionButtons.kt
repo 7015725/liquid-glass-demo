@@ -21,6 +21,21 @@ internal val ActionGlyph: Dp = 20.dp
 
 internal enum class RowIconStyle { Neutral, PrimarySoft }
 
+@Composable
+internal fun InlineClearButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) = RowIconButton(
+    ic = Ic.Close,
+    label = label,
+    modifier = modifier,
+    enabled = enabled,
+    glyphSize = 16.dp,
+    onClick = onClick,
+)
+
 /** Shared inline glyph action: 40dp touch target, 32dp tonal disc, 20dp glyph. */
 @Composable
 internal fun RowIconButton(

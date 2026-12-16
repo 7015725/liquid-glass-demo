@@ -109,8 +109,9 @@ internal fun EditorPill(
     modifier: Modifier = Modifier,
     icon: Ic? = null,
     enabled: Boolean = true,
+    danger: Boolean = false,
     action: () -> Unit,
-) = EditorPillStyled(text, label, modifier, primary = false, icon = icon, enabled = enabled, action = action)
+) = EditorPillStyled(text, label, modifier, primary = false, icon = icon, danger = danger, enabled = enabled, action = action)
 
 /** The one blue action in a panel footer; use sparingly. */
 @Composable

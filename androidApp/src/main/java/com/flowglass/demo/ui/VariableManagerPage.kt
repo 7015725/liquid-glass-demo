@@ -289,7 +289,7 @@ private fun VariableDetailDialog(state: AppState, option: VariableOption, onDism
                     T("删除后，引用会保留原名字但不再解析。确定删除？", Type.Caption, color = C.Bad)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         EditorPill("取消", "取消删除变量", modifier = Modifier.weight(1f)) { confirmDelete = false }
-                        EditorPill("确定删除", "确认删除变量", modifier = Modifier.weight(1f)) {
+                        EditorPill("确定删除", "确认删除变量", modifier = Modifier.weight(1f), danger = true) {
                             state.deleteVariable(option.ownerId, option.name, option.scope, option.ownerRuleId)
                             onDismiss()
                         }

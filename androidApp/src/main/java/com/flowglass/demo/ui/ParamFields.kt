@@ -267,7 +267,7 @@ private fun ExtractionEditorField(
                     else -> null
                 }
                 error?.let { T(it, Type.Caption, color = C.Bad) }
-                EditorPill("删除提取项", "删除") {
+                EditorPill("删除提取项", "删除", danger = true) {
                     publish(rows.toMutableList().also { it.removeAt(index) })
                 }
             }

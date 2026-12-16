@@ -788,12 +788,7 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             leadingIcon = { LineIcon(Ic.Search, C.OnSurfaceVar, 20.dp) },
             trailingIcon = {
-                Box(
-                    Modifier.size(32.dp).clip(Capsule()).background(C.Tonal)
-                        .semantics { contentDescription = "关闭搜索" }
-                        .pressable { state.query = null },
-                    contentAlignment = Alignment.Center,
-                ) { LineIcon(Ic.Close, C.OnSurfaceVar, 16.dp) }
+                InlineClearButton("关闭搜索") { state.query = null }
             },
         )
         return
@@ -834,16 +829,6 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
                 modifier = Modifier.fillMaxWidth().imeAutoScroll().focusRequester(focus)
             )
         }
-        Box(
-            Modifier.size(48.dp)
-                .semantics { contentDescription = "关闭搜索" }
-                .pressable { state.query = null },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier.size(40.dp).clip(Capsule()).background(C.Tonal.copy(alpha = 0.7f)),
-                contentAlignment = Alignment.Center,
-            ) { LineIcon(Ic.Close, C.OnSurfaceVar, 18.dp) }
-        }
+        InlineClearButton("关闭搜索") { state.query = null }
     }
 }
