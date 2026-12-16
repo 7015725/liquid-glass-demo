@@ -46,4 +46,21 @@ class ClipboardOverlayBackTest {
         container.invokeSystemBackForTest()
         assertEquals(1, closed)
     }
+
+    @Test
+    fun overlayBackContainerForwardsSystemBackToOwnerSink() {
+        val context = RuntimeEnvironment.getApplication()
+        var fallback = 0
+        var forwarded = 0
+        val dispatcher = OnBackPressedDispatcher { fallback++ }
+        val container = OverlayBackContainer(context, dispatcher, onBack = { forwarded++ })
+
+        container.invokeSystemBackForTest()
+        val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)
+        val up = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)
+        assertTrue(container.dispatchKeyEvent(down))
+        assertTrue(container.dispatchKeyEvent(up))
+        assertEquals(2, forwarded)
+        assertEquals(0, fallback)
+    }
 }

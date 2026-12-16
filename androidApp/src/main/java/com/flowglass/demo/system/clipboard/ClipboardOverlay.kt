@@ -19,10 +19,17 @@ import android.window.OnBackInvokedDispatcher
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.OnBackCompletedFallback
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.flowglass.demo.ui.resolveDark
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -133,6 +140,7 @@ internal object ClipboardOverlay {
 internal class OverlayBackContainer(
     context: Context,
     private val backDispatcher: OnBackPressedDispatcher,
+    private val onBack: () -> Unit = { backDispatcher.onBackPressed() },
 ) : FrameLayout(context) {
     private var backCallback: Any? = null
 
@@ -146,7 +154,7 @@ internal class OverlayBackContainer(
         super.onAttachedToWindow()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
             val dispatcher = findOnBackInvokedDispatcher() ?: return
-            val callback = OnBackInvokedCallback { backDispatcher.onBackPressed() }
+            val callback = OnBackInvokedCallback { onBack() }
             dispatcher.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 callback,
@@ -174,7 +182,7 @@ internal class OverlayBackContainer(
                 return true
             }
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-                backDispatcher.onBackPressed()
+                onBack()
                 return true
             }
             return true
@@ -183,7 +191,7 @@ internal class OverlayBackContainer(
     }
 
     internal fun invokeSystemBackForTest() {
-        backDispatcher.onBackPressed()
+        onBack()
     }
 }
 
@@ -191,15 +199,24 @@ internal class OverlayWindow(
     private val context: Context,
     private val canInsert: Boolean,
 ) :
-    LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
+    LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner, NavigationEventDispatcherOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
     private val backDispatcher = OnBackPressedDispatcher { requestClose() }
+    private val navigationInput = DirectNavigationEventInput()
+    override val navigationEventDispatcher = NavigationEventDispatcher(
+        object : OnBackCompletedFallback {
+            override fun onBackCompletedFallback() {
+                backDispatcher.onBackPressed()
+            }
+        },
+    ).apply { addInput(navigationInput) }
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var view: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var closeFallbackScheduled = false
+    private var navigationDisposed = false
     private val refreshTick = mutableStateOf(0)
     internal val closeRequested = mutableStateOf(false)
 
@@ -250,43 +267,49 @@ internal class OverlayWindow(
             setViewTreeSavedStateRegistryOwner(this@OverlayWindow)
             setViewTreeOnBackPressedDispatcherOwner(this@OverlayWindow)
             setContent {
-                val store = androidx.compose.runtime.remember {
-                    ClipboardArchive.sharedStore(context)
-                }
-                val content = @androidx.compose.runtime.Composable {
-                    ClipboardOverlayScreen(
-                        store = store,
-                        refreshTick = refreshTick.value,
-                        canInsert = canInsert,
-                        onClose = { requestClose() },
-                        onCopy = { entry ->
-                            ClipboardArchive.suppressNext(entry.content)
-                            context.getSystemService(android.content.ClipboardManager::class.java)
-                                ?.setPrimaryClip(
-                                    android.content.ClipData.newPlainText("流光剪贴板", entry.content),
-                                )
-                        },
-                        onInsert = { entry -> ClipboardOverlay.insertText(context, entry.content) },
-                        closeRequested = closeRequested.value,
-                        onDismissFinished = { finishHide() },
-                    )
-                }
-                if (com.flowglass.demo.ui.AppStyle.current == com.flowglass.demo.ui.UiStyle.MIUIX) {
-                    MiuixTheme(
-                        colors = com.flowglass.demo.ui.miuixColorScheme(
-                            com.flowglass.demo.ui.C.palette,
-                            com.flowglass.demo.ui.C.dark,
-                        ),
-                        textStyles = com.flowglass.demo.ui.MiuixTextStyles,
-                    ) {
+                OverlayNavigationOwnerProvider(this@OverlayWindow) {
+                    val store = androidx.compose.runtime.remember {
+                        ClipboardArchive.sharedStore(context)
+                    }
+                    val content = @androidx.compose.runtime.Composable {
+                        ClipboardOverlayScreen(
+                            store = store,
+                            refreshTick = refreshTick.value,
+                            canInsert = canInsert,
+                            onClose = { requestClose() },
+                            onCopy = { entry ->
+                                ClipboardArchive.suppressNext(entry.content)
+                                context.getSystemService(android.content.ClipboardManager::class.java)
+                                    ?.setPrimaryClip(
+                                        android.content.ClipData.newPlainText("流光剪贴板", entry.content),
+                                    )
+                            },
+                            onInsert = { entry -> ClipboardOverlay.insertText(context, entry.content) },
+                            closeRequested = closeRequested.value,
+                            onDismissFinished = { finishHide() },
+                        )
+                    }
+                    if (com.flowglass.demo.ui.AppStyle.current == com.flowglass.demo.ui.UiStyle.MIUIX) {
+                        MiuixTheme(
+                            colors = com.flowglass.demo.ui.miuixColorScheme(
+                                com.flowglass.demo.ui.C.palette,
+                                com.flowglass.demo.ui.C.dark,
+                            ),
+                            textStyles = com.flowglass.demo.ui.MiuixTextStyles,
+                        ) {
+                            content()
+                        }
+                    } else {
                         content()
                     }
-                } else {
-                    content()
                 }
             }
         }
-        val container = OverlayBackContainer(context, backDispatcher).apply {
+        val container = OverlayBackContainer(
+            context,
+            backDispatcher,
+            onBack = { handleBack() },
+        ).apply {
             setViewTreeLifecycleOwner(this@OverlayWindow)
             setViewTreeSavedStateRegistryOwner(this@OverlayWindow)
             setViewTreeOnBackPressedDispatcherOwner(this@OverlayWindow)
@@ -312,6 +335,11 @@ internal class OverlayWindow(
         }
     }
 
+    private fun handleBack() {
+        navigationInput.backStarted(NavigationEvent())
+        navigationInput.backCompleted()
+    }
+
     fun requestClose() {
         if (view == null) return
         closeRequested.value = true
@@ -329,6 +357,10 @@ internal class OverlayWindow(
     internal fun finishHide() {
         mainHandler.removeCallbacksAndMessages(null)
         closeFallbackScheduled = false
+        if (!navigationDisposed) {
+            navigationDisposed = true
+            runCatching { navigationEventDispatcher.dispose() }
+        }
         val wm = windowManager ?: return
         view?.let { runCatching { wm.removeView(it) } }
         view = null
@@ -353,5 +385,15 @@ internal class OverlayWindow(
             container.systemUiVisibility =
                 if (dark) clear else clear or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
+    }
+}
+
+@androidx.compose.runtime.Composable
+internal fun OverlayNavigationOwnerProvider(
+    owner: NavigationEventDispatcherOwner,
+    content: @androidx.compose.runtime.Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+        content()
     }
 }
