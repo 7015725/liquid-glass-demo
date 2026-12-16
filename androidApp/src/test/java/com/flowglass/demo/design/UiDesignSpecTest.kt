@@ -235,7 +235,7 @@ class UiDesignSpecTest {
             "MiuixScaffold(" in clipboard && "OverlayBottomSheet(" in clipboard,
         )
         assertTrue("全局浮窗详情必须使用 Miuix OverlayDialog", "OverlayDialog(" in clipboard)
-        assertTrue("全局浮窗标签页必须使用 Miuix TabRow", "TabRow(" in clipboard)
+        assertTrue("全局浮窗标签页必须使用 Miuix TabRowWithContour", "TabRowWithContour(" in clipboard)
         assertTrue(
             "全局浮窗关闭后必须等 onDismissFinished 再清理窗口",
             "onDismissFinished = { finishDismiss() }" in clipboard,

@@ -92,7 +92,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
-import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -723,7 +723,7 @@ private fun ClipboardSheet(
                 filter == ClipboardFilter.LINKS -> 2
                 else -> 0
             }
-            TabRow(
+            TabRowWithContour(
                 tabs = tabs,
                 selectedTabIndex = selectedIndex,
                 onTabSelected = { index ->
