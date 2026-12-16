@@ -244,10 +244,10 @@
 | 问题 | 证据 | 整改 |
 | --- | --- | --- |
 | Miuix 分支没有原生 BottomSheet/弹层宿主，关闭即 `removeView` | 旧实现只包 `MiuixTheme`，自绘遮罩/拖拽/`BackHandler`，关闭无退场 | 覆盖窗根部 `MiuixScaffold` + `OverlayBottomSheet` 承载面板、`OverlayDialog` 承载详情；`onClose` 变为关闭请求，`show=false` 后等 `onDismissFinished` 再 `finishHide()`；保留超时兜底；Miuix 分支移除竞争 `BackHandler` |
-| 自绘控件与过小触控目标 | 旧实现 `OverlayIconButton` 36dp、`RowIconAction` 32dp、`FilterChip` 与清空文字约 26dp、`BasicTextField` 搜索 | Miuix 分支改用原生 `IconButton`（≥40dp）、`TabRow`、`MiuixTextField`、`Card`、`Button`/`TextButton`、`OverlayDialog`；玻璃分支操作区也扩到 40/48dp |
+| 自绘控件与过小触控目标 | 旧实现 `OverlayIconButton` 36dp、`RowIconAction` 32dp、`FilterChip` 与清空文字约 26dp、`BasicTextField` 搜索 | Miuix 分支改用原生 `IconButton`（≥40dp）、`TabRowWithContour`、`MiuixTextField`、`Card`、`Button`/`TextButton`、`OverlayDialog`；玻璃分支操作区也扩到 40/48dp |
 | 图标/动效令牌越界 | 快捷指令图标 18dp、置顶与详情图标 `C.Primary`、搜索 `tween(220)` 与拖拽 `108dp`/`1_100f` 字面量 | 图标统一 16/20/24dp 且行内用 `C.OnSurfaceVar`；玻璃搜索/拖拽改走 `MotionTokens.GlassClipboardSearchMs` / `GlassSheetDismissDp` / `GlassSheetDismissVelocity`，玻璃退场用 `GlassDialogExitMs`；Miuix 分支不执行自绘动画 |
 | 安全区与系统栏双重处理 | 旧实现 `LAYOUT_NO_LIMITS` + 手动 `navigationBarsPadding().imePadding()`，未设系统栏图标外观 | Miuix 分支由 `OverlayBottomSheet` 默认安全区/IME 处理，不再手动叠加；覆盖窗附加时按 `C.dark` 设置状态栏/导航栏图标明暗（状态栏位于遮罩上、导航栏随面板背景） |
-| 门禁漏扫 `system/clipboard` | `UiDesignSpecTest.uiSources()` 只扫描 `ui/` | 扫描范围扩展到 `ClipboardOverlayScreen.kt`、`ClipboardOverlay.kt`，并新增浮窗宿主/详情 `OverlayDialog`/`TabRow`/`onDismissFinished`/搜索原生输入断言；新增 `ClipboardOverlayMiuixTest` 验证原生宿主渲染、搜索框聚焦与退场清理 |
+| 门禁漏扫 `system/clipboard` | `UiDesignSpecTest.uiSources()` 只扫描 `ui/` | 扫描范围扩展到 `ClipboardOverlayScreen.kt`、`ClipboardOverlay.kt`，并新增浮窗宿主/详情 `OverlayDialog`/`TabRowWithContour`/`onDismissFinished`/搜索原生输入断言；新增 `ClipboardOverlayMiuixTest` 验证原生宿主渲染、搜索框聚焦与退场清理 |
 
 **验证范围**：`ClipboardPrivacyContractTest`、`ClipboardOverlayBackTest`、`ClipboardOverlayMiuixTest`、`UiDesignSpecTest` 及全量 debug 单测；未运行真机/模拟器视觉与手势验收，保留待真机复审。
 
@@ -259,3 +259,10 @@
 - **根因**：覆盖窗 `ComposeView` 使用 application context，不经过 `ComponentActivity`，只注入了 Lifecycle/SavedState/OnBackPressedDispatcher owner，没有 `NavigationEventDispatcherOwner`；Robolectric 用例此前在 `ComponentActivity` 中运行，Activity context 自带 owner，未覆盖这一差异。
 - **修复**：`OverlayWindow` 实现 `NavigationEventDispatcherOwner`（`NavigationEventDispatcher` + `DirectNavigationEventInput`，fallback 回到 `OnBackPressedDispatcher`）；覆盖窗根部通过 `OverlayNavigationOwnerProvider`（`LocalNavigationEventDispatcherOwner`）显式提供 owner；`OverlayBackContainer` 的平台返回转发到 owner，再由 `DirectNavigationEventInput.backStarted/backCompleted` 驱动 Miuix `NavigationBackHandler`，无处理器时走 fallback；窗口移除时 dispose dispatcher。新增 `ClipboardOverlayNavigationOwnerTest` 用 application context 的 `ComposeView` 复现真实窗口组合并断言不崩溃。
 - **真机验收**：alpha259 需用户在真机确认打开浮窗、返回、外部点击、搜索、复制/输入与关闭均正常。
+
+
+### 6.2 alpha259 标签截断反馈与 alpha260 修复
+
+- **现象**：真机截图显示 Miuix 浮窗顶部四个分类标签中「已置顶」「一键指令」出现省略号，标签间距与左右留白也显得拥挤。
+- **根因**：Miuix `TabRow` 默认最小宽度 76dp、每个标签左右各 12dp 内边距，且使用 body1 字号；360dp 屏减去浮窗左右 16dp 后，四个等宽标签每项约 75dp，扣掉 24dp 内边距只剩约 51dp，不足以放下 4 个中文字符。
+- **修复**：改用同属 Miuix 原生组件的 `TabRowWithContour`（最小 62dp / 最大 84dp、无标签内边距、body2 字号，四标签在 360dp 下各约 78dp，可完整显示「全部 / 已置顶 N / 链接 / 一键指令」）；标签仍保留原生 `Role.Tab`、选中态与水平滚动能力。`UiDesignSpecTest` 断言更新为 `TabRowWithContour`，规范见 `docs/design-system.md` §14。
