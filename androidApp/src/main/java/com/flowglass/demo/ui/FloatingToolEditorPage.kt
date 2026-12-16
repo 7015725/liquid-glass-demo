@@ -126,6 +126,8 @@ internal fun FloatingToolEditorPage(
     BackHandler(enabled = true) { onBack() }
 
     val toggleBackdrop = LocalGlassBackdrop.current ?: rememberLayerBackdrop()
+    val listScroll = rememberScrollState()
+    val autoScroll = rememberEditorAutoScroll(listScroll)
 
     Column(
         Modifier
@@ -134,7 +136,7 @@ internal fun FloatingToolEditorPage(
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(listScroll)
             .padding(16.dp)
             .testTag("floating-tool-editor"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -269,18 +271,32 @@ internal fun FloatingToolEditorPage(
                 T("点按条目配置单击与长按任务", Type.Caption, color = C.Muted)
             }
 
-            spec.buttons.forEachIndexed { idx, btn ->
-                val fallbackIc = runCatching { Ic.valueOf(btn.fallbackIc) }.getOrDefault(Ic.Bolt)
-                if (idx > 0) {
+            DragReorderColumn(
+                items = spec.buttons,
+                keyOf = { it.id },
+                spacing = 10.dp,
+                stepGap = 21.dp,
+                onDragPointer = autoScroll,
+                onMove = { from, to ->
+                    val list = spec.buttons.toMutableList()
+                    val moved = list.removeAt(from)
+                    list.add(to, moved)
+                    publish(nextSpec = spec.copy(buttons = list))
+                },
+                onItemClick = { btn -> editingButtonId = btn.id },
+                itemLabel = { idx, btn ->
+                    "配置按钮${btn.label.ifBlank { "按钮 ${idx + 1}" }}"
+                },
+                itemTag = { idx, _ -> "floating-tool-btn-row-$idx" },
+                divider = {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-                }
+                },
+            ) { idx, btn, dragging ->
+                val fallbackIc = runCatching { Ic.valueOf(btn.fallbackIc) }.getOrDefault(Ic.Bolt)
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedRectangle(Corners.Md))
-                        .clickable { editingButtonId = btn.id }
-                        .padding(horizontal = 4.dp, vertical = 10.dp)
-                        .testTag("floating-tool-btn-row-$idx"),
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -312,7 +328,7 @@ internal fun FloatingToolEditorPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (idx > 0) {
-                            RowIconButton(Ic.ChevronUp, "上移") {
+                            RowIconButton(Ic.ChevronUp, "上移", enabled = !dragging) {
                                 val list = spec.buttons.toMutableList()
                                 val moved = list.removeAt(idx)
                                 list.add(idx - 1, moved)
@@ -320,7 +336,7 @@ internal fun FloatingToolEditorPage(
                             }
                         }
                         if (idx < spec.buttons.lastIndex) {
-                            RowIconButton(Ic.ChevronUp, "下移", rotateDeg = 180f) {
+                            RowIconButton(Ic.ChevronUp, "下移", rotateDeg = 180f, enabled = !dragging) {
                                 val list = spec.buttons.toMutableList()
                                 val moved = list.removeAt(idx)
                                 list.add(idx + 1, moved)
@@ -328,7 +344,7 @@ internal fun FloatingToolEditorPage(
                             }
                         }
                         if (spec.buttons.size > 1) {
-                            DeleteItemButton(label = "删除") {
+                            DeleteItemButton(label = "删除", enabled = !dragging) {
                                 val list = spec.buttons.toMutableList()
                                 list.removeAt(idx)
                                 publish(nextSpec = spec.copy(buttons = list))
