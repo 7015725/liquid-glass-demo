@@ -41,6 +41,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
    - **极简开关与单总开关**：默认常驻或由勾选列表决定的能力（前台保活、剪贴板去重、无障碍保活总开关）不设冗余开关；日志系统**仅保留一个总开关「启用日志记录」**。
    - **双 UI 与对比度**：新增共享控件须同时实现 Miuix 与玻璃分支；Miuix 实底底栏禁止叠画底部渐隐遮罩；玻璃模式设置页跳过环境色斑且 `ListRow` 点击区与尾随开关隔离防双触发；纯只读状态用绿色对勾文字而非胶囊按钮；危险清空用危险红（`C.Bad`/`C.BadSoft`）并配确认或空态禁用。
    - **按钮与图标唯一实现**：按钮只允许复用 `ActionButtons.kt` / `EditorGlassPanels.kt` / `TopBar.kt` 的共享组件（`EditorPill`、`EditorPrimaryPill`、`EditorAddButton`、`RowIconButton`、`DeleteItemButton`、`InlineClearButton`、`TopBarIconButton`、`TopBarTextButton`），禁止页面内自造 `Box + clickable/pressable + LineIcon` 按钮；`EditorAddButton` 强制 `Ic.Plus`，删除统一 `DeleteItemButton`（`Ic.TrashMin`），`Ic.Close` 只表关闭/取消/清除；布尔启停用 `LiquidToggle` / `Switch`，不得做成文字按钮。图标尺寸只用 16/20/24dp（`ActionGlyph` / `TopBarGlyph` / 字段清除 16dp），`iconSize` 基线已清零，`legacyButton` 规则禁止 `EditorIconButton`、`VariableRowIconButton`、`CircleIconButton`、`IconActionButton`、`MiniActionChip` 回流；禁止用 `＋ + － × ›` 字符代替图标。细则见 `docs/design-system.md` §3/§6/§6.1/§12。
+   - **动效规范（审核中整改）**：动效分册见 `docs/uiux-motion.md`，按 Miuix `0.9.5-rc05` 审核；`docs/uiux-motion-audit.md` 记录 P0/P1/P2 不合规项与整改方案。Miuix 默认分支必须使用原生弹窗/弹层/菜单/页面动效（`WindowDialog`/`OverlayDialog`、`WindowBottomSheet`/`OverlayBottomSheet`、`*DropdownMenu`/`*ListPopup`），弹层 `show=false` 时保持组合直到退场完成，禁止 `if (show) Dialog`；3+ 同级页直接切换，仅 2 页用约 300ms EaseInOut；无限装饰动画必须绑定活跃可见性/低动效设置；禁止在页面散落新 `tween`/弹簧/缩放字面量，自定义玻璃动效只走共享令牌与已登记例外。P0/P1 未整改复审前，不得宣称全应用动效合规。改 UI/弹层/菜单/页面切换前先读该规范与审计报告。
 5. **Hook 写面受白名单锁定。** `HookSurfaceAuditTest` 锁定允许拦截和写入设置的范围；新增系统侧写操作必须先更新审计白名单与规范文档。
 
 ---
@@ -52,6 +53,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 | 改动领域 | 必读文档 |
 | --- | --- |
 | UI、双风格（Miuix/玻璃）、纯平设置页、页头、按钮与图标、编辑器、概览与空态 | `docs/design-system.md`、`docs/icons.md` |
+| 动效、弹窗/弹层/菜单/页面切换、低动效与性能 | `docs/uiux-motion.md`、`docs/uiux-motion-audit.md` |
 | 日志系统、单总开关、5 条诊断通道、脱敏与流式 ZIP 导出 | `docs/logging-architecture.md` |
 | 新增/修改触发器、动作、流程块与输出 | `docs/output-variables.md`、`docs/component-output-checklist.md` |
 | 变量语法、作用域、类型与展开 | `docs/variables.md` |

@@ -290,3 +290,13 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
   - 必需权限缺失使用 `StatusPillButton(primary = true)` + 汇总 `C.WarnText` 高亮「缺 N 项必需」；可选权限缺失使用 `StatusPillButton(primary = false)`；已授予/已允许一律使用绿色对勾 + 文字（非按钮形态）。
   - 不可逆清空操作（清空剪贴板、清空全部日志）使用危险红（`StatusPillButton(danger = true)` 或 `valueColor = C.Bad`），数据为空时置灰禁用或配合二次确认。
 - **真实可读的空值与环境文案**：禁止暴露裸英文 `unknown` 或无语义 `—`——未识别厂商时隐藏厂商值；未安装 Root 管理器时显示「未安装」+ 次级「重新检测」；无系统跳转入口的手工项明确标注「手动操作」；列表副标题与状态列不得重复同一状态词（如不同时出现「未启用」与「等待开启」）。
+
+## 13. 动效
+
+动效规范独立维护于 [`docs/uiux-motion.md`](uiux-motion.md)（规范文本已按 Miuix `0.9.5-rc05` 的 `miuix-guidelines` / `miuix-components` 审核，P0/P1 整改与自动门禁待补），审核清单与整改方案见 [`docs/uiux-motion-audit.md`](uiux-motion-audit.md)。本章只保留与视觉规范交叉的入口，详细规则不在此重复。
+
+- **Miuix 默认分支**：`MUST` 使用原生组件动效（`WindowDialog` / `OverlayDialog`、`WindowBottomSheet` / `OverlayBottomSheet`、`*DropdownMenu` / `*ListPopup`、`NavigationBarItem`），弹窗/弹层/菜单在 `show = false` 时保持组合直到退场完成；禁止 `if (show) Dialog` 或 `if (!show) return` 截断退场。
+- **同级页切换**：`3+` 个同级页（本项目底部 4 个标签）直接切换；只有 `2` 页关系允许约 `300 ms` 的 `EaseInOut` 平移，并共用单一选中协调者；不得让所有同级页共用一套自定义横滑淡入淡出。
+- **玻璃模式**：允许 §1–6 的玻璃品牌外观与自定义动效，但必须使用共享令牌/已登记例外，并受活跃可见性与低动效门控；装饰性动效不得进入 Miuix 分支。
+- **长按拖动排序**：沿用 §6.1 的 `DragReorderColumn` 契约（整行长按、无把手、2dp 主色插入线、邻居半行阈值、松手一次提交、边缘自动滚动）；已支持拖动的列表不再重复显示上移/下移箭头。
+- **审核/审批状态**：规范文本有条件通过；现有实现 P0/P1 项未整改前不得宣称动效合规，复审通过后更新 `docs/uiux-motion.md` 的审批记录与 [`uiux-motion-audit.md`](uiux-motion-audit.md)。
