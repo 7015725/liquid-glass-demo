@@ -141,7 +141,13 @@ class EngineFlowAuditTest {
                         item(
                             2,
                             "action.http_request",
-                            mapOf("request" to "GET https://example.com"),
+                            mapOf(
+                                "method" to "GET",
+                                "url" to "https://example.com",
+                                "headers" to "",
+                                "body" to "",
+                                "timeout" to "30",
+                            ),
                             onError = OnError.CONTINUE,
                         ),
                         item(3, "action.toast", mapOf("text" to "{响应正文}", "duration" to "short")),

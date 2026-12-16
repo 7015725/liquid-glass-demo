@@ -30,7 +30,7 @@ class CommandCategoryMigrationTest {
         val file = java.io.File(folder, "commands.json").also { it.writeText(old) }
         val loaded = CommandStore(file).load()
         assertNull(loaded.error)
-        assertEquals("文档格式必须升级", 7, JSONObject(file.readText()).getInt("formatVersion"))
+        assertEquals("文档格式必须升级", com.flowglass.engine.CURRENT_FORMAT_VERSION, JSONObject(file.readText()).getInt("formatVersion"))
         assertEquals(old, java.io.File(folder, "commands.v6.bak.json").readText())
         val cmd = loaded.saved!!.autoCmds.single()
         assertEquals("旧亮屏", cmd.title)
