@@ -108,7 +108,23 @@ abstract class VariableInsertScopeHarness {
         pump()
     }
 
+    protected fun pickTab(label: String) {
+        val node = nodes().first {
+            it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { span -> span.text == label }
+        }
+        val action = generateSequence(node) { it.parent }
+            .firstNotNullOf { it.config.getOrNull(SemanticsActions.OnClick)?.action }
+        assertTrue(action())
+        pump()
+    }
+
     protected fun pickRow(note: String) {
+        val tab = when (note) {
+            "局部哨兵" -> "局部变量"
+            "全局哨兵" -> "全局变量"
+            else -> null
+        }
+        if (tab != null) pickTab(tab)
         val text = nodes().first {
             it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { span -> span.text == note }
         }
