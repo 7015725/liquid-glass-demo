@@ -322,13 +322,79 @@ object RuleJson {
     }
 
     private fun RuleDocument.migrateToCurrent(): RuleDocument {
-        val base = if (formatVersion < 3) migrateToV3() else copy(formatVersion = CURRENT_FORMAT_VERSION)
+        val v3 = if (formatVersion < 3) migrateToV3() else this
+        val v9 = if (formatVersion < 9) v3.migrateHttpRequestsToV9() else v3
         val meta = linkedMapOf<String, GlobalVariableMeta>()
-        for (name in base.globals.keys) meta[name] = base.globalMeta[name] ?: GlobalVariableMeta()
-        for ((name, value) in base.globalMeta) meta.putIfAbsent(name, value)
+        for (name in v9.globals.keys) meta[name] = v9.globalMeta[name] ?: GlobalVariableMeta()
+        for ((name, value) in v9.globalMeta) meta.putIfAbsent(name, value)
         return OutputCatalog.normalizeDocument(
-            base.copy(formatVersion = CURRENT_FORMAT_VERSION, globalMeta = meta),
+            v9.copy(formatVersion = CURRENT_FORMAT_VERSION, globalMeta = meta),
         )
+    }
+
+    private val legacyHttpMeta by lazy {
+        BuiltInComponents.all.first { it.typeId == "action.http_request" }
+    }
+
+    private fun RuleDocument.migrateHttpRequestsToV9(): RuleDocument = copy(
+        rules = rules.map { rule ->
+            rule.copy(
+                triggers = rule.triggers.map { it.migrateHttpTree() },
+                conditions = rule.conditions.map { it.migrateHttpTree() },
+                actions = rule.actions.map { it.migrateHttpTree() },
+                quit = rule.quit?.let { quit ->
+                    quit.copy(
+                        triggers = quit.triggers.map { it.migrateHttpTree() },
+                        conditions = quit.conditions.map { it.migrateHttpTree() },
+                        actions = quit.actions.map { it.migrateHttpTree() },
+                    )
+                },
+                hooks = rule.hooks?.let { hooks ->
+                    hooks.copy(
+                        onEnabled = hooks.onEnabled.migrateHttpGroup(),
+                        onDisabled = hooks.onDisabled.migrateHttpGroup(),
+                        onDeleted = hooks.onDeleted.migrateHttpGroup(),
+                        onUpdated = hooks.onUpdated.migrateHttpGroup(),
+                        onStopped = hooks.onStopped.migrateHttpGroup(),
+                        onStart = hooks.onStart.migrateHttpGroup(),
+                    )
+                },
+            )
+        },
+    )
+
+    private fun HookActionGroup.migrateHttpGroup(): HookActionGroup =
+        copy(actions = actions.map { it.migrateHttpTree() })
+
+    private fun RuleComponent.migrateHttpTree(): RuleComponent {
+        val self = migrateLegacyHttpParams()
+        return self.copy(
+            conditions = self.conditions.map { it.migrateHttpTree() },
+            children = self.children.map { it.migrateHttpTree() },
+            branches = self.branches.map { branch ->
+                branch.copy(
+                    conditions = branch.conditions.map { it.migrateHttpTree() },
+                    children = branch.children.map { it.migrateHttpTree() },
+                )
+            },
+        )
+    }
+
+    private fun RuleComponent.migrateLegacyHttpParams(): RuleComponent {
+        if (type != "action.http_request" || params.containsKey("url")) return this
+        val legacy = (params["request"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeIf { it.isString }?.content ?: return this
+        val parsed = runCatching { ParameterCodec.parseComponent(legacyHttpMeta, legacy) }
+            .getOrElse {
+                mapOf(
+                    "method" to kotlinx.serialization.json.JsonPrimitive("get"),
+                    "url" to kotlinx.serialization.json.JsonPrimitive(""),
+                    "headers" to kotlinx.serialization.json.JsonPrimitive(""),
+                    "body" to kotlinx.serialization.json.JsonPrimitive(""),
+                    "timeout" to kotlinx.serialization.json.JsonPrimitive(30),
+                )
+            }
+        return copy(params = params - "request" + parsed)
     }
 
     private fun RuleDocument.migrateToV3(): RuleDocument {
@@ -373,4 +439,4 @@ object RuleJson {
     )
 }
 
-const val CURRENT_FORMAT_VERSION = 8
+const val CURRENT_FORMAT_VERSION = 9

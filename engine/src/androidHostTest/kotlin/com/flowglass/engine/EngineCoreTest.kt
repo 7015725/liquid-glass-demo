@@ -46,7 +46,7 @@ class EngineCoreTest {
         assertEquals(CURRENT_FORMAT_VERSION, decoded.formatVersion)
         assertEquals(OutputCatalog.normalizeDocument(document), decoded)
         assertTrue(encoded.contains("\"formatVersion\":$CURRENT_FORMAT_VERSION"))
-        assertFailsWith<IllegalArgumentException> { RuleJson.decode("{\"formatVersion\":9,\"rules\":[]}") }
+        assertFailsWith<IllegalArgumentException> { RuleJson.decode("{\"formatVersion\":10,\"rules\":[]}") }
         assertFailsWith<IllegalArgumentException> { RuleJson.decode("{\"formatVersion\":1,\"rules\":[]}") }
     }
 
@@ -78,7 +78,10 @@ class EngineCoreTest {
         assertEquals(ParamType.TRI_STATE, registry.find("action.wifi_switch")!!.params.single().type)
         assertEquals(ParamType.APPLICATION, registry.find("action.launch_app")!!.params.single().type)
         assertEquals(ParamExpansion.SHELL_QUOTED, registry.find("action.root_shell")!!.params.single().expansion)
-        assertEquals(ParamExpansion.HTTP_REQUEST, registry.find("action.http_request")!!.params.single().expansion)
+        val http = registry.find("action.http_request")!!
+        assertEquals(listOf("method", "url", "headers", "body", "timeout"), http.params.map { it.key })
+        assertEquals(ParamExpansion.URL_ENCODED, http.params.single { it.key == "url" }.expansion)
+        assertEquals(ParamExpansion.PLAIN, http.params.single { it.key == "body" }.expansion)
         assertEquals(ParamExpansion.PLAIN, registry.find("action.post_notification")!!.params.first().expansion)
     }
 
