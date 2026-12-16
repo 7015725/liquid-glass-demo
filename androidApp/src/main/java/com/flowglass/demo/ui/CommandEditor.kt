@@ -340,13 +340,19 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                 .staggerIn(i).background(C.Card, RoundedRectangle(Corners.Card)).padding(Compact.CardPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    T(section.label, Type.Title, FontWeight.Bold, modifier = Modifier.weight(1f))
-                    val sectionItems = cmd.items(section)
-                    val total = sectionItems.size
-                    val enabledCount = sectionItems.count { it.enabled }
-                    if (total > 0) {
-                        val countText = if (enabledCount < total) "已启用 $enabledCount/$total" else total.toString()
-                        T(countText, Type.Label, color = C.Muted)
+                    Row(
+                        Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        T(section.label, Type.Title, FontWeight.Bold)
+                        val sectionItems = cmd.items(section)
+                        val total = sectionItems.size
+                        val enabledCount = sectionItems.count { it.enabled }
+                        if (total > 0) {
+                            Spacer(Modifier.width(8.dp))
+                            val countText = if (enabledCount < total) "已启用 $enabledCount/$total" else total.toString()
+                            T(countText, Type.Label, color = C.Muted)
+                        }
                     }
                     if (section == CommandSection.ACTIONS) {
                         val canRun = cmd.actions.isNotEmpty()

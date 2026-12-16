@@ -152,16 +152,17 @@ fun OneTapCommandsScreen(state: AppState) {
     val selected = state.oneTapCategoryId?.takeIf { id -> categories.any { it.id == id } }
     val all = state.sorted(auto = false)
     val list = all.filter(state::matches).filter { selected == null || it.userCategoryId == selected }
+    val pinnedCount = list.count { it.pinned }
+    val summary = if (pinnedCount > 0) "共 ${list.size} 条 · 置顶 $pinnedCount" else "共 ${list.size} 条"
     ListNotice(state)
     CommandCategoryBar(
         categories, selected, false,
-        onSelect = { state.oneTapCategoryId = it },
+        trailing = if (all.isNotEmpty()) {
+            { T(summary, Type.Label, color = C.Muted, maxLines = 1) }
+        } else null,
         onCreateCategory = { state.categoryCreatingAuto = false },
-    )
-    if (all.isNotEmpty()) {
-        val pinnedCount = list.count { it.pinned }
-        val summary = if (pinnedCount > 0) "共 ${list.size} 条 · 置顶 $pinnedCount" else "共 ${list.size} 条"
-        ListHeader(summary, Modifier.staggerIn(0))
+    ) {
+        state.oneTapCategoryId = it
     }
     CommandColumn(list, state, auto = false, groupKey = selected ?: "all")
     if (list.isEmpty()) {
@@ -181,13 +182,6 @@ fun OneTapCommandsScreen(state: AppState) {
                 actionLabel = "新建一键指令", actionTag = "onetap-empty-create",
             ) { state.openEditor(state.create(auto = false).id) }
         }
-    }
-}
-
-@Composable
-private fun ListHeader(text: String, modifier: Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        T(text, Type.Label, FontWeight.Medium, C.OnSurfaceVar, Modifier.weight(1f))
     }
 }
 

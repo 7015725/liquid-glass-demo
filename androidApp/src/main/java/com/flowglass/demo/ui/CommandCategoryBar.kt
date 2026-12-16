@@ -24,6 +24,7 @@ internal fun CommandCategoryBar(
     categories: List<CommandCategory>,
     selectedId: String?,
     auto: Boolean,
+    trailing: (@Composable () -> Unit)? = null,
     onCreateCategory: (() -> Unit)? = null,
     onSelect: (String?) -> Unit,
 ) {
@@ -34,7 +35,8 @@ internal fun CommandCategoryBar(
     // Page-local blue/white selection; do not change the global dark palette.
     val selectedBackground = if (C.dark) C.InversePrimary else C.Primary
     val selectedForeground = if (C.dark) LightPalette.onPrimary else C.OnPrimary
-    BoxWithConstraints(Modifier.fillMaxWidth().testTag("category-bar-$page")) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    BoxWithConstraints(Modifier.weight(1f).testTag("category-bar-$page")) {
         val minWidth = (56f * density.fontScale.coerceAtLeast(1f)).dp
         val slot = ((maxWidth - 24.dp) / 5).coerceAtLeast(minWidth)
         val fixed = items.size >= 5
@@ -56,13 +58,13 @@ internal fun CommandCategoryBar(
                         }
                     }
                     Box((if (fixed) Modifier.width(slot) else Modifier.widthIn(min = minWidth, max = 180.dp))
-                        .heightIn(min = 40.dp).clip(Capsule()).background(if (selected) selectedBackground else C.Card)
+                        .heightIn(min = 48.dp).clip(Capsule()).background(if (selected) selectedBackground else C.Card)
                         .bringIntoViewRequester(reveal)
                         .testTag("category-$page-${id ?: "all"}")
                         .semantics { this.selected = selected; contentDescription = name; role = Role.Tab }
-                        .pressable(0.95f) { onSelect(id) }.padding(horizontal = 10.dp, vertical = 8.dp),
+                        .pressable(0.95f) { onSelect(id) }.padding(horizontal = 10.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center) {
-                        T(name, Type.Label, if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        T(name, Type.BodySm, if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             if (selected) selectedForeground else C.OnSurfaceVar, maxLines = 1)
                     }
                 }
@@ -75,5 +77,10 @@ internal fun CommandCategoryBar(
                 ) { onCreateCategory() }
             }
         }
+    }
+    if (trailing != null) {
+        Spacer(Modifier.width(6.dp))
+        trailing()
+    }
     }
 }
