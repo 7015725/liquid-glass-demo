@@ -56,31 +56,23 @@ internal fun CommandCategoryBar(
                         }
                     }
                     Box((if (fixed) Modifier.width(slot) else Modifier.widthIn(min = minWidth, max = 180.dp))
-                        .heightIn(min = 48.dp).clip(Capsule()).background(if (selected) selectedBackground else C.Card)
+                        .heightIn(min = 40.dp).clip(Capsule()).background(if (selected) selectedBackground else C.Card)
                         .bringIntoViewRequester(reveal)
                         .testTag("category-$page-${id ?: "all"}")
                         .semantics { this.selected = selected; contentDescription = name; role = Role.Tab }
-                        .pressable(0.95f) { onSelect(id) }.padding(horizontal = 8.dp, vertical = 12.dp),
+                        .pressable(0.95f) { onSelect(id) }.padding(horizontal = 10.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center) {
-                        T(name, Type.BodySm, if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        T(name, Type.Label, if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             if (selected) selectedForeground else C.OnSurfaceVar, maxLines = 1)
                     }
                 }
             }
             if (categories.isEmpty() && onCreateCategory != null) {
-                Row(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(Capsule())
-                        .background(C.Card)
-                        .pressable(0.95f) { onCreateCategory() }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LineIcon(Ic.Plus, C.Muted, 16.dp)
-                    Spacer(Modifier.width(4.dp))
-                    T("新建分类", Type.Label, FontWeight.Medium, C.OnSurfaceVar, maxLines = 1)
-                }
+                InlineTextAction(
+                    text = "新建分类",
+                    icon = Ic.Plus,
+                    style = InlineActionStyle.Pill,
+                ) { onCreateCategory() }
             }
         }
     }

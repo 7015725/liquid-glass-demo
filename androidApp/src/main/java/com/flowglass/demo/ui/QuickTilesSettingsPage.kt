@@ -97,12 +97,12 @@ internal fun QuickTilesPage(state: AppState) {
     GroupTitle("已启用槽位（${enabledPairs.size}/${slots.size}）", k++)
     GroupCard(k++) {
         if (enabledPairs.isEmpty()) {
-            val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+            val inset = Compact.PageInset
             T(
                 "当前没有启用的磁贴槽位，请从下方开启任意槽位。",
                 Type.BodySm,
                 color = C.OnSurfaceVar,
-                modifier = Modifier.padding(horizontal = inset, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = inset, vertical = 10.dp),
             )
         } else {
             enabledPairs.forEachIndexed { idx, (config, resolved) ->
@@ -191,7 +191,7 @@ private fun QuickTilePreviewStrip(
     items: List<Pair<QuickTileSlotConfig, QuickTileResolvedState>>,
     onSelect: (Int) -> Unit,
 ) {
-    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val inset = Compact.PageInset
     Column(
         Modifier
             .fillMaxWidth()
@@ -302,7 +302,7 @@ private fun QuickTileSlotListRow(
     onTrailingClick: () -> Unit,
     onClick: () -> Unit,
 ) {
-    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val inset = Compact.PageInset
     val hasWarning = resolved.enabled && (resolved.missingCommand || resolved.missingStateVar)
     val summary = remember(config, resolved) {
         QuickTileVisualResolver.summaryLine(config, resolved)
@@ -324,7 +324,7 @@ private fun QuickTileSlotListRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = inset, vertical = 12.dp),
+                .padding(horizontal = inset, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -406,11 +406,11 @@ private fun QuickTileSlotListRow(
 
 @Composable
 internal fun QuickTileFooterNotes(notes: List<String>) {
-    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val inset = Compact.PageInset
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = inset, vertical = 14.dp),
+            .padding(horizontal = inset, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         notes.forEach { note ->

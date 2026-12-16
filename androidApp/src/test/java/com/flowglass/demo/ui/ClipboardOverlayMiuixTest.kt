@@ -79,7 +79,12 @@ class ClipboardOverlayMiuixTest {
                 }
                 val all = harness.nodes(false) + harness.nodes(true)
                 assertTrue("应显示原生标签页的一键指令", all.any { node -> node.text().contains("一键指令") })
-                assertTrue("应显示面板底部的操作提示", all.any { node -> node.text().contains("轻点复制 · 长按看全文") })
+                assertTrue("底部提示和清空未置顶应已移除", all.none { node ->
+                    node.text().any {
+                        it.contains("轻点输入 · 长按看全文") || it.contains("轻点复制 · 长按看全文") ||
+                            it.contains("清空未置顶") || it.contains("清空全部") || it.contains("再点一次清空")
+                    }
+                })
                 val searchTrigger = all.first { "搜索" in it.labels() }
                 val searchClick = generateSequence(searchTrigger) { it.parent }
                     .first { it.config.getOrNull(SemanticsActions.OnClick) != null }

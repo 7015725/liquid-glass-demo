@@ -292,13 +292,12 @@ private fun TimePickerDialog(show: Boolean, initial: String, onDismiss: () -> Un
 
 @Composable
 private fun TimeConfirmPill(modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier.heightIn(min = 48.dp).clip(Capsule()).background(C.Primary)
-            .editorAction("确定时间", onClick).padding(horizontal = 18.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        T("确定", Type.BodySm, FontWeight.SemiBold, C.OnPrimary, maxLines = 1)
-    }
+    EditorPrimaryPill(
+        text = "确定",
+        label = "确定时间",
+        modifier = modifier,
+        action = onClick,
+    )
 }
 
 @Composable

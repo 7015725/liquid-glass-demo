@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -245,17 +246,22 @@ internal data class Row1(
 
 @Composable
 internal fun GroupTitle(text: String, index: Int) {
-    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val inset = Compact.PageInset
     Column(Modifier.fillMaxWidth().staggerIn(index)) {
         if (index > 0) {
-            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(C.Divider))
+            Box(Modifier.padding(top = Compact.DividerTop).fillMaxWidth().height(1.dp).background(C.Divider))
         }
         T(
             text,
             Type.Label,
             FontWeight.SemiBold,
             C.OnSurfaceVar,
-            Modifier.padding(start = inset, end = inset, top = if (index == 0) 6.dp else 16.dp, bottom = 4.dp),
+            Modifier.padding(
+                start = inset,
+                end = inset,
+                top = if (index == 0) Compact.GroupTitleFirstTop else Compact.GroupTitleTop,
+                bottom = Compact.GroupTitleBottom,
+            ),
         )
     }
 }
@@ -271,8 +277,8 @@ internal fun GroupCard(index: Int, content: @Composable ColumnScope.(Backdrop) -
 
 @Composable
 private fun Divider() {
-    val start = if (AppStyle.current == UiStyle.MIUIX) 54.dp else 60.dp
-    val end = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val start = Compact.DividerStart
+    val end = Compact.PageInset
     Box(Modifier.padding(start = start, end = end).fillMaxWidth().height(1.dp).background(C.Divider))
 }
 
@@ -280,7 +286,7 @@ private fun Divider() {
 internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> Unit)? = null) {
     if (AppStyle.current == UiStyle.MIUIX) {
         BasicComponent(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = Compact.RowMinHeight),
             title = row.label,
             summary = row.sub,
             startAction = { LineIcon(row.ic, C.OnSurfaceVar, 20.dp) },
@@ -307,6 +313,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                     }
                 }
             },
+            insideMargin = PaddingValues(horizontal = Compact.PageInset, vertical = Compact.RowVertical),
             onClick = row.onClick,
         )
         if (divider) Divider()
@@ -316,9 +323,9 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
         val wholeRowClickable = row.onClick != null && trailing == null
         val contentClickable = row.onClick != null && trailing != null
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 72.dp)
+            Modifier.fillMaxWidth().heightIn(min = Compact.RowMinHeight)
                 .then(if (wholeRowClickable) Modifier.pressable(0.98f) { row.onClick.invoke() } else Modifier)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = Compact.PageInset, vertical = Compact.RowVertical),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -327,7 +334,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LineIcon(row.ic, C.OnSurfaceVar, 20.dp)
-                Spacer(Modifier.width(18.dp))
+                Spacer(Modifier.width(Compact.RowIconGap))
                 Column(Modifier.weight(1f)) {
                     T(row.label, Type.CardTitle, FontWeight.Medium)
                     if (row.sub != null) {
@@ -379,6 +386,7 @@ internal fun StatusPillButton(
     val fg by animateColorAsState(targetFg, effect(), label = "pbFg")
     Box(
         Modifier
+            .heightIn(min = 40.dp)
             .widthIn(min = 72.dp)
             .clip(Capsule())
             .background(bg)
@@ -396,7 +404,7 @@ internal fun PrimaryButton(text: String, ic: Ic, onClick: () -> Unit, modifier: 
 /** Lightweight flat footnote text on the page surface (no card box). */
 @Composable
 internal fun NoteCard(index: Int, text: String) {
-    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val inset = Compact.PageInset
     T(
         text,
         Type.Caption,
@@ -404,7 +412,7 @@ internal fun NoteCard(index: Int, text: String) {
         lineHeight = LineHeight.BodySm,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = inset, vertical = 14.dp)
+            .padding(horizontal = inset, vertical = Compact.NoteVertical)
             .staggerIn(index),
     )
 }

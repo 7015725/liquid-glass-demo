@@ -441,18 +441,19 @@ private fun SystemSideWarningDialog(
                 )
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Tonal)
-                            .editorAction("取消切换执行位置") { onCancel() }.padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { T("取消", Type.BodySm, FontWeight.SemiBold, maxLines = 1) }
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 44.dp).clip(Capsule()).background(C.Bad)
-                            .editorAction("确认切换执行位置") { onConfirm() }.padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { T("仍然选择系统", Type.BodySm, FontWeight.SemiBold, C.OnBad, maxLines = 1) }
+                    EditorPill(
+                        text = "取消",
+                        label = "取消切换执行位置",
+                        modifier = Modifier.weight(1f),
+                    ) { onCancel() }
+                    EditorPill(
+                        text = "仍然选择系统",
+                        label = "确认切换执行位置",
+                        modifier = Modifier.weight(1f),
+                        danger = true,
+                    ) { onConfirm() }
                 }
             }
         }

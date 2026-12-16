@@ -133,15 +133,15 @@ internal fun PermissionPromptHost(state: AppState) {
         onDismissRequest = { PermissionGate.dismiss() },
     ) {
         Box(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp).testTag("permission-prompt"),
+            Modifier.fillMaxSize().padding(16.dp).testTag("permission-prompt"),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 Modifier.fillMaxWidth()
                     .clip(RoundedRectangle(Corners.Sheet))
                     .background(C.Card)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 T("开启「${cmd.title}」前需要授权", Type.Section, FontWeight.Bold)
                 T("缺少权限时不会注册监听；授权后会自动开启。", Type.Label, color = C.OnSurfaceVar)
@@ -156,16 +156,11 @@ internal fun PermissionPromptHost(state: AppState) {
                         PermissionRow(permission, launcher)
                     }
                 }
-                Box(
-                    Modifier.fillMaxWidth().padding(top = 4.dp)
-                        .clip(CapsuleShape).background(C.Tonal).pressable {
-                            PermissionGate.dismiss()
-                        }
-                        .padding(vertical = 12.dp).testTag("permission-cancel"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    T("暂不开启", Type.BodySm, FontWeight.Medium, C.OnSurfaceVar)
-                }
+                EditorPill(
+                    text = "暂不开启",
+                    label = "暂不开启",
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("permission-cancel"),
+                ) { PermissionGate.dismiss() }
             }
         }
     }
@@ -190,19 +185,15 @@ private fun PermissionRow(
             T(permission.name, Type.BodySm, FontWeight.SemiBold)
             T(permission.purpose, Type.Caption, color = C.OnSurfaceVar)
         }
-        Box(
-            Modifier.clip(CapsuleShape).background(C.PrimarySoft)
-                .pressable {
-                    when (val grant = permission.grant) {
-                        is Grant.Runtime -> launcher.launch(grant.permissions.toTypedArray())
-                        is Grant.Page -> Perms.open(context, grant.intent(context))
-                    }
-                }
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .testTag("permission-grant-${permission.key}"),
-            contentAlignment = Alignment.Center,
+        EditorPrimaryPill(
+            text = "去授权",
+            label = "去授权",
+            modifier = Modifier.testTag("permission-grant-${permission.key}"),
         ) {
-            T("去授权", Type.Label, FontWeight.SemiBold, C.Primary)
+            when (val grant = permission.grant) {
+                is Grant.Runtime -> launcher.launch(grant.permissions.toTypedArray())
+                is Grant.Page -> Perms.open(context, grant.intent(context))
+            }
         }
     }
 }

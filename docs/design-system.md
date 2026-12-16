@@ -94,8 +94,9 @@
 ## 5. 字号与间距
 
 - 字号只能用 `Type.*`；禁止新增 `xx.sp`（`lineHeight` 同理）。**自动强制**。
-- 间距走 8dp 网格：4/8/16/24；历史遗留的 6/10/14/18 只允许减少。**靠评审**（未纳入自动检查）。
-- 编辑页分组卡使用 14dp 内边距；组内条目行使用 12dp 水平/垂直内边距，条目之间只放 1dp `C.Divider`，不再额外留 8dp 卡片间距。Miuix 模式也按此节奏。
+- 间距走 8dp 网格：4/8/12/16/24；历史遗留的 6/10/14/18 只允许减少。**靠评审**（未纳入自动检查）。
+- 全局紧凑密度（`Tokens.kt` 的 `Compact`，所有页面默认）：页边距 `PageInset`（Miuix 12 / 玻璃 16）、段间距 `SectionGap=8`、卡片内边距 `CardPadding=12`、卡片/列表间距 `CardGap=8`、设置行 `RowMinHeight=52` / `RowVertical=8`、分组标题 top `4/10` + bottom `2`、脚注垂直 `8`、列表卡图标底座 `38`、空态图标底座 `44`、分割线起点 `50/56`。页面不得另写一套 `16/20` 局部 inset。
+- 编辑页分组卡使用 `Compact.CardPadding`（12dp）内边距；组内条目行使用 10dp 水平 / 8dp 垂直内边距，条目之间只放 1dp `C.Divider`，不再额外留 8dp 卡片间距。Miuix 模式也按此节奏。
 - 字重只用 `Normal` 与 `SemiBold`；标题可用 `Bold`，正文不要 Bold。**靠评审**。
 
 ## 6. 图标
@@ -117,6 +118,7 @@
 | 主操作 | `EditorPrimaryPill` / `PrimaryButton` | Miuix `Button` | 主色胶囊 | 触达高 ≥48dp | `Ic?` 20dp | 面板唯一蓝色 CTA |
 | 新增/添加 | `EditorAddButton` | Miuix `Button` | 胶囊 | 触达高 ≥48dp | 强制 `Ic.Plus` 20dp | 列表/条件添加 |
 | 行内图标 | `RowIconButton` | Miuix `IconButton` | 40dp 触达 + 32dp 圆底 | 40dp 触达 / 32dp 视觉 / 20dp 字形 | 任意 | 行内工具动作 |
+| 轻量文字动作 | `InlineTextAction` | Miuix `TextButton` / `Button` | `Row + editorAction`，透明/卡片/筛选/反色胶囊 | 40dp 触达，16dp 图标，13sp Label | `Ic?` 16dp（Link 用 ChevronRight） | 行内链接、全文、新建分类、仅已开启；禁止裸 `Box + 文本 + pressable` |
 | 字段清除 | `InlineClearButton` | `RowIconButton` | 同上 | 40dp / 32dp / 16dp Close | `Ic.Close` | 输入框尾清除 |
 | 行内删除 | `DeleteItemButton` | `RowIconButton` | 同上 | 40dp / 32dp / 20dp | `Ic.TrashMin` | 删除条目/条件/分支 |
 | 顶栏图标 | `TopBarIconButton` | Miuix `IconButton` | 玻璃按钮 | 48dp 触达 / 24dp 图标 | 任意 | 页头/顶栏操作 |
@@ -222,26 +224,26 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 
 | 页面 | 组件 | 结构 |
 | --- | --- | --- |
-| 根页面（底部导航的四个主页） | `LargePageHeader` | 无返回；大标题 `Type.PageTitle` 28sp（Miuix 用 `Type.MiuixPageTitle` 32sp）；左右 16dp，顶部 statusTop + 8dp（与右上浮动胶囊同一条中线） |
+| 根页面（底部导航的四个主页） | `SmallTopAppBar`（Miuix） / `LargePageHeader`（玻璃） | 无返回；标题 `Type.Title` 20sp（不再是 28/32sp 大标题）；左右 `Compact.PageInset`，顶部 statusTop + `Compact.SectionGap` |
 | 详情页（任何带返回的页面：指令编辑、块页、参数页、输出页、选择器、执行记录、执行日志、代码帮助、脚本编辑、设置子页、权限页） | `DetailTopBar` | 48dp 行高；左侧返回按钮（44dp 可视 / 48dp 触摸）；标题左对齐 `Type.Title` 20sp Bold；可选副标题 `Type.Caption`；尾部操作使用 `TopBarIconButton` / `TopBarTextButton` |
 
 `TopBarIconButton` 图标 24dp（MIUIX/玻璃一致），触达 48dp。
 
-- 详情页页头整行左右与顶部内边距统一为 `TopBarPageInset`（16dp）。页面的 Column 已经 `padding(16.dp)` 时，页头不要再重复加内边距。
+- 详情页页头整行左右内边距统一为 `TopBarPageInset`（跟随 `Compact.PageInset`：Miuix 12dp / 玻璃 16dp），顶部统一 `Compact.SectionGap`。页面 Column 已经使用 `Compact.PageInset` 时，页头不要再重复加内边距。
 - 标题必须留在页头行内并垂直居中。禁止在页头下方再画第二行标题，也禁止把标题改成居中或移到按钮行之外。
 - **禁止与顶栏重复的首分组标题**：当 `DetailTopBar` 已展示页面名称时（如「主题」「界面风格」「备份与恢复」「应用调试」等），页面正文首个 `GroupTitle` 禁止与顶栏同名。
 - **入口行名与子页顶栏一致**：入口行标题必须与进入后的 `SettingsPage.title()` / `titleOf()` 一致（如设置页入口「主题」对应顶栏「主题」）。
 - **禁止底部堆叠返回按钮**：二/三级页面统一由 `DetailTopBar` 左上角 `<` 与系统返回键逐级回退（`SettingsPage.parentOf()`），禁止在正文底部另放「返回…」主按钮。
-- 标题字号只允许 `Type.Title`；根页面只允许 `Type.PageTitle` / `Type.MiuixPageTitle`。页头里不允许写死 `sp`。
+- 标题字号：根页/详情页统一 `Type.Title` 20sp；页头里不允许写死 `sp`。
 - 页头背景跟随页面 `C.Bg`；详情页页头不使用玻璃。玻璃只出现在根页面滚动折叠后的顶栏，或面板/弹层自己的 `SheetTopBar`。
 - 面板与弹层用 `SheetTopBar`（标题在左、关闭在右、`Ic.Close` + 「关闭」），不属于页面页头，也不要求返回按钮。
 - 尾部可以有多个操作（例如脚本页的帮助、运行、完成），统一 48dp 触摸高度，按从左到右的重要性排列。
-- `TopBar.kt` 的 `TopBarControlVisual`（44dp）、`TopBarControlTouch`（48dp）、`TopBarPageInset`（16dp）是唯一来源，由 `TopBarLayoutTest` 断言，不得在页面里另写一套尺寸。
+- `TopBar.kt` 的 `TopBarControlVisual`（44dp）、`TopBarControlTouch`（48dp）、`TopBarPageInset`（跟随 `Compact.PageInset`）是唯一来源，由 `TopBarLayoutTest` 断言，不得在页面里另写一套尺寸。
 
 ## 10. 关键页面排版约定
 
 - **概览页（`HomeScreen.kt`）**：状态主卡内三列指标采用 `Modifier.weight(1f)` 等宽分布，删除无信息增量的装饰徽章；「常用一键指令」在 0 条数据时隐藏右上「全部 >」，仅显示空态引导。
-- **指令列表页（`CommandList.kt`）**：当指令总数为 0 时隐藏「共 0 条 / 仅已开启」零计数筛选行，保留分组栏、右上「＋」菜单与中心空态引导。
+- **指令列表页（`CommandList.kt`）**：当指令总数为 0 时隐藏「共 0 条 / 仅已开启」零计数筛选行，保留分组栏、右上「＋」菜单与中心空态引导。指令卡片只显示图标、标题和最多 1 行描述，不再显示 `cmd.meta`（「任务 N 项」）或「上次 …」元信息行；数据字段保留，仅移除列表卡展示。
 - **指令编辑页（`CommandEditor.kt` / `CommandEditorPolicies.kt`）**：
   - Miuix 下使用 `miuix-preference` 的 `WindowSpinnerPreference`、`WindowDropdownPreference` 与 `BasicComponent`（替代纵向堆叠多个 `TabRow`）；
   - 规则名输入框位于顶部独立行，支持空标题占位与清除；
@@ -308,8 +310,9 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 - **Miuix 宿主**：Miuix 分支必须在覆盖窗根部使用单一 `MiuixTheme` + `MiuixScaffold`，底部面板用 `OverlayBottomSheet`，详情/确认用 `OverlayDialog`。不得在覆盖窗 ComposeView 中再创建平台 `Dialog`，也不得用自绘遮罩、拖拽头部或 `BackHandler` 替代 Miuix 宿主；返回、预测性返回与外部点击由 `Overlay*` 的 `onDismissRequest` 统一处理。覆盖窗 ComposeView 使用 application context，必须额外通过 `CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner)`（`OverlayNavigationOwnerProvider`）提供 `NavigationEventDispatcherOwner`，否则 Miuix `NavigationBackHandler` 在组合时抛 `No NavigationEventDispatcher was provided via LocalNavigationEventDispatcherOwner`；平台返回必须转发到 `DirectNavigationEventInput`，无原生处理器时由 `NavigationEventDispatcher` 的 fallback 回到 `OnBackPressedDispatcher`。
 - **窗口生命周期**：关闭动作只置面板 `show = false`，等待 `onDismissFinished` 后才 `WindowManager.removeView` 并销毁窗口 lifecycle；窗口保留兜底清理超时，避免 Compose 异常导致覆盖层常驻。`onClose` 对界面是关闭请求，不得直接移除视图。
 - **安全区与系统栏**：覆盖窗保留全屏透明窗口以绘制遮罩，但 Miuix 分支只使用 `OverlayBottomSheet` 的默认安全区与 IME 处理，不再叠加 `navigationBarsPadding()` / `imePadding()`；`layoutInDisplayCutoutMode` 必须与宿主安全区一致。窗口附加时按覆盖层主题设置状态栏/导航栏图标明暗；状态栏位于遮罩上，导航栏随面板背景切换。
-- **控件与触控**：Miuix 分支的按钮、筛选、输入、卡片、详情弹层只使用 Miuix 公开组件或共享封装（`IconButton`、`TabRowWithContour`、`TextField` / `MiuixTextField`、`Card`、`Button` / `TextButton`、`Overlay*`）；触控目标不小于 40dp，图标只用 16/20/24dp，行内图标用 `C.OnSurfaceVar`，禁止新增 `C.Primary` 行内图标。四个分类标签（全部/已置顶/链接/一键指令）使用 `TabRowWithContour`，避免 `TabRow` 默认 76dp 最小宽度 + 12dp 水平内边距在 360dp 屏上截断“已置顶/一键指令”；玻璃分支如保留自绘面板，可保有品牌外观，但触控目标、图标尺寸、退场令牌与完成后再清理窗口的契约相同。
+- **控件与触控**：Miuix 分支的按钮、筛选、输入、卡片、详情弹层只使用 Miuix 公开组件或共享封装（`IconButton`、`TabRowWithContour`、`TextField` / `MiuixTextField`、`Card`、`Button` / `TextButton`、`InlineTextAction`、`Overlay*`）；触控目标不小于 40dp，图标只用 16/20/24dp，行内图标用 `C.OnSurfaceVar`，禁止新增 `C.Primary` 行内图标。四个分类标签（全部/已置顶/链接/一键指令）使用 `TabRowWithContour`，避免 `TabRow` 默认 76dp 最小宽度 + 12dp 水平内边距在 360dp 屏上截断“已置顶/一键指令”；玻璃分支如保留自绘面板，可保有品牌外观，但触控目标、图标尺寸、退场令牌与完成后再清理窗口的契约相同。
 - **自动门禁**：`UiDesignSpecTest` 同时扫描 `system/clipboard/ClipboardOverlayScreen.kt` 与 `ClipboardOverlay.kt`；新增全局覆盖层界面必须加入扫描范围，并至少有 Robolectric 用例覆盖原生宿主渲染、搜索框聚焦与 `onDismissFinished` 清理。覆盖窗必须另有使用 application context 的 ComposeView 组合回归测试（`ClipboardOverlayNavigationOwnerTest`），确保 `NavigationEventDispatcherOwner` 被显式提供。
+- **紧凑剪贴板**：底部不提供操作提示、「清空未置顶」/「清空全部」栏及二次确认；清理由既有设置页的数据管理入口负责，不保留隐藏手势或空占位。卡片、表头和列表间距使用紧凑值（卡片 `insideMargin` 12/6/8/6，列表间距 6dp），「全文」使用共享 `InlineTextAction`。`CompactDensityTest` 与 `ClipboardOverlayMiuixTest` 对移除底栏和紧凑值做回归。
 
 ## 15. Miuix 组件宿主与参数经验清单
 

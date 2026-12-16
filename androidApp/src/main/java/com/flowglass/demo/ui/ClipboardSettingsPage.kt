@@ -471,7 +471,7 @@ private fun ClipboardRetentionDialog(
     AppDialog(show = show, onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
-                .verticalScroll(rememberScrollState()).padding(16.dp),
+                .verticalScroll(rememberScrollState()).padding(Compact.PageInset),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (shorter == null) {

@@ -151,7 +151,7 @@ private fun NewVariableDialog(show: Boolean, state: AppState, onDismiss: () -> U
         Box(Modifier.fillMaxWidth().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(Corners.Sheet))
-                    .background(C.Card).verticalScroll(rememberScrollState()).padding(16.dp),
+                    .background(C.Card).verticalScroll(rememberScrollState()).padding(Compact.PageInset),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 T("新建变量", Type.Section, FontWeight.SemiBold)
@@ -231,7 +231,7 @@ private fun VariableDetailDialog(show: Boolean, state: AppState, option: Variabl
         Box(Modifier.fillMaxWidth().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedRectangle(Corners.Sheet))
-                    .background(C.Card).verticalScroll(rememberScrollState()).padding(16.dp),
+                    .background(C.Card).verticalScroll(rememberScrollState()).padding(Compact.PageInset),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 T(

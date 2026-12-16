@@ -35,11 +35,8 @@ internal val TopBarControlVisual: Dp = 44.dp
 internal val TopBarControlTouch: Dp = 48.dp
 internal val TopBarGlyph: Dp = 24.dp
 
-/**
- * Detail pages keep the header row inside the same 16dp page inset as their content.
- * A page whose whole column already carries `padding(16.dp)` must not add it a second time.
- */
-internal val TopBarPageInset: Dp = 16.dp
+/** Detail pages share the compact page inset with their content. */
+internal val TopBarPageInset: Dp get() = Compact.PageInset
 
 @Composable
 internal fun TopBarIconButton(
@@ -170,13 +167,13 @@ internal fun LargePageHeader(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     collapse: () -> Float = { 0f },
-    fontSize: TextUnit = if (AppStyle.current == UiStyle.MIUIX) Type.MiuixPageTitle else Type.PageTitle,
+    fontSize: TextUnit = Type.Title,
 ) {
     Row(
         modifier
             .fillMaxWidth()
             .height(TopBarControlTouch)
-            .padding(start = 4.dp),
+            .padding(start = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {

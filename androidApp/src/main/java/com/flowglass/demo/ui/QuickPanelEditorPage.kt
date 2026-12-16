@@ -102,11 +102,11 @@ internal fun QuickPanelEditorPage(state: AppState) {
     }
 
     var k = 0
-    val inset = if (AppStyle.current == UiStyle.MIUIX) 16.dp else 20.dp
+    val inset = Compact.PageInset
 
     GroupTitle("基本设置", k++)
     GroupCard(k++) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 10.dp)) {
             T("快捷面板名称", Type.Label, FontWeight.Medium, C.OnSurfaceVar)
             Spacer(Modifier.height(6.dp))
             Box(
@@ -169,7 +169,7 @@ internal fun QuickPanelEditorPage(state: AppState) {
                 }
             },
         )
-        Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 10.dp)) {
             T("网格尺寸", Type.Label, FontWeight.Medium, C.OnSurfaceVar)
             Spacer(Modifier.height(8.dp))
             val grids = QuickPanelGrid.entries
@@ -189,7 +189,7 @@ internal fun QuickPanelEditorPage(state: AppState) {
 
     GroupTitle("宫格动作（已绑 ${current.boundCount()}/${current.grid.capacity}）", k++)
     GroupCard(k++) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 10.dp)) {
             T(
                 "点按任意格子绑定一键指令，并可单独自定义格子图标与名称。",
                 Type.Caption,
@@ -206,7 +206,7 @@ internal fun QuickPanelEditorPage(state: AppState) {
 
     GroupTitle("屏幕位置", k++)
     GroupCard(k++) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 10.dp)) {
             val posPresets = listOf(
                 "中下（默认）" to QuickPanelPosition.LowerCenter,
                 "居中" to QuickPanelPosition.Center,

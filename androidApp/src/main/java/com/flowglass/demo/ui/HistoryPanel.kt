@@ -70,7 +70,7 @@ internal fun HistoryPanel(state: AppState, onClose: () -> Unit) {
             title = { T("执行记录", Type.Title, FontWeight.Bold, maxLines = 1) },
         )
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Compact.PageInset),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth().testTag("history-panel"), verticalAlignment = Alignment.CenterVertically) {

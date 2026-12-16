@@ -26,10 +26,10 @@ class MiuixSettingsPageTest {
                     SettingsHost(AppState(), SettingsPage.UiStyle)
                 }
             }.use { ui ->
-                assertTrue("设置子页必须渲染分组标题", ui.hasTextContaining("界面风格"))
+                assertTrue("设置子页必须渲染风格说明", ui.hasTextContaining("液态玻璃"))
                 assertTrue("必须列出液态玻璃", ui.hasTextContaining("液态玻璃"))
                 assertTrue("必须列出 Miuix", ui.hasTextContaining("Miuix"))
-                assertTrue("必须保留切换说明", ui.hasTextContaining("切换会立即应用到整个 App"))
+                assertTrue("必须保留切换说明", ui.hasTextContaining("切换后立即应用到整个 App"))
 
                 ui.click("Miuix")
                 assertEquals("点击 Miuix 行后风格应保持 Miuix", UiStyle.MIUIX, AppStyle.current)

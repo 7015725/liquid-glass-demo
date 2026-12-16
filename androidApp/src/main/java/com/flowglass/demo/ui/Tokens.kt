@@ -14,7 +14,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.TextStyles
@@ -359,7 +361,7 @@ object Type {
     val HeroMd = 40.sp
     val HeroCompact = 30.sp
     val PageTitle = 28.sp
-    /** Miuix large title (its title1); used by the flat style's page header. */
+    /** Miuix large title (its title1); legacy page header token retained for compatibility. */
     val MiuixPageTitle = 32.sp
     val Title = 20.sp
     val Section = 18.sp
@@ -369,6 +371,25 @@ object Type {
     val BodySm = 14.sp
     val Label = 13.sp
     val Caption = 12.sp
+}
+
+/** Compact layout density shared by every page. Touch targets stay in ActionTouch/TopBar tokens. */
+object Compact {
+    val PageInset: Dp get() = if (AppStyle.current == UiStyle.MIUIX) 12.dp else 16.dp
+    val SectionGap: Dp = 8.dp
+    val CardPadding: Dp = 12.dp
+    val CardGap: Dp = 8.dp
+    val RowMinHeight: Dp = 52.dp
+    val RowVertical: Dp = 8.dp
+    val RowIconGap: Dp = 10.dp
+    val GroupTitleFirstTop: Dp = 4.dp
+    val GroupTitleTop: Dp = 10.dp
+    val GroupTitleBottom: Dp = 2.dp
+    val DividerTop: Dp = 6.dp
+    val NoteVertical: Dp = 8.dp
+    val IconTile: Dp = 38.dp
+    val EmptyIconTile: Dp = 44.dp
+    val DividerStart: Dp get() = if (AppStyle.current == UiStyle.MIUIX) 50.dp else 56.dp
 }
 
 /** Shared line-height tokens paired with [Type], keeping UI files free of raw `.sp` literals. */
