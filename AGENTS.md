@@ -40,6 +40,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
    - **设置页纯平无卡片**：设置首页及全部子页（`PageColumn(flat = page >= 30)`，含编辑器跳转的授权页）统一为**纯平通栏列表 + 分组标题 + 细分割线 + 无框脚注**，禁止白色圆角卡片、`StatusCard` 仪表盘与灰底 `NoteCard`。
    - **极简开关与单总开关**：默认常驻或由勾选列表决定的能力（前台保活、剪贴板去重、无障碍保活总开关）不设冗余开关；日志系统**仅保留一个总开关「启用日志记录」**。
    - **双 UI 与对比度**：新增共享控件须同时实现 Miuix 与玻璃分支；Miuix 实底底栏禁止叠画底部渐隐遮罩；玻璃模式设置页跳过环境色斑且 `ListRow` 点击区与尾随开关隔离防双触发；纯只读状态用绿色对勾文字而非胶囊按钮；危险清空用危险红（`C.Bad`/`C.BadSoft`）并配确认或空态禁用。
+   - **按钮与图标唯一实现**：按钮只允许复用 `ActionButtons.kt` / `EditorGlassPanels.kt` / `TopBar.kt` 的共享组件（`EditorPill`、`EditorPrimaryPill`、`EditorAddButton`、`RowIconButton`、`DeleteItemButton`、`InlineClearButton`、`TopBarIconButton`、`TopBarTextButton`），禁止页面内自造 `Box + clickable/pressable + LineIcon` 按钮；`EditorAddButton` 强制 `Ic.Plus`，删除统一 `DeleteItemButton`（`Ic.TrashMin`），`Ic.Close` 只表关闭/取消/清除；布尔启停用 `LiquidToggle` / `Switch`，不得做成文字按钮。图标尺寸只用 16/20/24dp（`ActionGlyph` / `TopBarGlyph` / 字段清除 16dp），`iconSize` 基线已清零，`legacyButton` 规则禁止 `EditorIconButton`、`VariableRowIconButton`、`CircleIconButton`、`IconActionButton`、`MiniActionChip` 回流；禁止用 `＋ + － × ›` 字符代替图标。细则见 `docs/design-system.md` §3/§6/§6.1/§12。
 5. **Hook 写面受白名单锁定。** `HookSurfaceAuditTest` 锁定允许拦截和写入设置的范围；新增系统侧写操作必须先更新审计白名单与规范文档。
 
 ---
@@ -50,7 +51,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 
 | 改动领域 | 必读文档 |
 | --- | --- |
-| UI、双风格（Miuix/玻璃）、纯平设置页、页头、编辑器、概览与空态 | `docs/design-system.md`、`docs/icons.md` |
+| UI、双风格（Miuix/玻璃）、纯平设置页、页头、按钮与图标、编辑器、概览与空态 | `docs/design-system.md`、`docs/icons.md` |
 | 日志系统、单总开关、5 条诊断通道、脱敏与流式 ZIP 导出 | `docs/logging-architecture.md` |
 | 新增/修改触发器、动作、流程块与输出 | `docs/output-variables.md`、`docs/component-output-checklist.md` |
 | 变量语法、作用域、类型与展开 | `docs/variables.md` |
