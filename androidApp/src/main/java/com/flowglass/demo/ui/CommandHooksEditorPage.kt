@@ -229,7 +229,7 @@ private fun HookGroupCard(
                 T(description, Type.Caption, color = C.Muted)
             }
             Spacer(Modifier.width(8.dp))
-            EditorPill("添加", "添加${title}动作", action = onAdd)
+            EditorAddButton("添加", "添加${title}动作", action = onAdd)
         }
 
         if (group.actions.isEmpty()) {

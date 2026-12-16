@@ -272,7 +272,7 @@ private fun ExtractionEditorField(
                 }
             }
         }
-        EditorPill("+ 添加提取项", "添加提取项") {
+        EditorAddButton("添加提取项", "添加提取项") {
             publish(rows + MethodExtraction(name = "", source = MethodExtractionSource.ARGUMENT, argIndex = 0))
         }
     }

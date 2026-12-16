@@ -359,7 +359,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    EditorPill("添加", "添加${section.label}") { panel = EditorPanel.Add(section) }
+                    EditorAddButton("添加", "添加${section.label}") { panel = EditorPanel.Add(section) }
                 }
                 if (cmd.items(section).isEmpty()) T("尚未添加${section.label}", Type.BodySm, color = C.Muted)
                 if (section == CommandSection.ACTIONS) {

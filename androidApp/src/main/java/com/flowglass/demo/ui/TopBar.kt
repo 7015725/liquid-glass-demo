@@ -51,7 +51,7 @@ internal fun TopBarIconButton(
         // Flat header: a bare icon button instead of the glass circle on a card.
         IconButton(
             onClick = onClick,
-            modifier = modifier.semantics { contentDescription = label },
+            modifier = modifier.size(TopBarControlTouch).semantics { contentDescription = label },
         ) { LineIcon(ic, C.OnSurface, 24.dp) }
         return
     }
@@ -68,7 +68,7 @@ internal fun TopBarIconButton(
                 .background(C.Card),
             contentAlignment = Alignment.Center,
         ) {
-            LineIcon(ic, C.OnSurface, 22.dp)
+            LineIcon(ic, C.OnSurface, 24.dp)
         }
     }
 }
@@ -134,7 +134,7 @@ internal fun TopBarTextButton(
     if (AppStyle.current == UiStyle.MIUIX) {
         Button(
             onClick = onClick,
-            modifier = modifier.semantics { contentDescription = label },
+            modifier = modifier.height(TopBarControlVisual).semantics { contentDescription = label },
             colors = ButtonDefaults.buttonColors(color = C.PrimarySoft, contentColor = C.Primary),
             insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         ) {

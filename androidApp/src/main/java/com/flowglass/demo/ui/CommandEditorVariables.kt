@@ -90,7 +90,7 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
             },
         )
     } else {
-        EditorPill("＋指令变量", "添加指令变量") { addingLocal = true }
+        EditorAddButton("指令变量", "添加指令变量") { addingLocal = true }
     }
     Spacer(Modifier.height(6.dp))
     T("全局变量", Type.Body, FontWeight.SemiBold)
@@ -145,7 +145,7 @@ internal fun VariablePanel(state: AppState, cmd: Cmd) {
             },
         )
     } else {
-        EditorPill("＋全局变量", "添加全局变量") { addingGlobal = true }
+        EditorAddButton("全局变量", "添加全局变量") { addingGlobal = true }
     }
     Spacer(Modifier.height(6.dp))
     T(

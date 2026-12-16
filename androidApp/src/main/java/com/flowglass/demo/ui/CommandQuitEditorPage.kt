@@ -415,7 +415,7 @@ private fun QuitListCard(
                 T("${items.size}", Type.Label, color = C.Muted)
                 Spacer(Modifier.width(8.dp))
             }
-            EditorPill("添加", "添加$title", action = onAdd)
+            EditorAddButton("添加", "添加$title", action = onAdd)
         }
         if (items.isEmpty()) {
             T(emptyHint, Type.BodySm, color = C.Muted)

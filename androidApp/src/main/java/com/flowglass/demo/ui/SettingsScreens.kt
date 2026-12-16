@@ -390,28 +390,7 @@ internal fun StatusPillButton(
 
 @Composable
 internal fun PrimaryButton(text: String, ic: Ic, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        Button(
-            onClick = onClick,
-            modifier = modifier,
-            colors = ButtonDefaults.buttonColors(color = C.Primary, contentColor = C.OnPrimary),
-        ) {
-            LineIcon(ic, C.OnPrimary, 20.dp)
-            Spacer(Modifier.width(8.dp))
-            T(text, Type.Body, FontWeight.SemiBold, C.OnPrimary)
-        }
-        return
-    }
-    Row(
-        modifier.clip(Capsule()).background(C.Primary).pressable { onClick() }
-            .padding(horizontal = 20.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        LineIcon(ic, C.OnPrimary, 18.dp)
-        Spacer(Modifier.width(8.dp))
-        T(text, Type.Body, FontWeight.SemiBold, C.OnPrimary)
-    }
+    EditorPrimaryPill(text, text, modifier, icon = ic, action = onClick)
 }
 
 /** Lightweight flat footnote text on the page surface (no card box). */
