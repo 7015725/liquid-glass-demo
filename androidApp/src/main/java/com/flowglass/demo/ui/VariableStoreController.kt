@@ -587,6 +587,7 @@ internal class VariableStoreController(
                 }
             }
             VariableScope.BUILTIN -> Unit
+            VariableScope.ENV -> Unit
         }
     }
 

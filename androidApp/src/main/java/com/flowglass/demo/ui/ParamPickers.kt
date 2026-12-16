@@ -68,6 +68,7 @@ private val durationSpec = ParamSpec("duration", "时长", ParamType.DURATION)
 
 internal val VariableOption.referenceName: String
     get() = when (scope) {
+        VariableScope.ENV -> "env.$name"
         VariableScope.LOCAL -> "rule.$name"
         VariableScope.GLOBAL -> "global.$name"
         VariableScope.BUILTIN, VariableScope.OUTPUT -> name
@@ -189,7 +190,8 @@ internal fun VariableListDialog(show: Boolean, variables: List<VariableOption>, 
                         if (rows.isNotEmpty()) {
                             item(key = "group-$scope") {
                                 val label = when (scope) {
-                                    VariableScope.BUILTIN -> "系统环境变量"
+                                    VariableScope.ENV -> "系统环境"
+                                    VariableScope.BUILTIN -> "内置变量"
                                     VariableScope.OUTPUT -> "输出变量"
                                     VariableScope.LOCAL -> "局部变量"
                                     VariableScope.GLOBAL -> "全局变量"

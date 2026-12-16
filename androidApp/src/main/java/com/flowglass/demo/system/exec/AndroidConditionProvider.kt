@@ -31,6 +31,7 @@ import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
+import com.flowglass.demo.system.clipboard.ClipboardArchive
 import com.flowglass.demo.system.trigger.FlowNotificationListener
 import com.flowglass.demo.system.trigger.SystemEventCache
 import com.flowglass.demo.system.trigger.readMobileDataState
@@ -94,6 +95,8 @@ internal class AndroidConditionProvider(
             else -> NetworkType.NONE
         }
     }.getOrDefault(NetworkType.NONE)
+
+    override fun clipboardText(): String? = runCatching { ClipboardArchive.latestContent(context) }.getOrNull()
 
     @Suppress("DEPRECATION")
     override fun wifiSsid(): String? = runCatching {

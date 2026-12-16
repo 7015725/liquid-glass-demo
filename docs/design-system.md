@@ -273,7 +273,7 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
     - `快捷磁贴`（`SettingsPage.QuickTiles` → `SettingsPage.QuickTileEditor`）：支持 9 个独立磁贴槽位（1–3 默认启用，4–9 按需启用并同步 `PackageManager` 组件态）；一级页提供控制中心横向预览条与纯平槽位列表（Android 13+ 支持一键调用系统原生弹窗添加到控制中心）；二级编辑页在 Miuix 与液态玻璃双风格下统一弹窗选择器，支持双态实时预览、自动保存带清除键的描边输入框（名称与 Android 10+ 副标题）、`IconPickerDialog` 自定义单色图标、点击自动翻转高亮布尔变量及悬空引用告警；
     - `快捷面板`（`SettingsPage.QuickPanels` → `SettingsPage.QuickPanelEditor`）：支持多预设、2×2/3×3/4×4/5×5 网格、自定义面板与格子 ICON/名称、槽位绑定一键指令、默认屏幕中下 `(50%, 78%)` 且支持拖动/滑块自定义位置、外观跟随主题、点击默认自动关闭；由 `action.quick_panel` 动作唤出；区别于任务流动态动作 `action.show_floating_tool` / `action.close_floating_tool`（按标签 ID 管理、可拖动、支持上下文变量及按钮独立单击/长按任务，配置内嵌在任务动作编辑页 `FloatingToolEditorPage`）。
   - **数据与日志**：
-    - `变量`（`SettingsPage.Variables`）：顶行「自定义变量 + 新建」不重复文案；变量类型用胶囊 `BadgePill` 展示；
+    - `变量`（`SettingsPage.Variables`）：顶行「自定义变量 + 新建」不重复文案；变量类型用胶囊 `BadgePill` 展示；分组顺序固定为 `系统环境`、`内置变量`、`输出变量`、`局部变量`、`全局变量`；系统环境与内置/输出只读，系统环境 token 显示为 `{env.名字}`，内置仅 `{上一步结果}`；
     - `日志记录`（`SettingsPage.Logs`）：**唯一总开关「启用日志记录」** + 「管理」「分类日志」两段；子页 `LogTrace` → `LogTraceDetail` 与 `LogChannel` 均走原生 `DetailTopBar` 逐级返回（详见 `docs/logging-architecture.md`）；
     - `备份与恢复`（`SettingsPage.Backup`）：拆为「备份与导入」（导出完整备份、从文件导入指令、从剪贴板导入指令）与「恢复」（从备份恢复、选择恢复前自动副本）两组，恢复行须说明会覆盖当前数据并先留安全副本。
   - **外观**：`界面风格`（`SettingsPage.UiStyle`）、`主题`（`SettingsPage.Theme`）。

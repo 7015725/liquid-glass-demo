@@ -17,6 +17,7 @@ class TrialVariables private constructor(
     private val run = linkedMapOf<String, Any?>()
 
     override fun read(name: String): Any? = when {
+        name.startsWith("env.") -> null
         name.startsWith("rule.") -> local[name.removePrefix("rule.")]
         name.startsWith("global.") -> global[name.removePrefix("global.")]
         name.startsWith("run.") -> run[name.removePrefix("run.")]
@@ -24,6 +25,9 @@ class TrialVariables private constructor(
     }
 
     override fun write(name: String, value: Any?) {
+        if (name.startsWith("env.")) {
+            throw IllegalArgumentException("系统环境变量「$name」只读，不能修改")
+        }
         when {
             name.startsWith("rule.") -> local[name.removePrefix("rule.")] = value
             name.startsWith("global.") -> global[name.removePrefix("global.")] = value

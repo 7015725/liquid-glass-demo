@@ -2,7 +2,7 @@ package com.flowglass.engine
 
 /**
  * One live variable reference found in parameter text. [scope] is the declared scope prefix
- * (`global`, `rule`, `run`, `event`) or null for a bare `{name}`; [name] never includes it.
+ * (`env`, `global`, `rule`, `run`, `event`) or null for a bare `{name}`; [name] never includes it.
  */
 data class VariableReference(val scope: String?, val name: String)
 
@@ -16,7 +16,7 @@ data class VariableReference(val scope: String?, val name: String)
  * (`{http.body}`) and legacy `%{...}` syntax stay literal.
  */
 internal object VariableToken {
-    private val scopes = setOf("rule", "global", "run", "event")
+    private val scopes = setOf("env", "rule", "global", "run", "event")
 
     data class Token(val name: String, val end: Int)
 

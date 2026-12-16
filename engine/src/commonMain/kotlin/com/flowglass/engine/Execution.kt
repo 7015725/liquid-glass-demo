@@ -153,6 +153,7 @@ internal class RunScopes(
     globals: Map<String, Any?>,
     globalVariableMeta: Map<String, GlobalVariableMeta> = emptyMap(),
     initialOutputNames: Set<String> = emptySet(),
+    private val environmentValues: () -> Map<String, Any?> = { emptyMap() },
 ) {
     val event: MutableMap<String, Any?> = linkedMapOf()
     val builtins: MutableMap<String, Any?> = linkedMapOf()
@@ -180,6 +181,7 @@ internal class RunScopes(
         }
         for ((key, value) in initial) {
             when {
+                key.startsWith("env.") -> Unit
                 key in outputNames -> outputs[key] = value
                 key.startsWith("event.") -> event[key.removePrefix("event.")] = value
                 BuiltInVariables.byName.containsKey(key) -> builtins[key] = value
@@ -194,17 +196,27 @@ internal class RunScopes(
         }
     }
 
-    fun flattened(): Map<String, Any?> = buildMap {
+    fun flattened(): Map<String, Any?> {
         // Bare names resolve local -> global -> builtin -> output -> run, matching the
         // documented order. Later puts win; explicit prefixes stay unambiguous.
-        putAll(run)
-        run.forEach { (k, v) -> put("run.$k", v) }
-        outputs.forEach { (k, v) -> put(k, v) }
-        putAll(builtins)
-        // Same projection the trigger host publishes before a run: globals then locals (shadowing),
-        // each with its explicit `global.` / `rule.` alias.
-        putAll(VariableScopes.persisted(global, ruleVars))
-        event.forEach { (k, v) -> put("event.$k", v) }
+        val base = buildMap {
+            putAll(run)
+            run.forEach { (k, v) -> put("run.$k", v) }
+            outputs.forEach { (k, v) -> put(k, v) }
+            putAll(builtins)
+            // Same projection the trigger host publishes before a run: globals then locals (shadowing),
+            // each with its explicit `global.` / `rule.` alias.
+            putAll(VariableScopes.persisted(global, ruleVars))
+            event.forEach { (k, v) -> put("event.$k", v) }
+        }
+        // Environment values are lazy: a rule that never references `{env.*}` must not touch the
+        // battery/WiFi/clipboard providers on every action; the first lookup snapshots the map.
+        val snapshot = lazy(LazyThreadSafetyMode.NONE) { environmentValues() }
+        return ScopedVariablesMap(
+            base = base,
+            environmentNames = EnvironmentVariables.all.map { it.name },
+            environmentLookup = { name -> snapshot.value[name] },
+        )
     }
 
     fun names(): Set<String> = flattened().keys
@@ -231,6 +243,7 @@ internal class RunScopes(
     fun read(name: String): Any? {
         val trimmed = clean(name)
         return when {
+            trimmed.startsWith("env.") -> environmentValues()[trimmed.removePrefix("env.")]
             trimmed.startsWith("global.") -> global[trimmed.removePrefix("global.")]
             trimmed.startsWith("rule.") -> ruleVars[trimmed.removePrefix("rule.")]
             trimmed.startsWith("run.") -> run[trimmed.removePrefix("run.")]
@@ -242,6 +255,7 @@ internal class RunScopes(
     fun isSecret(rawName: String): Boolean {
         val trimmed = clean(rawName)
         return when {
+            trimmed.startsWith("env.") -> false
             trimmed.startsWith("global.") -> globalMeta[trimmed.removePrefix("global.")]?.secret == true
             trimmed.startsWith("rule.") -> localMeta[trimmed.removePrefix("rule.")]?.secret == true
             trimmed.startsWith("run.") || trimmed.startsWith("event.") -> false
@@ -280,6 +294,9 @@ internal class RunScopes(
     ): String {
         val trimmed = clean(rawName)
         require(trimmed.isNotEmpty()) { "变量名不能为空" }
+        if (trimmed.startsWith("env.")) {
+            throw IllegalArgumentException("系统环境变量「$trimmed」只读，不能修改")
+        }
         if (trimmed.startsWith("event.")) {
             throw IllegalArgumentException("事件变量「$trimmed」只读，不能修改")
         }
@@ -367,6 +384,9 @@ internal class RunScopes(
     fun deleteNamed(rawName: String, scopeHint: String): String {
         val trimmed = clean(rawName)
         require(trimmed.isNotEmpty()) { "变量名不能为空" }
+        if (trimmed.startsWith("env.")) {
+            throw IllegalArgumentException("系统环境变量「$trimmed」只读，不能删除")
+        }
         val prefix = when {
             trimmed.startsWith("global.") -> "global"
             trimmed.startsWith("rule.") -> "local"
@@ -421,6 +441,9 @@ internal class RunScopes(
     fun writeScript(name: String, value: Any?): Any? {
         val trimmed = clean(name)
         require(trimmed.isNotEmpty()) { "变量名不能为空" }
+        if (trimmed.startsWith("env.")) {
+            throw IllegalArgumentException("系统环境变量「$trimmed」只读，不能修改")
+        }
         val bare = trimmed.substringAfter('.', trimmed)
         if (bare in outputNames) throw IllegalArgumentException("输出变量「$bare」只读，不能修改")
         if (trimmed.startsWith("global.")) {
@@ -519,6 +542,39 @@ internal class RunScopes(
 
 }
 
+/** Map view with lazily-read `env.` entries appended to the regular scoped value table. */
+private class ScopedVariablesMap(
+    private val base: Map<String, Any?>,
+    private val environmentNames: List<String>,
+    private val environmentLookup: (String) -> Any?,
+) : Map<String, Any?> {
+    private val environmentKeys: List<String> = environmentNames.map { "env.$it" }
+
+    override val size: Int
+        get() = base.size + environmentKeys.count { it !in base }
+    override val keys: Set<String>
+        get() = base.keys + environmentKeys
+    override val values: Collection<Any?>
+        get() = entries.map { it.value }
+    override val entries: Set<Map.Entry<String, Any?>>
+        get() = keys.mapTo(linkedSetOf()) { entryKey ->
+            object : Map.Entry<String, Any?> {
+                override val key: String = entryKey
+                override val value: Any? get() = get(entryKey)
+            }
+        }
+
+    override fun containsKey(key: String): Boolean =
+        base.containsKey(key) || key in environmentKeys
+    override fun containsValue(value: Any?): Boolean = entries.any { it.value == value }
+    override fun isEmpty(): Boolean = base.isEmpty() && environmentKeys.isEmpty()
+    override fun get(key: String): Any? = when {
+        base.containsKey(key) -> base[key]
+        key in environmentKeys -> environmentLookup(key.removePrefix("env."))
+        else -> null
+    }
+}
+
 class RuleExecutor(
     private val registry: ComponentRegistry,
     private val actions: Map<String, Action>,
@@ -562,7 +618,15 @@ class RuleExecutor(
         val normalized = OutputCatalog.normalizeRule(rule, registry)
         val context = RunContext(normalized, reason, runId)
         val outputNames = readOnlyOutputNames(normalized) + initialReadOnlyNames
-        val scopes = RunScopes(normalized, initialVariables, globals, globalVariableMeta, outputNames)
+        val environmentSource = environment ?: DefaultEnvironment
+        val scopes = RunScopes(
+            normalized,
+            initialVariables,
+            globals,
+            globalVariableMeta,
+            outputNames,
+            environmentValues = { EnvironmentVariables.read(clock.nowEpochMs(), environmentSource) },
+        )
         context.scriptVariables = object : ScriptVariableAccess {
             override fun read(name: String): Any? = scopes.read(name)
             override fun write(name: String, value: Any?) {
