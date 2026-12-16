@@ -71,14 +71,22 @@ class ClipboardOverlayMiuixTest {
                     )
                 }
             }.use { harness ->
-                harness.await("Miuix 浮窗应显示剪贴板内容与原生标签页") {
+                harness.await("Miuix 浮窗应显示剪贴板内容与紧凑标题") {
                     val all = harness.nodes(false) + harness.nodes(true)
                     all.any { node -> node.text().any { "Miuix 浮窗测试内容" in it } } &&
-                        all.any { node -> node.text().contains("全部") } &&
+                        all.none { node -> node.text().contains("全部") } &&
                         all.any { node -> node.text().contains("全局剪贴板") }
                 }
                 val all = harness.nodes(false) + harness.nodes(true)
-                assertTrue("应显示原生标签页的一键指令", all.any { node -> node.text().contains("一键指令") })
+                assertTrue("应显示全局剪贴板标题", all.any { node -> node.text().contains("全局剪贴板") })
+                assertTrue("应移除筛选标签分页", all.none { node ->
+                    node.text().any {
+                        it == "已置顶" || it.startsWith("已置顶 ") || it == "链接" || it == "一键指令"
+                    }
+                })
+                assertTrue("顶部不应显示条数/保留天数小字", all.none { node ->
+                    node.text().any { it.contains("保留 7 天") || it.contains("仅本机") || it.contains("36 条") }
+                })
                 assertTrue("底部提示和清空未置顶应已移除", all.none { node ->
                     node.text().any {
                         it.contains("轻点输入 · 长按看全文") || it.contains("轻点复制 · 长按看全文") ||

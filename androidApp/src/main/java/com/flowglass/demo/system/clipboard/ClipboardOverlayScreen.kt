@@ -13,7 +13,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -94,7 +92,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -146,19 +143,14 @@ internal fun ClipboardOverlayScreen(
 
     var searchOpen by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(ClipboardFilter.ALL) }
     var rows by remember { mutableStateOf<List<ClipboardEntry>>(emptyList()) }
     var total by remember { mutableIntStateOf(0) }
-    var pinnedCount by remember { mutableIntStateOf(0) }
     var initialized by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var copiedId by remember { mutableStateOf<Long?>(null) }
     var previewEntry by remember { mutableStateOf<ClipboardEntry?>(null) }
-    var quickCommandsMode by remember { mutableStateOf(false) }
-    var quickCommands by remember { mutableStateOf<List<com.flowglass.demo.ui.Cmd>>(emptyList()) }
-    val retentionDays = remember { ClipboardSettings(context).retentionDays }
 
     val sheetOffsetY = remember { Animatable(0f) }
     val dismissThresholdPx = with(density) { MotionTokens.GlassSheetDismissDp.dp.toPx() }
@@ -173,26 +165,14 @@ internal fun ClipboardOverlayScreen(
         }
     }
 
-    LaunchedEffect(quickCommandsMode, refreshTick) {
-        if (quickCommandsMode) {
-            val loaded = withContext(Dispatchers.IO) {
-                com.flowglass.demo.ui.AppRuntime.of(context).load()
-            }
-            quickCommands = loaded.oneTaps.sortedWith(
-                compareByDescending<com.flowglass.demo.ui.Cmd> { it.pinned }.thenBy { it.title },
-            )
-        }
-    }
-
-    LaunchedEffect(search, filter, refreshTick, refresh) {
+    LaunchedEffect(search, refreshTick, refresh) {
         loading = true
         if (search.isNotBlank()) delay(180)
         val firstPage = withContext(Dispatchers.IO) {
-            store.query(ClipboardQuery(search = search, limit = PAGE_SIZE, offset = 0, filter = filter))
+            store.query(ClipboardQuery(search = search, limit = PAGE_SIZE, offset = 0, filter = ClipboardFilter.ALL))
         }
         rows = firstPage.rows
         total = firstPage.total
-        pinnedCount = firstPage.pinnedCount
         initialized = true
         loading = false
         loadingMore = false
@@ -208,18 +188,17 @@ internal fun ClipboardOverlayScreen(
         }
     }
 
-    LaunchedEffect(shouldLoadMore, rows.size, search, filter) {
+    LaunchedEffect(shouldLoadMore, rows.size, search) {
         if (!shouldLoadMore) return@LaunchedEffect
         loadingMore = true
         val offset = rows.size
         val nextPage = withContext(Dispatchers.IO) {
-            store.query(ClipboardQuery(search = search, limit = PAGE_SIZE, offset = offset, filter = filter))
+            store.query(ClipboardQuery(search = search, limit = PAGE_SIZE, offset = offset, filter = ClipboardFilter.ALL))
         }
         val seen = rows.mapTo(HashSet(rows.size)) { it.id }
         val appended = nextPage.rows.filter { seen.add(it.id) }
         rows = rows + appended
         total = nextPage.total
-        pinnedCount = nextPage.pinnedCount
         loadingMore = false
     }
 
@@ -252,19 +231,10 @@ internal fun ClipboardOverlayScreen(
         }
     }
 
-    val visibleQuickCommands = remember(quickCommands, search) {
-        val needle = search.trim()
-        if (needle.isEmpty()) quickCommands
-        else quickCommands.filter {
-            it.title.contains(needle, ignoreCase = true) ||
-                it.desc.contains(needle, ignoreCase = true)
-        }
-    }
     val renderSheet: @Composable (Boolean) -> Unit = { nativeHost ->
         ClipboardSheet(
             rows = rows,
             total = total,
-            pinnedCount = pinnedCount,
             initialized = initialized,
             loading = loading,
             loadingMore = loadingMore,
@@ -272,22 +242,9 @@ internal fun ClipboardOverlayScreen(
             search = search,
             searchOpen = searchOpen,
             searchFocus = searchFocus,
-            filter = filter,
             copiedId = copiedId,
-            retentionDays = retentionDays,
             canInsert = canInsert,
-            quickCommandsMode = quickCommandsMode,
-            quickCommands = visibleQuickCommands,
             nativeHost = nativeHost,
-            onQuickCommandsMode = { enabled -> quickCommandsMode = enabled },
-            onRunQuickCommand = { cmd ->
-                requestClose()
-                com.flowglass.demo.system.QuickCommandRunner.runById(
-                    context,
-                    cmd.id,
-                    reason = "悬浮快捷面板",
-                )
-            },
             onDragDelta = { delta ->
                 scope.launch {
                     val target = (sheetOffsetY.value + delta).coerceAtLeast(0f)
@@ -313,12 +270,6 @@ internal fun ClipboardOverlayScreen(
             onSearchClose = {
                 searchOpen = false
                 search = ""
-            },
-            onFilterChange = { next ->
-                if (filter != next) {
-                    filter = next
-                    scope.launch { listState.scrollToItem(0) }
-                }
             },
             onCopy = { entry ->
                 onCopy(entry)
@@ -347,37 +298,12 @@ internal fun ClipboardOverlayScreen(
     if (miuix) {
         var lastPreview by remember { mutableStateOf<ClipboardEntry?>(null) }
         previewEntry?.let { lastPreview = it }
-        val closeSearch = {
-            searchOpen = false
-            search = ""
-        }
         MiuixScaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
         ) { _ ->
             OverlayBottomSheet(
                 show = sheetVisible,
-                title = if (quickCommandsMode) "一键指令" else "全局剪贴板",
-                startAction = {
-                    IconButton(
-                        onClick = {
-                            if (searchOpen) closeSearch() else searchOpen = true
-                        },
-                        modifier = Modifier.semantics {
-                            contentDescription = if (searchOpen) "关闭搜索" else "搜索"
-                        },
-                    ) {
-                        LineIcon(if (searchOpen) Ic.Close else Ic.Search, C.OnSurfaceVar, 20.dp)
-                    }
-                },
-                endAction = {
-                    IconButton(
-                        onClick = { requestClose() },
-                        modifier = Modifier.semantics { contentDescription = "关闭" },
-                    ) {
-                        LineIcon(Ic.Close, C.OnSurfaceVar, 20.dp)
-                    }
-                },
                 backgroundColor = C.Bg,
                 cornerRadius = Corners.Sheet,
                 sheetMaxWidth = 560.dp,
@@ -499,7 +425,6 @@ internal fun ClipboardOverlayScreen(
 private fun ClipboardSheet(
     rows: List<ClipboardEntry>,
     total: Int,
-    pinnedCount: Int,
     initialized: Boolean,
     loading: Boolean,
     loadingMore: Boolean,
@@ -507,21 +432,14 @@ private fun ClipboardSheet(
     search: String,
     searchOpen: Boolean,
     searchFocus: FocusRequester,
-    filter: ClipboardFilter,
     copiedId: Long?,
-    retentionDays: Int,
     canInsert: Boolean,
-    quickCommandsMode: Boolean,
-    quickCommands: List<com.flowglass.demo.ui.Cmd>,
     nativeHost: Boolean,
-    onQuickCommandsMode: (Boolean) -> Unit,
-    onRunQuickCommand: (com.flowglass.demo.ui.Cmd) -> Unit,
     onDragDelta: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
     onSearchToggle: () -> Unit,
     onSearchChange: (String) -> Unit,
     onSearchClose: () -> Unit,
-    onFilterChange: (ClipboardFilter) -> Unit,
     onCopy: (ClipboardEntry) -> Unit,
     onInsert: (ClipboardEntry) -> Unit,
     onTogglePin: (ClipboardEntry) -> Unit,
@@ -573,28 +491,37 @@ private fun ClipboardSheet(
                 },
             )
     }
-    val subtitle = when {
-        quickCommandsMode -> "${quickCommands.size} 条一键指令 · 轻点立即执行"
-        !initialized -> "正在读取本机记录…"
-        search.isNotBlank() || filter != ClipboardFilter.ALL -> "匹配 $total 条 · 仅本机"
-        else -> "$total 条 · 保留 $retentionDays 天 · 仅本机"
-    }
-
     Column(sheetModifier) {
         if (nativeHost) {
-            Column(Modifier.fillMaxWidth()) {
-                T(subtitle, Type.Caption, color = C.Muted, maxLines = 1)
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (searchOpen) {
-                    Spacer(Modifier.height(6.dp))
                     ClipboardMiuixSearchField(
                         value = search,
                         focusRequester = searchFocus,
                         onValueChange = onSearchChange,
                         onClose = onSearchClose,
+                        modifier = Modifier.weight(1f),
                     )
+                } else {
+                    OverlayIconButton(
+                        icon = Ic.Search,
+                        contentDescription = "搜索",
+                        onClick = onSearchToggle,
+                    )
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        T("全局剪贴板", Type.Title, FontWeight.Bold, C.OnSurface, maxLines = 1)
+                    }
                 }
+                Spacer(Modifier.width(4.dp))
+                OverlayIconButton(
+                    icon = Ic.Close,
+                    contentDescription = "关闭",
+                    onClick = onClose,
+                )
             }
-            Spacer(Modifier.height(4.dp))
         } else {
             val dragModifier = Modifier.draggable(
                 orientation = Orientation.Vertical,
@@ -610,7 +537,7 @@ private fun ClipboardSheet(
             ) {
                 Box(
                     Modifier
-                        .padding(top = 6.dp, bottom = 2.dp)
+                        .padding(top = 4.dp)
                         .width(32.dp)
                         .height(4.dp)
                         .clip(CircleShape)
@@ -628,13 +555,13 @@ private fun ClipboardSheet(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
+                        .padding(start = 12.dp, end = 8.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         Modifier
                             .weight(1f)
-                            .height(48.dp),
+                            .height(40.dp),
                     ) {
                         Row(
                             Modifier
@@ -642,17 +569,14 @@ private fun ClipboardSheet(
                                 .graphicsLayer { alpha = (1f - searchProgress).coerceIn(0f, 1f) },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                T(
-                                    if (quickCommandsMode) "一键指令" else "全局剪贴板",
-                                    Type.Title,
-                                    FontWeight.Bold,
-                                    C.OnSurface,
-                                    maxLines = 1,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                T(subtitle, Type.Caption, color = C.Muted, maxLines = 1)
-                            }
+                            T(
+                                "全局剪贴板",
+                                Type.Title,
+                                FontWeight.Bold,
+                                C.OnSurface,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
                             OverlayIconButton(
                                 icon = Ic.Search,
                                 contentDescription = "搜索",
@@ -689,158 +613,8 @@ private fun ClipboardSheet(
             }
         }
 
-        if (nativeHost) {
-            val tabs = listOf(
-                "全部",
-                if (pinnedCount > 0) "已置顶 $pinnedCount" else "已置顶",
-                "链接",
-                "一键指令",
-            )
-            val selectedIndex = when {
-                quickCommandsMode -> 3
-                filter == ClipboardFilter.PINNED -> 1
-                filter == ClipboardFilter.LINKS -> 2
-                else -> 0
-            }
-            TabRowWithContour(
-                tabs = tabs,
-                selectedTabIndex = selectedIndex,
-                onTabSelected = { index ->
-                    when (index) {
-                        0 -> {
-                            onQuickCommandsMode(false)
-                            onFilterChange(ClipboardFilter.ALL)
-                        }
-                        1 -> {
-                            onQuickCommandsMode(false)
-                            onFilterChange(ClipboardFilter.PINNED)
-                        }
-                        2 -> {
-                            onQuickCommandsMode(false)
-                            onFilterChange(ClipboardFilter.LINKS)
-                        }
-                        else -> onQuickCommandsMode(true)
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-            )
-        } else {
-            // Compact filter chips row.
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterChip(
-                    label = "全部",
-                    selected = !quickCommandsMode && filter == ClipboardFilter.ALL,
-                    onClick = {
-                        onQuickCommandsMode(false)
-                        onFilterChange(ClipboardFilter.ALL)
-                    },
-                )
-                FilterChip(
-                    label = if (pinnedCount > 0) "已置顶 $pinnedCount" else "已置顶",
-                    selected = !quickCommandsMode && filter == ClipboardFilter.PINNED,
-                    onClick = {
-                        onQuickCommandsMode(false)
-                        onFilterChange(ClipboardFilter.PINNED)
-                    },
-                )
-                FilterChip(
-                    label = "链接",
-                    selected = !quickCommandsMode && filter == ClipboardFilter.LINKS,
-                    onClick = {
-                        onQuickCommandsMode(false)
-                        onFilterChange(ClipboardFilter.LINKS)
-                    },
-                )
-                FilterChip(
-                    label = "一键指令",
-                    selected = quickCommandsMode,
-                    onClick = { onQuickCommandsMode(true) },
-                )
-            }
-        }
-
         val listPadH = if (nativeHost) 0.dp else 16.dp
-        if (quickCommandsMode) {
-            if (quickCommands.isEmpty()) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    T(
-                        if (search.isNotBlank()) "没有匹配的一键指令" else "还没有一键指令，在流光首页创建后会显示在这里",
-                        Type.BodySm,
-                        color = C.Muted,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(start = listPadH, end = listPadH, top = 2.dp, bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(quickCommands, key = { it.id }) { cmd ->
-                        if (nativeHost) {
-                            MiuixQuickCommandCard(
-                                title = cmd.title,
-                                desc = cmd.desc,
-                                icon = cmd.ic,
-                                onClick = { onRunQuickCommand(cmd) },
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(Corners.Card))
-                                    .background(C.Card)
-                                    .clickable { onRunQuickCommand(cmd) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(C.Tonal),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    LineIcon(cmd.ic, C.OnSurfaceVar, 20.dp)
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    T(cmd.title, Type.CardTitle, FontWeight.SemiBold, C.OnSurface, maxLines = 1)
-                                    if (cmd.desc.isNotBlank()) {
-                                        Spacer(Modifier.height(2.dp))
-                                        T(cmd.desc, Type.Caption, color = C.Muted, maxLines = 1)
-                                    }
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(C.PrimarySoft)
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                ) {
-                                    T("运行", Type.Caption, FontWeight.SemiBold, C.Primary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (loading && !initialized) {
+        if (loading && !initialized) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -855,10 +629,7 @@ private fun ClipboardSheet(
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                EmptyClipboard(
-                    searched = search.isNotBlank(),
-                    filter = filter,
-                )
+                EmptyClipboard(searched = search.isNotBlank())
             }
         } else {
             LazyColumn(
@@ -897,42 +668,6 @@ private fun ClipboardSheet(
             }
         }
 
-    }
-}
-
-@Composable
-private fun FilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val miuix = AppStyle.current == UiStyle.MIUIX
-    val bg = when {
-        selected -> C.PrimarySoft
-        miuix -> C.Card
-        else -> C.Tonal
-    }
-    Box(
-        Modifier
-            .heightIn(min = 40.dp)
-            .clip(CircleShape)
-            .selectable(selected = selected, onClick = onClick, role = Role.Tab),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .clip(CircleShape)
-                .background(bg)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-            T(
-                label,
-                Type.Caption,
-                if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                if (selected) C.Primary else C.OnSurfaceVar,
-                maxLines = 1,
-            )
-        }
     }
 }
 
@@ -1341,19 +1076,9 @@ private fun DetailActionPill(
 }
 
 @Composable
-private fun EmptyClipboard(searched: Boolean, filter: ClipboardFilter) {
-    val title = when {
-        searched -> "没有找到匹配记录"
-        filter == ClipboardFilter.PINNED -> "还没有置顶记录"
-        filter == ClipboardFilter.LINKS -> "还没有链接记录"
-        else -> "还没有剪贴板记录"
-    }
-    val hint = when {
-        searched -> "试试其他关键词或应用名"
-        filter == ClipboardFilter.PINNED -> "点击条目右侧图钉即可固定常用内容"
-        filter == ClipboardFilter.LINKS -> "复制包含网址的文本会自动归类到这里"
-        else -> "复制一段文字，这里会自动保存"
-    }
+private fun EmptyClipboard(searched: Boolean) {
+    val title = if (searched) "没有找到匹配记录" else "还没有剪贴板记录"
+    val hint = if (searched) "试试其他关键词或应用名" else "复制一段文字，这里会自动保存"
     Column(
         Modifier
             .fillMaxSize()
@@ -1368,13 +1093,7 @@ private fun EmptyClipboard(searched: Boolean, filter: ClipboardFilter) {
                 .background(C.Card),
             contentAlignment = Alignment.Center,
         ) {
-            val icon = when {
-                searched -> Ic.Search
-                filter == ClipboardFilter.PINNED -> Ic.Pin
-                filter == ClipboardFilter.LINKS -> Ic.Link
-                else -> Ic.Copy
-            }
-            LineIcon(icon, C.Muted, 20.dp)
+            LineIcon(if (searched) Ic.Search else Ic.Copy, C.Muted, 20.dp)
         }
         Spacer(Modifier.height(12.dp))
         T(title, Type.BodySm, FontWeight.Medium, C.OnSurfaceVar)
@@ -1389,13 +1108,13 @@ private fun ClipboardMiuixSearchField(
     focusRequester: FocusRequester,
     onValueChange: (String) -> Unit,
     onClose: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
     MiuixTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .focusRequester(focusRequester),
         singleLine = true,
         placeholder = "搜索内容或应用",
@@ -1418,51 +1137,6 @@ private fun ClipboardMiuixSearchField(
             }
         },
     )
-}
-
-@Composable
-private fun MiuixQuickCommandCard(
-    title: String,
-    desc: String,
-    icon: Ic,
-    onClick: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = Corners.Card,
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        colors = CardDefaults.defaultColors(color = C.Card, contentColor = C.OnSurface),
-        onClick = onClick,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(C.Tonal),
-                contentAlignment = Alignment.Center,
-            ) {
-                LineIcon(icon, C.OnSurfaceVar, 20.dp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                T(title, Type.CardTitle, FontWeight.SemiBold, C.OnSurface, maxLines = 1)
-                if (desc.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    T(desc, Type.Caption, color = C.Muted, maxLines = 1)
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(C.PrimarySoft)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                T("运行", Type.Caption, FontWeight.SemiBold, C.Primary)
-            }
-        }
-    }
 }
 
 @Composable
@@ -1595,13 +1269,21 @@ private fun OverlayIconButton(
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    val miuix = AppStyle.current == UiStyle.MIUIX
+    if (AppStyle.current == UiStyle.MIUIX) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.size(40.dp).semantics { this.contentDescription = contentDescription },
+        ) {
+            LineIcon(icon, C.OnSurfaceVar, 20.dp)
+        }
+        return
+    }
     Box(
         Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(if (miuix) C.Card else C.Tonal)
-            .then(if (miuix) Modifier else Modifier.border(1.dp, C.Divider, CircleShape))
+            .background(C.Tonal)
+            .border(1.dp, C.Divider, CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semanticsDescription(contentDescription),
         contentAlignment = Alignment.Center,
