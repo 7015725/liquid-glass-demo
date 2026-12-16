@@ -141,7 +141,7 @@ internal fun MissingPermissionNotice(cmd: Cmd, onOpenPermissions: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LineIcon(Ic.Shield, C.WarnText, 18.dp)
+            LineIcon(Ic.Shield, C.WarnText, 20.dp)
             Spacer(Modifier.width(8.dp))
             T("缺少权限", Type.BodySm, FontWeight.SemiBold, C.WarnText, modifier = Modifier.weight(1f))
             T("去授权", Type.Label, FontWeight.Bold, C.WarnText)

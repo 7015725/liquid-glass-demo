@@ -537,7 +537,7 @@ fun ScallopButton(running: Boolean, onToggle: () -> Unit, size: Dp = 120.dp) {
             }
         }
         Crossfade(running, animationSpec = effect(), label = "icon") { r ->
-            if (r) LineIcon(Ic.Stop, C.OnPrimary, 34.dp) else LineIcon(Ic.Play, C.OnSurfaceVar, 36.dp)
+            if (r) LineIcon(Ic.Stop, C.OnPrimary, 24.dp) else LineIcon(Ic.Play, C.OnSurfaceVar, 24.dp)
         }
     }
 }

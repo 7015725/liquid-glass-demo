@@ -937,10 +937,10 @@ internal fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<Validation
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LineIcon(Ic.Info, C.Bad, 17.dp)
+            LineIcon(Ic.Info, C.Bad, 16.dp)
             Spacer(Modifier.width(8.dp))
             T("${issues.size} 个问题", Type.Label, FontWeight.SemiBold, C.Bad, modifier = Modifier.weight(1f))
-            LineIcon(if (expanded) Ic.ChevronUp else Ic.ChevronRight, C.Bad, 17.dp)
+            LineIcon(if (expanded) Ic.ChevronUp else Ic.ChevronRight, C.Bad, 16.dp)
         }
         if (expanded) {
             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, bottom = 10.dp)) {
@@ -961,7 +961,7 @@ internal fun ValidationBanner(state: AppState, cmd: Cmd, issues: List<Validation
                         Spacer(Modifier.width(6.dp))
                         T(issue.text, Type.Caption, color = C.Bad, lineHeight = LineHeight.Caption, maxLines = 3,
                             modifier = Modifier.weight(1f))
-                        if (ownerId != null) LineIcon(Ic.ChevronRight, C.Bad, 15.dp)
+                        if (ownerId != null) LineIcon(Ic.ChevronRight, C.Bad, 16.dp)
                     }
                 }
             }
@@ -1639,7 +1639,7 @@ private fun EditorRunButton(
                         exec == 3 -> Ic.Info
                         else -> Ic.Play
                     },
-                    fg, 16.dp,
+                    fg, 20.dp,
                     modifier = if (!running && exec == 0) Modifier.testTag("editor-execute-play") else Modifier,
                 )
                 Spacer(Modifier.width(4.dp))
@@ -2111,7 +2111,7 @@ private fun BlockCardRow(
             }
             if (!inBatch) {
                 Spacer(Modifier.width(4.dp))
-                LineIcon(Ic.ChevronRight, C.Muted, 18.dp)
+                LineIcon(Ic.ChevronRight, C.Muted, 20.dp)
                 Spacer(Modifier.width(2.dp))
                 ActionDeleteButton(state, cmd, item, enabled = !dragging)
             }
@@ -2246,7 +2246,7 @@ private fun ActionTreeRow(
                     .editorAction(if (open) "折叠${item.name}" else "展开${item.name}") {
                         state.toggleCollapsed(cmd.id, item.id)
                     }, contentAlignment = Alignment.Center) {
-                    LineIcon(Ic.ChevronRight, C.OnSurface, if (compact) 18.dp else 20.dp,
+                    LineIcon(Ic.ChevronRight, C.OnSurface, 20.dp,
                         modifier = Modifier.rotate(if (open) 90f else 0f))
                 }
                 Spacer(Modifier.width(if (compact) 4.dp else 6.dp))

@@ -804,7 +804,7 @@ internal fun LogSearchField(
             .heightIn(min = 46.dp).clip(Capsule()).background(C.Field).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LineIcon(Ic.Search, C.Muted, 18.dp)
+        LineIcon(Ic.Search, C.Muted, 20.dp)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             if (value.isEmpty()) T(placeholder, Type.BodySm, color = C.Muted)
             BasicTextField(

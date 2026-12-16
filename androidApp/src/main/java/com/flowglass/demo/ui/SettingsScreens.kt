@@ -283,7 +283,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
             modifier = Modifier.fillMaxWidth(),
             title = row.label,
             summary = row.sub,
-            startAction = { LineIcon(row.ic, C.OnSurfaceVar, 22.dp) },
+            startAction = { LineIcon(row.ic, C.OnSurfaceVar, 20.dp) },
             endActions = {
                 if (trailing != null) {
                     trailing()
@@ -326,7 +326,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                     .then(if (contentClickable) Modifier.pressable(0.98f) { row.onClick.invoke() } else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LineIcon(row.ic, C.OnSurfaceVar, 22.dp)
+                LineIcon(row.ic, C.OnSurfaceVar, 20.dp)
                 Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
                     T(row.label, Type.CardTitle, FontWeight.Medium)
@@ -345,7 +345,7 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
                     Spacer(Modifier.width(4.dp))
                 }
                 if (row.onClick != null || row.upDown) {
-                    LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.OnSurfaceVar, 18.dp)
+                    LineIcon(if (row.upDown) Ic.UpDown else Ic.ChevronRight, C.OnSurfaceVar, 20.dp)
                 }
             }
         }
