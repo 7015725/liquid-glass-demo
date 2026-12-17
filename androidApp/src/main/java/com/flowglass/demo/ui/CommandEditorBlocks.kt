@@ -88,7 +88,7 @@ internal fun BlockPage(
     val blockScroll = rememberScrollState()
     val blockScope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val screenHeightPx = with(density) { rememberWindowContainerHeightDp().toPx() }
     val edgePx = with(density) { 72.dp.toPx() }
     val blockAutoScroll: (Float) -> Unit = { pointerY ->
         val delta = when {

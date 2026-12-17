@@ -685,19 +685,8 @@ internal class OverlayHost(
 
     private fun screenBounds(wm: WindowManager): Pair<Int, Int> {
         if (fullScreenBounds) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val bounds = wm.currentWindowMetrics.bounds
-                if (bounds.width() > 0 && bounds.height() > 0) {
-                    return bounds.width() to bounds.height()
-                }
-            } else {
-                val size = android.graphics.Point()
-                @Suppress("DEPRECATION")
-                wm.defaultDisplay?.getRealSize(size)
-                if (size.x > 0 && size.y > 0) {
-                    return size.x to size.y
-                }
-            }
+            val (w, h) = com.flowglass.demo.system.DisplayWindowCompat.fullScreenBoundsPx(context)
+            if (w > 0 && h > 0) return w to h
         }
         val dm = context.resources.displayMetrics
         return dm.widthPixels to dm.heightPixels
@@ -781,13 +770,7 @@ internal class OverlayHost(
             this.y = this@OverlayHost.yOffset
             if (dimAmount > 0f) this.dimAmount = dimAmount
             if (fullScreenBounds) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    setFitInsetsTypes(0)
-                }
+                com.flowglass.demo.system.DisplayWindowCompat.applyFullScreenCutoutMode(this)
             }
         }
         return runCatching {

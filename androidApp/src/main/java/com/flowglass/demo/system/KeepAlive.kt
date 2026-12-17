@@ -48,7 +48,13 @@ object KeepAlive {
         try {
             val i = Intent(ctx, KeepAliveService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            com.flowglass.demo.system.log.FlowLog.app(
+                com.flowglass.demo.system.log.DiagnosticLevel.WARN,
+                "KeepAlive",
+                "前台服务启动失败（API ${Build.VERSION.SDK_INT}）：${error.javaClass.simpleName}: ${error.message.orEmpty()}",
+                error,
+            )
         }
     }
 
@@ -82,12 +88,63 @@ object KeepAlive {
         "com.huawei.systemmanager" to "com.huawei.systemmanager.optimize.process.ProtectActivity",
         "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
         "com.oppo.safe" to "com.oppo.safe.permission.startup.StartupAppListActivity",
+        "com.oplus.battery" to "com.oplus.battery.ui.BatteryActivity",
+        "com.oplus.safecenter" to "com.oplus.safecenter.permission.startup.StartupAppListActivity",
         "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
         "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
         "com.samsung.android.lool" to "com.samsung.android.sm.ui.battery.BatteryActivity",
+        "com.samsung.android.sm_cn" to "com.samsung.android.sm_cn.ui.BatteryActivity",
         "com.oneplus.security" to "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity",
         "com.meizu.safe" to "com.meizu.safe.security.SHOW_APPSEC",
+        "com.hihonor.systemmanager" to "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+        "com.zui.safecenter" to "com.zui.safecenter.permission.startup.StartupAppListActivity",
     )
+
+    /** Opens the vendor background-popup permission page when available; app details otherwise. */
+    fun openBackgroundPopupSettings(ctx: Context): Boolean {
+        val family = DeviceCompatProfile.family(ctx)
+        val candidates = when (family) {
+            RomFamily.HYPEROS -> listOf(
+                Intent("miui.intent.action.APP_PERM_EDITOR")
+                    .setClassName(
+                        "com.miui.securitycenter",
+                        "com.miui.permcenter.permissions.PermissionsEditorActivity",
+                    )
+                    .putExtra("extra_pkgname", ctx.packageName),
+                Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", ctx.packageName),
+            )
+            RomFamily.COLOROS -> listOf(
+                Intent().setClassName(
+                    "com.oplus.safecenter",
+                    "com.oplus.safecenter.permission.startup.StartupAppListActivity",
+                ),
+                Intent().setClassName(
+                    "com.coloros.safecenter",
+                    "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+                ),
+            )
+            RomFamily.ORIGINOS -> listOf(
+                Intent().setClassName(
+                    "com.iqoo.secure",
+                    "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+                ),
+                Intent().setClassName(
+                    "com.vivo.permissionmanager",
+                    "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+                ),
+            )
+            else -> emptyList()
+        }
+        for (intent in candidates) {
+            try {
+                ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (_: Throwable) {
+            }
+        }
+        openAppDetails(ctx)
+        return false
+    }
 
     /** Opens the ROM's auto-start manager if one is found, else the app details page. */
     fun openAutoStart(ctx: Context) {
@@ -111,15 +168,7 @@ object KeepAlive {
         }
     }
 
-    fun vendorName(): String = when (Build.MANUFACTURER.lowercase()) {
-        "xiaomi", "redmi", "poco" -> "小米 / HyperOS"
-        "huawei", "honor" -> "华为 / 荣耀"
-        "oppo", "realme", "oneplus" -> "OPPO / 一加 / realme"
-        "vivo", "iqoo" -> "vivo / iQOO"
-        "samsung" -> "三星"
-        "meizu" -> "魅族"
-        else -> Build.MANUFACTURER.takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }.orEmpty()
-    }
+    fun vendorName(): String = DeviceCompatProfile.vendorName()
 }
 
 class KeepAliveService : Service() {

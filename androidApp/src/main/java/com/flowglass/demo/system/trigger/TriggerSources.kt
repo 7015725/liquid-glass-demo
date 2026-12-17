@@ -27,6 +27,7 @@ import android.os.Build
 import android.os.Looper
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Perms
+import com.flowglass.demo.system.WifiCompat
 import com.flowglass.engine.trigger.TriggerKinds
 import com.flowglass.engine.trigger.TriggerMatcher
 import com.flowglass.engine.trigger.TriggerSource
@@ -224,17 +225,14 @@ internal class WifiWatcher(
         if (manager == null) return
         val enabled = runCatching { manager.isWifiEnabled }.getOrDefault(false)
         if (!enabled) return
-        val info = runCatching { manager.connectionInfo }.getOrNull() ?: return
+        val info = WifiCompat.currentInfo(context, manager) ?: return
         val rssi = info.rssi
         // Disconnected Wi-Fi reports networkId == -1 and/or sentinel RSSI (-127 / -200).
         if (info.networkId == -1 || rssi <= -127) return
         val level = currentSignalLevel() ?: return
         if (level == lastSignalLevel) return
         lastSignalLevel = level
-        val ssid = info.ssid
-            ?.trim()
-            ?.removeSurrounding("\"")
-            ?.takeIf { it.isNotEmpty() && !it.contains("unknown", ignoreCase = true) }
+        val ssid = WifiCompat.cleanSsid(info.ssid)
         emit(
             TriggerKinds.WIFI_SIGNAL, TriggerSource.WIFI,
             buildMap {
@@ -246,8 +244,7 @@ internal class WifiWatcher(
     }
 
     private fun currentSignalLevel(): Int? {
-        val manager = context.getSystemService(WifiManager::class.java) ?: return null
-        val rssi = runCatching { manager.connectionInfo?.rssi }.getOrNull() ?: return null
+        val rssi = WifiCompat.currentInfo(context)?.rssi ?: return null
         return runCatching { WifiManager.calculateSignalLevel(rssi, 5) }.getOrNull()
     }
 
@@ -281,17 +278,9 @@ internal class WifiWatcher(
         if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             return WifiSnapshot(connected = true, ssid = null)
         }
-        val info = try {
-            @Suppress("DEPRECATION")
-            context.getSystemService(WifiManager::class.java)?.connectionInfo
-        } catch (_: Throwable) {
-            null
-        }
-        val name = info?.ssid ?: return WifiSnapshot(connected = true, ssid = null)
-        if (name == WifiManager.UNKNOWN_SSID || name.contains("unknown", ignoreCase = true)) {
-            return WifiSnapshot(connected = true, ssid = null)
-        }
-        return WifiSnapshot(connected = true, ssid = name.trim('"').takeIf { it.isNotEmpty() })
+        val info = WifiCompat.currentInfo(context)
+        val name = WifiCompat.cleanSsid(info?.ssid) ?: return WifiSnapshot(connected = true, ssid = null)
+        return WifiSnapshot(connected = true, ssid = name)
     }
 }
 

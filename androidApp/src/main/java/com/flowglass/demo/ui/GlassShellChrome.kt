@@ -89,6 +89,7 @@ internal fun GlassMainShell(
         Box(
             Modifier
                 .fillMaxWidth()
+                .displayCutoutHorizontalPadding()
                 .height(statusTop + 64.dp)
                 .graphicsLayer { alpha = collapse }
                 .drawBackdrop(
@@ -169,6 +170,7 @@ internal fun GlassMainShell(
         if (state.editing == null) {
             Box(
                 Modifier
+                    .displayCutoutHorizontalPadding()
                     .testTag("bottom-navigation")
                     .align(Alignment.BottomCenter)
                     .graphicsLayer { translationY = navHide * (96.dp.toPx() + navBottom.toPx()) }

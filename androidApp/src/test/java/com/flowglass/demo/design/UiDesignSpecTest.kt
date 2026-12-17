@@ -129,6 +129,76 @@ class UiDesignSpecTest {
     }
 
     @Test
+    fun crossDeviceAndOsCompatibilityContractsHold() {
+        val res = REPO_ROOT.resolve("androidApp/src/main/res")
+        val v29 = File(res, "values-v29/themes.xml")
+        assertTrue("缺少 values-v29/themes.xml", v29.isFile)
+        assertTrue(
+            "API 29+ 必须在主题里关闭 OEM 强制深色（forceDarkAllowed=false）",
+            v29.readText().contains("forceDarkAllowed\">false<"),
+        )
+        val night = File(res, "values-night/themes.xml")
+        assertTrue("缺少深色启动主题 values-night/themes.xml", night.isFile)
+        val nightText = night.readText()
+        assertTrue("深色启动主题必须关闭浅色状态栏以消除闪白", nightText.contains("windowLightStatusBar\">false<"))
+        assertTrue(
+            "深色启动背景必须是深色资源值",
+            Regex("""<color name="bg">#[0-9A-Fa-f]{6}</color>""").containsMatchIn(nightText) &&
+                !nightText.contains("#FFFFFF", ignoreCase = true),
+        )
+
+        val compat = SRC_DIR.resolve("system/DisplayWindowCompat.kt")
+        assertTrue("缺少统一全屏窗口兼容 helper", compat.isFile)
+        val compatText = compat.readText()
+        assertTrue("ALWAYS 必须仅用于 API 30+ 分支", "sdkInt >= Build.VERSION_CODES.R" in compatText)
+        SRC_DIR.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+            if ("LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS" !in file.readText()) return@forEach
+            assertTrue(
+                "只有 DisplayWindowCompat 可以出现 ALWAYS，${file.name} 必须复用 helper",
+                file.name == "DisplayWindowCompat.kt",
+            )
+        }
+        assertTrue(
+            "禁止在 API 28/29 分支使用 ALWAYS",
+            !Regex("""SDK_INT\s*>=\s*(?:28|Build\.VERSION_CODES\.P)[\s\S]{0,240}LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS""")
+                .containsMatchIn(compatText),
+        )
+
+        val overlays = SRC_DIR.resolve("system/exec/ActionOverlays.kt").readText()
+        assertTrue(
+            "OverlayHost 必须提供 NavigationEventDispatcherOwner 与 OverlayNavigationOwnerProvider",
+            "NavigationEventDispatcherOwner" in overlays && "OverlayNavigationOwnerProvider" in overlays,
+        )
+        assertTrue(
+            "LiquidBottomTabs 必须走 glassFill 降级填充",
+            "glassFill(" in SRC_DIR.resolve("liquid/LiquidBottomTabs.kt").readText(),
+        )
+
+        val receiverCall = Regex("""(?<!ContextCompat\.)\bregisterReceiver\s*\(""")
+        val stickyBattery = Regex("""registerReceiver\s*\(\s*null\s*,""")
+        SRC_DIR.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+            val text = file.readText()
+            var searchFrom = 0
+            while (true) {
+                val match = receiverCall.find(text, searchFrom) ?: break
+                searchFrom = match.range.last + 1
+                if (stickyBattery.find(text, match.range.first)?.range?.first == match.range.first) continue
+                val window = text.substring(
+                    maxOf(0, match.range.first - 420),
+                    minOf(text.length, match.range.last + 520),
+                )
+                val guarded = "RECEIVER_EXPORTED" in window || "RECEIVER_NOT_EXPORTED" in window ||
+                    "receiverFlags(" in window || "SDK_INT >= 33" in window ||
+                    "SDK_INT >= Build.VERSION_CODES.TIRAMISU" in window
+                assertTrue(
+                    "${file.name} 的动态 registerReceiver 必须显式声明导出标志或使用 API 33+ 兼容分支",
+                    guarded,
+                )
+            }
+        }
+    }
+
+    @Test
     fun glassBlurStaysOnFloatingChrome() {
         val offenders = uiSources().filter { file ->
             file.name !in GLASS_FILES && "drawBackdrop(" in file.readText()

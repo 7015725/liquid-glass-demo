@@ -1,7 +1,9 @@
 package com.flowglass.demo
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.flowglass.demo.system.KeepAlive
@@ -16,13 +18,32 @@ import com.flowglass.demo.ui.FlowGlassApp
 import com.flowglass.demo.ui.isSystemDark
 import com.flowglass.demo.ui.resolveDark
 
+/** Keeps transparent edge-to-edge system bars aligned with the active light/dark palette. */
+internal fun enableFlowglassEdgeToEdge(activity: ComponentActivity, dark: Boolean) {
+    val transparent = Color.TRANSPARENT
+    activity.enableEdgeToEdge(
+        statusBarStyle = if (dark) {
+            SystemBarStyle.dark(transparent)
+        } else {
+            SystemBarStyle.light(transparent, transparent)
+        },
+        navigationBarStyle = if (dark) {
+            SystemBarStyle.dark(transparent)
+        } else {
+            SystemBarStyle.light(transparent, transparent)
+        },
+    )
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        val seedDark = AppearanceSettings.read(this).resolveDark(isSystemDark())
+        enableFlowglassEdgeToEdge(this, seedDark)
         // Seed the palette before the first frame to avoid a light flash on a dark launch.
-        C.dark = AppearanceSettings.read(this).resolveDark(isSystemDark())
+        C.dark = seedDark
         AppStyle.current = AppearanceSettings.readUiStyle(this)
+        com.flowglass.demo.ui.GraphicsCapability.refreshRuntime(this)
         // The LSPosed scope is the opt-in; clear an old persisted "off" from builds with switches.
         SystemHookSettings.migrateToAutoEnabled(this)
         SystemUiSettings.migrateToAutoEnabled(this)

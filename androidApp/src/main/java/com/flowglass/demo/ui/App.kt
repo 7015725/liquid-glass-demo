@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.verticalScroll
@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.flowglass.demo.enableFlowglassEdgeToEdge
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -124,8 +125,10 @@ fun FlowGlassApp() {
     C.dark = dark
     val view = LocalView.current
     SideEffect {
-        val window = (localContext as? Activity)?.window ?: return@SideEffect
-        WindowCompat.getInsetsController(window, view).apply {
+        GraphicsCapability.refreshRuntime(appContext)
+        val activity = localContext as? ComponentActivity ?: return@SideEffect
+        enableFlowglassEdgeToEdge(activity, dark)
+        WindowCompat.getInsetsController(activity.window, view).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
@@ -630,6 +633,7 @@ internal fun PageColumn(
     Box(
         Modifier
             .fillMaxSize()
+            .displayCutoutHorizontalPadding()
             .imePadding()
             .then(scrollModifier)
             .then(modifier),
@@ -637,8 +641,8 @@ internal fun PageColumn(
     ) {
         Column(
             Modifier
-                .fillMaxWidth()
                 .widthIn(max = 680.dp)
+                .fillMaxWidth()
                 // Root pages share the top of the floating actions (8dp). Detail pages use the
                 // same 16dp inset as every other detail page, so back headers line up.
                 .padding(

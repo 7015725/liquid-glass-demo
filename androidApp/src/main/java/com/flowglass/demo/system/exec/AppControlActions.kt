@@ -41,7 +41,10 @@ internal object AppControlActions {
                 context.startActivity(intent)
                 TaskOutcome(StepStatus.SUCCESS, "已启动：$target")
             }.getOrElse {
-                TaskOutcome(StepStatus.FAILURE, "启动页面失败：${it.message.orEmpty()}")
+                TaskOutcome(
+                    StepStatus.FAILURE,
+                    "启动页面失败：${it.message.orEmpty()}。若目标应用位于后台，请在系统设置允许本应用的后台弹出/悬浮窗权限，或改用 Root 层启动",
+                )
             }
         }
 

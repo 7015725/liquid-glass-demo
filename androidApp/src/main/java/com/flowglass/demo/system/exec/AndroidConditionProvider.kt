@@ -33,6 +33,7 @@ import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.clipboard.ClipboardArchive
 import com.flowglass.demo.system.trigger.FlowNotificationListener
+import com.flowglass.demo.system.WifiCompat
 import com.flowglass.demo.system.trigger.SystemEventCache
 import com.flowglass.demo.system.trigger.readMobileDataState
 import com.flowglass.engine.ActiveNotificationInfo
@@ -98,13 +99,7 @@ internal class AndroidConditionProvider(
 
     override fun clipboardText(): String? = runCatching { ClipboardArchive.latestContent(context) }.getOrNull()
 
-    @Suppress("DEPRECATION")
-    override fun wifiSsid(): String? = runCatching {
-        val wifi = context.getSystemService(WifiManager::class.java) ?: return@runCatching null
-        val raw = wifi.connectionInfo?.ssid ?: return@runCatching null
-        val ssid = raw.trim().removeSurrounding("\"")
-        ssid.takeIf { it.isNotEmpty() && !it.equals("<unknown ssid>", ignoreCase = true) }
-    }.getOrNull()
+    override fun wifiSsid(): String? = runCatching { WifiCompat.ssid(context) }.getOrNull()
 
     override fun wifiEnabled(): Boolean? =
         runCatching { context.getSystemService(WifiManager::class.java)?.isWifiEnabled }.getOrNull()
@@ -312,20 +307,15 @@ internal class AndroidConditionProvider(
     @Suppress("DEPRECATION")
     override fun wifiSignalLevel(): Int? = runCatching {
         if (networkType() != NetworkType.WIFI) return@runCatching null
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val capabilities = connectivity?.activeNetwork?.let(connectivity::getNetworkCapabilities)
-        val rssi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            (capabilities?.transportInfo as? WifiInfo)?.rssi
-        } else null
+        val rssi = WifiCompat.currentInfo(context)?.rssi ?: return@runCatching null
+        if (rssi <= -127) return@runCatching null
         val wifi = context.getSystemService(WifiManager::class.java)
-        val effectiveRssi = rssi ?: wifi?.connectionInfo?.rssi ?: return@runCatching null
-        if (effectiveRssi <= -127) return@runCatching null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wifi != null) {
             val max = wifi.maxSignalLevel.coerceAtLeast(1)
-            val raw = wifi.calculateSignalLevel(effectiveRssi)
+            val raw = wifi.calculateSignalLevel(rssi)
             ((raw * 4) / max).coerceIn(0, 4)
         } else {
-            WifiManager.calculateSignalLevel(effectiveRssi, 5).coerceIn(0, 4)
+            WifiManager.calculateSignalLevel(rssi, 5).coerceIn(0, 4)
         }
     }.getOrNull()
 

@@ -234,7 +234,7 @@ internal fun <T> DragReorderColumn(
 internal fun rememberEditorAutoScroll(scrollState: ScrollState): (Float) -> Unit {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val screenHeightPx = with(density) { rememberWindowContainerHeightDp().toPx() }
     val edgePx = with(density) { 72.dp.toPx() }
     return remember(scrollState, scope, screenHeightPx, edgePx) {
         { pointerY ->

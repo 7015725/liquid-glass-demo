@@ -127,7 +127,10 @@ internal object SystemActions {
         } catch (_: ActivityNotFoundException) {
             TaskOutcome(StepStatus.FAILURE, "没有可打开网页的应用")
         } catch (_: Throwable) {
-            TaskOutcome(StepStatus.FAILURE, "打开网页失败")
+            TaskOutcome(
+                StepStatus.FAILURE,
+                "打开网页失败：若应用位于后台，请允许本应用的后台弹出/悬浮窗权限，或改用 Root 层打开",
+            )
         }
     }
 

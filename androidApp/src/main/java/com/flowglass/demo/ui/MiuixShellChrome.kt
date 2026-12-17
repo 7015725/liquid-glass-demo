@@ -6,10 +6,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -20,6 +30,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -109,6 +121,10 @@ internal fun MiuixMainShell(
     content: @Composable (PaddingValues, ScrollBehavior) -> Unit,
 ) {
     val miuixScrollBehavior = MiuixScrollBehavior(state = miuixTopBarStateOf(pageKey))
+    val density = LocalDensity.current
+    val highFontScale = density.fontScale > 1.15f
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val statusTopPx = with(density) { statusTop.toPx() }
     Box(Modifier.fillMaxSize()) {
         MiuixScaffold(
             modifier = Modifier
@@ -121,7 +137,12 @@ internal fun MiuixMainShell(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(statusTop + 52.dp),
+                    .displayCutoutHorizontalPadding()
+                    .then(
+                        if (highFontScale) Modifier.heightIn(min = statusTop + 52.dp)
+                        else Modifier.height(statusTop + 52.dp),
+                    )
+                    .onSizeChanged { topBarHeightPx = it.height },
             ) {
                 Box(
                     Modifier
@@ -140,7 +161,12 @@ internal fun MiuixMainShell(
                                 stateDescription = if (topBarVisible) "已显示" else "已收起"
                             }
                             .graphicsLayer {
-                                translationY = -topBarHide * 52.dp.toPx()
+                                val slidePx = if (highFontScale) {
+                                    (topBarHeightPx - statusTopPx).coerceAtLeast(52.dp.toPx())
+                                } else {
+                                    52.dp.toPx()
+                                }
+                                translationY = -topBarHide * slidePx
                                 alpha = 1f - topBarHide
                             },
                     ) {
@@ -201,6 +227,7 @@ internal fun MiuixMainShell(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .displayCutoutHorizontalPadding()
                         .testTag("bottom-navigation")
                         .graphicsLayer { translationY = navHide * (96.dp.toPx() + navBottom.toPx()) },
                 ) {

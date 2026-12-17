@@ -45,7 +45,7 @@ internal fun EditorGlassPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (AppStyle.current == UiStyle.MIUIX) {
-        val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+        val screenHeight = rememberWindowContainerHeightDp()
         val panelMaxHeight = screenHeight * maxHeightFraction
         val body: @Composable ColumnScope.() -> Unit = {
             SheetTopBar(title, onClose)

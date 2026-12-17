@@ -164,7 +164,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     }
     val editorScroll = rememberScrollState()
     val density = LocalDensity.current
-    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val screenHeightPx = with(density) { rememberWindowContainerHeightDp().toPx() }
     val edgePx = with(density) { 72.dp.toPx() }
     // `verticalScroll` does not follow a consumed drag gesture; nudge the page when the finger
     // reaches the viewport edge so a long task list remains sortable.
@@ -176,7 +176,7 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
         }
         if (delta != 0f) scope.launch { editorScroll.scrollBy(delta.coerceIn(-28f, 28f)) }
     }
-    Box(Modifier.fillMaxSize().background(C.Bg).testTag("command-editor")
+    Box(Modifier.fillMaxSize().displayCutoutHorizontalPadding().background(C.Bg).testTag("command-editor")
         .pointerInput(Unit) { detectTapGestures { } }) {
     // Record the page content only; the glass panels below stay outside this wrapper so they
     // never sample themselves and the producer remains attached on nested block pages too.
@@ -2192,7 +2192,7 @@ private fun ActionTreeRow(
     val hint = state.validationIssues(cmd).firstOrNull { it.contains("「${item.name}」") }
     // 360dp-class phones already crowd two 48dp buttons; below 360dp the row must compact so the
     // delete button never leaves the card.
-    val compact = LocalConfiguration.current.screenWidthDp < 360
+    val compact = rememberWindowContainerSizeDp().width < 360.dp
     val rowPadding = if (compact) 8.dp else 12.dp
     if (cards && container) {
         BlockCardRow(

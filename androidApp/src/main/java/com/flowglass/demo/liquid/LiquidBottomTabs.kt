@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
@@ -43,6 +44,8 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
+import com.flowglass.demo.ui.displayCutoutHorizontalPadding
+import com.flowglass.demo.ui.glassFill
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
@@ -80,7 +83,7 @@ fun LiquidBottomTabs(
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
 
     BoxWithConstraints(
-        modifier,
+        modifier.displayCutoutHorizontalPadding(),
         contentAlignment = Alignment.CenterStart
     ) {
         val density = LocalDensity.current
@@ -208,12 +211,12 @@ fun LiquidBottomTabs(
                         scaleY = scale
                     },
                     shadow = { chromeShadow(24.dp) },
-                    onDrawSurface = { drawRect(containerColor) }
+                    onDrawSurface = { drawRect(glassFill(containerColor)) }
                 )
                 .glassFallbackRim(Capsule())
                 .then(interactiveHighlight.modifier)
                 .then(interactiveHighlight.gestureModifier)
-                .height(64f.dp)
+                .heightIn(min = 64f.dp)
                 .fillMaxWidth()
                 .padding(4f.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -250,10 +253,10 @@ fun LiquidBottomTabs(
                             val progress = dampedDragAnimation.pressProgress
                             if (progress <= 0f) null else Highlight.Default.copy(alpha = progress)
                         },
-                        onDrawSurface = { drawRect(containerColor) }
+                        onDrawSurface = { drawRect(glassFill(containerColor)) }
                     )
                     .then(interactiveHighlight.modifier)
-                    .height(56f.dp)
+                    .heightIn(min = 56f.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 4f.dp)
                     .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
