@@ -38,12 +38,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.CommandGlyph
 import com.flowglass.demo.ui.Corners
-import com.flowglass.demo.ui.DarkPalette
 import com.flowglass.demo.ui.Ic
-import com.flowglass.demo.ui.LightPalette
+import com.flowglass.demo.ui.MotionTokens
 import com.flowglass.demo.ui.Palette
 import com.flowglass.demo.ui.T
 import com.flowglass.demo.ui.Type
@@ -77,7 +77,11 @@ internal fun FloatingToolOverlayContent(
     val surfaceAlpha = if (isTranslucent) (opacity * 0.86f).coerceIn(0.36f, 0.94f) else opacity
     val containerBg = palette.card.copy(alpha = surfaceAlpha)
     // Soft hairline highlight/border matching MIUIX elevated floating surfaces (never heavy black wireframe)
-    val isDarkPalette = palette == DarkPalette
+    val isDarkPalette = when (clean.appearance.style) {
+        "dark" -> true
+        "light" -> false
+        else -> C.dark
+    }
     val containerBorder = if (isDarkPalette) {
         Color.White.copy(alpha = 0.10f)
     } else {
@@ -242,7 +246,7 @@ private fun FloatingToolButtonView(
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = MotionTokens.FloatingToolPressMs),
         label = "floatingBtnScale",
     )
 
@@ -346,8 +350,8 @@ private fun metricsFor(size: String, showLabel: Boolean): ToolMetrics = when (si
 }
 
 private fun resolveToolPalette(style: String): Palette = when (style) {
-    "light" -> LightPalette
-    "dark" -> DarkPalette
+    "light" -> AppStyle.current.palette(dark = false)
+    "dark" -> AppStyle.current.palette(dark = true)
     else -> C.palette
 }
 

@@ -314,7 +314,7 @@ private fun PickerFloatingBar(
     onAction: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val bg = if (AppStyle.current == UiStyle.MIUIX) C.Card else C.GlassStrong
+    val bg = if (AppStyle.current.usesGlassBackdrop) C.GlassStrong else C.Card
     val shape = RoundedCornerShape(Corners.Card)
     Row(
         modifier = Modifier
@@ -590,7 +590,7 @@ private fun PickerBottomControls(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val surface = if (AppStyle.current == UiStyle.MIUIX) C.Card else C.GlassStrong
+    val surface = if (AppStyle.current.usesGlassBackdrop) C.GlassStrong else C.Card
     val shape = RoundedCornerShape(Corners.Sheet)
     Column(
         modifier = modifier

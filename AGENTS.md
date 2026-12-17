@@ -73,6 +73,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 
 | 改动领域 | 必读文档 / Skill |
 | --- | --- |
+| 系统架构、模块边界、状态持久化、多主题与浮窗底座、CI 与语言策略 | [`docs/architecture.md`](docs/architecture.md) |
 | 通用 UI、令牌、纯平设置页、页头、按钮与图标、编辑器、空态与无障碍 | [`docs/design-system.md`](docs/design-system.md)、[`docs/icons.md`](docs/icons.md) |
 | 多主题架构、跨主题矩阵、新增主题 UX | [`docs/themes/README.md`](docs/themes/README.md) + 对应主题分册/Skill |
 | Miuix 默认主题（悬浮 Dock、滚动顶栏、原生弹层、覆盖窗宿主与参数陷阱） | `skill_view('miuix-guidelines')`、`skill_view('miuix-components')`、[`docs/themes/miuix.md`](docs/themes/miuix.md) |

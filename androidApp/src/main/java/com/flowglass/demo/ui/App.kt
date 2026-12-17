@@ -1,10 +1,8 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,9 +11,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,12 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -67,32 +57,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import com.flowglass.demo.liquid.LiquidBottomTab
-import com.flowglass.demo.liquid.LiquidBottomTabs
-import com.flowglass.demo.liquid.LiquidButton
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.TopAppBarState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -114,9 +87,9 @@ private fun AppThemeRoot(dark: Boolean, content: @Composable () -> Unit) {
     }
 }
 
-private data class Dest(val title: String, val label: String, val ic: Ic)
+internal data class Dest(val title: String, val label: String, val ic: Ic)
 
-private val Dests = listOf(
+internal val Dests = listOf(
     Dest("概览", "概览", Ic.Home),
     Dest("自动指令", "自动指令", Ic.Grid),
     Dest("一键指令", "一键指令", Ic.Tap),
@@ -262,43 +235,17 @@ fun FlowGlassApp() {
             BackHandler(onBack = closeAuthorization)
             val authTitle = SettingsPage.title(authorizationPage)
             Box(Modifier.fillMaxSize().background(C.Bg)) {
-                if (AppStyle.current == UiStyle.MIUIX) {
-                    val authScrollBehavior = MiuixScrollBehavior()
-                    MiuixScaffold(
-                        containerColor = C.Bg,
-                        topBar = {
-                            SmallTopAppBar(
-                                title = authTitle,
-                                color = C.Bg,
-                                titleColor = C.OnSurface,
-                                scrollBehavior = authScrollBehavior,
-                                navigationIcon = {
-                                    IconButton(
-                                        onClick = closeAuthorization,
-                                        modifier = Modifier
-                                            .padding(start = 12.dp)
-                                            .semantics { contentDescription = "返回" },
-                                    ) {
-                                        LineIcon(Ic.Back, C.OnSurface, 24.dp)
-                                    }
-                                },
-                            )
-                        },
-                    ) { innerPadding ->
-                        PageColumn(
-                            scrollOf(30 + authorizationPage), statusTop, navBottom, authTitle,
-                            collapse = { 0f },
-                            onBack = closeAuthorization,
-                            flat = true,
-                            includeInlineHeader = false,
-                            scrollBehavior = authScrollBehavior,
-                            scaffoldPadding = innerPadding,
-                        ) {
-                            SettingsHost(state, authorizationPage)
-                        }
-                    }
-                } else {
-                    PageColumn(
+                when (AppStyle.current) {
+                    UiStyle.MIUIX -> MiuixAuthorizationDetourScaffold(
+                        state = state,
+                        authorizationPage = authorizationPage,
+                        title = authTitle,
+                        scroll = scrollOf(30 + authorizationPage),
+                        statusTop = statusTop,
+                        navBottom = navBottom,
+                        onBack = closeAuthorization,
+                    )
+                    UiStyle.GLASS -> PageColumn(
                         scrollOf(30 + authorizationPage), statusTop, navBottom, authTitle,
                         collapse = { 0f },
                         onBack = closeAuthorization,
@@ -499,278 +446,52 @@ fun FlowGlassApp() {
 
         Box(Modifier.fillMaxSize().background(C.Bg)) {
             Box(Modifier.fillMaxSize().then(if (overlayOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
-                if (AppStyle.current == UiStyle.MIUIX) {
-                    val miuixScrollBehavior = MiuixScrollBehavior(state = miuixTopBarStateOf(pageKey))
-                    MiuixScaffold(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(connection),
-                        containerColor = C.Bg,
-                        topBar = {
-                            val barTab = nav.tab
-                            val barPageKey = if (barTab == 3) 30 + state.settingsPage else barTab
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(statusTop + 52.dp),
-                            ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .drawWithContent {
-                                            clipRect(top = statusTop.toPx()) {
-                                                this@drawWithContent.drawContent()
-                                            }
-                                        },
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .testTag("top-app-bar")
-                                            .semantics {
-                                                stateDescription = if (topBarVisible) "已显示" else "已收起"
-                                            }
-                                            .graphicsLayer {
-                                                translationY = -topBarHide * 52.dp.toPx()
-                                                alpha = 1f - topBarHide
-                                            },
-                                    ) {
-                                        if (barPageKey > 30) {
-                                            SmallTopAppBar(
-                                                title = titleOf(barPageKey),
-                                                color = C.Bg,
-                                                titleColor = C.OnSurface,
-                                                scrollBehavior = miuixScrollBehavior,
-                                                navigationIcon = {
-                                                    IconButton(
-                                                        onClick = { state.settingsPage = SettingsPage.parentOf(state.settingsPage) },
-                                                        modifier = Modifier
-                                                            .padding(start = 12.dp)
-                                                            .semantics { contentDescription = "返回" },
-                                                    ) {
-                                                        LineIcon(Ic.Back, C.OnSurface, 24.dp)
-                                                    }
-                                                },
-                                            )
-                                        } else {
-                                            SmallTopAppBar(
-                                                title = titleOf(barPageKey),
-                                                color = C.Bg,
-                                                titleColor = C.OnSurface,
-                                                scrollBehavior = miuixScrollBehavior,
-                                                actions = {
-                                                    if (state.query == null && (barTab == 1 || barTab == 2)) {
-                                                        TopBarSearchAction(state, barTab, ::setTab)
-                                                        IconButton(
-                                                            onClick = triggerCreateMenu,
-                                                            modifier = Modifier
-                                                                .padding(end = 12.dp)
-                                                                .testTag("command-create")
-                                                                .onGloballyPositioned { createAnchor.value = it.boundsInWindow() }
-                                                                .semantics { contentDescription = "新建" },
-                                                        ) {
-                                                            LineIcon(Ic.Plus, C.OnSurface, 24.dp)
-                                                        }
-                                                    }
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                                // Keep the system status bar clean while the title row slides away.
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(statusTop)
-                                        .background(C.Bg),
-                                )
-                            }
-                        },
-                        bottomBar = {
-                            val currentTab = nav.tab
-                            if (state.editing == null) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("bottom-navigation")
-                                        .graphicsLayer { translationY = navHide * (96.dp.toPx() + navBottom.toPx()) },
-                                ) {
-                                    FloatingNavigationBar(
-                                        showDivider = dark,
-                                    ) {
-                                        Dests.forEachIndexed { i, d ->
-                                            val active = currentTab == i
-                                            FloatingNavigationBarItem(
-                                                selected = active,
-                                                onClick = { selectBottomTab(i) },
-                                                icon = NavVectorIcons.forDestination(d.ic, selected = active),
-                                                label = d.label,
-                                                modifier = if (i == 3 && state.settingsPage != SettingsPage.Main) {
-                                                    Modifier.semantics {
-                                                        onClick(label = "返回设置首页", action = null)
-                                                    }
-                                                } else {
-                                                    Modifier
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                    ) { innerPadding ->
-                        Box(Modifier.fillMaxSize().background(C.Bg)) {
+                when (AppStyle.current) {
+                    UiStyle.MIUIX -> MiuixMainShell(
+                        state = state,
+                        nav = nav,
+                        pageKey = pageKey,
+                        dark = dark,
+                        statusTop = statusTop,
+                        navBottom = navBottom,
+                        topBarVisible = topBarVisible,
+                        topBarHide = topBarHide,
+                        navHide = navHide,
+                        connection = connection,
+                        backdrop = backdrop,
+                        titleOf = { key -> titleOf(key) },
+                        miuixTopBarStateOf = { key -> miuixTopBarStateOf(key) },
+                        onTabSelected = { index -> selectBottomTab(index) },
+                        onSearchTab = { index -> setTab(index) },
+                        triggerCreateMenu = triggerCreateMenu,
+                        createAnchor = createAnchor,
+                        gridScroll = scrollOf(1),
+                        content = { innerPadding, scrollBehavior ->
                             PageSwitchHost(
                                 includeInlineHeader = false,
-                                scrollBehavior = miuixScrollBehavior,
+                                scrollBehavior = scrollBehavior,
                                 scaffoldPadding = innerPadding,
                             )
-                        }
-                    }
-                    SearchBarOverlay(
-                        state, backdrop,
-                        Modifier.align(Alignment.TopCenter).padding(top = statusTop + 6.dp, start = 16.dp, end = 16.dp),
+                        },
                     )
-                    if (tab == 1) ScrollThumb(scrollOf(1), statusTop, Modifier.align(Alignment.TopEnd))
-                } else {
-                    // ---------------- content (also the backdrop the glass samples)
-                    Box(
-                        Modifier
-                            .layerBackdrop(backdrop)
-                            .fillMaxSize()
-                            .background(C.Bg)
-                            .nestedScroll(connection)
-                    ) {
-                        // Miuix is flat; the ambient blobs only exist to give glass something to refract,
-                        // and flat settings screens stay clean without color blobs behind edge-to-edge text.
-                        if (AppStyle.current != UiStyle.MIUIX && pageKey < 30) AmbientBackground(Modifier.matchParentSize())
-                        PageSwitchHost(includeInlineHeader = true)
-                        // Painted inside the backdrop layer ONLY for glass mode so the floating nav pill
-                        // samples faded content instead of crisp text. Miuix uses an opaque bottom bar and
-                        // must not wash out the last visible list row with a tall scrim.
-                        if (state.editing == null && AppStyle.current != UiStyle.MIUIX) Box(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(navBottom + 96.dp)
-                                .background(Brush.verticalGradient(0f to Color.Transparent, 0.72f to C.Bg, 1f to C.Bg))
-                        )
-                    }
-
-                    // ---------------- glass top bar that fades in once the title collapses
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(statusTop + 64.dp)
-                            .graphicsLayer { alpha = collapse }
-                            .drawBackdrop(
-                                backdrop = backdrop,
-                                shape = { RectangleShape },
-                                // The bar is a full-width rectangle, which the lens shader cannot sample.
-                                effects = { glassEffects(GlassTokens.ChromeBlur, lensEnabled = false) },
-                                highlight = { GlassHighlight.Panel },
-                                innerShadow = { glassInnerPanel() },
-                                shadow = null,
-                                onDrawSurface = {
-                                    drawRect(glassFill(C.Bg.copy(alpha = 0.38f)))
-                                    drawLine(
-                                        color = C.Divider,
-                                        start = Offset(0f, size.height),
-                                        end = Offset(size.width, size.height),
-                                        strokeWidth = 1.dp.toPx(),
-                                    )
-                                },
-                                // Specular sweep: a faint diagonal sheen across the top edge.
-                                onDrawFront = {
-                                    if (!C.dark) {
-                                        drawRect(
-                                            brush = Brush.linearGradient(
-                                                0f to Color.White.copy(alpha = 0.10f),
-                                                0.6f to Color.Transparent,
-                                                start = Offset(0f, 0f),
-                                                end = Offset(size.width * 0.7f, size.height),
-                                            )
-                                        )
-                                    }
-                                },
-                            )
-                            .glassFallbackRim(RectangleShape)
-                    ) {
-                        T(
-                            titleOf(pageKey), Type.Section, FontWeight.Bold,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 20.dp, bottom = 20.dp)
-                                // The large title fades out by 60% collapse; the bar title only appears once
-                                // the large title is gone, so the two never show at the same time.
-                                .graphicsLayer { alpha = ((collapse - 0.7f) / 0.3f).coerceIn(0f, 1f) }
-                        )
-                    }
-
-                    // ---------------- top-right capsule with two actions
-                    if (state.query == null && (tab == 1 || tab == 2)) {
-                        LiquidButton(
-                            onClick = null,
-                            backdrop = backdrop,
-                            modifier = Modifier.align(Alignment.TopEnd).padding(top = statusTop + 8.dp, end = 16.dp),
-                            surfaceColor = C.Glass
-                        ) {
-                            TopBarSearchAction(state, tab, ::setTab)
-                            Box(Modifier.width(1.dp).height(18.dp).background(C.Divider))
-                            Box(
-                                Modifier.size(48.dp).clip(Capsule()).testTag("command-create")
-                                    .onGloballyPositioned { createAnchor.value = it.boundsInWindow() }
-                                    .semantics {
-                                        role = Role.Button
-                                        contentDescription = "新建"
-                                    }
-                                    .pressable(0.92f) { triggerCreateMenu() },
-                                contentAlignment = Alignment.Center
-                            ) { LineIcon(Ic.Plus, C.OnSurface, 24.dp) }
-                        }
-                    }
-                    SearchBarOverlay(
-                        state, backdrop,
-                        Modifier.align(Alignment.TopCenter).padding(top = statusTop + 6.dp, start = 16.dp, end = 16.dp)
+                    UiStyle.GLASS -> GlassMainShell(
+                        state = state,
+                        tab = tab,
+                        pageKey = pageKey,
+                        statusTop = statusTop,
+                        navBottom = navBottom,
+                        collapse = collapse,
+                        navHide = navHide,
+                        connection = connection,
+                        backdrop = backdrop,
+                        titleOf = { key -> titleOf(key) },
+                        createAnchor = createAnchor,
+                        onTabSelected = { index -> selectBottomTab(index) },
+                        onSearchTab = { index -> setTab(index) },
+                        triggerCreateMenu = triggerCreateMenu,
+                        gridScroll = scrollOf(1),
+                        content = { PageSwitchHost(includeInlineHeader = true) },
                     )
-
-                    // ---------------- thin capsule scrollbar on the grid page
-                    if (tab == 1) ScrollThumb(scrollOf(1), statusTop, Modifier.align(Alignment.TopEnd))
-
-                    // ---------------- bottom navigation (glass capsule)
-                    if (state.editing == null) {
-                        Box(
-                            Modifier
-                                .testTag("bottom-navigation")
-                                .align(Alignment.BottomCenter)
-                                .graphicsLayer { translationY = navHide * (96.dp.toPx() + navBottom.toPx()) }
-                                .navigationBarsPadding()
-                                .padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
-                        ) {
-                            LiquidBottomTabs(
-                                selectedTabIndex = { tab },
-                                onTabSelected = ::selectBottomTab,
-                                backdrop = backdrop,
-                                tabsCount = Dests.size,
-                            ) {
-                                Dests.forEachIndexed { i, d ->
-                                    LiquidBottomTab(
-                                        selected = tab == i,
-                                        onClick = { selectBottomTab(i) },
-                                        reselectActionLabel = "返回设置首页".takeIf {
-                                            i == 3 && state.settingsPage != SettingsPage.Main
-                                        },
-                                    ) {
-                                        val active = tab == i
-                                        NavIcon(d.ic, selected = active)
-                                        T(
-                                            d.label,
-                                            Type.Caption,
-                                            if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                            if (active) C.NavAccent else C.OnSurfaceVar,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
             // Deeply nested glass controls (slider, segmented) sample the page through this local.
@@ -870,24 +591,7 @@ fun FlowGlassApp() {
 }
 
 @Composable
-private fun NavIcon(ic: Ic, selected: Boolean) {
-    val s = remember { Animatable(1f) }
-    LaunchedEffect(selected) {
-        if (selected) {
-            s.animateTo(1f, keyframes {
-                durationMillis = MotionTokens.GlassNavIconBounceMs
-                1.15f at 140
-                1f at MotionTokens.GlassNavIconBounceMs
-            })
-        }
-    }
-    Box(Modifier.graphicsLayer { scaleX = s.value; scaleY = s.value }) {
-        LineIcon(ic, if (selected) C.NavAccent else C.OnSurfaceVar, 24.dp, filled = selected)
-    }
-}
-
-@Composable
-private fun PageColumn(
+internal fun PageColumn(
     scroll: ScrollState,
     statusTop: androidx.compose.ui.unit.Dp,
     navBottom: androidx.compose.ui.unit.Dp,
@@ -965,7 +669,7 @@ private fun PageColumn(
 }
 
 @Composable
-private fun ScrollThumb(scroll: ScrollState, statusTop: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+internal fun ScrollThumb(scroll: ScrollState, statusTop: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     if (scroll.maxValue <= 0) return
     val visible by animateFloatAsState(if (scroll.isScrollInProgress) 1f else 0.28f, effect(), label = "thumb")
     val frac = (scroll.value / scroll.maxValue.toFloat()).coerceIn(0f, 1f)

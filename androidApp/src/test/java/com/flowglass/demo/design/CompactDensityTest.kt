@@ -48,7 +48,7 @@ class CompactDensityTest {
         val top = src("TopBar.kt")
         assertTrue("PageColumn 应使用 Compact.PageInset", "Compact.PageInset" in app)
         assertTrue("PageColumn 应使用 Compact.SectionGap", "Compact.SectionGap" in app)
-        assertTrue("Miuix 根页应使用 SmallTopAppBar", "SmallTopAppBar(" in app)
+        assertTrue("Miuix 根页应使用 SmallTopAppBar", "SmallTopAppBar(" in src("MiuixShellChrome.kt"))
         assertTrue("LargePageHeader 标题应为 Type.Title", "fontSize: TextUnit = Type.Title" in top)
         assertTrue("TopBarPageInset 应跟随 Compact", "TopBarPageInset: Dp get() = Compact.PageInset" in top)
     }

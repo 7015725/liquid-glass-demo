@@ -118,6 +118,16 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.full_checks == true
         run: ./gradlew :androidApp:lintRelease --stacktrace --no-configuration-cache
 
+      - name: Run fast static design and hook guards
+        if: github.event_name == 'pull_request'
+        run: |
+          ./gradlew :androidApp:testDebugUnitTest \
+            --tests "com.flowglass.demo.design.UiDesignSpecTest" \
+            --tests "com.flowglass.demo.design.CompactDensityTest" \
+            --tests "com.flowglass.demo.ui.TopBarLayoutTest" \
+            --tests "com.flowglass.demo.xposed.HookSurfaceAuditTest" \
+            --no-configuration-cache
+
       - name: Build debug APK
         run: ./gradlew :androidApp:assembleDebug --stacktrace --no-configuration-cache
 

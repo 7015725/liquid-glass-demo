@@ -1,6 +1,7 @@
 """Offline release-boundary regression checks (system Python + python3-yaml)."""
 from pathlib import Path
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -33,6 +34,24 @@ class SigningBoundaryTest(unittest.TestCase):
                      ':androidApp:lintRelease'):
             self.assertNotIn(task, runs, '全量检查必须由用户显式选择，不能自动执行')
         self.assertNotIn(':androidApp:assembleRelease', runs)
+
+    def test_pr_fast_static_guards_are_narrowly_scoped(self):
+        step, = [s for s in self.jobs['build']['steps']
+                 if s.get('name') == 'Run fast static design and hook guards']
+        self.assertEqual("github.event_name == 'pull_request'", step['if'])
+        self.assertNotIn('continue-on-error', step)
+        run = step['run']
+        self.assertIn(':androidApp:testDebugUnitTest', run)
+        self.assertIn('--no-configuration-cache', run)
+        self.assertEqual(
+            {
+                'com.flowglass.demo.design.UiDesignSpecTest',
+                'com.flowglass.demo.design.CompactDensityTest',
+                'com.flowglass.demo.ui.TopBarLayoutTest',
+                'com.flowglass.demo.xposed.HookSurfaceAuditTest',
+            },
+            set(re.findall(r'--tests\s+"([^"]+)"', run)),
+        )
 
     def test_full_checks_are_manual_boolean_opt_in(self):
         dispatch = self.workflow['on']['workflow_dispatch'] or {}

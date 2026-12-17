@@ -74,7 +74,7 @@ object GlassTokens {
 }
 
 object GlassHighlight {
-    private val glass get() = AppStyle.current != UiStyle.MIUIX
+    private val glass get() = AppStyle.current.usesGlassBackdrop
 
     /** Large surfaces: ambient light wraps the whole edge. */
     val Panel: Highlight? get() = if (glass) Highlight.Ambient.copy(width = 1.dp) else null
@@ -90,14 +90,14 @@ object GlassHighlight {
 }
 
 /** Theme-aware inner shadow: glass panels get a soft dark edge so they read as thick. */
-fun glassInnerPanel(): InnerShadow? = if (AppStyle.current == UiStyle.MIUIX) null else if (C.dark) {
+fun glassInnerPanel(): InnerShadow? = if (!AppStyle.current.usesGlassBackdrop) null else if (C.dark) {
     InnerShadow(radius = 12.dp, offset = DpOffset(0.dp, 1.dp), color = Color.Black.copy(alpha = 0.45f), alpha = 0.45f)
 } else {
     InnerShadow(radius = 8.dp, offset = DpOffset(0.dp, 1.dp), color = Color.Black.copy(alpha = 0.28f), alpha = 0.32f)
 }
 
 /** Smaller inner shadow for controls and menus. */
-fun glassInnerControl(): InnerShadow? = if (AppStyle.current == UiStyle.MIUIX) null else if (C.dark) {
+fun glassInnerControl(): InnerShadow? = if (!AppStyle.current.usesGlassBackdrop) null else if (C.dark) {
     InnerShadow(radius = 5.dp, offset = DpOffset(0.dp, 1.dp), color = Color.Black.copy(alpha = 0.4f), alpha = 0.4f)
 } else {
     InnerShadow(radius = 4.dp, offset = DpOffset(0.dp, 1.dp), color = Color.Black.copy(alpha = 0.22f), alpha = 0.28f)
@@ -117,7 +117,7 @@ fun BackdropEffectScope.glassEffects(
     lensEnabled: Boolean = true,
 ) {
     // Miuix is flat by design: no blur, refraction, grain or chromatic fringing.
-    if (AppStyle.current == UiStyle.MIUIX) return
+    if (!AppStyle.current.usesGlassBackdrop) return
     themedVibrancy()
     blur(themedBlur(blurRadius.toPx()))
     if (grain) glassGrain(GlassTokens.Grain)
@@ -138,13 +138,13 @@ fun BackdropEffectScope.glassEffects(
  * a nearly transparent rectangle over scrolling content.
  */
 fun glassFill(color: Color): Color = when {
-    AppStyle.current == UiStyle.MIUIX -> color.copy(alpha = 1f)
+    !AppStyle.current.usesGlassBackdrop -> color.copy(alpha = 1f)
     isRenderEffectSupported() -> color
     else -> color.copy(alpha = maxOf(color.alpha, 0.92f))
 }
 
 fun Modifier.glassFallbackRim(shape: Shape): Modifier =
-    if (AppStyle.current == UiStyle.MIUIX || isRenderEffectSupported()) this else border(1.dp, C.Divider, shape)
+    if (!AppStyle.current.usesGlassBackdrop || isRenderEffectSupported()) this else border(1.dp, C.Divider, shape)
 
 private const val GlassGrainShader = """
 uniform shader content;
