@@ -393,26 +393,8 @@ internal object FloatingToolManager {
     private fun hasOverlayPermission(app: Context): Boolean =
         overlayPermissionOverride?.invoke() ?: Settings.canDrawOverlays(app)
 
-    private fun fullScreenSize(app: Context): Pair<Int, Int> {
-        val wm = app.getSystemService(WindowManager::class.java)
-        if (wm != null) {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                val bounds = wm.currentWindowMetrics.bounds
-                if (bounds.width() > 0 && bounds.height() > 0) {
-                    return bounds.width() to bounds.height()
-                }
-            } else {
-                val size = android.graphics.Point()
-                @Suppress("DEPRECATION")
-                wm.defaultDisplay?.getRealSize(size)
-                if (size.x > 0 && size.y > 0) {
-                    return size.x to size.y
-                }
-            }
-        }
-        val dm = app.resources.displayMetrics
-        return dm.widthPixels to dm.heightPixels
-    }
+    private fun fullScreenSize(app: Context): Pair<Int, Int> =
+        com.flowglass.demo.system.DisplayWindowCompat.fullScreenBoundsPx(app)
 
     internal fun initialPositionPx(
         screenW: Int,

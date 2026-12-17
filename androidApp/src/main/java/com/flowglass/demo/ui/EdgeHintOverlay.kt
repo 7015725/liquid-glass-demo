@@ -370,13 +370,7 @@ internal class EdgeHintOverlay(context: Context) : FrameLayout(context) {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            if (Build.VERSION.SDK_INT >= 28) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            }
-            if (Build.VERSION.SDK_INT >= 30) {
-                setFitInsetsTypes(0)
-            }
+            com.flowglass.demo.system.DisplayWindowCompat.applyFullScreenCutoutMode(this)
             title = "FlowGlassEdgeHint"
         }
     }

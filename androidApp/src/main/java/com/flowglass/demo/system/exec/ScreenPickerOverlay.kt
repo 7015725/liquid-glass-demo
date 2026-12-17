@@ -138,7 +138,7 @@ internal object ScreenPickerOverlay {
         if (!Settings.canDrawOverlays(app)) return null
         if (!waitForReadyBar(app, "切到目标界面后点击「开始取点」", "开始取点")) return null
         delay(180)
-        val dm = app.resources.displayMetrics
+        val (screenW, screenH) = com.flowglass.demo.system.DisplayWindowCompat.fullScreenBoundsPx(app)
         val deferred = CompletableDeferred<PickedPoint?>()
         val host = withContext(Dispatchers.Main.immediate) {
             OverlayHost(
@@ -146,11 +146,13 @@ internal object ScreenPickerOverlay {
                 width = WindowManager.LayoutParams.MATCH_PARENT,
                 height = WindowManager.LayoutParams.MATCH_PARENT,
                 gravity = Gravity.TOP or Gravity.START,
-                flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                fullScreenBounds = true,
             ) { dismiss ->
                 PointPickerSurface(
-                    screenW = dm.widthPixels,
-                    screenH = dm.heightPixels,
+                    screenW = screenW,
+                    screenH = screenH,
                     onConfirm = { picked ->
                         deferred.complete(picked)
                         dismiss()
@@ -174,7 +176,7 @@ internal object ScreenPickerOverlay {
         if (!Settings.canDrawOverlays(app)) return null
         if (!waitForReadyBar(app, "切到目标界面后点击「录制滑动」", "录制滑动")) return null
         delay(180)
-        val dm = app.resources.displayMetrics
+        val (screenW, screenH) = com.flowglass.demo.system.DisplayWindowCompat.fullScreenBoundsPx(app)
         val deferred = CompletableDeferred<PickedSwipe?>()
         val host = withContext(Dispatchers.Main.immediate) {
             OverlayHost(
@@ -182,11 +184,13 @@ internal object ScreenPickerOverlay {
                 width = WindowManager.LayoutParams.MATCH_PARENT,
                 height = WindowManager.LayoutParams.MATCH_PARENT,
                 gravity = Gravity.TOP or Gravity.START,
-                flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                fullScreenBounds = true,
             ) { dismiss ->
                 SwipePickerSurface(
-                    screenW = dm.widthPixels,
-                    screenH = dm.heightPixels,
+                    screenW = screenW,
+                    screenH = screenH,
                     onConfirm = { picked ->
                         deferred.complete(picked)
                         dismiss()
@@ -222,7 +226,9 @@ internal object ScreenPickerOverlay {
                 width = WindowManager.LayoutParams.MATCH_PARENT,
                 height = WindowManager.LayoutParams.MATCH_PARENT,
                 gravity = Gravity.TOP or Gravity.START,
-                flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                fullScreenBounds = true,
             ) { dismiss ->
                 NodePickerSurface(
                     nodes = nodes,
@@ -257,7 +263,9 @@ internal object ScreenPickerOverlay {
                 width = WindowManager.LayoutParams.MATCH_PARENT,
                 height = WindowManager.LayoutParams.MATCH_PARENT,
                 gravity = Gravity.TOP or Gravity.START,
-                flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                fullScreenBounds = true,
             ) { dismiss ->
                 ColorPickerSurface(
                     bitmap = bitmap,
