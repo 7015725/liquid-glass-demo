@@ -1,6 +1,6 @@
 # 文档索引
 
-本目录仅保留**现行有效**的工程规范（共 24 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、主题 Skill 路由与速查映射），再按领域查阅。
+本目录仅保留**现行有效**的工程规范（共 25 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、主题 Skill 路由与速查映射），再按领域查阅。
 
 > **状态**：`强制` = 由单元测试或 CI 门禁断言，违反即构建失败；`现行` = 与当前代码一致的权威规范。
 
@@ -62,3 +62,4 @@
 | [logging-architecture.md](logging-architecture.md) | 单总开关日志中心：SQLite 执行追踪 + 5 条异步诊断文件通道、崩溃/退出回捞、脱敏、仅存本机与流式 ZIP 导出 | 现行 |
 | [restore-and-background-boundaries.md](restore-and-background-boundaries.md) | 备份恢复不继承授权、未保存草稿、后台钩子队列与 `occurredAt` 时间语义 | 现行 |
 | [release-version-check.md](release-version-check.md) | 发布版本基线门禁：`output-metadata.json` 与 `.github/release-baseline.json` 比对 | 现行 |
+| [compatibility-matrix.md](compatibility-matrix.md) | 多设备 / API 26–37 / OEM ROM 能力降级表、UI/UX 多形态规则、分层实屏验收矩阵与自动化回归入口 | 现行 |

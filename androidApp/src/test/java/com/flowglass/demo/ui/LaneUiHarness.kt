@@ -33,6 +33,8 @@ import java.time.Duration
 @OptIn(ExperimentalComposeUiApi::class)
 internal class ScreenHarness(
     private val heightPx: Int = 1920,
+    private val widthPx: Int = 1080,
+    fontScale: Float = 1f,
     content: @Composable () -> Unit,
 ) : AutoCloseable {
     private val wasPaused = ShadowChoreographer.isPaused()
@@ -51,6 +53,11 @@ internal class ScreenHarness(
     val activity: ComponentActivity = controller.get()
 
     init {
+        if (fontScale != 1f) {
+            val config = activity.resources.configuration
+            config.fontScale = fontScale
+            activity.resources.updateConfiguration(config, activity.resources.displayMetrics)
+        }
         activity.setContent {
             Box(Modifier.fillMaxSize()) { content() }
         }
@@ -66,20 +73,20 @@ internal class ScreenHarness(
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
             val decor = activity.window.decorView
             decor.measure(
-                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY),
             )
-            decor.layout(0, 0, 1080, heightPx)
+            decor.layout(0, 0, widthPx, heightPx)
             roots(decor).forEach { it.measureAndLayoutForTest() }
             // Stock Miuix dialogs/sheets/popups render in a separate dialog window; lay it out too so
             // semantics assertions and clicks can see the native surface.
             val dialogDecorViews = ShadowDialog.getShownDialogs().mapNotNull { it.window?.decorView }
             dialogDecorViews.forEach { dialogDecor ->
                 dialogDecor.measure(
-                    View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY),
                 )
-                dialogDecor.layout(0, 0, 1080, heightPx)
+                dialogDecor.layout(0, 0, widthPx, heightPx)
                 roots(dialogDecor).forEach { it.measureAndLayoutForTest() }
             }
         }

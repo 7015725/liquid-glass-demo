@@ -525,12 +525,13 @@
     }
   ],
   "docs": {
-    "total": 24,
+    "total": 25,
     "files": [
       "docs/README.md",
       "docs/a11y-keepalive.md",
       "docs/architecture-index.md",
       "docs/architecture.md",
+      "docs/compatibility-matrix.md",
       "docs/component-output-checklist.md",
       "docs/design-system.md",
       "docs/hook-write-policy.md",
