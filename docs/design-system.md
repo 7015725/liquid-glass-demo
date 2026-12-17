@@ -152,7 +152,7 @@
 | 设置行 / 摘要行 | `ListRow` 自绘（`trailing != null` 时 `pressable` 仅绑左侧内容，防与开关双触发） | `BasicComponent` |
 | 选项选择器（策略/枚举） | `GlassSegmented` | `WindowSpinnerPreference` / `WindowDropdownPreference` |
 | 轻量页签切换 | `GlassSegmented` | `TabRow`（含 3dp 内轨背景防同色融合） |
-| 底部导航 | `LiquidBottomTabs`（低高度底部渐隐 `navBottom + 96.dp`，内容留白 `navBottom + 116.dp`） | 实底 `NavigationBar` + 原生 `NavigationBarItem`（**禁止叠画底部渐隐遮罩**） |
+| 底部导航 | `LiquidBottomTabs`（低高度底部渐隐 `navBottom + 96.dp`，内容留白 `navBottom + 116.dp`） | 原生悬浮 Dock `FloatingNavigationBar` + `FloatingNavigationBarItem`（居中胶囊、纯图标、`showDivider = dark` 深色描边；**禁止叠画底部渐隐遮罩**） |
 | 顶部工具条 | 折叠玻璃顶栏 + `LiquidButton` 胶囊 | 原生 `Scaffold` + `TopAppBar` / `SmallTopAppBar` + `MiuixScrollBehavior` |
 | 滚动回弹与触觉 | 普通 `verticalScroll` | `scrollEndHaptic()` + `overScrollVertical()` 联动 `MiuixScrollBehavior` |
 | 应用内即时提示 | 根部 `AppSnackbarOverlay` 胶囊浮条（统一 `AppFeedback.show`，防重复连点） | 根部 Miuix `SnackbarHost`（统一 `AppFeedback.show`，禁止 UI 层直接调 `Toast.makeText`） |
@@ -175,7 +175,7 @@ Miuix 是扁平设计，靠分割线和原生控件层级区分区域，因此�
 - **间距允许 12dp**：Miuix 的 `SmallTitle` + `Card` 组合使用 12/16dp，其余仍走 8dp 网格。
 - **不建立 backdrop 录制层**：Miuix 模式不执行 `drawBackdrop` / `layerBackdrop`，顶栏、菜单、
   弹层使用原生组件，`glassEffects` 的提前返回只作为玻璃分支的兜底。
-- **Miuix 实底底栏禁止叠画底部渐隐遮罩**：仅玻璃模式浮动胶囊底栏在底部绘制低高度渐隐遮罩（`navBottom + 96.dp`），同时 `PageColumn` 底部留白为 `navBottom + 116.dp`；Miuix 使用实底 `NavigationBar`，严禁叠画渐隐白雾导致页面末行发灰像被禁用。
+- **Miuix 悬浮 Dock 禁止叠画底部渐隐遮罩**：仅玻璃模式浮动胶囊底栏在底部绘制低高度渐隐遮罩（`navBottom + 96.dp`），同时 `PageColumn` 底部留白为 `navBottom + 116.dp`；Miuix 使用原生 `FloatingNavigationBar` 居中悬浮 Dock（背景延伸至其后方），严禁叠画渐隐白雾导致页面末行发灰像被禁用；浅色以白胶囊 + 10dp 软阴影保持通透，深色通过 `showDivider = dark` 显示原生 0.75dp `dividerLine` 超椭圆描边。
 - **玻璃模式设置页无光斑且高对比**：`pageKey >= 30` 时关闭 `AmbientBackground`；玻璃 `ListRow` 副标题使用 `C.OnSurfaceVar`（禁止使用低对比 `C.Muted`）；当行尾含 `LiquidToggle` 或 `StatusPillButton` 时，`Modifier.pressable` 仅挂在左侧内容区，防止点按开关触发双切换。
 - **优先原生 Preference 列表而非堆叠 `TabRow`**：多个策略/枚举选项位于同一张卡片内时，Miuix 分支使用 `WindowSpinnerPreference`（带选项副标题说明）或 `WindowDropdownPreference`（简洁列表），并由 `HorizontalDivider` 分隔；外层须有 `MiuixTheme` + `Scaffold` / 弹层宿主承接窗口浮层。
 - **不做 Monet 动态取色覆盖 `C.*`**：系统壁纸取色无法保证第 1 节的明度阶梯与 WCAG 对比度阈值。
@@ -297,7 +297,7 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 
 动效规范独立维护于 [`docs/uiux-motion.md`](uiux-motion.md)（规范文本已按 Miuix `0.9.5-rc05` 的 `miuix-guidelines` / `miuix-components` 审核，P0/P1 静态整改与自动门禁已补，尚待真机复审），审核清单与整改记录见 [`docs/uiux-motion-audit.md`](uiux-motion-audit.md)。本章只保留与视觉规范交叉的入口，详细规则不在此重复。
 
-- **Miuix 默认分支**：`MUST` 使用原生组件动效（`WindowDialog` / `OverlayDialog`、`WindowBottomSheet` / `OverlayBottomSheet`、`*DropdownMenu` / `*ListPopup`、`NavigationBarItem`），弹窗/弹层/菜单在 `show = false` 时保持组合直到退场完成；禁止 `if (show) Dialog` 或 `if (!show) return` 截断退场。
+- **Miuix 默认分支**：`MUST` 使用原生组件动效（`WindowDialog` / `OverlayDialog`、`WindowBottomSheet` / `OverlayBottomSheet`、`*DropdownMenu` / `*ListPopup`、`NavigationBarItem` / `FloatingNavigationBar` / `FloatingNavigationBarItem`），弹窗/弹层/菜单在 `show = false` 时保持组合直到退场完成；禁止 `if (show) Dialog` 或 `if (!show) return` 截断退场。
 - **同级页切换**：`3+` 个同级页（本项目底部 4 个标签）直接切换；只有 `2` 页关系允许约 `300 ms` 的 `EaseInOut` 平移，并共用单一选中协调者；不得让所有同级页共用一套自定义横滑淡入淡出。
 - **玻璃模式**：允许 §1–6 的玻璃品牌外观与自定义动效，但必须使用共享令牌/已登记例外，并受活跃可见性与低动效门控；装饰性动效不得进入 Miuix 分支。
 - **长按拖动排序**：沿用 §6.1 的 `DragReorderColumn` 契约（整行长按、无把手、2dp 主色插入线、邻居半行阈值、松手一次提交、边缘自动滚动）；已支持拖动的列表不再重复显示上移/下移箭头。

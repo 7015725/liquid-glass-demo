@@ -82,10 +82,10 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
@@ -529,28 +529,31 @@ fun FlowGlassApp() {
                         bottomBar = {
                             val currentTab = nav.tab
                             if (state.editing == null) {
-                                NavigationBar(
+                                Box(
                                     modifier = Modifier
-                                        .testTag("bottom-navigation")
                                         .fillMaxWidth()
+                                        .testTag("bottom-navigation")
                                         .graphicsLayer { translationY = navHide * (96.dp.toPx() + navBottom.toPx()) },
-                                    showDivider = true,
                                 ) {
-                                    Dests.forEachIndexed { i, d ->
-                                        val active = currentTab == i
-                                        NavigationBarItem(
-                                            selected = active,
-                                            onClick = { selectBottomTab(i) },
-                                            icon = NavVectorIcons.forDestination(d.ic, selected = active),
-                                            label = d.label,
-                                            modifier = if (i == 3 && state.settingsPage != SettingsPage.Main) {
-                                                Modifier.semantics {
-                                                    onClick(label = "返回设置首页", action = null)
-                                                }
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
+                                    FloatingNavigationBar(
+                                        showDivider = dark,
+                                    ) {
+                                        Dests.forEachIndexed { i, d ->
+                                            val active = currentTab == i
+                                            FloatingNavigationBarItem(
+                                                selected = active,
+                                                onClick = { selectBottomTab(i) },
+                                                icon = NavVectorIcons.forDestination(d.ic, selected = active),
+                                                label = d.label,
+                                                modifier = if (i == 3 && state.settingsPage != SettingsPage.Main) {
+                                                    Modifier.semantics {
+                                                        onClick(label = "返回设置首页", action = null)
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }

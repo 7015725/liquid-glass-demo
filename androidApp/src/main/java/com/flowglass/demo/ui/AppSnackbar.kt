@@ -180,7 +180,8 @@ internal fun AppSnackbarOverlay(
 }
 
 /**
- * Cached 24dp ImageVector icons for Miuix [top.yukonga.miuix.kmp.basic.NavigationBarItem], matching
+ * Cached 24dp ImageVector icons for Miuix [top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem]
+ * (and the retained [top.yukonga.miuix.kmp.basic.NavigationBarItem] contract), matching
  * Flowglass's [Ic] destination silhouettes while using the native Miuix navigation bar API.
  */
 internal object NavVectorIcons {
