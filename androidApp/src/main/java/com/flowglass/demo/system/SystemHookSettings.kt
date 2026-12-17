@@ -33,6 +33,8 @@ object SystemHookSettings {
     private const val KEY_HEARTBEAT = "last_heartbeat"
     private const val KEY_HOOKS = "hook_count"
     private const val KEY_AVAILABLE_FAMILIES = "available_families"
+    private const val KEY_CANDIDATE_COUNTS = "candidate_hook_counts"
+    private const val KEY_BRIDGE_TYPE = "bridge_type"
     private const val KEY_SUBSCRIBED_FAMILIES = "subscribed_families"
     private const val KEY_AUXILIARY_FAMILIES = "auxiliary_families"
     private const val KEY_WATCHED = "watched_packages"
@@ -147,6 +149,20 @@ object SystemHookSettings {
 
     fun availableFamilies(context: Context): Int =
         prefs(context).getInt(KEY_AVAILABLE_FAMILIES, SystemHookFamily.defaultMask)
+
+    /** Read-only per-candidate hook counts reported by the active module; empty when absent. */
+    fun candidateCounts(context: Context): Map<String, Int> =
+        SystemHookProtocol.decodeCandidateCounts(prefs(context).getString(KEY_CANDIDATE_COUNTS, ""))
+
+    /** Active bridge kind; older modules did not report it, so assume the modern default. */
+    fun bridgeType(context: Context): String {
+        val stored = prefs(context).getString(KEY_BRIDGE_TYPE, "").orEmpty()
+        return if (stored == SystemHookProtocol.BRIDGE_CLASSIC) {
+            SystemHookProtocol.BRIDGE_CLASSIC
+        } else {
+            SystemHookProtocol.BRIDGE_API102
+        }
+    }
 
     fun subscribedFamilies(context: Context): Int {
         val store = prefs(context)
@@ -275,17 +291,28 @@ object SystemHookSettings {
         context: Context,
         hookCount: Int,
         availableFamilies: Int = SystemHookFamily.defaultMask,
+        candidateCounts: Map<String, Int> = emptyMap(),
+        bridgeType: String = "",
     ) {
         val store = prefs(context)
         val families = availableFamilies and knownFamilyMask()
+        val candidateRaw = SystemHookProtocol.encodeCandidateCounts(candidateCounts)
+        val resolvedCandidateRaw = candidateRaw.ifBlank { store.getString(KEY_CANDIDATE_COUNTS, "").orEmpty() }
+        val resolvedBridge = bridgeType.takeIf {
+            it == SystemHookProtocol.BRIDGE_API102 || it == SystemHookProtocol.BRIDGE_CLASSIC
+        } ?: store.getString(KEY_BRIDGE_TYPE, "").orEmpty().ifBlank { SystemHookProtocol.BRIDGE_API102 }
         if (!store.getBoolean(KEY_LOADED, false) ||
             store.getInt(KEY_HOOKS, -1) != hookCount ||
-            store.getInt(KEY_AVAILABLE_FAMILIES, SystemHookFamily.defaultMask) != families
+            store.getInt(KEY_AVAILABLE_FAMILIES, SystemHookFamily.defaultMask) != families ||
+            store.getString(KEY_CANDIDATE_COUNTS, "").orEmpty() != resolvedCandidateRaw ||
+            store.getString(KEY_BRIDGE_TYPE, "").orEmpty() != resolvedBridge
         ) {
             store.edit {
                 putBoolean(KEY_LOADED, true)
                 putInt(KEY_HOOKS, hookCount)
                 putInt(KEY_AVAILABLE_FAMILIES, families)
+                putString(KEY_CANDIDATE_COUNTS, resolvedCandidateRaw)
+                putString(KEY_BRIDGE_TYPE, resolvedBridge)
             }
         }
         TriggerService.notifySystemHookReadinessChanged()
@@ -296,14 +323,25 @@ object SystemHookSettings {
         context: Context,
         hookCount: Int,
         availableFamilies: Int = SystemHookFamily.defaultMask,
+        candidateCounts: Map<String, Int> = emptyMap(),
+        bridgeType: String = "",
     ): Boolean {
         val store = prefs(context)
         val now = clock()
         val families = availableFamilies and knownFamilyMask()
         val last = store.getLong(KEY_HEARTBEAT, 0L)
+        val candidateRaw = SystemHookProtocol.encodeCandidateCounts(candidateCounts)
+        val resolvedCandidateRaw = candidateRaw.ifBlank { store.getString(KEY_CANDIDATE_COUNTS, "").orEmpty() }
+        val resolvedBridge = bridgeType.takeIf {
+            it == SystemHookProtocol.BRIDGE_API102 || it == SystemHookProtocol.BRIDGE_CLASSIC
+        } ?: store.getString(KEY_BRIDGE_TYPE, "").orEmpty().ifBlank { SystemHookProtocol.BRIDGE_API102 }
+        val metadataChanged =
+            store.getString(KEY_CANDIDATE_COUNTS, "").orEmpty() != resolvedCandidateRaw ||
+                store.getString(KEY_BRIDGE_TYPE, "").orEmpty() != resolvedBridge
         val heartbeatChanged = !store.getBoolean(KEY_LOADED, false) ||
             store.getInt(KEY_HOOKS, -1) != hookCount ||
             store.getInt(KEY_AVAILABLE_FAMILIES, SystemHookFamily.defaultMask) != families ||
+            metadataChanged ||
             !heartbeatFresh(last, now)
         if (heartbeatChanged || now - last !in 0 until HEARTBEAT_MIN_WRITE_MS) {
             store.edit {
@@ -311,6 +349,8 @@ object SystemHookSettings {
                 putLong(KEY_HEARTBEAT, now)
                 putInt(KEY_HOOKS, hookCount)
                 putInt(KEY_AVAILABLE_FAMILIES, families)
+                putString(KEY_CANDIDATE_COUNTS, resolvedCandidateRaw)
+                putString(KEY_BRIDGE_TYPE, resolvedBridge)
             }
         }
         // LOADED, the user switch or module activation may already have changed the inputs.

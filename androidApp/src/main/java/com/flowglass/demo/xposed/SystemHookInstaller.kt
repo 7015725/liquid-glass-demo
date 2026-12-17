@@ -14,6 +14,8 @@ internal class SystemHookInstaller(
     private val contextReady: (String) -> Unit,
     private val observeHook: (HookSpec) -> ObserveCallback,
     private val interceptHook: (HookSpec) -> InterceptCallback,
+    /** Read-only per-candidate install count, including zero. Never carries argument values. */
+    private val candidateResult: (label: String, count: Int) -> Unit = { _, _ -> },
 ) {
     private val counts = mutableMapOf<SystemHookFamily, Int>()
 
@@ -61,6 +63,7 @@ internal class SystemHookInstaller(
                 0
             }
             log("candidate ${candidate.label}: hooks=$hookCount")
+            candidateResult(candidate.label, hookCount)
             if (hookCount > 0) {
                 counts.merge(SystemHookFamily.KEYS, hookCount, Int::plus)
                 installed(SystemHookFamily.KEYS, hookCount)
@@ -86,10 +89,11 @@ internal class SystemHookInstaller(
     ) {
         for (candidate in candidates) {
             var classFound = false
+            var candidateCount = 0
             try {
                 val clazz = bridge().findClass(candidate.className, classLoader)
                 classFound = true
-                val count = if (candidate.intent == HookIntent.INTERCEPT) {
+                candidateCount = if (candidate.intent == HookIntent.INTERCEPT) {
                     bridge().hookAllMethodsIntercept(
                         clazz,
                         candidate.methodName,
@@ -104,18 +108,18 @@ internal class SystemHookInstaller(
                         observeHook(candidate),
                     )
                 }
-                if (count > 0) {
+                if (candidateCount > 0) {
                     val targetFamily = family ?: candidate.family
-                    counts.merge(targetFamily, count, Int::plus)
-                    installed(targetFamily, count)
+                    counts.merge(targetFamily, candidateCount, Int::plus)
+                    installed(targetFamily, candidateCount)
                     candidate.alsoFamily?.let { extra ->
-                        counts.merge(extra, count, Int::plus)
-                        installed(extra, count)
+                        counts.merge(extra, candidateCount, Int::plus)
+                        installed(extra, candidateCount)
                     }
                 }
                 log(
                     "candidate ${candidate.label}: class=found family=${(family ?: candidate.family).name} " +
-                        "hooks=$count"
+                        "hooks=$candidateCount"
                 )
             } catch (failure: Throwable) {
                 log(
@@ -124,6 +128,7 @@ internal class SystemHookInstaller(
                         "(${failure.javaClass.simpleName}: ${failure.message})"
                 )
             }
+            candidateResult(candidate.label, candidateCount)
         }
         val active = counts.entries
             .filter { it.value > 0 }

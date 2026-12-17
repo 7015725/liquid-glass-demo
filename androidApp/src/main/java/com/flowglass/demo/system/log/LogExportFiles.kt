@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
+import com.flowglass.demo.system.compat.DeviceCapabilityProbe
 import com.flowglass.demo.ui.AppRuntime
 import com.flowglass.engine.log.TraceEvent
 import java.io.File
@@ -76,6 +77,7 @@ internal object LogExportFiles {
             sqliteDroppedCount = store?.droppedCount() ?: 0L,
             channelDroppedCounts = diagnostics?.droppedCountsSnapshot().orEmpty(),
         )
+        val compatReportJson = runCatching { DeviceCapabilityProbe.reportJson(appContext) }.getOrNull()
         LogExport.writeFullZip(
             output = output,
             events = events,
@@ -83,6 +85,7 @@ internal object LogExportFiles {
             exportedAt = exportedAt,
             metadata = metadata,
             channelFiles = channelFiles,
+            compatReportJson = compatReportJson,
         )
     }
 

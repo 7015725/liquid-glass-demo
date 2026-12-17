@@ -1,5 +1,8 @@
 package com.flowglass.demo.system.exec
 
+import com.flowglass.demo.system.compat.CompatFailureClassifier
+import com.flowglass.demo.system.compat.ComponentCompatEvidenceStore
+
 import android.content.Context
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -454,6 +457,23 @@ class ExecutionEngine(context: Context, private val executor: (suspend (Cmd, Com
                 throw cancelled
             } catch (failure: Exception) {
                 TaskOutcome(StepStatus.FAILURE, failure.message?.take(500) ?: "任务执行失败")
+            }
+            // Passive runtime learning: only explicit environment failures enter the version-
+            // anchored evidence store; a later success clears the stale marker.
+            if (outcome.status == StepStatus.SUCCESS) {
+                runCatching { ComponentCompatEvidenceStore.clear(context, meta.typeId) }
+            } else if (outcome.status == StepStatus.FAILURE) {
+                val failureReason = CompatFailureClassifier.classify(outcome.detail.orEmpty())
+                if (failureReason != null) {
+                    runCatching {
+                        ComponentCompatEvidenceStore.record(
+                            context = context,
+                            typeId = meta.typeId,
+                            detail = outcome.detail.orEmpty(),
+                            reason = failureReason,
+                        )
+                    }
+                }
             }
             ActionOutcome(
                 status = when (outcome.status) {

@@ -74,6 +74,7 @@ internal object SystemHook {
     private val stateLogLimiter = BroadcastRateLimiter(STATE_LOG_MIN_INTERVAL_MS)
     private val loadedLimiter = BroadcastRateLimiter(LOADED_MIN_INTERVAL_MS)
     private val installedCounts = ConcurrentHashMap<SystemHookFamily, Int>()
+    private val candidateHookCounts = ConcurrentHashMap<String, Int>()
     private val sequence = AtomicLong(0L)
     private val gestureZones = AtomicInteger(0)
     private val gestureSegments = AtomicInteger(0)
@@ -177,6 +178,7 @@ internal object SystemHook {
                 contextReady = { where -> postToMain(where, classLoader) },
                 observeHook = ::eventHook,
                 interceptHook = ::interceptHook,
+                candidateResult = { label, count -> candidateHookCounts[label] = count },
             ).installAll(classLoader)
             // P0: prove the rule engine can run here before any snapshot work lands.
             SystemRuntimeSelfCheck.run(::log)
@@ -1506,6 +1508,8 @@ internal object SystemHook {
                     .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
                     .putExtra(SystemHookProtocol.EXTRA_HOOKS, installedHooks())
                     .putExtra(SystemHookProtocol.EXTRA_AVAILABLE_FAMILIES, availableFamilyMask())
+                    .putExtra(SystemHookProtocol.EXTRA_CANDIDATE_REPORT, candidateReport())
+                    .putExtra(SystemHookProtocol.EXTRA_BRIDGE_TYPE, bridgeTypeName())
             )
         }
     }
@@ -1697,6 +1701,19 @@ internal object SystemHook {
 
     private fun installedHooks(): Int = installedCounts.values.sum()
 
+    private fun candidateReport(): String =
+        SystemHookProtocol.encodeCandidateCounts(candidateHookCounts)
+
+    /** API 101+ bridges are the modern inline-snapshot contract; older bridges are Classic. */
+    private fun bridgeTypeName(): String {
+        val active = bridge ?: return SystemHookProtocol.BRIDGE_CLASSIC
+        return if (active.apiLevel >= 101) {
+            SystemHookProtocol.BRIDGE_API102
+        } else {
+            SystemHookProtocol.BRIDGE_CLASSIC
+        }
+    }
+
     private fun availableFamilyMask(): Int =
         installedCounts.entries.fold(0) { result, entry ->
             if (entry.value > 0) result or entry.key.mask else result
@@ -1762,6 +1779,8 @@ internal object SystemHook {
                 .setClassName(SystemHookProtocol.APP_PACKAGE, SystemHookProtocol.SYSTEM_RECEIVER)
                 .putExtra(SystemHookProtocol.EXTRA_HOOKS, installedHooks())
                 .putExtra(SystemHookProtocol.EXTRA_AVAILABLE_FAMILIES, availableFamilyMask())
+                .putExtra(SystemHookProtocol.EXTRA_CANDIDATE_REPORT, candidateReport())
+                .putExtra(SystemHookProtocol.EXTRA_BRIDGE_TYPE, bridgeTypeName())
         )
     }
 

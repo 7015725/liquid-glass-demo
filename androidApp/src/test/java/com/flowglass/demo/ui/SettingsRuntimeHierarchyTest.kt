@@ -44,6 +44,7 @@ class SettingsRuntimeHierarchyTest {
         assertEquals(SettingsPage.Main, SettingsPage.parentOf(SettingsPage.QuickPanels))
         assertEquals(SettingsPage.QuickPanels, SettingsPage.parentOf(SettingsPage.QuickPanelEditor))
         assertEquals(SettingsPage.Main, SettingsPage.parentOf(SettingsPage.Appearance))
+        assertEquals(SettingsPage.Runtime, SettingsPage.parentOf(SettingsPage.DeviceCompat))
 
         assertEquals(0, SettingsPage.depth(SettingsPage.Main))
         assertEquals(1, SettingsPage.depth(SettingsPage.Runtime))
@@ -57,6 +58,7 @@ class SettingsRuntimeHierarchyTest {
         assertEquals(2, SettingsPage.depth(SettingsPage.LogChannel))
         assertEquals(2, SettingsPage.depth(SettingsPage.QuickTileEditor))
         assertEquals(2, SettingsPage.depth(SettingsPage.QuickPanelEditor))
+        assertEquals(2, SettingsPage.depth(SettingsPage.DeviceCompat))
         assertEquals(3, SettingsPage.depth(SettingsPage.LogTraceDetail))
 
         assertTrue(SettingsPage.isRestorable(SettingsPage.Runtime))
@@ -64,6 +66,7 @@ class SettingsRuntimeHierarchyTest {
         assertTrue(SettingsPage.isRestorable(SettingsPage.Privileged))
         assertTrue(SettingsPage.isRestorable(SettingsPage.QuickTiles))
         assertTrue(SettingsPage.isRestorable(SettingsPage.QuickPanels))
+        assertTrue(SettingsPage.isRestorable(SettingsPage.DeviceCompat))
         assertFalse(SettingsPage.isRestorable(SettingsPage.QuickTileEditor))
         assertFalse(SettingsPage.isRestorable(SettingsPage.QuickPanelEditor))
         assertFalse(SettingsPage.isRestorable(SettingsPage.Main))

@@ -158,6 +158,54 @@ object KeepAlive {
         openAppDetails(ctx)
     }
 
+    /** Read-only reachability check used by the compatibility deep probe. */
+    internal fun autoStartReachable(ctx: Context): Boolean = vendorAutoStart.any { (pkg, cls) ->
+        runCatching {
+            ctx.packageManager.resolveActivity(
+                Intent().setComponent(ComponentName(pkg, cls)),
+                0,
+            ) != null
+        }.getOrDefault(false)
+    }
+
+    /** Read-only reachability check for the ROM background-popup/startup permission page. */
+    internal fun backgroundPopupReachable(ctx: Context): Boolean {
+        val family = DeviceCompatProfile.family(ctx)
+        val candidates = when (family) {
+            RomFamily.HYPEROS -> listOf(
+                Intent("miui.intent.action.APP_PERM_EDITOR").setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity",
+                ),
+                Intent("miui.intent.action.APP_PERM_EDITOR"),
+            )
+            RomFamily.COLOROS -> listOf(
+                Intent().setClassName(
+                    "com.oplus.safecenter",
+                    "com.oplus.safecenter.permission.startup.StartupAppListActivity",
+                ),
+                Intent().setClassName(
+                    "com.coloros.safecenter",
+                    "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+                ),
+            )
+            RomFamily.ORIGINOS -> listOf(
+                Intent().setClassName(
+                    "com.iqoo.secure",
+                    "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+                ),
+                Intent().setClassName(
+                    "com.vivo.permissionmanager",
+                    "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+                ),
+            )
+            else -> emptyList()
+        }
+        return candidates.any { intent ->
+            runCatching { ctx.packageManager.resolveActivity(intent, 0) != null }.getOrDefault(false)
+        }
+    }
+
     fun openAppDetails(ctx: Context) {
         try {
             ctx.startActivity(

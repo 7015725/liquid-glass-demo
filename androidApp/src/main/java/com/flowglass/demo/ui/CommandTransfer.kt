@@ -1,6 +1,8 @@
 package com.flowglass.demo.ui
 
 import android.content.Context
+import com.flowglass.demo.system.compat.CompatStatus
+import com.flowglass.demo.system.compat.DeviceCapabilityProbe
 import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.ComponentPresentation
 import com.flowglass.engine.GlobalVariableMeta
@@ -70,6 +72,8 @@ internal data class PreviewCommand(
     val rootRequired: List<String> = emptyList(),
     /** Secret variable names stripped during export that the importer should refill. */
     val secretVariables: List<String> = emptyList(),
+    /** Local compatibility warnings for imported component steps (empty when unavailable). */
+    val compatIssues: List<String> = emptyList(),
 )
 
 internal data class ImportPreview(
@@ -310,7 +314,7 @@ internal fun readImportText(input: java.io.InputStream, maxChars: Int = MAX_TRAN
     return text
 }
 
-internal fun parseImport(text: String, state: AppState): ParsedImport {
+internal fun parseImport(text: String, state: AppState, context: Context? = null): ParsedImport {
     validateTransferText(text)
     val root = transferJson.parseToJsonElement(text) as? JsonObject
         ?: throw IllegalArgumentException("文件内容不是 JSON 对象")
@@ -320,7 +324,7 @@ internal fun parseImport(text: String, state: AppState): ParsedImport {
             require(root["formatVersion"]?.jsonPrimitive?.intOrNull == TRANSFER_FORMAT_VERSION) {
                 "不支持的导入格式版本"
             }
-            buildParsed(ImportKind.COMMAND, documentField(root), state, null)
+            buildParsed(ImportKind.COMMAND, documentField(root), state, null, context)
         }
         BACKUP_FILE_FORMAT -> {
             require(root["formatVersion"]?.jsonPrimitive?.intOrNull == TRANSFER_FORMAT_VERSION) {
@@ -335,12 +339,12 @@ internal fun parseImport(text: String, state: AppState): ParsedImport {
                         .associate { (key, value) -> key to value.jsonPrimitive.content },
                 )
             }
-            buildParsed(ImportKind.BACKUP, documentField(root), state, settings)
+            buildParsed(ImportKind.BACKUP, documentField(root), state, settings, context)
         }
         null -> {
             // Accept a bare RuleDocument for compatibility with hand-written/test fixtures.
             val document = transferJson.decodeFromJsonElement(RuleDocument.serializer(), root)
-            buildParsed(ImportKind.COMMAND, document, state, null)
+            buildParsed(ImportKind.COMMAND, document, state, null, context)
         }
         else -> throw IllegalArgumentException("不支持的文件格式：$format")
     }
@@ -356,6 +360,7 @@ private fun buildParsed(
     rawDocument: RuleDocument,
     state: AppState,
     settings: BackupSettings?,
+    context: Context? = null,
 ): ParsedImport {
     val document = normalizeDocument(rawDocument)
     // Same policy as CommandStore.load: a document that could never be loaded again must never be
@@ -396,6 +401,11 @@ private fun buildParsed(
     // so its preview must show the title the restore will actually write.
     val used = (state.autoCmds + state.oneTaps)
         .mapTo(mutableSetOf()) { it.title.trim().lowercase(Locale.ROOT) }
+    val localAssessments = if (context != null) {
+        runCatching { DeviceCapabilityProbe.assessmentsByType(context) }.getOrDefault(emptyMap())
+    } else {
+        emptyMap()
+    }
     val previewCommands = commands.map { cmd ->
         val planned = if (kind == ImportKind.COMMAND) {
             uniqueCommandTitle(cmd.title, cmd.auto, used).also { used += it.trim().lowercase(Locale.ROOT) }
@@ -409,6 +419,19 @@ private fun buildParsed(
             ruleForCmd?.locals?.filter { it.secret }?.forEach { add(it.name) }
             document.globalMeta.filterValues { it.secret }.keys.forEach { add(it) }
         }.distinct()
+        val compatIssues = if (localAssessments.isEmpty()) emptyList() else {
+            val items = buildList {
+                addAll(cmd.triggers.allItems())
+                addAll(cmd.conditions.allItems())
+                addAll(cmd.actions.allItems())
+            }
+            items.distinctBy { it.typeId }.mapNotNull { item ->
+                val assessment = item.typeId?.let { localAssessments[it] } ?: return@mapNotNull null
+                if (assessment.status == CompatStatus.UNSUPPORTED || assessment.status == CompatStatus.DEGRADED) {
+                    "${assessment.name}（${assessment.summary}）"
+                } else null
+            }
+        }
         PreviewCommand(
             title = planned,
             auto = cmd.auto,
@@ -421,6 +444,7 @@ private fun buildParsed(
             sensitive = sensitiveActions(cmd),
             rootRequired = rootOnlyActions(cmd),
             secretVariables = secretNames,
+            compatIssues = compatIssues,
         )
     }
     return ParsedImport(

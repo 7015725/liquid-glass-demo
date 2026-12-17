@@ -42,7 +42,11 @@ class SystemHookReceiver : BroadcastReceiver() {
             // Always answer LOADED so a restarted hook learns the current switch after the app
             // process survived. SystemHookSettings.send() still drops the identical reply if it
             // was already sent within two seconds, so repeated LOADED cannot flood.
-            SystemHookSettings.markLoaded(context, hookCount, families)
+            val candidateCounts = SystemHookProtocol.decodeCandidateCounts(
+                intent.getStringExtra(SystemHookProtocol.EXTRA_CANDIDATE_REPORT),
+            )
+            val bridgeType = intent.getStringExtra(SystemHookProtocol.EXTRA_BRIDGE_TYPE).orEmpty()
+            SystemHookSettings.markLoaded(context, hookCount, families, candidateCounts, bridgeType)
             if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
                 FlowLog.hook(
                     DiagnosticLevel.INFO,
@@ -61,7 +65,11 @@ class SystemHookReceiver : BroadcastReceiver() {
                 SystemHookProtocol.EXTRA_AVAILABLE_FAMILIES,
                 com.flowglass.demo.xposed.SystemHookFamily.defaultMask,
             )
-            SystemHookSettings.markHeartbeat(context, hookCount, families)
+            val candidateCounts = SystemHookProtocol.decodeCandidateCounts(
+                intent.getStringExtra(SystemHookProtocol.EXTRA_CANDIDATE_REPORT),
+            )
+            val bridgeType = intent.getStringExtra(SystemHookProtocol.EXTRA_BRIDGE_TYPE).orEmpty()
+            SystemHookSettings.markHeartbeat(context, hookCount, families, candidateCounts, bridgeType)
             return
         }
         if (intent.action == SystemHookProtocol.ACTION_RUNTIME_STATUS) {

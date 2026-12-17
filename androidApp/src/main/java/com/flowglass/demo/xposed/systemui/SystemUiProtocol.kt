@@ -23,6 +23,10 @@ internal object SystemUiProtocol {
     const val KEY_HEARTBEAT = "heartbeat"
     const val KEY_HOOKS = "hooks"
     const val KEY_AVAILABLE_FAMILIES = "available_families"
+    const val KEY_CANDIDATE_COUNTS = "candidate_hook_counts"
+    const val KEY_BRIDGE_TYPE = "bridge_type"
+    const val EXTRA_CANDIDATE_REPORT = "candidate_report"
+    const val EXTRA_BRIDGE_TYPE = "bridge_type"
 
     /** App -> SystemUI nudge; the hook re-reads the prefs group on receipt. Carries no secret. */
     const val ACTION_CONFIG = "com.flowglass.demo.SYSTEM_UI_CONFIG"
@@ -51,6 +55,10 @@ internal data class SystemUiPacket(
     val state: String = "",
     val hooks: Int = 0,
     val families: Int = 0,
+    /** Compact read-only `label=count;...` candidate report; empty for older hooks. */
+    val candidateReport: String = "",
+    /** `api102` or `classic`; empty for older hooks. */
+    val bridgeType: String = "",
 )
 
 internal object SystemUiPacketCodec {
@@ -65,6 +73,8 @@ internal object SystemUiPacketCodec {
         .put("state", packet.state)
         .put("hooks", packet.hooks)
         .put("families", packet.families)
+        .put("candidates", packet.candidateReport)
+        .put("bridge", packet.bridgeType)
         .toString()
 
     fun decodeBody(text: String): SystemUiPacket {
@@ -80,6 +90,8 @@ internal object SystemUiPacketCodec {
             state = json.optString("state"),
             hooks = json.optInt("hooks", 0),
             families = json.optInt("families", 0),
+            candidateReport = json.optString("candidates"),
+            bridgeType = json.optString("bridge"),
         )
     }
 

@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import com.flowglass.demo.system.trigger.TriggerService
 import com.flowglass.demo.xposed.ModernModuleStatus
 import com.flowglass.demo.xposed.SystemHookFamily
+import com.flowglass.demo.xposed.SystemHookProtocol
 import com.flowglass.demo.xposed.systemui.SystemUiProtocol
 import java.security.SecureRandom
 
@@ -52,6 +53,41 @@ object SystemUiSettings {
 
     fun availableFamilies(context: Context): Int =
         prefs(context).getInt(SystemUiProtocol.KEY_AVAILABLE_FAMILIES, 0) and supportedMask
+
+    /** Read-only per-candidate SystemUI hook counts; empty until the hook reports them. */
+    fun candidateCounts(context: Context): Map<String, Int> =
+        SystemHookProtocol.decodeCandidateCounts(
+            prefs(context).getString(SystemUiProtocol.KEY_CANDIDATE_COUNTS, ""),
+        )
+
+    /** `api102` or `classic`; older hooks did not report it, so default to the modern kind. */
+    fun bridgeType(context: Context): String =
+        if (prefs(context).getString(SystemUiProtocol.KEY_BRIDGE_TYPE, "") ==
+            SystemHookProtocol.BRIDGE_CLASSIC
+        ) {
+            SystemHookProtocol.BRIDGE_CLASSIC
+        } else {
+            SystemHookProtocol.BRIDGE_API102
+        }
+
+    /** Stores just the read-only metadata extras carried by HELLO / HEARTBEAT. */
+    fun recordDiagnostics(context: Context, candidateReport: String, bridgeType: String) {
+        val store = prefs(context)
+        val resolvedReport = candidateReport.takeIf { it.isNotBlank() }
+            ?: store.getString(SystemUiProtocol.KEY_CANDIDATE_COUNTS, "").orEmpty()
+        val resolvedBridge = bridgeType.takeIf {
+            it == SystemHookProtocol.BRIDGE_API102 || it == SystemHookProtocol.BRIDGE_CLASSIC
+        } ?: store.getString(SystemUiProtocol.KEY_BRIDGE_TYPE, "").orEmpty()
+            .ifBlank { SystemHookProtocol.BRIDGE_API102 }
+        if (store.getString(SystemUiProtocol.KEY_CANDIDATE_COUNTS, "").orEmpty() != resolvedReport ||
+            store.getString(SystemUiProtocol.KEY_BRIDGE_TYPE, "").orEmpty() != resolvedBridge
+        ) {
+            store.edit {
+                putString(SystemUiProtocol.KEY_CANDIDATE_COUNTS, resolvedReport)
+                putString(SystemUiProtocol.KEY_BRIDGE_TYPE, resolvedBridge)
+            }
+        }
+    }
 
     fun hooks(context: Context): Int = prefs(context).getInt(SystemUiProtocol.KEY_HOOKS, -1)
 
