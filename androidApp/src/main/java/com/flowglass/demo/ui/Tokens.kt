@@ -29,12 +29,7 @@ object C {
     var dark by mutableStateOf(false)
 
     val palette: Palette
-        get() = when {
-            AppStyle.current == UiStyle.MIUIX && dark -> MiuixDarkPalette
-            AppStyle.current == UiStyle.MIUIX -> MiuixLightPalette
-            dark -> DarkPalette
-            else -> LightPalette
-        }
+        get() = AppStyle.current.palette(dark)
 
     val Bg get() = palette.bg
     val Card get() = palette.card
@@ -349,10 +344,11 @@ val MiuixTextStyles: TextStyles = defaultTextStyles(footnote2 = TextStyle(fontSi
  * the design spec forbids adding more container radii. Miuix uses slightly tighter corners.
  */
 object Corners {
-    private val miuix get() = AppStyle.current == UiStyle.MIUIX
-    val Md: androidx.compose.ui.unit.Dp get() = androidx.compose.ui.unit.Dp(if (miuix) 16f else 20f)
-    val Card: androidx.compose.ui.unit.Dp get() = androidx.compose.ui.unit.Dp(if (miuix) 20f else 28f)
-    val Sheet: androidx.compose.ui.unit.Dp get() = androidx.compose.ui.unit.Dp(if (miuix) 24f else 32f)
+    val Md: Dp get() = AppStyle.current.corners.md
+    val Card: Dp get() = AppStyle.current.corners.card
+    val Sheet: Dp get() = AppStyle.current.corners.sheet
+    /** Extra press-radius inflation; shared so no surface hardcodes a raw radius delta. */
+    val PressDelta: Dp = 6.dp
 }
 
 /** Shared typography scale (minimum 12sp for Chinese legibility). */
@@ -375,7 +371,7 @@ object Type {
 
 /** Compact layout density shared by every page. Touch targets stay in ActionTouch/TopBar tokens. */
 object Compact {
-    val PageInset: Dp get() = if (AppStyle.current == UiStyle.MIUIX) 12.dp else 16.dp
+    val PageInset: Dp get() = AppStyle.current.pageInset
     val SectionGap: Dp = 8.dp
     val CardPadding: Dp = 12.dp
     val CardGap: Dp = 8.dp
@@ -389,7 +385,7 @@ object Compact {
     val NoteVertical: Dp = 8.dp
     val IconTile: Dp = 38.dp
     val EmptyIconTile: Dp = 44.dp
-    val DividerStart: Dp get() = if (AppStyle.current == UiStyle.MIUIX) 50.dp else 56.dp
+    val DividerStart: Dp get() = AppStyle.current.dividerStart
 }
 
 /** Shared line-height tokens paired with [Type], keeping UI files free of raw `.sp` literals. */
@@ -419,6 +415,9 @@ object MotionTokens {
     const val GlassPageFadeOutMs = 120
     const val GlassDialogExitMs = 160
     const val GlassClipboardSearchMs = 220
+    const val FloatingToolPressMs = 110
+    const val ScreenFlashInMs = 180
+    const val ScreenFlashOutMs = 220
     const val GlassSheetDismissDp = 108
     const val GlassSheetDismissVelocity = 1_100f
     const val GlassNavIconBounceMs = 360

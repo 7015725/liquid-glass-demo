@@ -183,7 +183,7 @@ fun PressCard(
     }
     var pressed by remember { mutableStateOf(false) }
     val p by animateFloatAsState(if (pressed) 1f else 0f, spatial(), label = "press")
-    val shape = RoundedRectangle(radius + 6.dp * p)
+    val shape = RoundedRectangle(radius + Corners.PressDelta * p)
     val click by rememberUpdatedState(onClick)
     val longPress by rememberUpdatedState(onLongPress)
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }

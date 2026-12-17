@@ -708,7 +708,7 @@ private fun UiStylePage() {
         UiStyle.entries.forEachIndexed { index, style ->
             ListRow(
                 Row1(
-                    ic = if (style == UiStyle.GLASS) Ic.Layers else Ic.Grid,
+                    ic = style.selectorIcon,
                     label = style.label,
                     sub = style.description,
                     onClick = {

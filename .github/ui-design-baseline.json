@@ -3,15 +3,12 @@
     "comment": "由 UiDesignSpecTest 生成：只记录历史遗留数量，禁止增长。",
     "rules": {
         "rawColor": {},
-        "rawRadius": {
-            "Components.kt": 1
-        },
+        "rawRadius": {},
         "hardcodedSp": {},
         "iconSize": {},
         "primaryIcon": {
             "AddComponentPanel.kt": 1,
-            "CommandList.kt": 2,
-            "HomeScreen.kt": 3,
+            "CommandList.kt": 1,
             "ParamPickers.kt": 2,
             "PermissionPrompt.kt": 1,
             "SettingsScreens.kt": 2,
