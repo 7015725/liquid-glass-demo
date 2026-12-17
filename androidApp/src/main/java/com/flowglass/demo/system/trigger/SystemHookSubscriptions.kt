@@ -43,7 +43,7 @@ internal object SystemHookSubscriptions {
         return fromTriggers or fromConditions
     }
 
-    private fun conditionFamilyOf(typeId: String): SystemHookFamily? = when (typeId) {
+    internal fun conditionFamilyOf(typeId: String): SystemHookFamily? = when (typeId) {
         APP_PROCESS_STATE -> SystemHookFamily.PROCESS
         "condition.foreground_app" -> SystemHookFamily.FOREGROUND
         "condition.current_activity" -> SystemHookFamily.ACTIVITY
@@ -165,7 +165,7 @@ internal object SystemHookSubscriptions {
             else -> KeySubscriptionSpec.SINGLE
         }
 
-    private fun familyOf(typeId: String): SystemHookFamily? = when (typeId) {
+    internal fun familyOf(typeId: String): SystemHookFamily? = when (typeId) {
         TriggerTypes.APP_FOREGROUND, TriggerTypes.APP_FOREGROUND_ANY -> SystemHookFamily.FOREGROUND
         TriggerTypes.APP_PROCESS -> SystemHookFamily.PROCESS
         TriggerTypes.APP_CRASH -> SystemHookFamily.CRASH

@@ -1,0 +1,385 @@
+{
+  "schemaVersion": 1,
+  "comment": "Flowglass 架构清单人工语义配置：仅记录无法从目录/源码自动推导的模块、包职责、核心入口与映射表清单；修改后运行 ArchitectureManifestSyncTest 导出 + architecture_manifest.py --sync。",
+  "modules": [
+    {
+      "gradlePath": ":engine",
+      "layer": "domain-kmp",
+      "readOnly": false,
+      "dependsOn": [],
+      "summary": "KMP 纯逻辑引擎：组件元数据、规则/触发器调度、任务链执行、变量与输出、旧存档迁移；不依赖 Android SDK"
+    },
+    {
+      "gradlePath": ":androidApp",
+      "layer": "app",
+      "readOnly": false,
+      "dependsOn": [":engine", ":backdrop"],
+      "summary": "Android 应用：Compose 多主题 UI、全局覆盖窗宿主、系统服务与触发宿主、LSPosed 钩子"
+    },
+    {
+      "gradlePath": ":backdrop",
+      "layer": "library",
+      "readOnly": true,
+      "dependsOn": [],
+      "summary": "Kyant AndroidLiquidGlass 玻璃材质库源码（Apache-2.0，只读）"
+    }
+  ],
+  "packages": [
+    {
+      "module": ":engine",
+      "package": "com.flowglass.engine",
+      "path": "engine/src/commonMain/kotlin/com/flowglass/engine",
+      "layer": "domain-kmp",
+      "summary": "引擎公共 API：组件元数据与注册表、规则模型与校验、任务执行、变量与模板、输出目录",
+      "entryPoints": ["Component.kt", "BuiltInComponents.kt", "BuiltInActions.kt", "BuiltInBlocks.kt", "ComponentRegistry.kt", "Rule.kt", "Execution.kt", "Output.kt", "Variables.kt"]
+    },
+    {
+      "module": ":engine",
+      "package": "com.flowglass.engine.log",
+      "path": "engine/src/commonMain/kotlin/com/flowglass/engine/log",
+      "layer": "domain-kmp",
+      "summary": "引擎执行追踪与脱敏规则",
+      "entryPoints": ["Trace.kt", "TraceRedaction.kt"]
+    },
+    {
+      "module": ":engine",
+      "package": "com.flowglass.engine.methodhook",
+      "path": "engine/src/commonMain/kotlin/com/flowglass/engine/methodhook",
+      "layer": "domain-kmp",
+      "summary": "应用方法钩子模型、解析规则与线协议编解码",
+      "entryPoints": ["MethodHookModel.kt", "MethodHookResolver.kt", "MethodHookWire.kt"]
+    },
+    {
+      "module": ":engine",
+      "package": "com.flowglass.engine.trigger",
+      "path": "engine/src/commonMain/kotlin/com/flowglass/engine/trigger",
+      "layer": "domain-kmp",
+      "summary": "触发器模型/分发、系统规则快照与 system_server 动作白名单",
+      "entryPoints": ["TriggerModel.kt", "TriggerDispatcher.kt", "SystemActionWhitelist.kt", "SystemRuleSnapshot.kt", "SystemRunReport.kt"]
+    },
+    {
+      "module": ":engine",
+      "package": "com.flowglass.engine",
+      "path": "engine/src/androidMain/kotlin/com/flowglass/engine",
+      "layer": "platform-kmp",
+      "summary": "Android 平台旧文件迁移与写前备份实现",
+      "entryPoints": ["LegacyFileMigration.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo",
+      "path": "androidApp/src/main/java/com/flowglass/demo",
+      "layer": "app-entry",
+      "summary": "应用入口：Application 初始化与单 Activity Compose 宿主",
+      "entryPoints": ["FlowApp.kt", "MainActivity.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.liquid",
+      "path": "androidApp/src/main/java/com/flowglass/demo/liquid",
+      "layer": "theme-glass",
+      "summary": "液态玻璃主题自绘控件：底栏、按钮、滑块与开关",
+      "entryPoints": ["LiquidBottomTabs.kt", "LiquidBottomTab.kt", "LiquidButton.kt", "LiquidToggle.kt", "LiquidSlider.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system",
+      "layer": "system",
+      "summary": "系统能力门面：权限目录、Root 授权/会话、保活、快捷指令与规则发布",
+      "entryPoints": ["Perms.kt", "Root.kt", "RootGrants.kt", "KeepAlive.kt", "SystemRulePublisher.kt", "SystemHookSettings.kt", "SystemUiSettings.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.a11y",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/a11y",
+      "layer": "system-service",
+      "summary": "无障碍保活策略、服务目录、启用器与保活巡查",
+      "entryPoints": ["A11yKeepAlivePolicy.kt", "A11yServiceCatalog.kt", "A11yServiceEnabler.kt", "A11yWatchdog.kt", "A11yDirectWriter.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.clipboard",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/clipboard",
+      "layer": "system-service",
+      "summary": "全局剪贴板历史、归档、覆盖窗宿主与 Miuix/玻璃界面",
+      "entryPoints": ["ClipboardOverlay.kt", "ClipboardOverlayScreen.kt", "ClipboardArchive.kt", "ClipboardHistoryStore.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.exec",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/exec",
+      "layer": "system-exec",
+      "summary": "执行层：动作/条件宿主实现、Normal/Root 任务分派与全局浮窗宿主",
+      "entryPoints": ["ActionLayers.kt", "ActionOverlays.kt", "ExecutionEngine.kt", "NormalTasks.kt", "RootTasks.kt", "RootSession.kt", "AndroidConditionProvider.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.floatingtool",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/floatingtool",
+      "layer": "system-service",
+      "summary": "动态悬浮工具窗口管理与共享渲染内容",
+      "entryPoints": ["FloatingToolManager.kt", "FloatingToolOverlayContent.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.log",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/log",
+      "layer": "system-service",
+      "summary": "单总开关日志系统：SQLite 执行追踪、5 条诊断通道、导出与崩溃回捞",
+      "entryPoints": ["AppLogStore.kt", "DiagnosticLogStore.kt", "LogSettings.kt", "AsyncFileLogSink.kt", "ProcessExitReasonRecorder.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.quickpanel",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/quickpanel",
+      "layer": "system-service",
+      "summary": "快捷面板预设模型、持久化与悬浮覆盖窗",
+      "entryPoints": ["QuickPanelOverlay.kt", "QuickPanelOverlayContent.kt", "QuickPanelStore.kt", "QuickPanelModels.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.quicktile",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/quicktile",
+      "layer": "system-service",
+      "summary": "快捷设置磁贴槽位注册、配置持久化、安装与图标渲染",
+      "entryPoints": ["QuickTileRegistry.kt", "QuickTileCoordinator.kt", "QuickTileInstaller.kt", "QuickTileStore.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.trigger",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/trigger",
+      "layer": "system-trigger",
+      "summary": "触发宿主与来源：服务、监听器、规则映射、Hook 订阅与调度",
+      "entryPoints": ["TriggerService.kt", "TriggerHost.kt", "TriggerLayers.kt", "TriggerSources.kt", "TriggerMapping.kt", "SystemHookSubscriptions.kt", "TriggerWorker.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.ui",
+      "path": "androidApp/src/main/java/com/flowglass/demo/ui",
+      "layer": "ui",
+      "summary": "共享页面、主题令牌、双主题壳层、编辑器与设置页",
+      "entryPoints": ["App.kt", "MiuixShellChrome.kt", "GlassShellChrome.kt", "Tokens.kt", "UiStyle.kt", "Components.kt", "SettingsScreens.kt", "CommandList.kt", "CommandEditor.kt", "Model.kt", "AppPersistence.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.ui.editor",
+      "path": "androidApp/src/main/java/com/flowglass/demo/ui/editor",
+      "layer": "ui",
+      "summary": "Sora 脚本编辑器宿主、TextMate 语法加载与品牌主题桥接",
+      "entryPoints": ["SoraEditorHost.kt", "SoraTextMateRegistry.kt", "FlowglassScriptLanguage.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.xposed",
+      "path": "androidApp/src/main/java/com/flowglass/demo/xposed",
+      "layer": "xposed",
+      "summary": "system_server LSPosed 入口、Hook 声明/桥接/写策略、系统侧动作目录与规则快照",
+      "entryPoints": ["XposedEntry.kt", "Api102Entry.kt", "SystemHook.kt", "SystemHookCandidates.kt", "HookSpec.kt", "HookWritePolicy.kt", "HookBridge.kt", "SystemActionCatalog.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.xposed.a11y",
+      "path": "androidApp/src/main/java/com/flowglass/demo/xposed/a11y",
+      "layer": "xposed",
+      "summary": "system_server 无障碍保活观察与写回钩子",
+      "entryPoints": ["A11yKeepAliveHook.kt", "A11yKeepAliveProtocol.kt", "A11yRepairWorker.kt", "A11yConnectionOps.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.xposed.method",
+      "path": "androidApp/src/main/java/com/flowglass/demo/xposed/method",
+      "layer": "xposed",
+      "summary": "应用方法钩子服务端/客户端、Binder 通道与配置发布",
+      "entryPoints": ["MethodHookEventService.kt", "MethodHookBinderClient.kt", "MethodHookConfigPublisher.kt", "MethodHookInstaller.kt"]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.xposed.systemui",
+      "path": "androidApp/src/main/java/com/flowglass/demo/xposed/systemui",
+      "layer": "xposed",
+      "summary": "SystemUI 只读观察钩子、Binder 事件服务与边缘/展开门控",
+      "entryPoints": ["SystemUiHook.kt", "SystemUiHookCandidates.kt", "SystemUiEventService.kt", "SystemUiEventClient.kt", "SystemUiProtocol.kt"]
+    },
+    {
+      "module": ":backdrop",
+      "package": "com.kyant.backdrop",
+      "path": "backdrop/src/commonMain/kotlin/com/kyant/backdrop",
+      "layer": "library",
+      "summary": "AndroidLiquidGlass 公共 API 与玻璃效果/阴影实现（只读，禁止修改）",
+      "entryPoints": ["Backdrop.kt", "DrawBackdropModifier.kt", "RuntimeShader.kt"]
+    }
+  ],
+  "registries": [
+    {
+      "name": "BuiltInComponents / ComponentRegistry",
+      "category": "组件元数据总表",
+      "encoding": "declarative-code",
+      "source": "engine/src/commonMain/kotlin/com/flowglass/engine/BuiltInComponents.kt",
+      "guard": "ComponentLayerDeclarationTest / LayerImplementationCoverageTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "OutputCatalog",
+      "category": "变量输出模型总表",
+      "encoding": "declarative-code",
+      "source": "engine/src/commonMain/kotlin/com/flowglass/engine/Output.kt",
+      "guard": "OutputVariablesTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "ActionLayers",
+      "category": "动作执行层注册表",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/system/exec/ActionLayers.kt",
+      "guard": "LayerImplementationCoverageTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "TriggerLayers",
+      "category": "触发器执行层注册表",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/system/trigger/TriggerLayers.kt",
+      "guard": "LayerImplementationCoverageTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "SystemActionWhitelist",
+      "category": "system_server 规则执行白名单",
+      "encoding": "hardcoded",
+      "source": "engine/src/commonMain/kotlin/com/flowglass/engine/trigger/SystemActionWhitelist.kt",
+      "guard": "SystemActionWhitelistTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "SystemActionCatalog",
+      "category": "系统侧动作目录",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/xposed/SystemActionCatalog.kt",
+      "guard": "SystemActionCatalogTest"
+    },
+    {
+      "name": "SystemHookFamily",
+      "category": "Hook 家族位掩码",
+      "encoding": "declarative-code",
+      "source": "androidApp/src/main/java/com/flowglass/demo/xposed/SystemHookFamily.kt",
+      "guard": "HookSurfaceAuditTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "SystemHookCandidates",
+      "category": "system_server Hook 注册表",
+      "encoding": "declarative-code",
+      "source": "androidApp/src/main/java/com/flowglass/demo/xposed/SystemHookCandidates.kt",
+      "guard": "HookSurfaceAuditTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "SystemUiHookCandidates",
+      "category": "SystemUI 只读 Hook 注册表",
+      "encoding": "declarative-code",
+      "source": "androidApp/src/main/java/com/flowglass/demo/xposed/systemui/SystemUiHookCandidates.kt",
+      "guard": "HookSurfaceAuditTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "HookWritePolicy",
+      "category": "Hook 写面准入策略",
+      "encoding": "declarative-code",
+      "source": "androidApp/src/main/java/com/flowglass/demo/xposed/HookWritePolicy.kt",
+      "guard": "HookSurfaceAuditTest"
+    },
+    {
+      "name": "SystemHookSubscriptions",
+      "category": "规则到 Hook 家族的订阅映射",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/system/trigger/SystemHookSubscriptions.kt",
+      "guard": "SystemHookSubscriptionsTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "Perms.all",
+      "category": "运行时权限与系统设置授权目录",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/system/Perms.kt",
+      "guard": "ComponentPermissionsTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "TriggerTypes.sourceOf",
+      "category": "触发器类型到事件源映射",
+      "encoding": "hardcoded",
+      "source": "engine/src/commonMain/kotlin/com/flowglass/engine/trigger/TriggerModel.kt",
+      "guard": "ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "NormalTasks",
+      "category": "普通层动作实现分派",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/system/exec/NormalTasks.kt",
+      "guard": "LayerImplementationCoverageTest"
+    },
+    {
+      "name": "RootTasks",
+      "category": "Root 层动作实现分派",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/system/exec/RootTasks.kt",
+      "guard": "LayerImplementationCoverageTest"
+    },
+    {
+      "name": "CommandCatalog.display",
+      "category": "组件编辑器显示名与搜索目录",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/ui/CommandCatalog.kt",
+      "guard": "CanonicalDisplayTest"
+    },
+    {
+      "name": "SettingsPage",
+      "category": "设置子页路由表与层级树",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/ui/SettingsScreens.kt",
+      "guard": "SettingsRuntimeHierarchyTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "QuickTileRegistry",
+      "category": "快捷设置磁贴槽位注册表",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/system/quicktile/QuickTileRegistry.kt",
+      "guard": "QuickTilesSettingsUiTest"
+    },
+    {
+      "name": "UiStyle",
+      "category": "多主题枚举与能力契约",
+      "encoding": "hardcoded",
+      "source": "androidApp/src/main/java/com/flowglass/demo/ui/UiStyle.kt",
+      "guard": "UiDesignSpecTest / ArchitectureManifestSyncTest"
+    },
+    {
+      "name": "图标资源索引（index.json + paths/**）",
+      "category": "图标目录与矢量路径资源",
+      "encoding": "softcoded-asset",
+      "source": "androidApp/src/main/assets/icons/index.json",
+      "extraSources": ["androidApp/src/main/assets/icons/paths", "tools/icons/generate_icons.py"],
+      "guard": "test_architecture_manifest.py"
+    },
+    {
+      "name": "TextMate 语言与主题资源",
+      "category": "脚本编辑器语法与主题",
+      "encoding": "softcoded-asset",
+      "source": "androidApp/src/main/assets/textmate/languages.json",
+      "extraSources": ["androidApp/src/main/assets/textmate/themes", "androidApp/src/main/java/com/flowglass/demo/ui/editor/SoraTextMateRegistry.kt"],
+      "guard": "test_architecture_manifest.py"
+    },
+    {
+      "name": "UI 设计门禁基线",
+      "category": "历史样式债计数基线",
+      "encoding": "softcoded-asset",
+      "source": ".github/ui-design-baseline.json",
+      "guard": "UiDesignSpecTest"
+    },
+    {
+      "name": "发布版本基线",
+      "category": "上一正式发布版本标识",
+      "encoding": "softcoded-asset",
+      "source": ".github/release-baseline.json",
+      "guard": "test_release_baseline_workflow.py"
+    },
+    {
+      "name": "架构清单单一真源",
+      "category": "机器可读架构清单与语义关联矩阵",
+      "encoding": "softcoded-asset",
+      "source": ".github/architecture-manifest.json",
+      "guard": "ArchitectureManifestSyncTest / test_architecture_manifest.py"
+    }
+  ]
+}
