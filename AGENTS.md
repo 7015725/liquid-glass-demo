@@ -24,6 +24,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 
 - 定向单测：`./gradlew :androidApp:testDebugUnitTest --tests "com.flowglass.demo.ui.SomeTest" --no-configuration-cache`
 - 门禁脚本：`.github/scripts/` 下的 Python 检查随 CI 运行；改文档披露或版本元数据后执行 `python3 -m unittest discover -s .github/scripts` 自查。
+- **架构清单刷新与校验**：改包结构、内置组件、Hook、权限、主题或设置路由后，按 [`docs/architecture.md`](docs/architecture.md) 运行 `FLOWGLASS_ARCH_MANIFEST_UPDATE=1 ./gradlew :androidApp:testDebugUnitTest --tests "com.flowglass.demo.design.ArchitectureManifestSyncTest" --no-configuration-cache`，再运行 `python3 .github/scripts/architecture_manifest.py --sync` 刷新 `.github/architecture-manifest.json` 与 `docs/architecture-index.md`；只读校验运行 `python3 .github/scripts/architecture_manifest.py --check`（CI 自动执行 `test_architecture_manifest.py`）。
 - **候选包版本严禁复用**：只要某一 `versionCode` / `versionName` 的候选 APK 已发给用户验证，后续任何改动重新出包都必须先严格递增 `versionCode` 与 `versionName`，避免同名缓存或同版本号静默跳过覆盖安装。
 - **UI 改动必须做实屏核验**：改 UI 布局、配色、主题或交互后，须在真机（优先）或模拟器安装最新包走查并截图复核（涵盖默认 Miuix 态与受影响主题态），不得仅凭编译或 Robolectric 通过认定视觉/手势达标，交付时分开报告编译、单测与实屏结果。
 
@@ -73,7 +74,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 
 | 改动领域 | 必读文档 / Skill |
 | --- | --- |
-| 系统架构、模块边界、状态持久化、多主题与浮窗底座、CI 与语言策略 | [`docs/architecture.md`](docs/architecture.md) |
+| 系统架构、模块边界、状态持久化、多主题与浮窗底座、编码形态与清单维护、CI 与语言策略 | [`docs/architecture.md`](docs/architecture.md)、[`docs/architecture-index.md`](docs/architecture-index.md)（自动生成，禁止手改） |
 | 通用 UI、令牌、纯平设置页、页头、按钮与图标、编辑器、空态与无障碍 | [`docs/design-system.md`](docs/design-system.md)、[`docs/icons.md`](docs/icons.md) |
 | 多主题架构、跨主题矩阵、新增主题 UX | [`docs/themes/README.md`](docs/themes/README.md) + 对应主题分册/Skill |
 | Miuix 默认主题（悬浮 Dock、滚动顶栏、原生弹层、覆盖窗宿主与参数陷阱） | `skill_view('miuix-guidelines')`、`skill_view('miuix-components')`、[`docs/themes/miuix.md`](docs/themes/miuix.md) |
