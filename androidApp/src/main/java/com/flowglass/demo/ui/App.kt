@@ -54,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -73,6 +75,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.flowglass.demo.liquid.LiquidBottomTab
@@ -341,22 +344,43 @@ fun FlowGlassApp() {
         )
         val density = LocalDensity.current
 
-        // bottom bar sinks on scroll-down, floats back on scroll-up
-        var navVisible by remember { mutableStateOf(true) }
-        val navHide by animateFloatAsState(if (navVisible) 0f else 1f, spatial(), label = "navHide")
-        val connection = remember {
+        // bottom bar and Miuix top bar sink on actual scroll-down, float back on scroll-up/top
+        val currentScroll = scrollOf(pageKey)
+        val hideThresholdPx = with(density) { 24.dp.toPx() }
+        val atTop by remember(currentScroll, hideThresholdPx) {
+            derivedStateOf { currentScroll.value <= hideThresholdPx }
+        }
+        var chromeVisible by remember { mutableStateOf(true) }
+        LaunchedEffect(pageKey, atTop) {
+            if (atTop) chromeVisible = true
+        }
+        LaunchedEffect(pageKey) { chromeVisible = true }
+        val topBarVisible = chromeVisible || state.query != null || activeOverlay != null
+        val navHide by animateFloatAsState(if (chromeVisible) 0f else 1f, spatial(), label = "navHide")
+        val topBarHide by animateFloatAsState(if (topBarVisible) 0f else 1f, spatial(), label = "topBarHide")
+        val connection = remember(currentScroll, hideThresholdPx) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (available.y < -4f) navVisible = false
-                    else if (available.y > 4f) navVisible = true
+                    if (available.y > 4f) chromeVisible = true
+                    return Offset.Zero
+                }
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    if (consumed.y < -4f && currentScroll.value > hideThresholdPx) {
+                        chromeVisible = false
+                    } else if (consumed.y > 4f) {
+                        chromeVisible = true
+                    }
                     return Offset.Zero
                 }
             }
         }
-        LaunchedEffect(pageKey) { navVisible = true }
 
         // large title collapses into the top bar (Glass mode)
-        val currentScroll = scrollOf(pageKey)
         val collapse by remember(currentScroll) {
             derivedStateOf {
                 val px = currentScroll.value.toFloat()
@@ -485,44 +509,80 @@ fun FlowGlassApp() {
                         topBar = {
                             val barTab = nav.tab
                             val barPageKey = if (barTab == 3) 30 + state.settingsPage else barTab
-                            if (barPageKey > 30) {
-                                SmallTopAppBar(
-                                    title = titleOf(barPageKey),
-                                    color = C.Bg,
-                                    titleColor = C.OnSurface,
-                                    scrollBehavior = miuixScrollBehavior,
-                                    navigationIcon = {
-                                        IconButton(
-                                            onClick = { state.settingsPage = SettingsPage.parentOf(state.settingsPage) },
-                                            modifier = Modifier
-                                                .padding(start = 12.dp)
-                                                .semantics { contentDescription = "返回" },
-                                        ) {
-                                            LineIcon(Ic.Back, C.OnSurface, 24.dp)
-                                        }
-                                    },
-                                )
-                            } else {
-                                SmallTopAppBar(
-                                    title = titleOf(barPageKey),
-                                    color = C.Bg,
-                                    titleColor = C.OnSurface,
-                                    scrollBehavior = miuixScrollBehavior,
-                                    actions = {
-                                        if (state.query == null && (barTab == 1 || barTab == 2)) {
-                                            TopBarSearchAction(state, barTab, ::setTab)
-                                            IconButton(
-                                                onClick = triggerCreateMenu,
-                                                modifier = Modifier
-                                                    .padding(end = 12.dp)
-                                                    .testTag("command-create")
-                                                    .onGloballyPositioned { createAnchor.value = it.boundsInWindow() }
-                                                    .semantics { contentDescription = "新建" },
-                                            ) {
-                                                LineIcon(Ic.Plus, C.OnSurface, 24.dp)
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(statusTop + 52.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .drawWithContent {
+                                            clipRect(top = statusTop.toPx()) {
+                                                this@drawWithContent.drawContent()
                                             }
+                                        },
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .testTag("top-app-bar")
+                                            .semantics {
+                                                stateDescription = if (topBarVisible) "已显示" else "已收起"
+                                            }
+                                            .graphicsLayer {
+                                                translationY = -topBarHide * 52.dp.toPx()
+                                                alpha = 1f - topBarHide
+                                            },
+                                    ) {
+                                        if (barPageKey > 30) {
+                                            SmallTopAppBar(
+                                                title = titleOf(barPageKey),
+                                                color = C.Bg,
+                                                titleColor = C.OnSurface,
+                                                scrollBehavior = miuixScrollBehavior,
+                                                navigationIcon = {
+                                                    IconButton(
+                                                        onClick = { state.settingsPage = SettingsPage.parentOf(state.settingsPage) },
+                                                        modifier = Modifier
+                                                            .padding(start = 12.dp)
+                                                            .semantics { contentDescription = "返回" },
+                                                    ) {
+                                                        LineIcon(Ic.Back, C.OnSurface, 24.dp)
+                                                    }
+                                                },
+                                            )
+                                        } else {
+                                            SmallTopAppBar(
+                                                title = titleOf(barPageKey),
+                                                color = C.Bg,
+                                                titleColor = C.OnSurface,
+                                                scrollBehavior = miuixScrollBehavior,
+                                                actions = {
+                                                    if (state.query == null && (barTab == 1 || barTab == 2)) {
+                                                        TopBarSearchAction(state, barTab, ::setTab)
+                                                        IconButton(
+                                                            onClick = triggerCreateMenu,
+                                                            modifier = Modifier
+                                                                .padding(end = 12.dp)
+                                                                .testTag("command-create")
+                                                                .onGloballyPositioned { createAnchor.value = it.boundsInWindow() }
+                                                                .semantics { contentDescription = "新建" },
+                                                        ) {
+                                                            LineIcon(Ic.Plus, C.OnSurface, 24.dp)
+                                                        }
+                                                    }
+                                                },
+                                            )
                                         }
-                                    },
+                                    }
+                                }
+                                // Keep the system status bar clean while the title row slides away.
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(statusTop)
+                                        .background(C.Bg),
                                 )
                             }
                         },
