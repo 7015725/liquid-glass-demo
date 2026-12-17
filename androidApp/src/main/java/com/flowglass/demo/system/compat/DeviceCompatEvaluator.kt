@@ -284,7 +284,21 @@ object DeviceCompatEvaluator {
             )
         }
 
-        // 6. High-OEM-variance paths need one deep probe (or a previous run) before READY.
+        // 6. A deep-probe check can surface a transient live-service problem that permissions
+        // alone cannot see (e.g. notification access enabled but the listener is not bound yet).
+        val transientHint = liveServiceHint(required, deepProbe)
+        if (transientHint != null) {
+            return result(
+                status = CompatStatus.DEGRADED,
+                reason = CompatReasonCode.LAYER_DEGRADED,
+                summary = "降级可用",
+                detail = transientHint,
+                hint = "请按提示重新启用对应系统服务，或重启应用后再次运行深度体检。",
+                layer = layer,
+            )
+        }
+
+        // 7. High-OEM-variance paths need one deep probe (or a previous run) before READY.
         if (constraint?.highOemRisk == true && deepProbe?.completed != true) {
             return result(
                 status = CompatStatus.UNVERIFIED_ROM,
@@ -403,6 +417,26 @@ object DeviceCompatEvaluator {
         val unmapped = meta.permissions.filterNot { it in layerBound }
         val fallback = if (layer == ExecutionLayer.XPOSED) emptyList() else normal
         return (support.permissions + fallback + unmapped).distinct()
+    }
+
+    private fun liveServiceHint(
+        requiredPermissions: List<String>,
+        deepProbe: DeepProbeResult?,
+    ): String? {
+        val checks = deepProbe?.checks.orEmpty().associateBy { it.id }
+        if ("notification_listener" in requiredPermissions) {
+            val check = checks["notification.listener"]
+            if (check?.status == CompatStatus.DEGRADED) {
+                return "通知使用权已启用，但监听服务当前未连接；请关闭再开启通知使用权，或重启应用后再试。"
+            }
+        }
+        if ("a11y" in requiredPermissions) {
+            val check = checks["a11y.live"]
+            if (check?.status == CompatStatus.DEGRADED) {
+                return "无障碍服务已启用，但当前进程尚未连接；请重新打开无障碍开关或重启服务。"
+            }
+        }
+        return null
     }
 
     private fun isPermissionRelevant(key: String, sdkInt: Int): Boolean = when (key) {
