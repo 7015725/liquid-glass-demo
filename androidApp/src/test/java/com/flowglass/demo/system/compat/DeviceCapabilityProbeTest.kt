@@ -58,6 +58,7 @@ class DeviceCapabilityProbeTest {
         assertEquals(false, DeviceCapabilityProbe.isAbnormalExitReason(10))
         assertEquals(false, DeviceCapabilityProbe.isAbnormalExitReason(11))
         assertEquals(false, DeviceCapabilityProbe.isAbnormalExitReason(16))
+        assertEquals(false, DeviceCapabilityProbe.isAbnormalExitReason(13))
         assertEquals(true, DeviceCapabilityProbe.isAbnormalExitReason(3))
         assertEquals(true, DeviceCapabilityProbe.isAbnormalExitReason(6))
         assertEquals("用户主动移除", DeviceCapabilityProbe.exitReasonLabel(10))

@@ -2,15 +2,18 @@ package com.flowglass.demo.system.compat
 
 import android.app.ActivityManager
 import android.app.KeyguardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import android.speech.tts.TextToSpeech
 import com.flowglass.demo.system.DeviceCompatProfile
 import com.flowglass.demo.system.EngineDiagnostics
@@ -332,7 +335,23 @@ object DeviceCapabilityProbe {
         val listenerEnabled = runCatching {
             Perms.all.firstOrNull { it.key == "notification_listener" }?.check(app) == true
         }.getOrDefault(false)
-        val listenerLive = runCatching { FlowNotificationListener.instance != null }.getOrDefault(false)
+        var listenerLive = runCatching { FlowNotificationListener.instance != null }.getOrDefault(false)
+        if (listenerEnabled && !listenerLive) {
+            // Permission is granted but the system may have left the listener unbound (common
+            // right after an APK update or on aggressive OEM backgrounds). Ask for a rebind.
+            runCatching {
+                NotificationListenerService.requestRebind(
+                    ComponentName(app, FlowNotificationListener::class.java),
+                )
+            }
+            val deadline = SystemClock.elapsedRealtime() + 800L
+            while (FlowNotificationListener.instance == null &&
+                SystemClock.elapsedRealtime() < deadline
+            ) {
+                Thread.sleep(50L)
+            }
+            listenerLive = FlowNotificationListener.instance != null
+        }
         checks += SystemProbeCheck(
             id = "notification.listener",
             category = "通知使用权",
@@ -449,7 +468,7 @@ object DeviceCapabilityProbe {
     }
 
     internal fun isAbnormalExitReason(reason: Int): Boolean = when (reason) {
-        2, 3, 4, 5, 6, 7, 9, 12, 13, 14 -> true // signal, LMK, crash, ANR, init, resource, dep, other, freezer
+        2, 3, 4, 5, 6, 7, 9, 12, 14 -> true // signal, LMK, crash, ANR, init, resource, dep, freezer
         else -> false
     }
 
