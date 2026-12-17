@@ -1,17 +1,25 @@
 # 文档索引
 
-本目录仅保留**现行有效**的工程规范（共 19 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、模拟器验证与速查映射），再按领域查阅。
+本目录仅保留**现行有效**的工程规范（共 22 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、主题 Skill 路由与速查映射），再按领域查阅。
 
 > **状态**：`强制` = 由单元测试或 CI 门禁断言，违反即构建失败；`现行` = 与当前代码一致的权威规范。
 
-## 视觉与 UI
+## 视觉与通用 UX 规范（跨主题）
 
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
-| [design-system.md](design-system.md) | 色彩明度阶梯、圆角、强调色、玻璃特效、字号图标、Miuix/玻璃双 UI、页头、纯平设置页架构、空态与交互规范、全局浮窗与覆盖窗规范、Miuix 组件宿主与参数经验清单、强制基线 | 强制 |
-| [uiux-motion.md](uiux-motion.md) | UI/UX 动效规范分册：Miuix 原生动效优先、弹窗/弹层/菜单/页面切换、动效令牌、可见性与低动效、玻璃例外与审批记录 | 现行（规范审核通过；P0/P1 已整改，静态门禁已补；待真机复审） |
-| [uiux-motion-audit.md](uiux-motion-audit.md) | 动效规范审核报告：P0/P1/P2 不合规项、源码证据、解释与整改方案、整改执行记录 | 现行 |
-| [icons.md](icons.md) | 图标来源（Tabler / Lucide）、许可与新增图标 `editorLabel` 要求 | 现行 |
+| [design-system.md](design-system.md) | 跨主题通用设计系统：语义令牌、WCAG 对比度底线、圆角、强调色、紧凑密度、图标与按钮唯一实现、页头、纯平设置页架构、空态/表单/无障碍、覆盖窗通用契约与强制门禁基线 | 强制 |
+| [uiux-motion.md](uiux-motion.md) | 跨主题通用 UI/UX 动效规范：核心原则、退场生命周期、角色矩阵、列表拖动契约、令牌、可见性与低动效门控、验收与审批记录 | 现行（规范审核通过；P0/P1 已整改，静态门禁已补；待真机全量复审） |
+| [uiux-motion-audit.md](uiux-motion-audit.md) | 动效规范历史审核报告：P0/P1/P2 不合规项、源码证据、整改方案与 §5 执行台账 | 现行 |
+| [icons.md](icons.md) | 图标来源（Tabler / Lucide）、许可、持久化与新增图标 `editorLabel` 要求 | 现行 |
+
+## 主题 UX 规范（`docs/themes/`，可插拔扩展）
+
+| 文档 | 内容 | 状态 |
+| --- | --- | --- |
+| [themes/README.md](themes/README.md) | 多主题 UX 架构总览、跨主题能力矩阵、**新增第 N 套主题 UX 准入规范与 Checklist** | 现行 |
+| [themes/miuix.md](themes/miuix.md) | Miuix 默认主题（`0.9.5-rc05`）：Skill 强制要求、配色豁免、滚动收起顶栏、居中悬浮 Dock、原生控件与弹层、覆盖窗 `LocalNavigationEventDispatcherOwner` 宿主与参数陷阱清单 | 强制 |
+| [themes/liquid-glass.md](themes/liquid-glass.md) | 液态玻璃主题：明度阶梯硬阈值、`GlassTokens`/`glassEffects` 管线与 `GLASS_FILES` 白名单、Android 8–13 分级降级、玻璃壳层控件与已登记品牌动效例外 | 强制 |
 
 ## 变量、组件与执行
 
