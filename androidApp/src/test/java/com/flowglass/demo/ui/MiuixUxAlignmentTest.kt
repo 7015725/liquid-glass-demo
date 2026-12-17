@@ -1,6 +1,12 @@
 package com.flowglass.demo.ui
 
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import org.junit.After
@@ -99,10 +105,34 @@ class MiuixUxAlignmentTest {
             assertTrue(tab("设置").config.getOrNull(SemanticsProperties.Selected) == true)
             assertTrue("设置页应渲染", ui.hasTextContaining("运行环境"))
 
-            // Enter a settings subpage, then re-tap Settings to return to its root.
+            // Enter a settings subpage, then expose and invoke the TalkBack reselect action.
             ui.click("界面风格")
             ui.pump(12)
             assertTrue("应进入界面风格子页", ui.hasTextContaining("切换后立即应用到整个 App"))
+            val selectedSettings = tab("设置")
+            assertTrue(
+                "设置子页应选中设置标签",
+                selectedSettings.config.getOrNull(SemanticsProperties.Selected) == true,
+            )
+            assertTrue(
+                "设置子页应通过 TalkBack 暴露「返回设置首页」自定义操作",
+                ui.hasCustomAccessibilityAction(selectedSettings, "返回设置首页"),
+            )
+            assertTrue(
+                "执行 TalkBack 返回设置首页动作应成功",
+                ui.performCustomAccessibilityAction(selectedSettings, "返回设置首页"),
+            )
+            ui.pump(12)
+            assertTrue("TalkBack 返回设置首页后应回到设置首页", ui.hasTextContaining("运行环境"))
+            assertFalse("TalkBack 返回设置首页后不应停留在子页", ui.hasTextContaining("切换后立即应用到整个 App"))
+            assertFalse(
+                "回到设置首页后不再暴露返回设置首页自定义操作",
+                ui.hasCustomAccessibilityAction(tab("设置"), "返回设置首页"),
+            )
+
+            // Enter a settings subpage again, then re-tap Settings to return to its root.
+            ui.click("界面风格")
+            ui.pump(12)
             ui.touch(tab("设置"))
             ui.pump(12)
             assertTrue("重按设置应返回设置首页", ui.hasTextContaining("运行环境"))
@@ -130,6 +160,35 @@ class MiuixUxAlignmentTest {
         val appSource = File(uiDir, "App.kt").readText()
         val miuixThemeCalls = Regex("""MiuixTheme\s*\(""").findAll(appSource).count()
         assertEquals("App.kt 只能有 1 处根级 MiuixTheme 包装", 1, miuixThemeCalls)
+    }
+
+    private fun ScreenHarness.accessibilityProvider(): AccessibilityNodeProvider {
+        fun roots(v: View): List<View> = if (v is ViewRootForTest) listOf(v) else if (v is ViewGroup) {
+            (0 until v.childCount).flatMap { roots(v.getChildAt(it)) }
+        } else emptyList()
+        return requireNotNull(roots(activity.window.decorView).single().accessibilityNodeProvider)
+    }
+
+    private fun ScreenHarness.customAccessibilityAction(
+        node: SemanticsNode,
+        label: String,
+    ): Pair<AccessibilityNodeProvider, AccessibilityNodeInfo.AccessibilityAction>? {
+        val provider = accessibilityProvider()
+        val info = provider.createAccessibilityNodeInfo(node.id) ?: return null
+        val action = info.actionList.firstOrNull {
+            it.label?.toString() == label &&
+                it.id != AccessibilityNodeInfo.ACTION_CLICK &&
+                it.id != AccessibilityNodeInfo.ACTION_LONG_CLICK
+        } ?: return null
+        return provider to action
+    }
+
+    private fun ScreenHarness.hasCustomAccessibilityAction(node: SemanticsNode, label: String): Boolean =
+        customAccessibilityAction(node, label) != null
+
+    private fun ScreenHarness.performCustomAccessibilityAction(node: SemanticsNode, label: String): Boolean {
+        val (provider, action) = customAccessibilityAction(node, label) ?: return false
+        return provider.performAction(node.id, action.id, null)
     }
 
     private fun locateUiSourceDir(): File {

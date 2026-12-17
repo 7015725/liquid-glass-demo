@@ -7,6 +7,7 @@ import com.flowglass.demo.ui.DarkPalette
 import com.flowglass.demo.ui.GlassTokens
 import com.flowglass.demo.ui.LightPalette
 import com.flowglass.demo.ui.Palette
+import com.flowglass.demo.ui.UiStyle
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -34,18 +35,21 @@ class UiDesignSpecTest {
 
     @Test
     fun textStaysReadableOnEverySurface() {
-        for (palette in listOf(LightPalette, DarkPalette)) {
-            atLeast(palette.onSurface, palette.card, 7.0, "${palette.name}: 正文/卡片")
-            atLeast(palette.onSurfaceVar, palette.card, 4.5, "${palette.name}: 次要文字/卡片")
-            atLeast(palette.muted, palette.card, 4.5, "${palette.name}: 弱化文字/卡片")
-            atLeast(palette.muted, palette.tonal, 4.5, "${palette.name}: 弱化文字/内嵌")
-            atLeast(palette.primary, palette.primarySoft, 4.5, "${palette.name}: 主色/主色浅底")
-            atLeast(palette.goodText, palette.goodSoft, 4.5, "${palette.name}: 成功文字/成功浅底")
-            atLeast(palette.bad, palette.badSoft, 4.5, "${palette.name}: 危险文字/危险浅底")
-            atLeast(palette.mid, palette.midSoft, 4.5, "${palette.name}: 提示文字/提示浅底")
-            atLeast(palette.warnText, palette.warnSoft, 4.5, "${palette.name}: 警告文字/警告浅底")
-            atLeast(palette.onPrimary, palette.primary, 4.5, "${palette.name}: 主色按钮文字")
-            atLeast(palette.onBad, palette.bad, 4.5, "${palette.name}: 危险按钮文字")
+        for (style in UiStyle.entries) {
+            for (dark in listOf(false, true)) {
+                val palette = style.palette(dark)
+                atLeast(palette.onSurface, palette.card, 7.0, "$style ${palette.name}: 正文/卡片")
+                atLeast(palette.onSurfaceVar, palette.card, 4.5, "$style ${palette.name}: 次要文字/卡片")
+                atLeast(palette.muted, palette.card, 4.5, "$style ${palette.name}: 弱化文字/卡片")
+                atLeast(palette.muted, palette.tonal, 4.5, "$style ${palette.name}: 弱化文字/内嵌")
+                atLeast(palette.primary, palette.primarySoft, 4.5, "$style ${palette.name}: 主色/主色浅底")
+                atLeast(palette.goodText, palette.goodSoft, 4.5, "$style ${palette.name}: 成功文字/成功浅底")
+                atLeast(palette.bad, palette.badSoft, 4.5, "$style ${palette.name}: 危险文字/危险浅底")
+                atLeast(palette.mid, palette.midSoft, 4.5, "$style ${palette.name}: 提示文字/提示浅底")
+                atLeast(palette.warnText, palette.warnSoft, 4.5, "$style ${palette.name}: 警告文字/警告浅底")
+                atLeast(palette.onPrimary, palette.primary, 4.5, "$style ${palette.name}: 主色按钮文字")
+                atLeast(palette.onBad, palette.bad, 4.5, "$style ${palette.name}: 危险按钮文字")
+            }
         }
     }
 
@@ -142,10 +146,16 @@ class UiDesignSpecTest {
             "设置体系（page >= 30）必须走纯平容器 PageColumn(flat = page >= 30)",
             "flat = page >= 30" in appSource,
         )
+        val glassShell = stripComments(UI_DIR.resolve("GlassShellChrome.kt").readText())
+        val miuixShell = stripComments(UI_DIR.resolve("MiuixShellChrome.kt").readText())
         assertTrue(
-            "Miuix 实底底栏禁止叠画底部渐隐遮罩；底部渐变仅允许在非 MIUIX 玻璃模式下渲染",
-            Regex("""if\s*\([^)]*AppStyle\.current\s*!=\s*UiStyle\.MIUIX[^)]*\)\s*Box\(.{0,260}Brush\.verticalGradient""", RegexOption.DOT_MATCHES_ALL)
-                .containsMatchIn(appSource),
+            "Miuix 实底底栏禁止叠画底部渐隐遮罩；底部渐变仅允许在 usesGlassBackdrop 主题的玻璃壳层渲染",
+            Regex("""if\s*\([^)]*AppStyle\.current\.usesGlassBackdrop[^)]*\)\s*Box\(.{0,260}Brush\.verticalGradient""", RegexOption.DOT_MATCHES_ALL)
+                .containsMatchIn(glassShell),
+        )
+        assertTrue(
+            "Miuix 壳层不得出现底部渐隐遮罩或玻璃顶栏",
+            "Brush.verticalGradient" !in miuixShell && "drawBackdrop(" !in miuixShell,
         )
         val settingsSource = stripComments(UI_DIR.resolve("SettingsScreens.kt").readText())
         val groupCardBlock = settingsSource.substringAfter("internal fun GroupCard(").substringBefore("internal fun NoteCard(")
@@ -228,6 +238,15 @@ class UiDesignSpecTest {
         val app = stripComments(UI_DIR.resolve("App.kt").readText())
         assertTrue("Miuix 3+ 同级标签必须直接切换", "key(activePageKey) { pageContent(activePageKey) }" in app)
         assertTrue("玻璃页面转场必须使用共享 token", "MotionTokens.GlassPageDurationMs" in app)
+        val actionOverlays = stripComments(SRC_DIR.resolve("system/exec/ActionOverlays.kt").readText())
+        assertTrue(
+            "OverlayHost 必须向覆盖窗注入 NavigationEventDispatcherOwner 并转发平台返回",
+            "OverlayNavigationOwnerProvider(this@OverlayHost)" in actionOverlays &&
+                "navigationInput.backCompleted()" in actionOverlays,
+        )
+        val floatingTool = stripComments(SRC_DIR.resolve("system/floatingtool/FloatingToolOverlayContent.kt").readText())
+        val rawTween = Regex("""tween\(\s*\d+""")
+        assertTrue("浮窗动效不得硬编码 tween 毫秒", rawTween.find(floatingTool) == null && rawTween.find(actionOverlays) == null)
 
         val clipboard = stripComments(SRC_DIR.resolve("system/clipboard/ClipboardOverlayScreen.kt").readText())
         assertTrue(
@@ -400,9 +419,16 @@ class UiDesignSpecTest {
         val ui = UI_DIR.listFiles { file -> file.isFile && file.name.endsWith(".kt") && file.name != "Tokens.kt" }
             ?.sortedBy { it.name }
             ?: error("找不到 UI 源码目录：$UI_DIR")
-        val overlay = listOf("ClipboardOverlayScreen.kt", "ClipboardOverlay.kt")
-            .map { SRC_DIR.resolve("system/clipboard").resolve(it) }
-            .filter { it.isFile }
+        val overlay = listOf(
+            "system/clipboard/ClipboardOverlayScreen.kt",
+            "system/clipboard/ClipboardOverlay.kt",
+            "system/exec/ActionOverlays.kt",
+            "system/exec/ScreenPickerOverlay.kt",
+            "system/quickpanel/QuickPanelOverlay.kt",
+            "system/quickpanel/QuickPanelOverlayContent.kt",
+            "system/floatingtool/FloatingToolOverlayContent.kt",
+        ).map { SRC_DIR.resolve(it) }.filter { it.isFile }
+        assertTrue("全系统浮窗源码必须全部纳入扫描", overlay.size == 7)
         return ui + overlay
     }
 
@@ -452,7 +478,7 @@ class UiDesignSpecTest {
 
         /** Floating chrome may blur the backdrop; content surfaces must stay opaque. */
         val GLASS_FILES = setOf(
-            "AnchoredMenu.kt", "App.kt", "CommandList.kt", "EditorGlassPanels.kt",
+            "AnchoredMenu.kt", "GlassShellChrome.kt", "CommandList.kt", "EditorGlassPanels.kt",
             // Controls that are themselves glass; they only draw inside a floating host.
             "GlassSegmented.kt",
         )
