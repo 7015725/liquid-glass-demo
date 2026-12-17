@@ -110,7 +110,7 @@ internal object NormalTasks {
             "action.java_code" -> withContext(Dispatchers.Default) {
                 runInterruptible { JavaCodeTask.run(context, cmd, task, scriptVariables) }
             }
-            "action.http_request" -> HttpTask.run(TaskParameters.http(task.parameter))
+            "action.http_request" -> HttpTask.run(TaskParameters.http(task.parameter), context = context)
             // Root-only actions deliberately have no normal implementation. The resolver never
             // selects NORMAL for them; this guard catches a hand-edited/legacy call.
             "action.root_shell" ->

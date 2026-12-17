@@ -1,6 +1,7 @@
 package com.flowglass.demo.system.exec
 
 import android.Manifest
+import androidx.annotation.RequiresApi
 import android.app.Activity
 import android.app.WallpaperManager
 import android.content.Context
@@ -10,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.hardware.biometrics.BiometricPrompt
+import android.location.Address
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
@@ -43,8 +45,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -212,6 +216,10 @@ internal object LifeAndNetworkActions {
                 responseHeaders = finalHeaders,
                 error = error.message ?: error.javaClass.simpleName,
             )
+            val host = LocalNetworkGuard.hostOf(lastUrl)
+            if (LocalNetworkGuard.needsLocalNetworkPermission(context, host)) {
+                return@withContext TaskOutcome(StepStatus.FAILURE, LocalNetworkGuard.PERMISSION_HINT)
+            }
             TaskOutcome(StepStatus.FAILURE, "下载失败：${error.message.orEmpty()}")
         } finally {
             conn?.disconnect()
@@ -391,10 +399,7 @@ internal object LifeAndNetworkActions {
         val lng = String.format(Locale.US, "%.6f", best.longitude)
         val resolveAddr = parseActionParams("action.get_location", raw).str("resolveAddress", "on") == "on"
         val address = if (resolveAddr) {
-            runCatching {
-                val list = Geocoder(context, Locale.getDefault()).getFromLocation(best.latitude, best.longitude, 1)
-                list?.firstOrNull()?.getAddressLine(0).orEmpty()
-            }.getOrDefault("")
+            reverseGeocode(context, best.latitude, best.longitude)
         } else ""
         TaskOutcome(
             status = StepStatus.SUCCESS,
@@ -405,6 +410,45 @@ internal object LifeAndNetworkActions {
                 "location.address" to address,
             ),
         )
+    }
+
+    private suspend fun reverseGeocode(context: Context, lat: Double, lng: Double): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return reverseGeocodeAsync(context, lat, lng)
+        }
+        return runCatching {
+            Geocoder(context, Locale.getDefault()).getFromLocation(lat, lng, 1)
+                ?.firstOrNull()?.getAddressLine(0).orEmpty()
+        }.getOrDefault("")
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private suspend fun reverseGeocodeAsync(context: Context, lat: Double, lng: Double): String {
+        val geocoder = Geocoder(context, Locale.getDefault())
+        return withTimeoutOrNull(4_000L) {
+            suspendCancellableCoroutine { continuation ->
+                try {
+                    geocoder.getFromLocation(
+                        lat,
+                        lng,
+                        1,
+                        object : Geocoder.GeocodeListener {
+                            override fun onGeocode(addresses: MutableList<Address>) {
+                                if (continuation.isActive) {
+                                    continuation.resume(addresses.firstOrNull()?.getAddressLine(0).orEmpty())
+                                }
+                            }
+
+                            override fun onError(errorMessage: String?) {
+                                if (continuation.isActive) continuation.resume("")
+                            }
+                        },
+                    )
+                } catch (_: Throwable) {
+                    if (continuation.isActive) continuation.resume("")
+                }
+            }
+        } ?: ""
     }
 
     // ── Map Navigate ──────────────────────────────────────────────────────

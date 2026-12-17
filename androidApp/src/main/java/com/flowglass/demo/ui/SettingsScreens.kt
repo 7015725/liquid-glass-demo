@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.flowglass.demo.liquid.LiquidSlider
+import com.flowglass.demo.liquid.LiquidToggle
+import com.flowglass.demo.system.DeviceCompatProfile
 import com.flowglass.demo.system.Grant
 import com.flowglass.demo.system.KeepAlive
 import com.flowglass.demo.system.PermItem
@@ -704,7 +706,9 @@ private fun LicensePage(asset: String, project: String, url: String) {
 private fun UiStylePage() {
     val ctx = LocalContext.current
     var k = 0
-    GroupCard(k++) {
+    val glassSelected = AppStyle.current == UiStyle.GLASS
+    val reduced = GraphicsCapability.userReducedTransparency
+    GroupCard(k++) { bd ->
         UiStyle.entries.forEachIndexed { index, style ->
             ListRow(
                 Row1(
@@ -716,9 +720,29 @@ private fun UiStylePage() {
                         AppearanceSettings.writeUiStyle(ctx, style)
                     },
                 ),
-                divider = index < UiStyle.entries.lastIndex,
+                divider = index < UiStyle.entries.lastIndex || glassSelected,
             ) {
                 if (AppStyle.current == style) LineIcon(Ic.Check, C.Primary, 20.dp)
+            }
+        }
+        if (glassSelected) {
+            ListRow(
+                Row1(
+                    ic = Ic.Layers,
+                    label = "降低透明与折射",
+                    value = if (reduced) "开启" else "关闭",
+                    sub = "低内存、省电模式或旧 GPU 会自动降级；开启后停用模糊/折射并用高不透明填充与 1dp 描边",
+                    valueColor = if (reduced) C.GoodText else C.Muted,
+                    onClick = { GraphicsCapability.setUserReducedTransparency(ctx, !reduced) },
+                ),
+                false,
+            ) {
+                LiquidToggle(
+                    selected = { GraphicsCapability.userReducedTransparency },
+                    onSelect = { GraphicsCapability.setUserReducedTransparency(ctx, it) },
+                    backdrop = bd,
+                    label = "降低透明与折射",
+                )
             }
         }
     }
@@ -841,6 +865,11 @@ private fun RuntimeEnvironmentPage(state: AppState) {
         ListRow(Row1(Ic.Rocket, "自启动管理", vendor, sub = "在系统管家里允许自启动与关联启动") {
             KeepAlive.openAutoStart(ctx)
         }, true)
+        if (DeviceCompatProfile.family(ctx).supportsBackgroundPopupPage) {
+            ListRow(Row1(Ic.Shield, "后台弹出界面", sub = "在系统管家中允许本应用后台弹出界面与浮窗") {
+                KeepAlive.openBackgroundPopupSettings(ctx)
+            }, true)
+        }
         ListRow(Row1(Ic.Phone, "后台运行权限", sub = "应用详情 → 耗电 → 允许后台运行") { KeepAlive.openAppDetails(ctx) }, true)
         ListRow(Row1(Ic.Lock, "锁定最近任务", value = "手动操作", sub = "在多任务界面长按或下拉本应用卡片选择「锁定」"), false)
     }
@@ -894,6 +923,81 @@ private fun RuntimeEnvironmentPage(state: AppState) {
                 snapshot.stateOf(ExecutionLayer.XPOSED).label(),
                 sub = snapshot.details[ExecutionLayer.XPOSED] ?: "未检测",
                 valueColor = if (snapshot.stateOf(ExecutionLayer.XPOSED) == LayerState.READY) C.GoodText else C.Muted,
+            ),
+            false,
+        )
+    }
+    GroupTitle("设备与系统兼容", k++)
+    val compat = DeviceCompatProfile.snapshot(ctx)
+    val localNetworkGranted = Perms.all.firstOrNull { it.key == "local_network" }?.check(ctx) == true
+    GroupCard(k++) {
+        ListRow(
+            Row1(
+                Ic.Info,
+                "系统版本",
+                "Android ${compat.androidRelease} · API ${compat.sdkInt}",
+                sub = "最低支持 Android 8.0（API 26），新接口按版本自动启用",
+            ),
+            true,
+        )
+        val deviceIdentity = listOf(compat.manufacturer, compat.model)
+            .filter { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+            .joinToString(" ")
+        ListRow(
+            Row1(
+                Ic.Phone,
+                "系统环境",
+                compat.rom.label,
+                sub = deviceIdentity.ifBlank { "标准 Android 兼容环境，按公开版本能力运行" },
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Layers,
+                "图形渲染",
+                compat.glassTier.label,
+                sub = "低内存=${if (compat.lowRamDevice) "是" else "否"} · 省电模式=${if (compat.powerSaveMode) "是" else "否"} · 降低透明=${if (GraphicsCapability.userReducedTransparency) "开启" else "关闭"}",
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Shield,
+                "受限设置",
+                if (compat.restrictedSettingsSupported) "系统支持受限设置" else "当前版本无此限制",
+                sub = if (compat.restrictedSettingsSupported) {
+                    "Android 13+ 可能隐藏后台授权入口，可在应用详情右上角允许受限设置"
+                } else {
+                    "旧版系统不存在受限设置开关"
+                },
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Wifi,
+                "本地网络权限",
+                when {
+                    !compat.localNetworkPermissionSupported -> "Android 17 起需要"
+                    localNetworkGranted -> "已授权"
+                    else -> "待授权"
+                },
+                sub = if (compat.localNetworkPermissionSupported) {
+                    "访问局域网设备与 .local 服务需单独授权，可在「权限管理 → 本地网络」开启"
+                } else {
+                    "当前版本访问局域网无需单独授权"
+                },
+                valueColor = if (compat.localNetworkPermissionSupported && localNetworkGranted) C.GoodText else C.Muted,
+            ),
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Battery,
+                "精确闹钟与快捷磁贴",
+                "精确闹钟${if (compat.exactAlarmSupported) "支持" else "不支持"} · 磁贴一键添加${if (compat.quickTileAddSupported) "支持" else "不支持"}",
+                sub = "系统版本决定可用能力；Android 13+ 可直接从应用内发起添加磁贴",
             ),
             false,
         )

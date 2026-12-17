@@ -1,5 +1,6 @@
 package com.flowglass.demo.system.exec
 
+import android.content.Context
 import com.flowglass.demo.system.log.DiagnosticChannel
 import com.flowglass.demo.system.log.FlowLog
 import com.flowglass.demo.system.log.HttpDirection
@@ -40,6 +41,7 @@ internal object HttpTask {
         timeoutMs: Long = spec.timeoutMs,
         responseLimitChars: Int = spec.responseLimitChars,
         connectionFactory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+        context: Context? = null,
     ): TaskOutcome {
         currentCoroutineContext().ensureActive()
         if (!requestSlots.tryAcquire()) {
@@ -82,6 +84,15 @@ internal object HttpTask {
                     worker.start()
                 }
             } ?: run {
+                if (context != null && LocalNetworkGuard.needsLocalNetworkPermission(context, spec.url.host)) {
+                    recordHttp(
+                        method = spec.method,
+                        url = spec.url,
+                        startedAt = startedAt,
+                        error = LocalNetworkGuard.PERMISSION_HINT,
+                    )
+                    return@run TaskOutcome(StepStatus.FAILURE, LocalNetworkGuard.PERMISSION_HINT)
+                }
                 recordHttp(
                     method = spec.method,
                     url = spec.url,
@@ -90,6 +101,18 @@ internal object HttpTask {
                 )
                 TaskOutcome(StepStatus.FAILURE, "HTTP 请求超时")
             }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (context != null && LocalNetworkGuard.needsLocalNetworkPermission(context, spec.url.host)) {
+                recordHttp(
+                    method = spec.method,
+                    url = spec.url,
+                    startedAt = startedAt,
+                    error = LocalNetworkGuard.PERMISSION_HINT,
+                )
+                return TaskOutcome(StepStatus.FAILURE, LocalNetworkGuard.PERMISSION_HINT)
+            }
+            throw error
         } finally {
             // A cancellation already present before the worker is created still releases the slot.
             if (!workerOwnsSlot) requestSlots.release()
