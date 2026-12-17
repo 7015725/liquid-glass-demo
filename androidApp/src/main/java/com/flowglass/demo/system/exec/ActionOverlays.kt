@@ -56,15 +56,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.OnBackCompletedFallback
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.flowglass.demo.system.clipboard.OverlayNavigationOwnerProvider
 import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.AppearanceSettings
 import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.Corners
 import com.flowglass.demo.ui.MiuixTextStyles
+import com.flowglass.demo.ui.MotionTokens
 import com.flowglass.demo.ui.Type
 import com.flowglass.demo.ui.UiStyle
 import com.flowglass.demo.ui.miuixColorScheme
@@ -319,7 +326,11 @@ internal object ActionOverlays {
 
 @Composable
 private fun OverlayThemeWrapper(content: @Composable () -> Unit) {
-    MiuixTheme(colors = miuixColorScheme(C.palette, C.dark), textStyles = MiuixTextStyles) {
+    if (AppStyle.current == UiStyle.MIUIX) {
+        MiuixTheme(colors = miuixColorScheme(C.palette, C.dark), textStyles = MiuixTextStyles) {
+            content()
+        }
+    } else {
         content()
     }
 }
@@ -338,7 +349,7 @@ private fun DialogOverlayContent(
     var selectedIdx by remember { mutableIntStateOf(if (choices.isNotEmpty()) 0 else -1) }
     val multiSelected = remember { mutableStateListOf<Int>() }
     val cardShape = RoundedCornerShape(Corners.Sheet)
-    val surfaceColor = if (AppStyle.current == UiStyle.MIUIX) C.Card else C.GlassStrong
+    val surfaceColor = if (AppStyle.current.usesGlassBackdrop) C.GlassStrong else C.Card
 
     Box(
         modifier = Modifier
@@ -481,7 +492,7 @@ private fun DialogOverlayContent(
 
 @Composable
 private fun DanmuOverlayContent(text: String) {
-    val bg = (if (AppStyle.current == UiStyle.MIUIX) C.Card else C.GlassStrong).copy(alpha = 0.94f)
+    val bg = (if (AppStyle.current.usesGlassBackdrop) C.GlassStrong else C.Card).copy(alpha = 0.94f)
     Box(
         modifier = Modifier
             .padding(horizontal = 16.dp)
@@ -507,8 +518,8 @@ private fun FlashOverlayContent(customColor: Color?, times: Int) {
     val tint = customColor ?: C.Primary
     LaunchedEffect(times) {
         repeat(times) {
-            alpha.animateTo(0.45f, animationSpec = tween(180))
-            alpha.animateTo(0f, animationSpec = tween(220))
+            alpha.animateTo(0.45f, animationSpec = tween(MotionTokens.ScreenFlashInMs))
+            alpha.animateTo(0f, animationSpec = tween(MotionTokens.ScreenFlashOutMs))
         }
     }
     Box(
@@ -625,16 +636,30 @@ internal class OverlayHost(
     private val onDragEnd: () -> Unit = {},
     private val onDismissed: () -> Unit = {},
     private val content: @Composable (dismiss: () -> Unit) -> Unit,
-) : LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
+) : LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner, NavigationEventDispatcherOwner {
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
     override val onBackPressedDispatcher = OnBackPressedDispatcher { hide() }
+    private val navigationInput = DirectNavigationEventInput()
+    override val navigationEventDispatcher = NavigationEventDispatcher(
+        object : OnBackCompletedFallback {
+            override fun onBackCompletedFallback() {
+                onBackPressedDispatcher.onBackPressed()
+            }
+        },
+    ).apply { addInput(navigationInput) }
+    private var navigationDisposed = false
 
     private var rootView: android.view.View? = null
     private var windowParams: WindowManager.LayoutParams? = null
+
+    private fun handleBack() {
+        navigationInput.backStarted(NavigationEvent())
+        navigationInput.backCompleted()
+    }
 
     fun currentPosition(): Pair<Int, Int> {
         val params = windowParams ?: return xOffset to yOffset
@@ -694,8 +719,10 @@ internal class OverlayHost(
             setViewTreeSavedStateRegistryOwner(this@OverlayHost)
             setViewTreeOnBackPressedDispatcherOwner(this@OverlayHost)
             setContent {
-                OverlayThemeWrapper {
-                    content { hide() }
+                OverlayNavigationOwnerProvider(this@OverlayHost) {
+                    OverlayThemeWrapper {
+                        content { hide() }
+                    }
                 }
             }
         }
@@ -713,7 +740,11 @@ internal class OverlayHost(
             },
         )
         val attachedView: android.view.View = when {
-            focusable -> com.flowglass.demo.system.clipboard.OverlayBackContainer(context, onBackPressedDispatcher).apply {
+            focusable -> com.flowglass.demo.system.clipboard.OverlayBackContainer(
+                context,
+                onBackPressedDispatcher,
+                onBack = { handleBack() },
+            ).apply {
                 setViewTreeLifecycleOwner(this@OverlayHost)
                 setViewTreeSavedStateRegistryOwner(this@OverlayHost)
                 setViewTreeOnBackPressedDispatcherOwner(this@OverlayHost)
@@ -806,6 +837,10 @@ internal class OverlayHost(
         val view = rootView ?: return
         rootView = null
         windowParams = null
+        if (!navigationDisposed) {
+            navigationDisposed = true
+            runCatching { navigationEventDispatcher.dispose() }
+        }
         runCatching {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)

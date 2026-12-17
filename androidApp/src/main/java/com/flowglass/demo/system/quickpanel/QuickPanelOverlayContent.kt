@@ -114,7 +114,7 @@ internal fun QuickPanelOverlayContent(
         )
 
         val panelShape = RoundedRectangle(Corners.Card)
-        val panelBg = if (AppStyle.current == UiStyle.GLASS) C.Card.copy(alpha = 0.94f) else C.Card
+        val panelBg = if (AppStyle.current.usesGlassBackdrop) C.Card.copy(alpha = 0.94f) else C.Card
         val slots = remember(preset) { preset.visibleSlots() }
         val span = preset.grid.span
         val compact = span >= 4
