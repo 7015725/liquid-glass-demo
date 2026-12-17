@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,7 +93,7 @@ internal fun DetailTopBar(
     Row(
         modifier
             .fillMaxWidth()
-            .height(TopBarControlTouch),
+            .heightIn(min = TopBarControlTouch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
@@ -105,7 +105,7 @@ internal fun DetailTopBar(
         // background instead, so the title strip does not turn into a solid rectangle.
         val legacyCompositing = android.os.Build.VERSION.SDK_INT <= 29
         Column(
-            Modifier.weight(1f).fillMaxHeight().fillMaxWidth()
+            Modifier.weight(1f).fillMaxWidth()
                 .then(if (legacyCompositing) Modifier.background(C.Bg) else Modifier),
             verticalArrangement = Arrangement.Center,
         ) {
@@ -132,7 +132,7 @@ internal fun TopBarTextButton(
     if (AppStyle.current == UiStyle.MIUIX) {
         Button(
             onClick = onClick,
-            modifier = modifier.height(TopBarControlVisual).semantics { contentDescription = label },
+            modifier = modifier.heightIn(min = TopBarControlVisual).semantics { contentDescription = label },
             colors = ButtonDefaults.buttonColors(color = C.PrimarySoft, contentColor = C.Primary),
             insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         ) {
@@ -142,14 +142,14 @@ internal fun TopBarTextButton(
     }
     Box(
         modifier
-            .height(TopBarControlTouch)
+            .heightIn(min = TopBarControlTouch)
             .editorAction(label, onClick)
             .padding(vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .height(TopBarControlVisual)
+                .heightIn(min = TopBarControlVisual)
                 .clip(Capsule())
                 .background(C.PrimarySoft)
                 .padding(horizontal = 14.dp),
@@ -172,7 +172,7 @@ internal fun LargePageHeader(
     Row(
         modifier
             .fillMaxWidth()
-            .height(TopBarControlTouch)
+            .heightIn(min = TopBarControlTouch)
             .padding(start = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -209,7 +209,7 @@ internal fun SheetTopBar(
     Row(
         modifier
             .fillMaxWidth()
-            .height(TopBarControlTouch),
+            .heightIn(min = TopBarControlTouch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         T(title, Type.Title, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)

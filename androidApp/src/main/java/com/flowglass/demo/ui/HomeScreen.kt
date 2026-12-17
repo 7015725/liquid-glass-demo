@@ -244,7 +244,7 @@ private fun QuickOneTaps(state: AppState, onOpenTab: (Int) -> Unit, modifier: Mo
                     }
                     Spacer(Modifier.width(10.dp))
                     Box(
-                        Modifier.height(34.dp).clip(Capsule())
+                        Modifier.heightIn(min = 34.dp).clip(Capsule())
                             .background(when (exec) { 2 -> C.GoodSoft; 3 -> C.BadSoft; else -> C.Primary })
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,

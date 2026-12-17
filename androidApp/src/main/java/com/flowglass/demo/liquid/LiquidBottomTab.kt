@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -55,7 +55,7 @@ fun RowScope.LiquidBottomTab(
         modifier
             .clip(Capsule())
             .then(selection)
-            .fillMaxHeight()
+            .heightIn(min = 56.dp)
             .weight(1f)
             .graphicsLayer {
                 val scale = scale()

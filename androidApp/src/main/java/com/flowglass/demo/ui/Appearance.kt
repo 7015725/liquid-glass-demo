@@ -24,6 +24,7 @@ object AppearanceSettings {
     private const val PREFS = "appearance"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_UI_STYLE = "ui_style"
+    private const val KEY_REDUCED_TRANSPARENCY = "reduced_transparency"
 
     fun read(context: Context): ThemeMode {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -49,6 +50,17 @@ object AppearanceSettings {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_UI_STYLE, style.name)
+            .apply()
+    }
+
+    fun readReducedTransparency(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_REDUCED_TRANSPARENCY, false)
+
+    fun writeReducedTransparency(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_REDUCED_TRANSPARENCY, enabled)
             .apply()
     }
 }

@@ -258,12 +258,15 @@ private fun PickerCategoryBar(
         (if (selected == null) allRequester else requesters[selected])?.bringIntoView()
     }
 
-    Box(Modifier.fillMaxWidth().height(36.dp).testTag("component-categories")) {
-        Row(Modifier.fillMaxWidth().height(36.dp)) {
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 36.dp).testTag("component-categories")) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 36.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
                 LazyRow(
                     state = rowState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = PaddingValues(end = 8.dp),
                 ) {
@@ -288,15 +291,20 @@ private fun PickerCategoryBar(
                 }
                 if (rowState.canScrollForward) {
                     Box(
-                        Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(28.dp)
-                            .background(Brush.horizontalGradient(listOf(Color.Transparent, surfaceColor))),
-                    )
+                        Modifier.matchParentSize(),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Box(
+                            Modifier.fillMaxHeight().width(28.dp)
+                                .background(Brush.horizontalGradient(listOf(Color.Transparent, surfaceColor))),
+                        )
+                    }
                 }
             }
             // Reserve a rail for the affordance instead of drawing it on top of the last tab.
             if (rowState.canScrollForward) {
                 Box(
-                    Modifier.width(28.dp).fillMaxHeight(),
+                    Modifier.width(28.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -324,7 +332,7 @@ private fun PickerCategoryTab(
         if (selected) C.OnPrimary else C.OnSurfaceVar, effect(), label = "pickerTabFg",
     )
     Row(
-        modifier.height(36.dp).clip(Capsule()).background(bg)
+        modifier.heightIn(min = 36.dp).clip(Capsule()).background(bg)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
