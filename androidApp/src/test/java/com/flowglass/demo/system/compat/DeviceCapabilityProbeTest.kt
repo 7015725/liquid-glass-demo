@@ -34,6 +34,26 @@ class DeviceCapabilityProbeTest {
     }
 
     @Test
+    fun manifestDeclaresTtsServiceQueryForAndroid11PackageVisibility() {
+        var dir = java.io.File(System.getProperty("user.dir")).absoluteFile
+        while (dir.parentFile != null && !java.io.File(dir, "settings.gradle.kts").exists()) {
+            dir = dir.parentFile
+        }
+        val manifest = java.io.File(dir, "androidApp/src/main/AndroidManifest.xml").readText()
+        assertTrue(
+            "AndroidManifest 必须声明 TTS_SERVICE 查询，否则 Android 11+ 会把 TTS 误判为缺失",
+            manifest.contains("android.intent.action.TTS_SERVICE"),
+        )
+        assertTrue(
+            "硬件检测应保留默认 TTS 引擎兜底",
+            java.io.File(
+                dir,
+                "androidApp/src/main/java/com/flowglass/demo/system/compat/DeviceCapabilityProbe.kt",
+            ).readText().contains("TTS_DEFAULT_SYNTH"),
+        )
+    }
+
+    @Test
     fun emptyOrDeniedOutputKeepsUnknownsSafe() {
         val snapshot = DeviceCapabilityProbe.parseRootProbeOutput("")
         assertTrue(snapshot.cmdServices.isEmpty())

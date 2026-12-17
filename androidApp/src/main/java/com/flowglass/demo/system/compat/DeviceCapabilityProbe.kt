@@ -144,7 +144,19 @@ object DeviceCapabilityProbe {
         }.getOrDefault(false)
         val tts = runCatching {
             val intent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
-            pm.queryIntentServices(intent, 0).isNotEmpty()
+            val engineServices = pm.queryIntentServices(intent, 0)
+            if (engineServices.isNotEmpty()) {
+                true
+            } else {
+                // Package visibility can still hide the service list on some ROMs; a configured
+                // default engine package is independent proof that TTS is usable.
+                val defaultSynth = Settings.Secure.getString(
+                    context.contentResolver,
+                    Settings.Secure.TTS_DEFAULT_SYNTH,
+                ).orEmpty()
+                defaultSynth.isNotBlank() &&
+                    runCatching { pm.getApplicationInfo(defaultSynth, 0); true }.getOrDefault(false)
+            }
         }.getOrDefault(false)
         return HardwareProfile(
             nfc = nfc,
