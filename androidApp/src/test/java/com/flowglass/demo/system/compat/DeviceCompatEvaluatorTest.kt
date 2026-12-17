@@ -196,6 +196,32 @@ class DeviceCompatEvaluatorTest {
     }
 
     @Test
+    fun enabledButDisconnectedNotificationListenerDegradesNotificationTriggers() {
+        val env = PassiveDeviceEnv(
+            sdkInt = 34,
+            permissionsGranted = setOf("notification_listener"),
+            deepProbe = DeepProbeResult(
+                completed = true,
+                checks = listOf(
+                    SystemProbeCheck(
+                        id = "notification.listener",
+                        category = "通知使用权",
+                        title = "通知监听连接",
+                        status = CompatStatus.DEGRADED,
+                        summary = "已启用但监听未连接",
+                    ),
+                ),
+            ),
+        )
+        val trigger = assess("trigger.notification", env)
+        assertEquals(CompatStatus.DEGRADED, trigger.status)
+        assertEquals(CompatReasonCode.LAYER_DEGRADED, trigger.reasonCode)
+        assertTrue(trigger.detail.contains("监听服务当前未连接"))
+        val unrelated = assess("trigger.time", env)
+        assertEquals(CompatStatus.READY, unrelated.status)
+    }
+
+    @Test
     fun reportIsRedactedAndCarriesStatusCountsAndChecks() {
         val env = PassiveDeviceEnv(
             sdkInt = 36,
