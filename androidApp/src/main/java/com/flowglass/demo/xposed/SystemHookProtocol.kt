@@ -60,6 +60,15 @@ object SystemHookProtocol {
      */
     const val EXTRA_TRIGGER_FAMILIES = "trigger_families"
     const val EXTRA_AVAILABLE_FAMILIES = "available_families"
+    /**
+     * Compact read-only per-candidate install report (`label=count;...`) for compatibility audit.
+     * Older hooks do not send it; the app treats a missing report as "not collected".
+     */
+    const val EXTRA_CANDIDATE_REPORT = "candidate_report"
+    /** Active hook bridge kind (`api102` or `classic`), used to report intercept capability. */
+    const val EXTRA_BRIDGE_TYPE = "bridge_type"
+    const val BRIDGE_API102 = "api102"
+    const val BRIDGE_CLASSIC = "classic"
     const val EXTRA_WATCHED = "watched"
     const val EXTRA_WATCH_ALL_PROCESS = "watch_all_process"
     const val EXTRA_EVENT = "event"
@@ -132,4 +141,19 @@ object SystemHookProtocol {
 
     const val PERMISSION = "com.flowglass.demo.permission.SYSTEM_HOOK"
     const val SYSTEM_RECEIVER = "com.flowglass.demo.system.trigger.SystemHookReceiver"
+
+    /** Deterministic compact wire format for per-candidate hook counts (read-only metadata). */
+    fun encodeCandidateCounts(counts: Map<String, Int>): String =
+        counts.toSortedMap().entries.joinToString(";") { "${it.key}=${it.value}" }
+
+    fun decodeCandidateCounts(raw: String?): Map<String, Int> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return raw.split(';').mapNotNull { part ->
+            val separator = part.lastIndexOf('=')
+            if (separator <= 0) return@mapNotNull null
+            val label = part.substring(0, separator).trim()
+            val count = part.substring(separator + 1).trim().toIntOrNull() ?: return@mapNotNull null
+            if (label.isEmpty() || count < 0) null else label to count
+        }.toMap()
+    }
 }

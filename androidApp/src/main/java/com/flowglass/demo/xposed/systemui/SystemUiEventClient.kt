@@ -34,6 +34,8 @@ internal class SystemUiEventClient(
     internal data class Stats(
         val hooks: Int,
         val availableFamilies: Int,
+        val candidateReport: String = "",
+        val bridgeType: String = "",
     )
 
     private val appContext = context.applicationContext ?: context
@@ -185,6 +187,8 @@ internal class SystemUiEventClient(
             atEpochMs = System.currentTimeMillis(),
             hooks = stats.hooks,
             families = stats.availableFamilies,
+            candidateReport = stats.candidateReport,
+            bridgeType = stats.bridgeType,
         )
         sendPacket(target, packet, current.token)
     }
@@ -210,6 +214,8 @@ internal class SystemUiEventClient(
             atEpochMs = System.currentTimeMillis(),
             hooks = stats.hooks,
             families = stats.availableFamilies,
+            candidateReport = stats.candidateReport,
+            bridgeType = stats.bridgeType,
         )
         if (sendPacket(target, packet, current.token)) {
             scheduleHeartbeat()

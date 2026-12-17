@@ -51,6 +51,7 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
     private var installedFamilies = 0
     private var hooks = 0
     private var availableFamilies = 0
+    private val candidateHookCounts = mutableMapOf<String, Int>()
     private val keyguardGate = SystemUiEdgeGate()
     @Volatile private var shadeGate = SystemUiEdgeGate()
     @Volatile private var config = Config(enabled = false, token = "", families = 0)
@@ -156,7 +157,16 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
                     )
                 },
                 stats = {
-                    SystemUiEventClient.Stats(hooks, availableFamilies)
+                    SystemUiEventClient.Stats(
+                        hooks = hooks,
+                        availableFamilies = availableFamilies,
+                        candidateReport = SystemHookProtocol.encodeCandidateCounts(candidateHookCounts),
+                        bridgeType = if (bridge.apiLevel >= 101) {
+                            SystemHookProtocol.BRIDGE_API102
+                        } else {
+                            SystemHookProtocol.BRIDGE_CLASSIC
+                        },
+                    )
                 },
             )
         }
@@ -189,6 +199,7 @@ private class SystemUiRuntime(private val bridge: HookBridge) {
             }.onFailure {
                 log("hook ${spec.label} failed: ${it.javaClass.simpleName}: ${it.message}")
             }.getOrDefault(0)
+            candidateHookCounts[spec.label] = count
             if (count > 0) {
                 availableFamilies = availableFamilies or family.mask
                 if (family == SystemHookFamily.SHADE) {

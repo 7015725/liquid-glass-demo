@@ -148,7 +148,7 @@ fun Modifier.glassFallbackRim(shape: Shape): Modifier =
     if (!AppStyle.current.usesGlassBackdrop || GraphicsCapability.blurActive() && isRenderEffectSupported()) this
     else border(1.dp, C.Divider, shape)
 
-private const val GlassGrainShader = """
+internal const val GlassGrainShader = """
 uniform shader content;
 uniform float amount;
 

@@ -38,6 +38,9 @@ class SystemUiEventService : Service() {
             onEvent = { packet ->
                 SystemUiEventSink.dispatch(this, packet)
             },
+            onMetadata = { candidateReport, bridgeType ->
+                SystemUiSettings.recordDiagnostics(this, candidateReport, bridgeType)
+            },
         )
     }
 
@@ -106,6 +109,8 @@ internal class SystemUiEventVerifier(
     private val onHeartbeat: (hooks: Int, families: Int) -> Unit,
     private val onEvent: (SystemUiPacket) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Optional read-only metadata carried by HELLO / HEARTBEAT; absent on older hooks. */
+    private val onMetadata: (candidateReport: String, bridgeType: String) -> Unit = { _, _ -> },
 ) {
     private var session: String? = null
     private var lastSeq = 0L
@@ -151,6 +156,7 @@ internal class SystemUiEventVerifier(
                 lastHelloAt = packet.atEpochMs
                 val hooks = packet.hooks.coerceIn(0, 64)
                 onHello(hooks, packet.families)
+                onMetadata(packet.candidateReport, packet.bridgeType)
                 if (FlowLog.isChannelEnabled(DiagnosticChannel.HOOK)) {
                     val changed = hooks != lastLoggedHelloHooks || packet.families != lastLoggedHelloFamilies
                     val expired = lastLoggedHelloAt == Long.MIN_VALUE || now - lastLoggedHelloAt >= HELLO_LOG_DEDUPE_MS
@@ -174,6 +180,7 @@ internal class SystemUiEventVerifier(
                 if (packet.seq <= lastSeq) return reject("seq 重复或倒退")
                 lastSeq = packet.seq
                 onHeartbeat(packet.hooks.coerceIn(0, 64), packet.families)
+                onMetadata(packet.candidateReport, packet.bridgeType)
                 SystemUiVerification.Accepted
             }
             SystemUiProtocol.TYPE_EVENT -> {

@@ -1,0 +1,466 @@
+package com.flowglass.demo.system.compat
+
+import android.app.ActivityManager
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Build
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import com.flowglass.demo.system.DeviceCompatProfile
+import com.flowglass.demo.system.EngineDiagnostics
+import com.flowglass.demo.system.FlowAccessibilityService
+import com.flowglass.demo.system.KeepAlive
+import com.flowglass.demo.system.Perms
+import com.flowglass.demo.system.Root
+import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.system.SystemUiSettings
+import com.flowglass.demo.system.exec.LayerStatus
+import com.flowglass.demo.system.trigger.FlowNotificationListener
+import com.flowglass.demo.ui.GlassGrainShader
+import com.flowglass.demo.xposed.ModuleStatus
+import com.flowglass.engine.BuiltInComponents
+import com.flowglass.engine.ComponentMeta
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Passive (<50ms) and user-triggered read-only deep probes for the compatibility report.
+ *
+ * Passive collection never prompts for Root, never touches another app and never writes system
+ * state. Deep probing runs on IO with a hard timeout and executes only read-only shell commands.
+ */
+object DeviceCapabilityProbe {
+    private const val DEEP_PROBE_TIMEOUT_MS = 15_000L
+    private const val ROOT_PROBE_TIMEOUT_MS = 6_000L
+    private const val ROOT_OUTPUT_LIMIT = 64 * 1024
+    private const val CMD_MARKER = "FLOWGLASS_CMD_LIST"
+    private const val BIN_MARKER = "FLOWGLASS_BINARIES"
+    private const val INPUT_MARKER = "FLOWGLASS_INPUT_NODES"
+    private const val RESTRICTED_MARKER = "FLOWGLASS_RESTRICTED_SETTINGS"
+    private const val RESUMED_MARKER = "FLOWGLASS_RESUMED_ACTIVITY"
+
+    fun readOnlyRootProbeScript(packageName: String): String =
+        ComponentCompatCatalog.readOnlyRootProbeScript(packageName)
+
+    /**
+     * Main-thread-safe passive snapshot. Root state comes from the cached layer snapshot (never
+     * from a new su request); `Root.findSu()` is only a file existence check.
+     */
+    fun collectPassive(context: Context): PassiveDeviceEnv {
+        val app = context.applicationContext ?: context
+        val pm = app.packageManager
+        val snapshot = DeviceCompatProfile.snapshot(app)
+        val layer = LayerStatus.current()
+        val permissions = runCatching {
+            Perms.all.filter { runCatching { it.check(app) }.getOrDefault(false) }.map { it.key }.toSet()
+        }.getOrDefault(emptySet())
+        val permissionLabels = runCatching {
+            Perms.all.associate { it.key to it.name }
+        }.getOrDefault(emptyMap())
+        val hookCandidates = runCatching {
+            SystemHookSettings.candidateCounts(app) + SystemUiSettings.candidateCounts(app)
+        }.getOrDefault(emptyMap())
+        val rootReady = layer.stateOf(com.flowglass.engine.ExecutionLayer.ROOT) ==
+            com.flowglass.demo.system.exec.LayerState.READY
+        val lsposedActive = runCatching { ModuleStatus.isActive() }.getOrDefault(false)
+        return PassiveDeviceEnv(
+            sdkInt = Build.VERSION.SDK_INT,
+            hardware = detectHardware(app, pm),
+            permissionsGranted = permissions,
+            permissionLabels = permissionLabels,
+            normalReady = true,
+            rootReady = rootReady,
+            rootSuFound = rootReady || runCatching { Root.findSu() != null }.getOrDefault(false),
+            lsposedActive = lsposedActive,
+            systemHookLoaded = runCatching { SystemHookSettings.isLoaded(app) }.getOrDefault(false),
+            systemHookFamilies = runCatching { SystemHookSettings.availableFamilies(app) }
+                .getOrDefault(com.flowglass.demo.xposed.SystemHookFamily.defaultMask),
+            systemUiLoaded = runCatching { SystemUiSettings.isLoaded(app) }.getOrDefault(false),
+            systemUiFamilies = runCatching { SystemUiSettings.availableFamilies(app) }.getOrDefault(0),
+            bridgeType = runCatching { SystemHookSettings.bridgeType(app) }
+                .getOrDefault(BRIDGE_API102),
+            candidateCounts = hookCandidates,
+            romFamily = snapshot.rom.label,
+            deviceFingerprintHash = fingerprintHash(app),
+            renderTier = snapshot.glassTier.label,
+            deepProbe = null,
+            evidence = runCatching { ComponentCompatEvidenceStore.evidence(app) }.getOrDefault(emptyMap()),
+        )
+    }
+
+    /**
+     * Refreshes the passive layer snapshot off the main thread, then collects without prompting.
+     * Used when entering the settings/health pages so a remembered Root grant is reflected.
+     */
+    suspend fun collectPassiveRefreshed(context: Context): PassiveDeviceEnv = withContext(Dispatchers.IO) {
+        runCatching {
+            LayerStatus.refresh(
+                requestRoot = false,
+                systemHookReady = SystemHookSettings.isAlive(context),
+            )
+        }
+        collectPassive(context)
+    }
+
+    private fun detectHardware(context: Context, pm: PackageManager): HardwareProfile {
+        val nfc = pm.hasSystemFeature(PackageManager.FEATURE_NFC)
+        val flashlight = pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
+        val telephony = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_GSM) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CDMA)
+        val bluetooth = pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
+        val microphone = pm.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
+        val locationFeature = pm.hasSystemFeature(PackageManager.FEATURE_LOCATION) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_LOCATION_NETWORK)
+        val location = locationFeature && runCatching {
+            val manager = context.getSystemService(LocationManager::class.java)
+            manager != null && manager.allProviders.isNotEmpty()
+        }.getOrDefault(true)
+        val vibrator = runCatching {
+            if (Build.VERSION.SDK_INT >= 31) {
+                val manager = context.getSystemService(VibratorManager::class.java)
+                manager?.defaultVibrator?.hasVibrator() == true
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Vibrator::class.java)?.hasVibrator() == true
+            }
+        }.getOrDefault(false)
+        val biometric = runCatching {
+            val hasSensor = pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) ||
+                pm.hasSystemFeature(PackageManager.FEATURE_FACE) ||
+                pm.hasSystemFeature(PackageManager.FEATURE_IRIS)
+            val keyguard = context.getSystemService(KeyguardManager::class.java)
+            hasSensor && keyguard?.isDeviceSecure == true
+        }.getOrDefault(false)
+        val tts = runCatching {
+            val intent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+            pm.queryIntentServices(intent, 0).isNotEmpty()
+        }.getOrDefault(false)
+        return HardwareProfile(
+            nfc = nfc,
+            flashlight = flashlight,
+            telephony = telephony,
+            bluetooth = bluetooth,
+            microphone = microphone,
+            location = location,
+            vibrator = vibrator,
+            biometric = biometric,
+            tts = tts,
+        )
+    }
+
+    private fun fingerprintHash(context: Context): String = runCatching {
+        val raw = "${Build.FINGERPRINT}:${ComponentCompatEvidenceStore.currentVersionCode(context)}"
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        digest.take(12).joinToString("") { "%02x".format(it) }
+    }.getOrDefault("")
+
+    fun assessments(
+        context: Context,
+        deepProbe: DeepProbeResult? = null,
+    ): List<ComponentCompatAssessment> {
+        val env = collectPassive(context)
+        return DeviceCompatEvaluator.evaluateAll(
+            components = BuiltInComponents.registry().all(),
+            env = env,
+            deepProbe = deepProbe,
+            evidence = env.evidence,
+        )
+    }
+
+    fun assessmentsByType(
+        context: Context,
+        deepProbe: DeepProbeResult? = null,
+    ): Map<String, ComponentCompatAssessment> = assessments(context, deepProbe).associateBy { it.typeId }
+
+    fun quickSummary(context: Context): String =
+        DeviceCompatEvaluator.summarize(assessments(context))
+
+    fun assessType(context: Context, meta: ComponentMeta): ComponentCompatAssessment? =
+        DeviceCompatEvaluator.evaluateComponent(meta, collectPassive(context))
+
+    fun buildReport(
+        context: Context,
+        deepProbe: DeepProbeResult? = null,
+        env: PassiveDeviceEnv? = null,
+        generatedAtEpochMs: Long = System.currentTimeMillis(),
+    ): DeviceCompatReport {
+        val base = env ?: collectPassive(context)
+        val components = DeviceCompatEvaluator.evaluateAll(
+            components = BuiltInComponents.registry().all(),
+            env = base,
+            deepProbe = deepProbe,
+            evidence = base.evidence,
+        )
+        return DeviceCompatEvaluator.buildReport(
+            env = base,
+            components = components,
+            deepProbe = deepProbe,
+            generatedAtEpochMs = generatedAtEpochMs,
+        )
+    }
+
+    fun reportJson(context: Context, deepProbe: DeepProbeResult? = null): String =
+        DeviceCompatEvaluator.renderJson(buildReport(context, deepProbe))
+
+    fun reportMarkdown(context: Context, deepProbe: DeepProbeResult? = null): String =
+        DeviceCompatEvaluator.renderMarkdown(buildReport(context, deepProbe))
+
+    /** User-triggered, strictly read-only deep probe with a hard 15 second ceiling. */
+    suspend fun runDeepProbe(context: Context): DeepProbeResult = withContext(Dispatchers.IO) {
+        withTimeoutOrNull(DEEP_PROBE_TIMEOUT_MS) {
+            collectDeepProbe(context)
+        } ?: DeepProbeResult(
+            completed = false,
+            checks = listOf(
+                SystemProbeCheck(
+                    id = "deep.timeout",
+                    category = "体检",
+                    title = "只读深度体检",
+                    status = CompatStatus.DEGRADED,
+                    summary = "超时未完成",
+                    detail = "只读体检超过 15 秒已中止，未执行任何写操作；可直接重试。",
+                ),
+            ),
+            runtimeWarnings = listOf("只读体检超时"),
+        )
+    }
+
+    private suspend fun collectDeepProbe(context: Context): DeepProbeResult {
+        val app = context.applicationContext ?: context
+        val checks = mutableListOf<SystemProbeCheck>()
+        val warnings = mutableListOf<String>()
+
+        // 1. AGSL real shader compilation on Android 13+.
+        val shaderOk: Boolean? = if (Build.VERSION.SDK_INT >= 33) {
+            runCatching {
+                android.graphics.RuntimeShader(GlassGrainShader)
+                true
+            }.getOrElse {
+                warnings += "AGSL 着色器编译失败：${it.javaClass.simpleName}"
+                false
+            }
+        } else null
+        checks += SystemProbeCheck(
+            id = "graphics.agsl",
+            category = "图形渲染",
+            title = "AGSL 玻璃着色器",
+            status = when (shaderOk) {
+                true -> CompatStatus.READY
+                false -> CompatStatus.DEGRADED
+                null -> CompatStatus.DEGRADED
+            },
+            summary = when (shaderOk) {
+                true -> "着色器可编译"
+                false -> "驱动不兼容，玻璃已降级"
+                null -> "Android 13 以下不使用 AGSL"
+            },
+            detail = "只读编译 GlassGrain 着色器；失败时界面自动走不透明安全填充，不影响其他功能。",
+        )
+
+        // 2. OEM settings-page reachability via resolveActivity (never starts the activity).
+        val pages = linkedMapOf<String, Boolean>()
+        fun page(key: String, label: String, intent: Intent) {
+            pages[key] = runCatching {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                app.packageManager.resolveActivity(intent, 0) != null
+            }.getOrDefault(false)
+        }
+        page("autoStart", "自启动管理", Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.parse("package:${app.packageName}")))
+        pages["autoStartOem"] = runCatching { KeepAlive.autoStartReachable(app) }.getOrDefault(false)
+        pages["backgroundPopup"] = runCatching { KeepAlive.backgroundPopupReachable(app) }.getOrDefault(false)
+        page("batteryOptimization", "电池优化", KeepAlive.batteryIntent(app))
+        page("accessibility", "无障碍设置", Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        page("notificationAccess", "通知使用权", Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        page("exactAlarm", "精确闹钟", Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).setData(Uri.parse("package:${app.packageName}")))
+        if (Build.VERSION.SDK_INT >= 29) {
+            page("wifiPanel", "Wi-Fi 设置面板", Intent(Settings.Panel.ACTION_WIFI))
+        }
+        val reachable = pages.values.count { it }
+        checks += SystemProbeCheck(
+            id = "settings.reachability",
+            category = "系统设置",
+            title = "OEM 设置页可达性",
+            status = if (reachable > 0) CompatStatus.READY else CompatStatus.DEGRADED,
+            summary = "$reachable/${pages.size} 个设置入口可达",
+            detail = pages.entries.joinToString("；") { (key, value) -> "$key=${if (value) "可达" else "不可达"}" },
+        )
+
+        // 3. Live accessibility / notification listener state and engine breadcrumbs.
+        val a11yLive = runCatching { FlowAccessibilityService.instance != null }.getOrDefault(false)
+        checks += SystemProbeCheck(
+            id = "a11y.live",
+            category = "无障碍 / ECM",
+            title = "无障碍服务活体状态",
+            status = if (a11yLive) CompatStatus.READY else CompatStatus.NEEDS_PRIVILEGE,
+            summary = if (a11yLive) "已连接" else "未连接",
+            detail = "只读取当前进程内的服务引用，不触发系统开关。",
+        )
+        val listenerLive = runCatching { FlowNotificationListener.instance != null }.getOrDefault(false)
+        checks += SystemProbeCheck(
+            id = "notification.listener",
+            category = "通知使用权",
+            title = "通知监听连接",
+            status = if (listenerLive) CompatStatus.READY else CompatStatus.NEEDS_PRIVILEGE,
+            summary = if (listenerLive) "已连接" else "未连接",
+            detail = "用于收到通知、通知移除等触发器。",
+        )
+        val engine = runCatching { EngineDiagnostics.snapshot(app) }.getOrNull()
+        checks += SystemProbeCheck(
+            id = "engine.breadcrumbs",
+            category = "保活与退因",
+            title = "启动诊断记录",
+            status = if (engine != null && (engine.serviceAt > 0L || engine.bootAt > 0L)) {
+                CompatStatus.READY
+            } else {
+                CompatStatus.DEGRADED
+            },
+            summary = if (engine == null) "尚无记录" else {
+                "启动=${engine.bootAt > 0} · 决策=${engine.decision.ifBlank { "无" }} · 服务=${engine.serviceAt > 0}"
+            },
+            detail = "只读取引擎启动诊断的本地记录，用于定位 OEM 拦截自启动或后台启动。",
+        )
+        val exitWarning = latestExitWarning(app)
+        if (exitWarning != null) warnings += exitWarning
+        checks += SystemProbeCheck(
+            id = "process.exits",
+            category = "保活与退因",
+            title = "最近异常进程退出",
+            status = if (exitWarning == null) CompatStatus.READY else CompatStatus.DEGRADED,
+            summary = exitWarning?.take(80) ?: "无异常退出记录",
+            detail = "读取系统保留的本应用最近退出原因；有强杀记录时建议检查电池优化与自启动。",
+        )
+
+        // 4. Strictly read-only root probe, only when Root is already granted.
+        val rootProbe: RootProbeSnapshot
+        val rootInfo = runCatching { Root.check(request = false) }.getOrNull()
+        if (rootInfo?.granted == true) {
+            val script = readOnlyRootProbeScript(app.packageName)
+            val result = withTimeoutOrNull(ROOT_PROBE_TIMEOUT_MS) {
+                runCatching {
+                    Root.runProcess(
+                        arguments = listOf(rootInfo.suPath, "-c", script),
+                        timeoutMs = ROOT_PROBE_TIMEOUT_MS,
+                        outputLimit = ROOT_OUTPUT_LIMIT,
+                    )
+                }.getOrNull()
+            }
+            rootProbe = if (result != null && !result.timedOut) {
+                parseRootProbeOutput(result.output).copy(executed = true)
+            } else {
+                warnings += if (result?.timedOut == true) "Root 只读体检超时" else "Root 只读体检未能执行"
+                RootProbeSnapshot(executed = false)
+            }
+            checks += SystemProbeCheck(
+                id = "root.readonly",
+                category = "Root 只读服务",
+                title = "Root 只读命令清单",
+                status = if (rootProbe.executed) CompatStatus.READY else CompatStatus.DEGRADED,
+                summary = if (rootProbe.executed) {
+                    "服务 ${rootProbe.cmdServices.size} 项 · 触摸节点=${if (rootProbe.touchInputNodes) "有" else "无"}"
+                } else {
+                    "未完成只读探测"
+                },
+                detail = "仅执行 cmd -l、command -v、ls /dev/input/event*、appops get 与 dumpsys 只读查询，超时 6 秒。",
+            )
+            if (rootProbe.restrictedSettingsAllowed == false) {
+                warnings += "受限设置尚未允许（ACCESS_RESTRICTED_SETTINGS 被拒），可能被 ECM 拦截"
+            }
+            if (rootProbe.executed && !rootProbe.touchInputNodes) {
+                warnings += "未发现 /dev/input/event*，Root 手势触发器不可用"
+            }
+        } else {
+            rootProbe = RootProbeSnapshot(executed = false)
+            checks += SystemProbeCheck(
+                id = "root.readonly",
+                category = "Root 只读服务",
+                title = "Root 只读命令清单",
+                status = CompatStatus.NEEDS_PRIVILEGE,
+                summary = "未授权 Root，已跳过",
+                detail = "只在 Root 已授权时执行单条只读命令；不会主动弹出授权框。",
+            )
+        }
+
+        return DeepProbeResult(
+            completed = true,
+            root = rootProbe,
+            shaderCompiled = OptionalFlag(shaderOk),
+            settingsPages = pages,
+            checks = checks,
+            runtimeWarnings = warnings,
+        )
+    }
+
+    private fun latestExitWarning(context: Context): String? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return runCatching {
+            val am = context.getSystemService(ActivityManager::class.java) ?: return null
+            val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, 3)
+            val latest = exits.firstOrNull() ?: return null
+            "最近退出原因=${latest.reason} 状态=${latest.status} 重要性=${latest.importance}"
+        }.getOrNull()
+    }
+
+    /**
+     * Pure parser for the read-only root script output; unit tests exercise every section without
+     * needing a rooted device.
+     */
+    internal fun parseRootProbeOutput(output: String): RootProbeSnapshot {
+        val services = mutableSetOf<String>()
+        val binaries = mutableSetOf<String>()
+        var touchNodes = false
+        var restricted: Boolean? = null
+        var resumed = ""
+        var section = ""
+        for (rawLine in output.lineSequence()) {
+            val line = rawLine.trim()
+            when (line) {
+                CMD_MARKER -> { section = "cmd"; continue }
+                BIN_MARKER -> { section = "bin"; continue }
+                INPUT_MARKER -> { section = "input"; continue }
+                RESTRICTED_MARKER -> { section = "restricted"; continue }
+                RESUMED_MARKER -> { section = "resumed"; continue }
+            }
+            if (line.isEmpty()) continue
+            when (section) {
+                "cmd" -> line.split(Regex("[,\\s]+")).forEach { token ->
+                    val name = token.trim().trimEnd(':')
+                    if (name.isNotEmpty() && !name.startsWith("-")) services += name
+                }
+                "bin" -> when {
+                    line.endsWith("/getevent") -> binaries += "getevent"
+                    line.endsWith("/cmd") -> binaries += "cmd"
+                }
+                "input" -> if (Regex("""/dev/input/event\d+""").containsMatchIn(line)) touchNodes = true
+                "restricted" -> {
+                    val lower = line.lowercase()
+                    restricted = when {
+                        "allow" in lower && "disallow" !in lower -> true
+                        "deny" in lower || "ignore" in lower || "error" in lower ||
+                            "not allowed" in lower || "disallow" in lower -> false
+                        else -> restricted
+                    }
+                }
+                "resumed" -> if (resumed.isBlank()) resumed = line
+            }
+        }
+        return RootProbeSnapshot(
+            executed = false,
+            cmdServices = services,
+            binaries = binaries,
+            touchInputNodes = touchNodes,
+            restrictedSettingsAllowed = restricted,
+            resumedActivity = resumed,
+        )
+    }
+}
