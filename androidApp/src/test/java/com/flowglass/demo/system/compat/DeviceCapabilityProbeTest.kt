@@ -54,6 +54,17 @@ class DeviceCapabilityProbeTest {
     }
 
     @Test
+    fun normalUserRequestedExitIsNotReportedAsAbnormalKill() {
+        assertEquals(false, DeviceCapabilityProbe.isAbnormalExitReason(10))
+        assertEquals(false, DeviceCapabilityProbe.isAbnormalExitReason(11))
+        assertEquals(false, DeviceCapabilityProbe.isAbnormalExitReason(16))
+        assertEquals(true, DeviceCapabilityProbe.isAbnormalExitReason(3))
+        assertEquals(true, DeviceCapabilityProbe.isAbnormalExitReason(6))
+        assertEquals("用户主动移除", DeviceCapabilityProbe.exitReasonLabel(10))
+        assertEquals("低内存回收", DeviceCapabilityProbe.exitReasonLabel(3))
+    }
+
+    @Test
     fun emptyOrDeniedOutputKeepsUnknownsSafe() {
         val snapshot = DeviceCapabilityProbe.parseRootProbeOutput("")
         assertTrue(snapshot.cmdServices.isEmpty())

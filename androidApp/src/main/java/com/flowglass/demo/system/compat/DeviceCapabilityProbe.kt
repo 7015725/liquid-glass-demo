@@ -309,23 +309,45 @@ object DeviceCapabilityProbe {
         )
 
         // 3. Live accessibility / notification listener state and engine breadcrumbs.
+        val a11yEnabled = runCatching {
+            Perms.all.firstOrNull { it.key == "a11y" }?.check(app) == true
+        }.getOrDefault(false)
         val a11yLive = runCatching { FlowAccessibilityService.instance != null }.getOrDefault(false)
         checks += SystemProbeCheck(
             id = "a11y.live",
             category = "无障碍 / ECM",
             title = "无障碍服务活体状态",
-            status = if (a11yLive) CompatStatus.READY else CompatStatus.NEEDS_PRIVILEGE,
-            summary = if (a11yLive) "已连接" else "未连接",
-            detail = "只读取当前进程内的服务引用，不触发系统开关。",
+            status = when {
+                a11yLive -> CompatStatus.READY
+                a11yEnabled -> CompatStatus.DEGRADED
+                else -> CompatStatus.NEEDS_PERMISSION
+            },
+            summary = when {
+                a11yLive -> "已连接"
+                a11yEnabled -> "已启用但服务未连接"
+                else -> "未启用"
+            },
+            detail = "只读取当前进程内的服务引用，不触发系统开关；已启用但未连接时可重新打开无障碍开关或重启服务。",
         )
+        val listenerEnabled = runCatching {
+            Perms.all.firstOrNull { it.key == "notification_listener" }?.check(app) == true
+        }.getOrDefault(false)
         val listenerLive = runCatching { FlowNotificationListener.instance != null }.getOrDefault(false)
         checks += SystemProbeCheck(
             id = "notification.listener",
             category = "通知使用权",
             title = "通知监听连接",
-            status = if (listenerLive) CompatStatus.READY else CompatStatus.NEEDS_PRIVILEGE,
-            summary = if (listenerLive) "已连接" else "未连接",
-            detail = "用于收到通知、通知移除等触发器。",
+            status = when {
+                listenerLive -> CompatStatus.READY
+                listenerEnabled -> CompatStatus.DEGRADED
+                else -> CompatStatus.NEEDS_PERMISSION
+            },
+            summary = when {
+                listenerLive -> "已连接"
+                listenerEnabled -> "已启用但监听未连接"
+                else -> "未启用"
+            },
+            detail = "用于收到通知、通知移除等触发器；若已授权但未连接，可在通知使用权中重新关闭再开启。",
         )
         val engine = runCatching { EngineDiagnostics.snapshot(app) }.getOrNull()
         checks += SystemProbeCheck(
@@ -417,10 +439,39 @@ object DeviceCapabilityProbe {
         if (Build.VERSION.SDK_INT < 30) return null
         return runCatching {
             val am = context.getSystemService(ActivityManager::class.java) ?: return null
-            val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, 3)
-            val latest = exits.firstOrNull() ?: return null
-            "最近退出原因=${latest.reason} 状态=${latest.status} 重要性=${latest.importance}"
+            val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
+            // USER_REQUESTED / USER_STOPPED / package updates are normal lifecycle events, not
+            // system kills; only scan for genuinely abnormal exits so the health page stays honest.
+            val abnormal = exits.firstOrNull { isAbnormalExitReason(it.reason) } ?: return null
+            "${exitReasonLabel(abnormal.reason)}（原因码=${abnormal.reason}，" +
+                "状态=${abnormal.status}，重要性=${abnormal.importance}）"
         }.getOrNull()
+    }
+
+    internal fun isAbnormalExitReason(reason: Int): Boolean = when (reason) {
+        2, 3, 4, 5, 6, 7, 9, 12, 13, 14 -> true // signal, LMK, crash, ANR, init, resource, dep, other, freezer
+        else -> false
+    }
+
+    internal fun exitReasonLabel(reason: Int): String = when (reason) {
+        1 -> "应用主动退出"
+        2 -> "系统信号终止"
+        3 -> "低内存回收"
+        4 -> "Java 崩溃"
+        5 -> "Native 崩溃"
+        6 -> "无响应（ANR）"
+        7 -> "初始化失败"
+        8 -> "权限变更"
+        9 -> "资源使用过高"
+        10 -> "用户主动移除"
+        11 -> "用户强行停止"
+        12 -> "依赖进程退出"
+        13 -> "系统其他原因"
+        14 -> "系统冻结/强杀"
+        15 -> "包状态变更"
+        16 -> "应用更新"
+        17 -> "应用卸载"
+        else -> "未知退出原因"
     }
 
     /**
