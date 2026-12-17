@@ -34,7 +34,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 1. **禁止闭源第三方逆向资料入库。** 任何闭源自动化软件的反编译内容、内部类名、字段名、动作 ID、注册表或文件格式，不得出现在代码、注释、测试、`docs/`、PR 描述或提交信息中。原始参考留在本机 `outputs/`。
 2. **绝不直接推送 `main`。** 推 `main` 会触发构建并发布 `latest` Release。一律开独立分支 + PR 合并；提交前检查 `git status`，禁止顺手提交本机未跟踪/临时文件（`outputs/`、`.idea/`、`application.backup`）或非本任务引起的本地 `gradle/libs.versions.toml` 改动。
 3. **签名材料不入库。** keystore 与密码仅保存在本机 `~/.flowglass/` 与 CI `release` environment。
-4. **视觉、多主题与动效规范是强制门禁。** 由 `UiDesignSpecTest`、`TopBarLayoutTest`、`CompactDensityTest` 强制断言（详见 [`docs/design-system.md`](docs/design-system.md)、[`docs/uiux-motion.md`](docs/uiux-motion.md) 与 [`docs/themes/README.md`](docs/themes/README.md)）：
+4. **视觉、多主题与动效规范是强制门禁。** 由 `UiDesignSpecTest`、`TopBarLayoutTest`、`CompactDensityTest` 强制断言（详见 [`docs/design-system.md`](docs/design-system.md)、[`docs/uiux-motion.md`](docs/uiux-motion.md) 与 [`docs/themes/README.md`](docs/themes/README.md)）；`UiDesignSpecTest` 已覆盖全部 `system/` 浮窗源码与全部已注册主题（含 Miuix 与液态玻璃）的 WCAG 对比度：
    - **令牌与对比度**：禁止写死 `Color(0x...)`、圆角 `dp`、字号 `sp`；统一用 `Tokens.kt` 的 `C.*`、`Corners.*`、`Type.*`、`Compact.*`；所有主题均须满足 WCAG 文本与语义色对比度（正文 ≥ 7:1、次要/状态 ≥ 4.5:1、中文最小 12sp）。
    - **页头与导航**：根页统一 `Type.Title` 20sp 紧凑顶栏（Miuix 用 `SmallTopAppBar` 联动滚动收起 + 居中悬浮 Dock `FloatingNavigationBar`；玻璃用 `LargePageHeader` + 折叠顶栏 + `LiquidBottomTabs`）；详情页统一 `DetailTopBar`（`TopBarPageInset` 跟随 `Compact.PageInset`）；禁止在顶栏下重复同名 `GroupTitle` 或正文底部堆叠「返回」按钮；入口行名须与子页顶栏一致。
    - **设置页纯平无卡片**：设置首页及全部子页（`PageColumn(flat = page >= 30)`，含编辑器跳转的授权页）在**所有主题下**均为纯平通栏列表 + 分组标题 + 细分割线 + 无框脚注，禁止白色圆角卡片、`StatusCard` 仪表盘与灰底 `NoteCard`。
