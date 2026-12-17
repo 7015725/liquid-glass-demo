@@ -2,6 +2,7 @@
 
 > 审核对象：[`uiux-motion.md`](uiux-motion.md) 及 `main`（`f3382f9`）对应实现。
 > 审核依据：Miuix `0.9.5-rc05` 的 `miuix-guidelines`（`references/rules/state-and-performance.md`、`page-shell.md`、`design-system.md`、`workflows.md`）与 `miuix-components`（`overlays-and-windows.md`、`controls-and-menus.md`、`rc05-migration.md`）。
+> 现行分册说明：主题专属规范现已拆分至 [`docs/themes/miuix.md`](themes/miuix.md) 与 [`docs/themes/liquid-glass.md`](themes/liquid-glass.md)；本文件作为历史审计证据与 §5 整改台账保留。
 > 审核方式：源码静态审计 + 现有测试范围核对；**未进行新的真机帧率/视觉测量**。文中的修复方案为待实施方案，不在本次文档审计中改业务代码。
 > 整改记录：见 §5（已实施批次与剩余项）。
 

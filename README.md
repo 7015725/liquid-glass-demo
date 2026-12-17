@@ -1,15 +1,15 @@
 # Flowglass（流光自动化）
 
-面向 Android 的模块化自动化应用（包名 `com.flowglass.demo`，最低支持 Android 8.0 / API 26）。基于 Kotlin + Jetpack Compose 构建，采用 **Miuix（默认）/ 液态玻璃**双 UI 架构，按普通 API、无障碍、Root 与 LSPosed 分层提供自动化能力。
+面向 Android 的模块化自动化应用（包名 `com.flowglass.demo`，最低支持 Android 8.0 / API 26）。基于 Kotlin + Jetpack Compose 构建，采用**多主题 UI 架构（当前内置默认 Miuix / 液态玻璃，支持扩展）**，按普通 API、无障碍、Root 与 LSPosed 分层提供自动化能力。
 
 ---
 
 ## 核心特性
 
-### 1. 双 UI 风格（即时切换并持久化）
-在 **设置 → 外观 → 界面风格** 中切换：
-- **Miuix（默认）**：基于 `miuix-ui` / `miuix-preference`（`0.9.5-rc05`），扁平通栏、原生控件与清晰排版，不依赖渲染特效；设置页全系采用纯平通栏列表（无白色卡片框）。
-- **液态玻璃（Liquid Glass）**：结合 Material 3 Expressive 有机形状与折射 / 模糊 / 颗粒特效。Android 13+ 支持完整折射，Android 12 启用模糊，更低版本自动降级为高不透明度表面。
+### 1. 多主题 UI 风格（即时切换并持久化）
+在 **设置 → 外观 → 界面风格** 中切换（主题规范与扩展指南见 [`docs/themes/README.md`](docs/themes/README.md)）：
+- **Miuix（默认）**：基于 `miuix-ui` / `miuix-preference`（`0.9.5-rc05`），扁平通栏、居中悬浮 Dock、滚动收起紧凑顶栏与原生控件，不依赖渲染特效；设置页全系采用纯平通栏列表（无白色卡片框）。
+- **液态玻璃（Liquid Glass）**：结合 Material 3 Expressive 有机形状与折射 / 模糊 / 静态颗粒特效。Android 13+ 支持完整折射，Android 12 启用模糊，更低版本自动降级为高不透明度表面。
 
 ### 2. 任务链与变量引擎
 - **自动指令 & 一键指令**：支持规则级触发器匹配（`ANY` / `ALL`）、条件匹配（`ALL` / `ANY` / `NONE`）与重复触发策略（丢弃 / 排队 / 重启 / 并行）。
