@@ -115,6 +115,16 @@ class ComponentAvailabilityTest {
     }
 
     @Test
+    fun unsupportedVariantCarriesReasonAndDetail() {
+        val unsupported = ComponentAvailability.Unsupported(
+            reason = "无 NFC",
+            detail = "本机未检测到 NFC 硬件或系统服务",
+        )
+        assertEquals("无 NFC", unsupported.reason)
+        assertEquals("本机未检测到 NFC 硬件或系统服务", unsupported.detail)
+    }
+
+    @Test
     fun everyXposedTierComponentDeclaresTheXposedLayer() {
         BuiltInComponents.registry().all()
             .filter { it.minTier == Tier.XPOSED }

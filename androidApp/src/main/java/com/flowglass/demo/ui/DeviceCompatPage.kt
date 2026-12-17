@@ -321,6 +321,7 @@ internal fun DeviceCompatPage(state: AppState) {
                     items = CompatFilter.entries.map { it.label },
                     selected = CompatFilter.entries.indexOf(activeFilter),
                     onSelect = { index -> filter = CompatFilter.entries[index] },
+                    tags = CompatFilter.entries.map { "compat-filter-${it.name}" },
                 )
                 val activeCount = orderedComponents.size
                 val total = assessments.size

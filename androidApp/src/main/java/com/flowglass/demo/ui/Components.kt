@@ -96,6 +96,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -614,7 +615,13 @@ fun SegmentedSelector(options: List<Pair<Ic, String>>, selected: Int, onSelect: 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FilterChips(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun FilterChips(
+    items: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    tags: List<String>? = null,
+) {
     FlowRow(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -626,6 +633,11 @@ fun FilterChips(items: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
             val fg by animateColorAsState(if (on) C.OnPrimary else C.OnSurfaceVar, effect(), label = "chipFg")
             Box(
                 Modifier.heightIn(min = 40.dp).clip(Capsule()).background(bg)
+                    .then(
+                        if (tags != null && tags.getOrNull(i) != null) {
+                            Modifier.testTag(tags[i])
+                        } else Modifier,
+                    )
                     .pressable(0.94f) { onSelect(i) }
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,

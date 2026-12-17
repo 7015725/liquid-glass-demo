@@ -344,6 +344,20 @@
         "DrawBackdropModifier.kt",
         "RuntimeShader.kt"
       ]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.compat",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/compat",
+      "layer": "app",
+      "summary": "设备兼容性评估：六态模型、组件约束表、只读能力探针、运行时失败归因与脱敏报告",
+      "entryPoints": [
+        "ComponentCompatModel.kt",
+        "ComponentCompatCatalog.kt",
+        "DeviceCompatEvaluator.kt",
+        "DeviceCapabilityProbe.kt",
+        "ComponentCompatEvidenceStore.kt"
+      ]
     }
   ],
   "registries": [
@@ -4947,6 +4961,14 @@
         "parent": 17,
         "depth": 2,
         "restorable": false
+      },
+      {
+        "id": 26,
+        "name": "DeviceCompat",
+        "title": "设备兼容体检",
+        "parent": 18,
+        "depth": 2,
+        "restorable": true
       }
     ]
   }

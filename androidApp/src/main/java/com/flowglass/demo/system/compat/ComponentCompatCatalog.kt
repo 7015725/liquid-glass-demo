@@ -72,6 +72,7 @@ object ComponentCompatCatalog {
         rule("action.mobile_data", hardware = setOf(HardwareFeature.TELEPHONY), degradedByLayer = mapOf(ExecutionLayer.NORMAL to settingsPanelDegrade)),
         rule("action.sim_network", hardware = setOf(HardwareFeature.TELEPHONY), rootCmdServices = setOf("phone"), highOemRisk = true),
         rule("action.bluetooth_switch", hardware = setOf(HardwareFeature.BLUETOOTH), degradedByLayer = mapOf(ExecutionLayer.NORMAL to settingsPanelDegrade)),
+        rule("action.wifi_switch", degradedByLayer = mapOf(ExecutionLayer.NORMAL to settingsPanelDegrade)),
         rule("trigger.bluetooth", hardware = setOf(HardwareFeature.BLUETOOTH)),
         rule("trigger.bluetooth_status", hardware = setOf(HardwareFeature.BLUETOOTH)),
         rule("condition.bluetooth_connected", hardware = setOf(HardwareFeature.BLUETOOTH)),

@@ -68,13 +68,14 @@ object DeviceCompatEvaluator {
             .orEmpty()
             .filterNot { env.hardware.supports(it) }
         if (missingHardware.isNotEmpty()) {
-            val names = missingHardware.joinToString("、") { it.label }
+            val names = missingHardware.joinToString("/") { it.label }
             val alternative = constraint?.alternativeHint?.takeIf { it.isNotBlank() }
+            val noLabel = if (names.firstOrNull()?.code?.let { it < 128 } == true) "无 $names" else "无$names"
             return result(
                 status = CompatStatus.UNSUPPORTED,
                 reason = CompatReasonCode.HARDWARE_MISSING,
-                summary = "无 $names",
-                detail = "本机未检测到 $names 硬件或系统服务，无法执行「${meta.name}」。",
+                summary = noLabel,
+                detail = "本机未检测到 ${missingHardware.joinToString("、") { it.label }} 硬件或系统服务，无法执行「${meta.name}」。",
                 hint = alternative ?: "请移除该步骤或改用不依赖该硬件的替代组件。",
             )
         }
@@ -113,7 +114,7 @@ object DeviceCompatEvaluator {
         val priority = when (meta.kind) {
             ComponentKind.ACTION -> listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL)
             ComponentKind.TRIGGER -> listOf(ExecutionLayer.XPOSED, ExecutionLayer.ROOT, ExecutionLayer.NORMAL)
-            ComponentKind.CONDITION -> listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL)
+            ComponentKind.CONDITION -> listOf(ExecutionLayer.XPOSED, ExecutionLayer.ROOT, ExecutionLayer.NORMAL)
         }
         val ordered = priority.mapNotNull { layer ->
             feasibleSupport.firstOrNull { it.layer == layer }

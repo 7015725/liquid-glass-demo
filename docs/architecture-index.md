@@ -4,7 +4,7 @@
 
 > **自动生成，禁止手改。** 本文件由 `.github/scripts/architecture_manifest.py --render` 从 `.github/architecture-manifest.json` 确定性渲染；机器可读单一真源是清单 JSON，人工维护的模块/包职责在 `.github/architecture-packages.json`。源码注册表变化后依次运行 `ArchitectureManifestSyncTest`（`FLOWGLASS_ARCH_MANIFEST_UPDATE=1`）与 `architecture_manifest.py --sync`。
 
-> **统计**：Gradle 模块 3 · 源码包 23 · 映射表/注册表 24 · 内置组件 228（触发器 88 / 条件 45 / 动作 84 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 26 · 主题 2
+> **统计**：Gradle 模块 3 · 源码包 24 · 映射表/注册表 24 · 内置组件 228（触发器 88 / 条件 45 / 动作 84 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 27 · 主题 2
 
 ## 1. Gradle 模块清单
 
@@ -41,6 +41,7 @@
 | `:androidApp` | `com.flowglass.demo.xposed.method` | `androidApp/src/main/java/com/flowglass/demo/xposed/method` | xposed | 应用方法钩子服务端/客户端、Binder 通道与配置发布 | `MethodHookEventService.kt`<br>`MethodHookBinderClient.kt`<br>`MethodHookConfigPublisher.kt`<br>`MethodHookInstaller.kt` |
 | `:androidApp` | `com.flowglass.demo.xposed.systemui` | `androidApp/src/main/java/com/flowglass/demo/xposed/systemui` | xposed | SystemUI 只读观察钩子、Binder 事件服务与边缘/展开门控 | `SystemUiHook.kt`<br>`SystemUiHookCandidates.kt`<br>`SystemUiEventService.kt`<br>`SystemUiEventClient.kt`<br>`SystemUiProtocol.kt` |
 | `:backdrop` | `com.kyant.backdrop` | `backdrop/src/commonMain/kotlin/com/kyant/backdrop` | library | AndroidLiquidGlass 公共 API 与玻璃效果/阴影实现（只读，禁止修改） | `Backdrop.kt`<br>`DrawBackdropModifier.kt`<br>`RuntimeShader.kt` |
+| `:androidApp` | `com.flowglass.demo.system.compat` | `androidApp/src/main/java/com/flowglass/demo/system/compat` | app | 设备兼容性评估：六态模型、组件约束表、只读能力探针、运行时失败归因与脱敏报告 | `ComponentCompatModel.kt`<br>`ComponentCompatCatalog.kt`<br>`DeviceCompatEvaluator.kt`<br>`DeviceCapabilityProbe.kt`<br>`ComponentCompatEvidenceStore.kt` |
 
 ## 3. 全仓映射表 / 注册表总目录
 
@@ -425,6 +426,7 @@
 | 23 | `QuickPanels` | 快捷面板 | 0（Main） | 1 | 是 |
 | 24 | `QuickPanelEditor` | 编辑快捷面板 | 23（QuickPanels） | 2 | 否 |
 | 25 | `QuickTileEditor` | 编辑快捷磁贴 | 17（QuickTiles） | 2 | 否 |
+| 26 | `DeviceCompat` | 设备兼容体检 | 18（Runtime） | 2 | 是 |
 
 ### 7.2 主题 UX 分册
 

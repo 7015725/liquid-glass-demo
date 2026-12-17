@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -43,8 +44,12 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import com.flowglass.demo.system.compat.CompatStatus
+import com.flowglass.demo.system.compat.DeviceCapabilityProbe
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(state: AppState, onOpenTab: (Int) -> Unit) {
@@ -52,8 +57,39 @@ fun HomeScreen(state: AppState, onOpenTab: (Int) -> Unit) {
     HeroCard(state, Modifier.staggerIn(i++))
     QuickOneTaps(state, onOpenTab, Modifier.staggerIn(i++))
     MetricsCard(state, onOpenTab, Modifier.staggerIn(i++))
+    CompatHint(state, onOpenTab, Modifier.staggerIn(i++))
     RecentRuns(state, onOpenTab, Modifier.staggerIn(i++))
     if (UiFeatures.SHOW_RUN_MODE) ModeCard(state, Modifier.staggerIn(i++))
+}
+
+/** Gentle overview hint only when this device has confirmed incompatible components. */
+@Composable
+private fun CompatHint(state: AppState, onOpenTab: (Int) -> Unit, modifier: Modifier) {
+    val ctx = LocalContext.current
+    var hint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val count = withContext(Dispatchers.IO) {
+            runCatching {
+                DeviceCapabilityProbe.assessments(ctx)
+                    .count { it.status == CompatStatus.UNSUPPORTED }
+            }.getOrDefault(0)
+        }
+        if (count > 0) hint = "$count 项组件本机不兼容 · 设备兼容体检"
+    }
+    val text = hint ?: return
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 40.dp).testTag("home-compat-hint")
+            .pressable(0.98f) {
+                state.settingsPage = SettingsPage.DeviceCompat
+                onOpenTab(3)
+            }
+            .padding(horizontal = Compact.PageInset, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LineIcon(Ic.Info, C.WarnText, 16.dp)
+        Spacer(Modifier.width(6.dp))
+        T(text, Type.Caption, color = C.WarnText, maxLines = 1)
+    }
 }
 
 @Composable
