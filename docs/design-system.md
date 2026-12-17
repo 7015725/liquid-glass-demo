@@ -153,7 +153,7 @@
 | 选项选择器（策略/枚举） | `GlassSegmented` | `WindowSpinnerPreference` / `WindowDropdownPreference` |
 | 轻量页签切换 | `GlassSegmented` | `TabRow`（含 3dp 内轨背景防同色融合） |
 | 底部导航 | `LiquidBottomTabs`（低高度底部渐隐 `navBottom + 96.dp`，内容留白 `navBottom + 116.dp`） | 原生悬浮 Dock `FloatingNavigationBar` + `FloatingNavigationBarItem`（居中胶囊、纯图标、`showDivider = dark` 深色描边；**禁止叠画底部渐隐遮罩**） |
-| 顶部工具条 | 折叠玻璃顶栏 + `LiquidButton` 胶囊 | 原生 `Scaffold` + `TopAppBar` / `SmallTopAppBar` + `MiuixScrollBehavior` |
+| 顶部工具条 | 折叠玻璃顶栏 + `LiquidButton` 胶囊 | 原生 `SmallTopAppBar` + `MiuixScrollBehavior`；外层固定测量高度（`statusTop + 52.dp`）以 `graphicsLayer` 上滑收起，状态栏区域以 `C.Bg` 保护带隔离；与悬浮 Dock 共用 `chromeVisible` 显隐状态 |
 | 滚动回弹与触觉 | 普通 `verticalScroll` | `scrollEndHaptic()` + `overScrollVertical()` 联动 `MiuixScrollBehavior` |
 | 应用内即时提示 | 根部 `AppSnackbarOverlay` 胶囊浮条（统一 `AppFeedback.show`，防重复连点） | 根部 Miuix `SnackbarHost`（统一 `AppFeedback.show`，禁止 UI 层直接调 `Toast.makeText`） |
 | 输入框 | 自绘 `C.Field` + `1dp C.Divider` 容器 + `BasicTextField` | `MiuixTextField`（`TextFieldState`） |
@@ -239,6 +239,7 @@ Remove-Item Env:FLOWGLASS_UI_BASELINE_UPDATE
 - 面板与弹层用 `SheetTopBar`（标题在左、关闭在右、`Ic.Close` + 「关闭」），不属于页面页头，也不要求返回按钮。
 - 尾部可以有多个操作（例如脚本页的帮助、运行、完成），统一 48dp 触摸高度，按从左到右的重要性排列。
 - `TopBar.kt` 的 `TopBarControlVisual`（44dp）、`TopBarControlTouch`（48dp）、`TopBarPageInset`（跟随 `Compact.PageInset`）是唯一来源，由 `TopBarLayoutTest` 断言，不得在页面里另写一套尺寸。
+- **Miuix 主壳顶栏联动滚动显隐**：根页与设置子页的 `SmallTopAppBar` 与悬浮 Dock 共用 `chromeVisible`，仅在实际向下滚动且 `currentScroll.value > 24.dp` 时收起；向上回滑、惯性/程序化回到顶部、切换根页或设置子页时立即浮回。收起时外层保留 `statusTop + 52.dp` 固定测量高度避免列表跳动，标题行以 `graphicsLayer { translationY = -topBarHide * 52.dp.toPx(); alpha = 1f - topBarHide }` 滑入并裁切在状态栏下沿，隐藏后原区域点击须穿透到下方列表行；最上层保留 `statusTop` 高度的 `C.Bg` 状态栏衬底，列表文字不得与系统状态栏图标重叠。搜索框打开（`state.query != null`）或新建/模板等浮层打开（`activeOverlay != null`）时强制锁定顶栏可见；不可滚动的短页不得因误触滑动隐藏顶栏或底栏。独立授权绕道页、指令编辑页等详情页顶栏保持常驻。
 
 ## 10. 关键页面排版约定
 

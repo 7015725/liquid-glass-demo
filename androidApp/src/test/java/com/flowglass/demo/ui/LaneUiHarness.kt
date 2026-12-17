@@ -31,7 +31,10 @@ import java.time.Duration
  * action) instead of calling AppState methods directly.
  */
 @OptIn(ExperimentalComposeUiApi::class)
-internal class ScreenHarness(content: @Composable () -> Unit) : AutoCloseable {
+internal class ScreenHarness(
+    private val heightPx: Int = 1920,
+    content: @Composable () -> Unit,
+) : AutoCloseable {
     private val wasPaused = ShadowChoreographer.isPaused()
     private val frameDelay = ShadowChoreographer.getFrameDelay()
 
@@ -64,9 +67,9 @@ internal class ScreenHarness(content: @Composable () -> Unit) : AutoCloseable {
             val decor = activity.window.decorView
             decor.measure(
                 View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY),
             )
-            decor.layout(0, 0, 1080, 1920)
+            decor.layout(0, 0, 1080, heightPx)
             roots(decor).forEach { it.measureAndLayoutForTest() }
             // Stock Miuix dialogs/sheets/popups render in a separate dialog window; lay it out too so
             // semantics assertions and clicks can see the native surface.
@@ -74,9 +77,9 @@ internal class ScreenHarness(content: @Composable () -> Unit) : AutoCloseable {
             dialogDecorViews.forEach { dialogDecor ->
                 dialogDecor.measure(
                     View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY),
                 )
-                dialogDecor.layout(0, 0, 1080, 1920)
+                dialogDecor.layout(0, 0, 1080, heightPx)
                 roots(dialogDecor).forEach { it.measureAndLayoutForTest() }
             }
         }
