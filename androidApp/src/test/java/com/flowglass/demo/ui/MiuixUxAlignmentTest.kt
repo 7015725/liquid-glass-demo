@@ -59,10 +59,32 @@ class MiuixUxAlignmentTest {
         ScreenHarness { FlowGlassApp() }.use { ui ->
             fun tab(label: String) = ui.nodes().single {
                 it.config.getOrNull(SemanticsProperties.Role) == Role.Tab &&
-                    label in (it.text() + it.children.flatMap { child -> child.text() })
+                    label in (it.text() + it.labels() + it.children.flatMap { child -> child.text() + child.labels() })
             }
+            fun dockTabs() = ui.nodes().filter { node ->
+                node.config.getOrNull(SemanticsProperties.Role) == Role.Tab &&
+                    generateSequence(node) { it.parent }.any {
+                        it.config.getOrNull(SemanticsProperties.TestTag) == "bottom-navigation"
+                    }
+            }
+            fun tabLabel(node: androidx.compose.ui.semantics.SemanticsNode): String? =
+                (node.text() + node.labels() + node.children.flatMap { child -> child.text() + child.labels() })
+                    .firstOrNull { it in listOf("概览", "自动指令", "一键指令", "设置") }
 
-            // Native NavigationBarItem exposes Role.Tab + Selected semantics
+            val tabs = dockTabs()
+            assertEquals("悬浮 Dock 应保留四个目的地", listOf("概览", "自动指令", "一键指令", "设置"), tabs.mapNotNull(::tabLabel))
+            val left = tabs.minOf { it.boundsInRoot.left }
+            val right = tabs.maxOf { it.boundsInRoot.right }
+            val density = org.robolectric.RuntimeEnvironment.getApplication().resources.displayMetrics.density
+            val screenWidth = ui.nodes().maxOf { it.boundsInRoot.right }
+            assertTrue("悬浮 Dock 不应铺满全宽", right - left < screenWidth - 16f * density)
+            val dockCenter = (left + right) / 2f
+            assertTrue(
+                "悬浮 Dock 应水平居中，偏差=${kotlin.math.abs(dockCenter - screenWidth / 2f)}px",
+                kotlin.math.abs(dockCenter - screenWidth / 2f) <= 4f * density,
+            )
+
+            // Native FloatingNavigationBarItem exposes Role.Tab + Selected semantics and labels.
             assertTrue(tab("概览").config.getOrNull(SemanticsProperties.Selected) == true)
 
             // Touch-switch to Auto commands and verify native TopAppBar trailing create action
@@ -76,6 +98,15 @@ class MiuixUxAlignmentTest {
             ui.pump(8)
             assertTrue(tab("设置").config.getOrNull(SemanticsProperties.Selected) == true)
             assertTrue("设置页应渲染", ui.hasTextContaining("运行环境"))
+
+            // Enter a settings subpage, then re-tap Settings to return to its root.
+            ui.click("界面风格")
+            ui.pump(12)
+            assertTrue("应进入界面风格子页", ui.hasTextContaining("切换后立即应用到整个 App"))
+            ui.touch(tab("设置"))
+            ui.pump(12)
+            assertTrue("重按设置应返回设置首页", ui.hasTextContaining("运行环境"))
+            assertFalse("重按设置后不应停留在子页", ui.hasTextContaining("切换后立即应用到整个 App"))
 
             // Root SnackbarHost displays transient feedback from AppFeedback.show
             assertTrue(AppFeedback.show("已复制测试变量"))

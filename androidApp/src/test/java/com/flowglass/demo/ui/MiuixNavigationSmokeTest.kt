@@ -25,7 +25,7 @@ class MiuixNavigationSmokeTest {
                 assertTrue("概览页必须渲染", ui.hasTextContaining("自动化引擎"))
                 fun tab(label: String) = ui.nodes().single {
                     it.config.getOrNull(SemanticsProperties.Role) == Role.Tab &&
-                        label in (it.text() + it.children.flatMap { child -> child.text() })
+                        label in (it.text() + it.labels() + it.children.flatMap { child -> child.text() + child.labels() })
                 }
                 ui.touch(tab("自动指令"))
                 ui.pump(8)

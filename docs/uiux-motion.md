@@ -9,7 +9,7 @@
 
 ## 1. 原则
 
-1. **原生优先（MUST）**：Miuix 默认模式直接使用 Miuix 公开组件及其自带动效（`WindowDialog` / `OverlayDialog`、`WindowBottomSheet` / `OverlayBottomSheet`、`*DropdownMenu` / `*ListPopup`、`NavigationBarItem`、`TopAppBar`、`Switch` / `Slider` / `TabRow` 等），不得用自绘控件复制内部动效。
+1. **原生优先（MUST）**：Miuix 默认模式直接使用 Miuix 公开组件及其自带动效（`WindowDialog` / `OverlayDialog`、`WindowBottomSheet` / `OverlayBottomSheet`、`*DropdownMenu` / `*ListPopup`、`NavigationBarItem` / `FloatingNavigationBar` / `FloatingNavigationBarItem`、`TopAppBar`、`Switch` / `Slider` / `TabRow` 等），不得用自绘控件复制内部动效。
 2. **动画作用于拥有层（MUST）**：位移、缩放、透明度放到 `graphicsLayer` / `draw` / 已测量布局，不在每帧把高频值写回组合状态；`derivedStateOf` 只处理粗粒度阈值（如 `scroll > 0`），不读取连续浮点滚动值。
 3. **退场必须有生命周期（MUST）**：弹窗、弹层、菜单、Snackbar 在 `show = false` 时保持组合直到退场动画完成；有 `onDismissFinished` / 清理回调的组件以回调作为清理时点，禁止 `if (show) Dialog`、`if (!show) return` 截断动画。
 4. **无限动效绑定可见状态（MUST）**：旋转、呼吸、光晕、抖动、扫描线等无限动画只在对应元素可见且处于活跃状态时运行；离屏页、`alpha = 0`、暂停/停止状态不得偷偷订阅帧时钟。
@@ -29,7 +29,7 @@
 | 展开/收起（策略、检查项、分组） | `AnimatedVisibility` + `expandVertically(spatial())` / `shrinkVertically(spatial())` + `fadeIn/out(effect())` 或原生行展开 | 同左；动效参数来自令牌 | 点击后直接 `if (expanded)` 硬切内容；不同页面各自定义一套时长 |
 | 按钮/行按压 | Miuix `Button` / `IconButton` / `Row` 自带反馈；不额外叠第二套 scale/alpha | 现有 `pressable(0.92f–0.98f)` 使用 `spatial()`，同一节点不重复叠加 | 为 Miuix 原生按钮再包一层 `pointerInput` 缩放；按下无反馈或颜色/语义不同步 |
 | 字段清除、开关、滑块 | `Switch` / `Slider` / `TextField` / `SearchClearButton` 等原生契约 | `LiquidToggle` / `LiquidSlider` / `InlineClearButton` 保持现有品牌动效 | 用文字按钮替代开关/滑块；清除按钮自绘尺寸 |
-| 滚动、回弹、刷新 | 列表/页滚动拥有者只挂一条 `scrollEndHaptic()` + `overScrollVertical()` 链路；`PullToRefresh` 自己拥有 connection 时列表不再重复挂 | 玻璃滚动可保留自定义渐变遮罩，但不得重复消费滚动手势 | 同时安装两份 Overscroll/刷新连接；在 Miuix 实底底栏叠画底部渐隐动画 |
+| 滚动、回弹、刷新 | 列表/页滚动拥有者只挂一条 `scrollEndHaptic()` + `overScrollVertical()` 链路；`PullToRefresh` 自己拥有 connection 时列表不再重复挂 | 玻璃滚动可保留自定义渐变遮罩，但不得重复消费滚动手势 | 同时安装两份 Overscroll/刷新连接；在 Miuix 底栏叠画底部渐隐动画 |
 | 列表长按拖动排序 | 无原生等价组件时允许共享自定义；整行长按，拖起行实底 `C.Card` + `Corners.Md` + 阴影（Miuix 阴影 ≤ 3dp + 1dp 描边）+ 顶部 2dp 主色插入线；越过邻居半行（行高 + 间距）才换位；松手一次提交，页面视口 72dp 边缘自动滚动 | 同左；玻璃阴影 10dp；拖起期间屏蔽行内按钮 | 增加拖拽把手；拖起用 `C.Tonal` 灰块掩盖浮层；按原位置/未过半行就提前换位 |
 | 加载/进度 | 能用 Miuix `CircularProgressIndicator` / `LinearProgressIndicator` 时优先原生；`LoadingScreen` 若是应用冷启动独占页，可保留既有脉冲但必须受低动效/可见性约束 | 保留自绘 `Spinner` 作为玻璃品牌元素，但不得在离屏持续运行 | 在 Miuix 页面里自绘 Canvas 旋转器替代原生进度控件；无限加载动画在页面不可见时仍运行 |
 | 应用内提示 | 根部 `SnackbarHost` 原生显示；短反馈与去重由 `AppFeedback` 统一 | 根部玻璃胶囊 `AnimatedVisibility`，使用 `effect()` / `spatial()`；离开/切换时保持宿主在根部 | 页面直接 `Toast.makeText`；在页面内部另挂第二套 Snackbar 实现 |
