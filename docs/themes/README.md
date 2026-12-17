@@ -4,6 +4,7 @@
 
 Flowglass 采用**多主题 UX 架构**：在 **设置 → 外观 → 界面风格** 中可即时切换主题并持久化，各主题共享同一套数据、业务规则、页面结构与语义令牌（`Tokens.kt`），仅在主题适配层替换材质、组件原语、壳层导航与动效表现。
 
+- **主壳与浮窗底座**：主题能力由 `UiStyle` 枚举属性显式声明（`usesGlassBackdrop`、`palette(dark)`、`pageInset`、`dividerStart`、`corners`、`selectorIcon`）；Miuix 与液态玻璃主壳分别在 `MiuixShellChrome.kt`、`GlassShellChrome.kt`（同包顶层文件，保持 `UiDesignSpecTest` 扫描）。应用上下文覆盖窗统一走 `OverlayHost`（`system/exec/ActionOverlays.kt`），实现 `NavigationEventDispatcherOwner` 并通过 `OverlayNavigationOwnerProvider` 注入 `LocalNavigationEventDispatcherOwner`，返回事件经 `DirectNavigationEventInput` 转发。
 - **默认主题**：**Miuix**（无已保存偏好或升级自旧安装时默认进入 Miuix；用户显式选择的主题持久化并优先）。
 - **状态与持久化**：由 `UiStyle.kt`（`UiStyle` / `AppStyle.current`）持有运行时状态，`AppearanceSettings.readUiStyle` / `writeUiStyle` 负责持久化。
 - **测试隔离**：`androidApp` 的 Compose UI 单测统一开启 `forkEvery = 1`，防止主题全局状态 `AppStyle.current` 跨测试类串扰。
@@ -58,7 +59,7 @@ Flowglass 采用**多主题 UX 架构**：在 **设置 → 外观 → 界面风�
 3. 更新本页第 1 节索引表与第 2 节跨主题能力矩阵，并在 [`../README.md`](../README.md) 登记。
 
 ### 3.2 令牌与主题注册
-1. 在 `UiStyle.kt` 新增枚举值与中文名称/简介；
+1. 在 `UiStyle.kt` 新增枚举值并补全显式能力属性（`usesGlassBackdrop`、`pageInset`、`dividerStart`、`corners`、`selectorIcon` 与 `palette(dark)`），主壳实现放入 `MiuixShellChrome.kt` / `GlassShellChrome.kt` 同包文件；中文名称/简介同步登记；
 2. 在 `Tokens.kt` 新增浅/深两套 `Palette`，补全 `C.palette`、`Corners`、`Compact` 分流，并确保所有文本与语义色满足 `design-system.md` 第 1 节 WCAG 硬阈值；
 3. 检查现有代码中的布尔写法（例如 `AppStyle.current == UiStyle.MIUIX` 或 `!= UiStyle.MIUIX`）：新增第 3 套主题时，**必须把隐含二选一的 `if / else` 全面重构为穷举 `when (AppStyle.current)`**，避免新主题误落入玻璃特效或 Miuix 专属分支（特别排查 `GlassTheme.kt`、`App.kt`、`ActionButtons.kt`、`Components.kt`、`AppDialog.kt`、`AnchoredMenu.kt`、`EditorGlassPanels.kt`、`AppSnackbar.kt`、`SettingsScreens.kt`、`ClipboardOverlayScreen.kt`）。
 
