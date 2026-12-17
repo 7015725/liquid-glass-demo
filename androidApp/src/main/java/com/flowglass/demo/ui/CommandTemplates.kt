@@ -466,7 +466,7 @@ internal fun TemplateGalleryPage(
                                         try {
                                             val beforeIds = (state.autoCmds + state.oneTaps).map { it.id }.toSet()
                                             val json = RuleJson.encode(tpl.toRuleDocument())
-                                            val parsed = parseImport(json, state)
+                                            val parsed = parseImport(json, state, ctx)
                                             runtime.commitCommandImport(
                                                 state,
                                                 parsed,

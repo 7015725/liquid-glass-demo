@@ -111,6 +111,7 @@ object SettingsPage {
     const val QuickPanels = 23
     const val QuickPanelEditor = 24
     const val QuickTileEditor = 25
+    const val DeviceCompat = 26
 
     fun title(p: Int) = when (p) {
         Runtime, Layers, KeepAlive -> "运行环境"
@@ -134,6 +135,7 @@ object SettingsPage {
         QuickTileEditor -> "编辑快捷磁贴"
         QuickPanels -> "快捷面板"
         QuickPanelEditor -> "编辑快捷面板"
+        DeviceCompat -> "设备兼容体检"
         else -> "设置"
     }
 
@@ -144,6 +146,7 @@ object SettingsPage {
         LogTraceDetail -> LogTrace
         QuickTileEditor -> QuickTiles
         QuickPanelEditor -> QuickPanels
+        DeviceCompat -> Runtime
         else -> Main
     }
 
@@ -153,12 +156,14 @@ object SettingsPage {
         LicenseTabler, LicenseLucide,
         LogTrace, LogChannel,
         QuickTileEditor,
-        QuickPanelEditor -> 2
+        QuickPanelEditor,
+        DeviceCompat -> 2
         LogTraceDetail -> 3
         else -> 1
     }
 
-    fun isRestorable(page: Int): Boolean = page in KeepAlive..Privileged || page == QuickPanels
+    fun isRestorable(page: Int): Boolean =
+        page in KeepAlive..Privileged || page == QuickPanels || page == DeviceCompat
 }
 
 @Composable
@@ -230,6 +235,7 @@ fun SettingsHost(
         SettingsPage.QuickTileEditor -> QuickTileEditorPage(state)
         SettingsPage.QuickPanels -> QuickPanelsSettingsPage(state)
         SettingsPage.QuickPanelEditor -> QuickPanelEditorPage(state)
+        SettingsPage.DeviceCompat -> DeviceCompatPage(state)
         else -> SettingsMain(state, themeMode)
     }
 }
@@ -825,9 +831,28 @@ private fun RuntimeEnvironmentPage(state: AppState) {
         else -> "未启用"
     }
 
+    var compatSummary by remember { mutableStateOf("正在检查兼容性…") }
+    LaunchedEffect(Unit) {
+        compatSummary = runCatching {
+            withContext(Dispatchers.IO) {
+                com.flowglass.demo.system.compat.DeviceCapabilityProbe.quickSummary(ctx)
+            }
+        }.getOrNull() ?: "点击查看本机支持度与不兼容项"
+    }
+
     var k = 0
     GroupTitle("能力与授权", k++)
     GroupCard(k++) {
+        ListRow(
+            Row1(
+                Ic.Shield,
+                "设备兼容体检",
+                compatSummary,
+                sub = "查看本机支持度及不兼容的触发器与动作",
+                valueColor = C.Muted,
+            ) { state.settingsPage = SettingsPage.DeviceCompat },
+            true,
+        )
         ListRow(
             Row1(
                 Ic.Lock,
@@ -1421,7 +1446,7 @@ private fun BackupRestorePage(
                     val text = context.contentResolver.openInputStream(uri)?.use { readImportText(it) }
                         ?: error("无法读取文件")
                     // 纯文本解析放到 IO 线程：2MB 的合法文件在低端机上也会压住主线程。
-                    parseImport(text, previewState)
+                    parseImport(text, previewState, context)
                 }
                 require(parsed.kind == expected) {
                     if (expected == ImportKind.BACKUP) "这不是完整备份文件" else "这是完整备份文件，请使用「从备份恢复」"
@@ -1474,7 +1499,7 @@ private fun BackupRestorePage(
                     val previewState = AppState(state.snapshot())
                     scope.launch {
                         try {
-                            val parsed = withContext(Dispatchers.IO) { parseImport(text, previewState) }
+                            val parsed = withContext(Dispatchers.IO) { parseImport(text, previewState, context) }
                             require(parsed.kind == ImportKind.COMMAND) { "剪贴板是完整备份，请使用「从备份恢复」" }
                             pending = parsed
                         } catch (cancel: CancellationException) {

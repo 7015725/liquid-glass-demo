@@ -54,10 +54,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.flowglass.demo.system.SystemHookSettings
+import com.flowglass.demo.system.compat.CompatStatus
+import com.flowglass.demo.system.compat.DeviceCapabilityProbe
+import com.flowglass.demo.system.compat.PassiveDeviceEnv
 import com.flowglass.demo.system.exec.ComponentAvailability
 import com.flowglass.demo.system.exec.LayerStatus
 import com.flowglass.demo.system.exec.LayerStatusSnapshot
 import com.flowglass.demo.system.exec.componentAvailability
+import com.flowglass.engine.BuiltInComponents
 import com.flowglass.engine.ExecutionLayer
 import com.flowglass.engine.Tier
 import com.kyant.shapes.Capsule
@@ -95,9 +99,10 @@ internal fun ComponentPicker(
     var category by remember(section) { mutableStateOf<String?>(null) }
     var snapshot by remember { mutableStateOf(LayerStatus.current()) }
     var checking by remember { mutableStateOf(true) }
+    var compatEnv by remember { mutableStateOf<PassiveDeviceEnv?>(null) }
     LaunchedEffect(Unit) {
-        // Reading prefs and probing Root are blocking; never do either on the main thread. The
-        // Root probe is passive, so opening this panel cannot show a root authorization prompt.
+        // Reading prefs, probing Root and collecting hardware flags are blocking; never do them
+        // on the main thread. Root probing stays passive, so opening the panel never prompts.
         snapshot = try {
             withContext(Dispatchers.IO) {
                 LayerStatus.refresh(
@@ -109,6 +114,13 @@ internal fun ComponentPicker(
             throw cancelled
         } catch (_: Exception) {
             LayerStatus.current()
+        }
+        compatEnv = try {
+            withContext(Dispatchers.IO) { DeviceCapabilityProbe.collectPassive(context) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
         }
         checking = false
     }
@@ -161,7 +173,7 @@ internal fun ComponentPicker(
                         recentOptions.forEach { option ->
                             ComponentRow(
                                 option = option,
-                                availability = availabilityFor(option, checking, snapshot),
+                                availability = availabilityFor(option, checking, snapshot, compatEnv),
                                 index = row++,
                                 onPick = recordAndPick,
                                 onLocked = onLocked,
@@ -173,7 +185,7 @@ internal fun ComponentPicker(
                         options.forEach { option ->
                             ComponentRow(
                                 option = option,
-                                availability = availabilityFor(option, checking, snapshot),
+                                availability = availabilityFor(option, checking, snapshot, compatEnv),
                                 index = row++,
                                 onPick = recordAndPick,
                                 onLocked = onLocked,
@@ -418,11 +430,28 @@ private fun availabilityFor(
     option: CommandOption,
     checking: Boolean,
     snapshot: LayerStatusSnapshot,
+    compatEnv: PassiveDeviceEnv? = null,
 ): ComponentAvailability? {
     val waitsForProbe = checking &&
         option.supports.isNotEmpty() &&
         option.supports.none { it.layer == ExecutionLayer.NORMAL }
-    return if (waitsForProbe) null else componentAvailability(option.typeId, option.supports, snapshot)
+    if (waitsForProbe) return null
+    if (compatEnv != null && option.typeId != null) {
+        val meta = BuiltInComponents.registry().find(option.typeId)
+        if (meta != null) {
+            val assessment = com.flowglass.demo.system.compat.DeviceCompatEvaluator
+                .evaluateComponent(meta, compatEnv)
+            if (assessment.status == CompatStatus.UNSUPPORTED) {
+                return ComponentAvailability.Unsupported(
+                    reason = assessment.summary,
+                    detail = listOf(assessment.detail, assessment.actionHint)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" "),
+                )
+            }
+        }
+    }
+    return componentAvailability(option.typeId, option.supports, snapshot)
 }
 
 @Composable
@@ -435,12 +464,14 @@ private fun ComponentRow(
 ) {
     val checking = availability == null
     val lock = availability as? ComponentAvailability.Locked
+    val unsupported = availability as? ComponentAvailability.Unsupported
     val hint = (availability as? ComponentAvailability.AvailableWithHint)?.hint
-    val blocked = checking || lock != null || option.comingSoon
+    val blocked = checking || lock != null || unsupported != null || option.comingSoon
     val tag = option.typeId ?: option.name
     val actionLabel = when {
         option.comingSoon -> "${option.name}，即将支持，当前不可选择"
         checking -> "${option.name}，正在检查执行层"
+        unsupported != null -> "${option.name}，${unsupported.reason}，点击查看原因"
         lock != null -> "${option.name}，${lock.reason}，点击前往激活"
         hint != null -> "${option.name}，$hint"
         else -> option.name
@@ -453,7 +484,13 @@ private fun ComponentRow(
                     contentDescription = actionLabel
                     disabled()
                 } else Modifier.editorAction(actionLabel) {
-                    if (lock != null) onLocked(lock.requiredLayers) else onPick(option)
+                    when {
+                        unsupported != null -> AppFeedback.show(
+                            "${option.name}：${unsupported.reason}。${unsupported.detail}",
+                        )
+                        lock != null -> onLocked(lock.requiredLayers)
+                        else -> onPick(option)
+                    }
                 }
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -475,6 +512,7 @@ private fun ComponentRow(
         when {
             option.comingSoon -> BadgePill("即将支持", C.OnSurfaceVar, C.TonalStrong)
             checking -> T("检查中…", Type.Caption, FontWeight.Medium, C.Muted)
+            unsupported != null -> BadgePill(unsupported.reason, C.Bad, C.BadSoft)
             lock != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                 LineIcon(Ic.Lock, C.Muted, 16.dp)
                 Spacer(Modifier.width(4.dp))

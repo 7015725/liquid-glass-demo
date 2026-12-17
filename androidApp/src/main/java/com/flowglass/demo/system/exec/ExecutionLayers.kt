@@ -44,6 +44,8 @@ data class LayerStatusSnapshot(
 sealed interface ComponentAvailability {
     data object Available : ComponentAvailability
     data class AvailableWithHint(val hint: String) : ComponentAvailability
+    /** Permanently unusable on this device: missing hardware, API floor or ROM hook family. */
+    data class Unsupported(val reason: String, val detail: String) : ComponentAvailability
     data class Locked(
         val requiredLayers: Set<ExecutionLayer>,
         val reason: String,

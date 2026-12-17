@@ -75,6 +75,8 @@ internal object LogExport {
         metadata: LogExportMetadata,
         channelFiles: List<ExportChannelFile>,
         zone: TimeZone = TimeZone.getDefault(),
+        /** Redacted compatibility report attached automatically by the log ZIP exporter. */
+        compatReportJson: String? = null,
     ) {
         val entries = mutableListOf<ExportedFileEntry>()
         ZipOutputStream(output).use { zip ->
@@ -94,6 +96,13 @@ internal object LogExport {
                 item.file.inputStream().use { input ->
                     entries += writeStreamEntry(zip, item.zipPath, input)
                 }
+            }
+            if (!compatReportJson.isNullOrBlank()) {
+                entries += writeBytesEntry(
+                    zip,
+                    "compat-report.json",
+                    compatReportJson.toByteArray(Charsets.UTF_8),
+                )
             }
             val finalMeta = metadata.copy(files = entries)
             val metaBytes = metaJson.encodeToString(LogExportMetadata.serializer(), finalMeta)

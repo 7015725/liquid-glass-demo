@@ -165,6 +165,12 @@ internal fun ImportPreviewDialog(
                                 Type.Caption, color = C.Bad, lineHeight = LineHeight.Caption,
                             )
                         }
+                        if (command.compatIssues.isNotEmpty()) {
+                            T(
+                                "本机 ${command.compatIssues.size} 项不兼容：${command.compatIssues.joinToString("、")}",
+                                Type.Caption, color = C.Bad, lineHeight = LineHeight.Caption,
+                            )
+                        }
                         if (command.secretVariables.isNotEmpty()) {
                             T(
                                 "含密钥变量（导出已自动清空，导入后请补充）：${command.secretVariables.joinToString("、")}",
