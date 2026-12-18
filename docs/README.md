@@ -1,6 +1,6 @@
 # 文档索引
 
-本目录仅保留**现行有效**的工程规范（共 25 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、主题 Skill 路由与速查映射），再按领域查阅。
+本目录仅保留**现行有效**的工程规范（共 26 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、主题 Skill 路由与速查映射），再按领域查阅。
 
 > **状态**：`强制` = 由单元测试或 CI 门禁断言，违反即构建失败；`现行` = 与当前代码一致的权威规范。
 
@@ -27,6 +27,7 @@
 | [themes/README.md](themes/README.md) | 多主题 UX 架构总览、跨主题能力矩阵、**新增第 N 套主题 UX 准入规范与 Checklist** | 现行 |
 | [themes/miuix.md](themes/miuix.md) | Miuix 默认主题（`0.9.5-rc05`）：Skill 强制要求、配色豁免、滚动收起顶栏、居中悬浮 Dock、原生控件与弹层、覆盖窗 `LocalNavigationEventDispatcherOwner` 宿主与参数陷阱清单 | 强制 |
 | [themes/liquid-glass.md](themes/liquid-glass.md) | 液态玻璃主题：明度阶梯硬阈值、`GlassTokens`/`glassEffects` 管线与 `GLASS_FILES` 白名单、Android 8–13 分级降级、玻璃壳层控件与已登记品牌动效例外 | 强制 |
+| [themes/coui.md](themes/coui.md) | COUI（ColorOS 17）主题：反转画布与 WCAG 校准色板、连续超椭圆、44×24dp 弹性开关、18dp 粗胶囊滑块、RK4 越界物理、3 通道菜单弹簧、Oplus 触感降级与 25px 毛玻璃悬浮底栏（含实底降级） | 强制 |
 
 ## 变量、组件与执行
 

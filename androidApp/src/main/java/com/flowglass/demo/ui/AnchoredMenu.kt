@@ -66,6 +66,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
@@ -172,7 +173,7 @@ internal fun AnchoredMenu(
     items: List<MenuItemSpec>,
 ) {
     if (anchor == null || items.isEmpty()) return
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         MiuixAnchoredMenu(show = show, anchor = anchor, onDismiss = onDismiss) {
             items.forEachIndexed { index, item ->
                 MiuixMenuRow(items.size, index, item, onDismiss)
@@ -180,13 +181,33 @@ internal fun AnchoredMenu(
         }
         return
     }
-    if (!show) return
+    val coui = AppStyle.current == UiStyle.COUI
+    var mounted by remember { mutableStateOf(show) }
+    LaunchedEffect(show, coui) {
+        if (show) {
+            mounted = true
+        } else if (mounted) {
+            if (coui) delay(CouiMotionTokens.DialogExitMs.toLong())
+            mounted = false
+        }
+    }
+    if (coui) {
+        if (!mounted) return
+    } else {
+        if (!show) return
+    }
     Popup(
         popupPositionProvider = remember(anchor) { MenuPositionProvider(anchor) },
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        MenuSurface(items, onDismiss)
+        if (coui) {
+            CouiMenuTransitionHost(if (show) Unit else null) { _, _ ->
+                CouiMenuSurface(items, onDismiss)
+            }
+        } else {
+            MenuSurface(items, onDismiss)
+        }
     }
 }
 
@@ -205,9 +226,12 @@ internal fun OverlayMenu(
     width: Dp = 208.dp,
     itemHeight: Dp = 44.dp,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        AnchoredMenu(show = open, anchor = anchor, onDismiss = onDismiss, items = items)
-        return
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
+            AnchoredMenu(show = open, anchor = anchor, onDismiss = onDismiss, items = items)
+            return
+        }
+        UiStyle.COUI, UiStyle.GLASS -> Unit
     }
     // No early return: the transition host must stay composed to play the exit frame.
     BackHandler(enabled = open, onBack = onDismiss)
@@ -333,11 +357,19 @@ internal fun MenuSurface(
 ) {
     val heightCap = if (maxHeight == Dp.Unspecified) Modifier else Modifier.heightIn(max = maxHeight)
     // Miuix menus are flat: reuse the opaque branch instead of sampling the backdrop.
-    val surface = if (backdrop == null || AppStyle.current == UiStyle.MIUIX) {
+    val surface = if (backdrop == null || !AppStyle.current.usesGlassBackdrop) {
+        val shape = if (AppStyle.current == UiStyle.COUI) RoundedRectangle(Corners.Sheet) else RoundedRectangle(Corners.Md)
         Modifier
-            .shadow(14.dp, RoundedRectangle(Corners.Md))
-            .clip(RoundedRectangle(Corners.Md))
-            .background(C.Card)
+            .shadow(14.dp, shape)
+            .clip(shape)
+            .background(if (AppStyle.current == UiStyle.COUI) C.GlassStrong else C.Card)
+            .then(
+                if (AppStyle.current == UiStyle.COUI) {
+                    Modifier.border(1.dp, CouiChromeTokens.hairline(C.dark), shape)
+                } else {
+                    Modifier
+                },
+            )
     } else {
         Modifier
             .drawBackdrop(
@@ -456,7 +488,8 @@ internal fun ItemQuickMenu(
     }
     var lastPayload by remember { mutableStateOf<QuickMenuPayload?>(null) }
     if (livePayload != null) lastPayload = livePayload
-    if (AppStyle.current == UiStyle.MIUIX) {
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
         val shown = livePayload ?: lastPayload ?: return
         MiuixAnchoredMenu(
             show = open && livePayload != null,
@@ -508,6 +541,8 @@ internal fun ItemQuickMenu(
             }
         }
         return
+        }
+        UiStyle.COUI, UiStyle.GLASS -> Unit
     }
     // Key the transition on the anchor Rect (value-equal across recompositions) instead of
     // livePayload so unrelated ticks never replay the open animation, while lastPayload keeps
@@ -561,12 +596,16 @@ internal fun ItemQuickMenu(
             )
 
             val shape = RoundedRectangle(Corners.Card)
-            val surface = if (AppStyle.current == UiStyle.MIUIX) {
+            val surface = if (!AppStyle.current.usesGlassBackdrop) {
                 Modifier
                     .shadow(16.dp, shape)
                     .clip(shape)
-                    .background(C.Card)
-                    .border(1.dp, C.Divider, shape)
+                    .background(if (AppStyle.current == UiStyle.COUI) C.GlassStrong else C.Card)
+                    .border(
+                        1.dp,
+                        if (AppStyle.current == UiStyle.COUI) CouiChromeTokens.hairline(C.dark) else C.Divider,
+                        shape,
+                    )
             } else {
                 Modifier
                     .drawBackdrop(

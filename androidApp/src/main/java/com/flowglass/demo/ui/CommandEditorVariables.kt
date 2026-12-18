@@ -334,9 +334,9 @@ private fun VariableField(
     modifier: Modifier = Modifier,
     onValue: (String) -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesFlatControls) {
         Box(modifier, contentAlignment = Alignment.CenterStart) {
-            MiuixTextField(
+            ThemedTextField(
                 value, onValue,
                 Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),
                 singleLine = true,

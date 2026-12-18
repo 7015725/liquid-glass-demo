@@ -79,7 +79,7 @@ import com.flowglass.demo.ui.Ic
 import com.flowglass.demo.ui.InlineActionStyle
 import com.flowglass.demo.ui.InlineTextAction
 import com.flowglass.demo.ui.LineIcon
-import com.flowglass.demo.ui.MiuixTextField
+import com.flowglass.demo.ui.ThemedTextField
 import com.flowglass.demo.ui.MotionTokens
 import com.flowglass.demo.ui.Spinner
 import com.flowglass.demo.ui.T
@@ -124,7 +124,7 @@ internal fun ClipboardOverlayScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val miuix = AppStyle.current == UiStyle.MIUIX
+    val miuix = AppStyle.current.usesMiuixControls
 
     var sheetVisible by remember { mutableStateOf(true) }
     var dismissFinished by remember { mutableStateOf(false) }
@@ -447,7 +447,7 @@ private fun ClipboardSheet(
     onDelete: (ClipboardEntry) -> Unit,
     onClose: () -> Unit,
 ) {
-    val miuix = AppStyle.current == UiStyle.MIUIX
+    val miuix = AppStyle.current.usesMiuixControls
     val shape = RoundedCornerShape(
         topStart = Corners.Sheet,
         topEnd = Corners.Sheet,
@@ -465,7 +465,7 @@ private fun ClipboardSheet(
             .clip(shape)
             .background(C.Bg)
             .then(
-                if (miuix) {
+                if (miuix || !AppStyle.current.usesGlassBackdrop) {
                     Modifier
                 } else {
                     Modifier
@@ -736,7 +736,7 @@ private fun ClipboardRow(
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
-    val miuix = AppStyle.current == UiStyle.MIUIX
+    val miuix = AppStyle.current.usesMiuixControls
     val app = remember(entry.packageName) { appLabelOrNull(context, entry.packageName) }
     val time = remember(entry.changedAt) { relativeOrShortTime(entry.changedAt) }
     val cleanMime = remember(entry.mimeType) { entry.mimeType.substringBefore(';').trim() }
@@ -890,7 +890,7 @@ private fun RowIconAction(
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    val miuix = AppStyle.current == UiStyle.MIUIX
+    val miuix = AppStyle.current.usesMiuixControls
     val description = Modifier.semanticsDescription(contentDescription)
     if (miuix) {
         IconButton(
@@ -1111,7 +1111,7 @@ private fun ClipboardMiuixSearchField(
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
-    MiuixTextField(
+    ThemedTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
@@ -1269,7 +1269,7 @@ private fun OverlayIconButton(
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         IconButton(
             onClick = onClick,
             modifier = Modifier.size(40.dp).semantics { this.contentDescription = contentDescription },

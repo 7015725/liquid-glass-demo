@@ -268,8 +268,8 @@ private fun OutputRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (AppStyle.current == UiStyle.MIUIX) {
-                    MiuixTextField(
+                if (AppStyle.current.usesFlatControls) {
+                    ThemedTextField(
                         binding.name,
                         { onChange(binding.copy(name = it)) },
                         Modifier.weight(1f).testTag("output-name-${spec.key}-$index"),

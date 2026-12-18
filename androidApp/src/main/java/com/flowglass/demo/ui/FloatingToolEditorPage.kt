@@ -551,7 +551,7 @@ private fun <T> ChipGroupRow(
     onSelect: (T) -> Unit,
     summaries: List<String> = emptyList(),
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         // Native Miuix selector row: a single-line row with a wheel dialog avoids squeezing
         // 4-option labels into equal-width tabs (where "跟随主题" got clipped to "随…").
         val selectedIndex = options.indexOfFirst { it.first == selected }.coerceIn(0, options.lastIndex)
@@ -606,7 +606,7 @@ private fun ToggleRow(
     backdrop: com.kyant.backdrop.Backdrop,
     onChange: (Boolean) -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         SwitchPreference(
             title = title,
             summary = sub,

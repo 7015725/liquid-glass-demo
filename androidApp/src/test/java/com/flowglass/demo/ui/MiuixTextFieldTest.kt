@@ -50,7 +50,7 @@ class MiuixTextFieldTest {
             var digitsValue by mutableStateOf("")
             ScreenHarness {
                 MiuixTheme(colors = miuixColorScheme(C.palette, dark = false)) {
-                    MiuixTextField(
+                    ThemedTextField(
                         digitsValue,
                         { digitsValue = it },
                         Modifier.testTag("number-field"),

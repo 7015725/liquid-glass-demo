@@ -280,7 +280,7 @@ private fun LogDialogConfirmButton(
 ) {
     val bg = if (destructive) C.Bad else C.Primary
     val fg = if (destructive) C.OnBad else C.OnPrimary
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         TextButton(
             text = label,
             onClick = onClick,

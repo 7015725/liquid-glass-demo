@@ -67,6 +67,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.flowglass.demo.system.clipboard.OverlayNavigationOwnerProvider
 import com.flowglass.demo.ui.AppStyle
+import com.flowglass.demo.ui.CouiThemeRoot
 import com.flowglass.demo.ui.AppearanceSettings
 import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.Corners
@@ -326,12 +327,12 @@ internal object ActionOverlays {
 
 @Composable
 private fun OverlayThemeWrapper(content: @Composable () -> Unit) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTheme(colors = miuixColorScheme(C.palette, C.dark), textStyles = MiuixTextStyles) {
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> MiuixTheme(colors = miuixColorScheme(C.palette, C.dark), textStyles = MiuixTextStyles) {
             content()
         }
-    } else {
-        content()
+        UiStyle.COUI -> CouiThemeRoot { content() }
+        UiStyle.GLASS -> content()
     }
 }
 

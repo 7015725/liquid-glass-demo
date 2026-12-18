@@ -1,6 +1,7 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,13 +46,37 @@ internal fun TopBarIconButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        // Flat header: a bare icon button instead of the glass circle on a card.
-        IconButton(
-            onClick = onClick,
-            modifier = modifier.size(TopBarControlTouch).semantics { contentDescription = label },
-        ) { LineIcon(ic, C.OnSurface, TopBarGlyph) }
-        return
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
+            // Flat header: a bare icon button instead of the glass circle on a card.
+            IconButton(
+                onClick = onClick,
+                modifier = modifier.size(TopBarControlTouch).semantics { contentDescription = label },
+            ) { LineIcon(ic, C.OnSurface, TopBarGlyph) }
+            return
+        }
+        UiStyle.COUI -> {
+            Box(
+                modifier
+                    .size(TopBarControlTouch)
+                    .couiPressable(haptic = true, onClick = onClick)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(TopBarControlVisual)
+                        .clip(Capsule())
+                        .background(C.Card)
+                        .border(1.dp, CouiChromeTokens.hairline(C.dark), Capsule()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LineIcon(ic, C.OnSurface, TopBarGlyph)
+                }
+            }
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     Box(
         modifier
@@ -129,16 +154,41 @@ internal fun TopBarTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        Button(
-            onClick = onClick,
-            modifier = modifier.heightIn(min = TopBarControlVisual).semantics { contentDescription = label },
-            colors = ButtonDefaults.buttonColors(color = C.PrimarySoft, contentColor = C.Primary),
-            insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-        ) {
-            T(label, Type.Label, FontWeight.SemiBold, C.Primary, maxLines = 1)
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
+            Button(
+                onClick = onClick,
+                modifier = modifier.heightIn(min = TopBarControlVisual).semantics { contentDescription = label },
+                colors = ButtonDefaults.buttonColors(color = C.PrimarySoft, contentColor = C.Primary),
+                insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                T(label, Type.Label, FontWeight.SemiBold, C.Primary, maxLines = 1)
+            }
+            return
         }
-        return
+        UiStyle.COUI -> {
+            Box(
+                modifier
+                    .heightIn(min = TopBarControlTouch)
+                    .couiPressable(haptic = true, onClick = onClick)
+                    .semantics { contentDescription = label }
+                    .padding(vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .heightIn(min = TopBarControlVisual)
+                        .clip(Capsule())
+                        .background(C.PrimarySoft)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T(label, Type.Label, FontWeight.SemiBold, C.Primary, maxLines = 1)
+                }
+            }
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     Box(
         modifier

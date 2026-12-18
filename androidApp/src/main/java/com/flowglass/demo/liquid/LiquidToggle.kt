@@ -65,6 +65,7 @@ import com.kyant.shapes.Capsule
 import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.UiStyle
+import com.flowglass.demo.ui.CouiSwitch
 import com.flowglass.demo.ui.themedBlur
 import com.flowglass.demo.ui.themedLensX
 import com.flowglass.demo.ui.themedLensY
@@ -84,13 +85,25 @@ fun LiquidToggle(
     label: String? = null
 ) {
     // Miuix switch: same state contract, native HyperOS look.
-    if (AppStyle.current == UiStyle.MIUIX) {
-        Switch(
-            checked = selected(),
-            onCheckedChange = { onSelect(it) },
-            modifier = modifier.semantics { if (label != null) contentDescription = label },
-        )
-        return
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
+            Switch(
+                checked = selected(),
+                onCheckedChange = { onSelect(it) },
+                modifier = modifier.semantics { if (label != null) contentDescription = label },
+            )
+            return
+        }
+        UiStyle.COUI -> {
+            CouiSwitch(
+                checked = selected(),
+                onCheckedChange = { onSelect(it) },
+                modifier = modifier,
+                label = label,
+            )
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     val accentColor = C.Primary
     val trackColor = C.ToggleTrack

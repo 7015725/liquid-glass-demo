@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.demo`）。
-技术栈：Kotlin + Jetpack Compose + **多主题 UX 架构（当前默认 Miuix `0.9.5-rc05` / 液态玻璃，支持扩展）** + Sora Editor `0.24.7`（纯 Java `Joni` TextMate 高亮）。
+技术栈：Kotlin + Jetpack Compose + **多主题 UX 架构（当前默认 Miuix `0.9.5-rc05` / COUI / 液态玻璃，支持扩展）** + Sora Editor `0.24.7`（纯 Java `Joni` TextMate 高亮）。
 
 模块边界：
 - `engine/` — KMP 纯逻辑（`commonMain`），不依赖 Android SDK。
@@ -56,7 +56,8 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 | 通用 UI、令牌、按钮/图标、纯平设置页、页头、无障碍、空态 | 涉及 Miuix 时加载 `miuix-guidelines`、`miuix-components` | [`docs/design-system.md`](docs/design-system.md)、[`docs/icons.md`](docs/icons.md) |
 | **Miuix 主题（默认，`0.9.5-rc05`）** | `skill_view('miuix-guidelines')`、`skill_view('miuix-components')` | [`docs/themes/miuix.md`](docs/themes/miuix.md) |
 | **液态玻璃主题（Liquid Glass）** | — | [`docs/themes/liquid-glass.md`](docs/themes/liquid-glass.md) |
-| **新增第 N 套主题 UX**（如 COUI / M3 等） | 对应主题 Skill（如有） | [`docs/themes/README.md`](docs/themes/README.md)（接入清单 + 能力矩阵）、[`docs/design-system.md`](docs/design-system.md) |
+| **COUI 主题（ColorOS 17）** | `skill_view('coui-ui-design')` | [`docs/themes/coui.md`](docs/themes/coui.md) |
+| **新增第 N 套主题 UX**（如 M3 等） | 对应主题 Skill（如有） | [`docs/themes/README.md`](docs/themes/README.md)（接入清单 + 能力矩阵）、[`docs/design-system.md`](docs/design-system.md) |
 | 动效、弹窗/弹层/菜单/页面切换、全局覆盖窗 | 涉及 Miuix 时加载 `miuix-guidelines`、`miuix-components` | [`docs/uiux-motion.md`](docs/uiux-motion.md)、对应 [`docs/themes/`](docs/themes/README.md) 分册、[`docs/uiux-motion-audit.md`](docs/uiux-motion-audit.md) |
 
 跨主题高频防坑铁律（各主题完整参数陷阱、宿主播与示例见对应 `docs/themes/<theme>.md`）：

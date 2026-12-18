@@ -106,6 +106,7 @@ class ArchitectureManifestSyncTest {
                     put("specDoc", when (style) {
                         UiStyle.GLASS -> "docs/themes/liquid-glass.md"
                         UiStyle.MIUIX -> "docs/themes/miuix.md"
+                        UiStyle.COUI -> "docs/themes/coui.md"
                     })
                 })
             }

@@ -101,8 +101,18 @@ internal fun BlockPage(
     Column(
         Modifier.fillMaxSize().background(C.Bg).testTag("block-page")
             .statusBarsPadding().navigationBarsPadding().imePadding()
-            .then(if (AppStyle.current == UiStyle.MIUIX) Modifier.scrollEndHaptic().overScrollVertical() else Modifier)
-            .verticalScroll(blockScroll).padding(Compact.PageInset),
+            .then(
+                when (AppStyle.current) {
+                    UiStyle.MIUIX -> Modifier.scrollEndHaptic().overScrollVertical()
+                    UiStyle.COUI, UiStyle.GLASS -> Modifier
+                },
+            )
+            .then(
+                when (AppStyle.current) {
+                    UiStyle.MIUIX, UiStyle.GLASS -> Modifier.verticalScroll(blockScroll)
+                    UiStyle.COUI -> Modifier.verticalScroll(blockScroll, overscrollEffect = rememberCouiOverscrollEffect())
+                },
+            ).padding(Compact.PageInset),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DetailTopBar(
@@ -283,8 +293,8 @@ private fun LoopBlockSections(
         if (timesLoop) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 T("次数", Type.BodySm, color = C.OnSurfaceVar)
-                if (AppStyle.current == UiStyle.MIUIX) {
-                    MiuixTextField(
+                if (AppStyle.current.usesFlatControls) {
+                    ThemedTextField(
                         timesText,
                         { raw ->
                             timesText = raw.filter(Char::isDigit).take(4)
@@ -343,7 +353,7 @@ private fun BlockEnabledSection(
     enabled: Boolean,
     onEnabled: (Boolean) -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         top.yukonga.miuix.kmp.basic.Card(
             modifier = Modifier.fillMaxWidth().testTag("block-enabled-card"),
         ) {
@@ -384,8 +394,8 @@ private fun BlockTextInput(
     tag: String,
     onValueChange: (String) -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTextField(
+    if (AppStyle.current.usesFlatControls) {
+        ThemedTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),
@@ -599,8 +609,8 @@ private fun WaitBlockSections(
     PageSection("超时", "block-page-section-timeout") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             T("最长等待", Type.BodySm, color = C.OnSurfaceVar)
-            if (AppStyle.current == UiStyle.MIUIX) {
-                MiuixTextField(
+            if (AppStyle.current.usesFlatControls) {
+                ThemedTextField(
                     timeoutText,
                     { raw ->
                         timeoutText = raw.filter(Char::isDigit).take(4)

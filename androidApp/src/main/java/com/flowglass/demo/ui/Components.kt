@@ -161,7 +161,8 @@ fun PressCard(
     foreground: Modifier? = null,
     content: @Composable () -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
         // Miuix owns the press feedback. The menu still needs a root position to grow from, so
         // track the card's bounds instead of falling back to the self-drawn glass card.
         var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -181,6 +182,23 @@ fun PressCard(
             }
         }
         return
+        }
+        UiStyle.COUI -> {
+            CouiCard(
+                modifier = modifier,
+                radius = radius,
+                color = color,
+                onClick = onClick,
+                onLongPress = onLongPress,
+                contentPadding = contentPadding,
+                // ColorOS cards stay matte: the decorative glass blob stays glass-only.
+                background = null,
+                foreground = foreground,
+                content = content,
+            )
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     var pressed by remember { mutableStateOf(false) }
     val p by animateFloatAsState(if (pressed) 1f else 0f, spatial(), label = "press")
@@ -493,19 +511,37 @@ fun Blob(color: Color, modifier: Modifier = Modifier, seed: Int = 1, active: Boo
 
 @Composable
 fun ScallopButton(running: Boolean, onToggle: () -> Unit, size: Dp = 120.dp) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        // The rotating scallop is a glass-mode signature; Miuix uses a plain action button.
-        Button(
-            onClick = onToggle,
-            modifier = Modifier.height(56.dp)
-                .semantics { contentDescription = if (running) "暂停自动化引擎" else "启动自动化引擎" },
-            colors = ButtonDefaults.buttonColors(color = C.Primary, contentColor = C.OnPrimary),
-        ) {
-            LineIcon(if (running) Ic.Stop else Ic.Play, C.OnPrimary, 20.dp)
-            Spacer(Modifier.width(8.dp))
-            T(if (running) "暂停" else "启动", Type.Body, FontWeight.SemiBold, C.OnPrimary)
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
+            // The rotating scallop is a glass-mode signature; Miuix uses a plain action button.
+            Button(
+                onClick = onToggle,
+                modifier = Modifier.height(56.dp)
+                    .semantics { contentDescription = if (running) "暂停自动化引擎" else "启动自动化引擎" },
+                colors = ButtonDefaults.buttonColors(color = C.Primary, contentColor = C.OnPrimary),
+            ) {
+                LineIcon(if (running) Ic.Stop else Ic.Play, C.OnPrimary, 20.dp)
+                Spacer(Modifier.width(8.dp))
+                T(if (running) "暂停" else "启动", Type.Body, FontWeight.SemiBold, C.OnPrimary)
+            }
+            return
         }
-        return
+        UiStyle.COUI -> {
+            Row(
+                Modifier.height(56.dp).clip(Capsule()).background(C.Primary)
+                    .couiPressable(haptic = true, onClick = onToggle)
+                    .semantics { contentDescription = if (running) "暂停自动化引擎" else "启动自动化引擎" }
+                    .padding(horizontal = 28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                LineIcon(if (running) Ic.Stop else Ic.Play, C.OnPrimary, 20.dp)
+                Spacer(Modifier.width(8.dp))
+                T(if (running) "暂停" else "启动", Type.Body, FontWeight.SemiBold, C.OnPrimary)
+            }
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     val motionOk = rememberMotionEnabled()
     val rotation = remember { Animatable(0f) }

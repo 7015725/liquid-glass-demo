@@ -119,9 +119,9 @@ private fun TokenField(current: String, tag: String, onValue: (String) -> Unit) 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (revealed || current.isBlank()) {
-                if (AppStyle.current == UiStyle.MIUIX) {
+                if (AppStyle.current.usesFlatControls) {
                     // The row already paints the card, so the field stays transparent.
-                    MiuixTextField(
+                    ThemedTextField(
                         current,
                         { next -> onValue(next); message = null },
                         Modifier.weight(1f).testTag(tag).imeAutoScroll(),
@@ -347,8 +347,8 @@ private fun WeekdayField(current: String, onValue: (String) -> Unit) {
 
 @Composable
 private fun NumberTextField(value: String, tag: String, onValue: (String) -> Unit) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTextField(
+    if (AppStyle.current.usesFlatControls) {
+        ThemedTextField(
             value,
             onValue,
             Modifier.fillMaxWidth().testTag(tag).imeAutoScroll(),

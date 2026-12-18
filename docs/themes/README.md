@@ -17,8 +17,11 @@ Flowglass 采用**多主题 UX 架构**：在 **设置 → 外观 → 界面风�
 | --- | --- | --- | --- | --- | --- |
 | **Miuix** | `UiStyle.MIUIX` | 是 | `miuix-guidelines`、`miuix-components` | [miuix.md](miuix.md) | 基于 Miuix `0.9.5-rc05` 的扁平系统化原生体验：紧凑滚动收起顶栏、居中悬浮 Dock、原生弹层/菜单/控件 |
 | **液态玻璃** | `UiStyle.GLASS` | 否 | 无（纯本仓规范） | [liquid-glass.md](liquid-glass.md) | 基于 `backdrop/` 的折射/模糊/静态颗粒悬浮材质与 M3E 有机形状品牌体验，含旧系统自动降级 |
+| **COUI** | `UiStyle.COUI` | 否 | `coui-ui-design` | [coui.md](coui.md) | ColorOS 17 反转画布（`#F0F1F3` / `#000000`）、连续超椭圆、弹性物理、`44×24dp` 开关与 25px 毛玻璃悬浮底栏（含实底降级） |
 
-> 未来计划扩展的新主题（如 COUI、Material 3 Expressive 等）按本页第 3 节接入，在 `docs/themes/<theme>.md` 新增独立分册并在下表横向加列。
+> 未来计划扩展的新主题（如 Material 3 Expressive 等）按本页第 3 节接入，在 `docs/themes/<theme>.md` 新增独立分册并在下表横向加列。
+
+> **COUI 能力摘要**：`usesGlassBackdrop = false`、`usesChromeBackdrop = true`（仅 `CouiShellChrome.kt` 悬浮底栏/返回键采样 `:backdrop`，降透明/API<33 自动回退实底 `#FAFAFA`/`#1E1E1E`）；设置页保持纯平通栏；色板与控件/菜单/覆盖窗细节见 [coui.md](coui.md)。
 
 ---
 

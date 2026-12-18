@@ -273,6 +273,65 @@ val MiuixDarkPalette = DarkPalette.copy(
 )
 
 /**
+ * COUI (ColorOS 17) palette: inverted canvas (light #F0F1F3 / AMOLED #000000) with pure white
+ * or elevated dark cards. Semantic success/warning/danger colours stay inherited from the
+ * validated glass palettes; text and control colours are calibrated for WCAG on both surfaces.
+ */
+val CouiLightPalette = LightPalette.copy(
+    name = "COUI 浅色",
+    bg = Color(0xFFF0F1F3),
+    card = Color(0xFFFFFFFF),
+    tonal = Color(0xFFE8E9EB),
+    tonalStrong = Color(0xFFD8DADC),
+    primary = Color(0xFF0060EB),
+    primarySoft = Color(0xFFE3EEFF),
+    onSurface = Color(0xFF191919),
+    onSurfaceVar = Color(0xFF4E5157),
+    muted = Color(0xFF61646B),
+    divider = Color(0x14000000),
+    field = Color(0xFFF5F6F8),
+    scrim = Color(0x33000000),
+    scrimSubtle = Color(0x1A000000),
+    navSurface = Color(0xFFFAFAFA),
+    navAccent = Color(0xFF0060EB),
+    navSelection = Color(0x1A0060EB),
+    navShadow = Color(0x2D000000),
+    toggleTrack = Color(0xFFD8DADC),
+    toggleThumb = Color(0xFFFFFFFF),
+    glass = Color(0xFFFFFFFF),
+    glassStrong = Color(0xFFFFFFFF),
+    glassBase = Color(0xFFF0F1F3),
+    iconCutout = Color(0xFFFFFFFF),
+)
+
+val CouiDarkPalette = DarkPalette.copy(
+    name = "COUI 深色",
+    bg = Color(0xFF000000),
+    card = Color(0xFF1C1C1E),
+    tonal = Color(0xFF2C2C2E),
+    tonalStrong = Color(0xFF3A3A3C),
+    primary = Color(0xFF5C9DFF),
+    primarySoft = Color(0xFF142A47),
+    onSurface = Color(0xFFEBEBF0),
+    onSurfaceVar = Color(0xFFB5B5BC),
+    muted = Color(0xFF98989F),
+    divider = Color(0x24FFFFFF),
+    field = Color(0xFF242426),
+    scrim = Color(0x99000000),
+    scrimSubtle = Color(0x4D000000),
+    navSurface = Color(0xFF1E1E1E),
+    navAccent = Color(0xFF5C9DFF),
+    navSelection = Color(0x295C9DFF),
+    navShadow = Color(0x59000000),
+    toggleTrack = Color(0xFF48484A),
+    toggleThumb = Color(0xFFFFFFFF),
+    glass = Color(0xFF242426),
+    glassStrong = Color(0xFF242426),
+    glassBase = Color(0xFF141416),
+    iconCutout = Color(0xFF1C1C1E),
+)
+
+/**
  * Miuix components and the `C.*` tokens must resolve to the same palette, otherwise a Miuix
  * control and its surrounding card disagree by a shade. The scheme is derived from [Palette]
  * so there is exactly one source of truth in Miuix mode.
@@ -433,6 +492,54 @@ object MotionTokens {
     const val EdgeHintPhaseMs = 1150L
     val DragReturn: SpringSpec<Float> = spring(dampingRatio = 0.78f, stiffness = 420f)
 }
+
+/** COUI floating-chrome material values (ColorOS 17 bottom-bar recipe). */
+internal object CouiChromeTokens {
+    const val BarBlurRadiusPx = 25f
+    val LightFirstTint = Color(0xB3666666)
+    val LightLuminosityTint = Color(0x99F5F5F5)
+    val DarkFirstTint = Color(0x80666666)
+    val DarkLuminosityTint = Color(0xB3262626)
+    val LightBackFill = Color(0xB8F6F7F9)
+    val DarkBackFill = Color(0x28FFFFFF)
+    val LightHairline = Color(0x14000000)
+    val DarkHairline = Color(0x1FFFFFFF)
+    fun hairline(dark: Boolean): Color = if (dark) DarkHairline else LightHairline
+}
+
+/** COUI physical motion values: ColorOS (response, bounce) pairs converted to Compose springs. */
+internal object CouiMotionTokens {
+    fun <T> springOf(response: Float, bounce: Float = 0f): SpringSpec<T> {
+        val w = (2.0 * Math.PI / response.toDouble()).toFloat()
+        return spring(dampingRatio = (1f - bounce).coerceAtLeast(0.05f), stiffness = w * w)
+    }
+
+    const val PressScale = 0.97f
+    fun <T> pressSpring(): SpringSpec<T> = springOf(response = 0.25f, bounce = 0f)
+    fun <T> releaseSpring(): SpringSpec<T> = springOf(response = 0.50f, bounce = 0.60f)
+
+    const val SwitchStretchPeak = 1.30f
+    const val SwitchStretchMid = 0.347f
+    fun <T> switchSpring(): SpringSpec<T> = springOf(response = 0.40f, bounce = 0.30f)
+
+    fun <T> menuOpenScale(): SpringSpec<T> = springOf(response = 0.40f, bounce = 0.20f)
+    fun <T> menuOpenOpacity(): SpringSpec<T> = springOf(response = 0.27f, bounce = 0f)
+    fun <T> menuOpenPath(): SpringSpec<T> = springOf(response = 0.29f, bounce = 0.13f)
+    fun <T> menuCloseScale(): SpringSpec<T> = springOf(response = 0.21f, bounce = 0f)
+    fun <T> menuCloseOpacity(): SpringSpec<T> = springOf(response = 0.23f, bounce = 0f)
+    fun <T> menuClosePath(): SpringSpec<T> = springOf(response = 0.26f, bounce = 0f)
+
+    const val DialogExitMs = 180
+    const val DepthSlideMs = 340
+    const val BarHideMs = 280
+    val BarRestoreSpring: SpringSpec<Float> = spring(dampingRatio = 0.9f, stiffness = 500f)
+
+    const val OverscrollFriction = 12.19f
+    const val OverscrollTension = 16f * 2.15f
+    const val OverscrollDragResistance = 0.40f
+    const val OverscrollFlingSaturation = 0.3731f
+}
+
 fun <T> pressSpring(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
 fun <T> pressMorphSpring(): SpringSpec<T> = spring(dampingRatio = 0.45f, stiffness = 500f)
 fun <T> pressDrawSpring(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 300f)

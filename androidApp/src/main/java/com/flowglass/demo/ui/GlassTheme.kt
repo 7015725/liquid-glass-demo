@@ -172,3 +172,35 @@ private fun BackdropEffectScope.glassGrain(amount: Float) {
         setFloatUniform("amount", amount)
     }
 }
+
+// ---------------------------------------------------------------- COUI floating chrome
+
+/**
+ * COUI samples the page through its floating bar and circular back button. This is separate from
+ * the glass brand effect chain: COUI keeps opaque content surfaces and only blurs its chrome,
+ * falling back to a solid fill when RenderEffect / runtime shaders are unavailable.
+ */
+internal fun couiChromeBlurActive(): Boolean =
+    AppStyle.current.usesChromeBackdrop && GraphicsCapability.blurActive() && isRenderEffectSupported()
+
+internal fun BackdropEffectScope.couiBarGlassEffects(
+    blurRadiusPx: Float = CouiChromeTokens.BarBlurRadiusPx,
+    withLens: Boolean = true,
+) {
+    if (!couiChromeBlurActive()) return
+    themedVibrancy()
+    blur(themedBlur(blurRadiusPx))
+    if (withLens) {
+        lens(
+            refractionHeight = themedLensX(12.dp.toPx()),
+            refractionAmount = themedLensY(24.dp.toPx()),
+            depthEffect = true,
+        )
+    }
+}
+
+internal fun couiBarHighlight(dark: Boolean): Highlight? =
+    if (couiChromeBlurActive()) Highlight(width = 0.85.dp, alpha = if (dark) 0.80f else 0.35f) else null
+
+internal fun couiBarShadow(): Shadow =
+    Shadow(radius = 24.dp, offset = DpOffset(0.dp, 4.8.dp), color = C.NavShadow)

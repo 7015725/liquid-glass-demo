@@ -289,8 +289,8 @@ internal class OverlayWindow(
                             onDismissFinished = { finishHide() },
                         )
                     }
-                    if (com.flowglass.demo.ui.AppStyle.current == com.flowglass.demo.ui.UiStyle.MIUIX) {
-                        MiuixTheme(
+                    when (com.flowglass.demo.ui.AppStyle.current) {
+                        com.flowglass.demo.ui.UiStyle.MIUIX -> MiuixTheme(
                             colors = com.flowglass.demo.ui.miuixColorScheme(
                                 com.flowglass.demo.ui.C.palette,
                                 com.flowglass.demo.ui.C.dark,
@@ -299,8 +299,8 @@ internal class OverlayWindow(
                         ) {
                             content()
                         }
-                    } else {
-                        content()
+                        com.flowglass.demo.ui.UiStyle.COUI -> com.flowglass.demo.ui.CouiThemeRoot { content() }
+                        com.flowglass.demo.ui.UiStyle.GLASS -> content()
                     }
                 }
             }

@@ -27,6 +27,8 @@ class CompactDensityTest {
             assertEquals(16.dp, Compact.PageInset)
             AppStyle.current = UiStyle.MIUIX
             assertEquals(12.dp, Compact.PageInset)
+            AppStyle.current = UiStyle.COUI
+            assertEquals(16.dp, Compact.PageInset)
         } finally {
             AppStyle.current = saved
         }

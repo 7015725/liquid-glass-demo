@@ -766,8 +766,8 @@ internal fun LogSearchField(
     placeholder: String = "搜索消息、参数、规则或 trace",
     onValueChange: (String) -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTextField(
+    if (AppStyle.current.usesFlatControls) {
+        ThemedTextField(
             value, onValueChange,
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).testTag("log-search"),
             singleLine = true,

@@ -147,7 +147,7 @@ internal fun CommandQuitEditorPage(
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        if (AppStyle.current == UiStyle.MIUIX) {
+                        if (AppStyle.current.usesMiuixControls) {
                             Switch(
                                 checked = quit.enabled,
                                 onCheckedChange = { on -> updateQuit { it.copy(enabled = on) } },
@@ -177,7 +177,7 @@ internal fun CommandQuitEditorPage(
                     )
                     val selectedPolicy = policies.indexOf(quit.policy).coerceAtLeast(0)
 
-                    if (AppStyle.current == UiStyle.MIUIX) {
+                    if (AppStyle.current.usesMiuixControls) {
                         val items = remember {
                             policyLabels.zip(policySummaries).map { (t, s) -> DropdownItem(text = t, summary = s) }
                         }
@@ -257,7 +257,7 @@ internal fun CommandQuitEditorPage(
                             val labels = listOf("全部满足", "任一满足", "都不满足")
                             val sel = modes.indexOf(quit.conditionMatch.mode).coerceAtLeast(0)
                             Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
-                            if (AppStyle.current == UiStyle.MIUIX) {
+                            if (AppStyle.current.usesMiuixControls) {
                                 val items = remember {
                                     listOf(
                                         DropdownItem(text = "全部满足", summary = "多个退出条件全部满足才退出"),
@@ -319,7 +319,7 @@ internal fun CommandQuitEditorPage(
                         {
                             Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
                             val isParallel = quit.actionMode == ActionExecutionMode.PARALLEL
-                            if (AppStyle.current == UiStyle.MIUIX) {
+                            if (AppStyle.current.usesMiuixControls) {
                                 val items = remember {
                                     listOf(
                                         DropdownItem(text = "串行执行", summary = "按顺序逐条执行退出后动作"),

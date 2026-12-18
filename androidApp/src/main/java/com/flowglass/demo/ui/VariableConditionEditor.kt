@@ -132,8 +132,8 @@ private fun VariableSelectorField(
     placeholder: String,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (AppStyle.current == UiStyle.MIUIX) {
-            MiuixTextField(
+        if (AppStyle.current.usesFlatControls) {
+            ThemedTextField(
                 value, onValue,
                 Modifier.weight(1f).testTag("condition-left"),
                 singleLine = true,

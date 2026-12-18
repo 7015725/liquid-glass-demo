@@ -142,8 +142,8 @@ internal fun IconPickerContent(
     }
 
     Column(modifier.fillMaxSize()) {
-        if (AppStyle.current == UiStyle.MIUIX) {
-            MiuixTextField(
+        if (AppStyle.current.usesFlatControls) {
+            ThemedTextField(
                 query,
                 { query = it; setFilter = if (setFilter == SetBuiltin) SetAll else setFilter },
                 Modifier.fillMaxWidth(),

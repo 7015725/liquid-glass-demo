@@ -1,5 +1,6 @@
 package com.flowglass.demo.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -34,23 +35,62 @@ internal fun AppDialog(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        WindowDialog(
-            show = show,
-            modifier = modifier,
-            backgroundColor = Color.Transparent,
-            enableWindowDim = true,
-            onDismissRequest = onDismissRequest,
-            outsideMargin = DpSize(0.dp, 0.dp),
-            insideMargin = DpSize(0.dp, 0.dp),
-            defaultWindowInsetsPadding = false,
-            maxWidth = 480.dp,
-            cornerRadius = 0.dp,
-            motion = DialogMotion.Default,
-        ) {
-            content()
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
+            WindowDialog(
+                show = show,
+                modifier = modifier,
+                backgroundColor = Color.Transparent,
+                enableWindowDim = true,
+                onDismissRequest = onDismissRequest,
+                outsideMargin = DpSize(0.dp, 0.dp),
+                insideMargin = DpSize(0.dp, 0.dp),
+                defaultWindowInsetsPadding = false,
+                maxWidth = 480.dp,
+                cornerRadius = 0.dp,
+                motion = DialogMotion.Default,
+            ) {
+                content()
+            }
+            return
         }
-        return
+        UiStyle.COUI -> {
+            var mounted by remember { mutableStateOf(show) }
+            LaunchedEffect(show) {
+                if (show) {
+                    mounted = true
+                } else if (mounted) {
+                    delay(CouiMotionTokens.DialogExitMs.toLong())
+                    mounted = false
+                }
+            }
+            if (!mounted) return
+            val alpha = remember { Animatable(if (show) 1f else 0f) }
+            LaunchedEffect(show) {
+                alpha.animateTo(
+                    if (show) 1f else 0f,
+                    tween(durationMillis = if (show) 220 else CouiMotionTokens.DialogExitMs),
+                )
+            }
+            Dialog(
+                onDismissRequest = onDismissRequest,
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
+            ) {
+                Box(
+                    modifier.graphicsLayer {
+                        this.alpha = alpha.value.coerceIn(0f, 1f)
+                        val s = 0.92f + 0.08f * alpha.value.coerceIn(0f, 1f)
+                        scaleX = s
+                        scaleY = s
+                    },
+                ) { content() }
+            }
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
 
     var visible by remember { mutableStateOf(show) }
