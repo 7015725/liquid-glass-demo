@@ -4,24 +4,37 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.flowglass.demo.system.compat.CompatStatus
@@ -37,11 +50,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class CompatFilter(val label: String, val status: CompatStatus?) {
-    UNSUPPORTED("不兼容", CompatStatus.UNSUPPORTED),
-    DEGRADED("降级", CompatStatus.DEGRADED),
-    PRIVILEGE("待解锁", CompatStatus.NEEDS_PRIVILEGE),
-    PERMISSION("待授权", CompatStatus.NEEDS_PERMISSION),
     ALL("全部", null),
+    READY("就绪", CompatStatus.READY),
+    DEGRADED("降级", CompatStatus.DEGRADED),
+    PERMISSION("待授权", CompatStatus.NEEDS_PERMISSION),
+    PRIVILEGE("待解锁", CompatStatus.NEEDS_PRIVILEGE),
+    UNSUPPORTED("不兼容", CompatStatus.UNSUPPORTED),
+}
+
+private fun CompatStatus.badgeBackground(): androidx.compose.ui.graphics.Color = when (this) {
+    CompatStatus.READY -> C.GoodSoft
+    CompatStatus.NEEDS_PERMISSION, CompatStatus.DEGRADED -> C.WarnSoft
+    CompatStatus.UNSUPPORTED -> C.BadSoft
+    CompatStatus.NEEDS_PRIVILEGE, CompatStatus.UNVERIFIED_ROM -> C.Tonal
+}
+
+private fun CompatStatus.badgeForeground(): androidx.compose.ui.graphics.Color = when (this) {
+    CompatStatus.READY -> C.GoodText
+    CompatStatus.NEEDS_PERMISSION, CompatStatus.DEGRADED -> C.WarnText
+    CompatStatus.UNSUPPORTED -> C.Bad
+    CompatStatus.NEEDS_PRIVILEGE, CompatStatus.UNVERIFIED_ROM -> C.Muted
 }
 
 private fun CompatStatus.tone(): androidx.compose.ui.graphics.Color = when (this) {
@@ -114,7 +142,7 @@ internal fun DeviceCompatPage(state: AppState) {
     var assessments by remember { mutableStateOf<List<ComponentCompatAssessment>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var probeRunning by remember { mutableStateOf(false) }
-    var filter by remember { mutableStateOf(CompatFilter.UNSUPPORTED) }
+    var filter by remember { mutableStateOf(CompatFilter.ALL) }
     val registry = remember { BuiltInComponents.registry() }
 
     fun evaluate(base: PassiveDeviceEnv, probe: DeepProbeResult?) {
@@ -344,7 +372,7 @@ internal fun DeviceCompatPage(state: AppState) {
                         sub = if (activeFilter == CompatFilter.UNSUPPORTED) {
                             "本机没有检测到不兼容的触发器、条件或动作"
                         } else {
-                            "切换到「全部」可查看完整支持度清单"
+                            "当前筛选为「${activeFilter.label}」，切换到「全部」查看完整清单"
                         },
                     ),
                     divider = false,
@@ -376,7 +404,8 @@ internal fun DeviceCompatPage(state: AppState) {
                         append(item.category)
                         append(" · ")
                         append(item.summary)
-                        if (item.detail.isNotBlank() && item.detail != item.summary) {
+                        // READY rows stay scannable; keep repair guidance only when attention is needed.
+                        if (item.status != CompatStatus.READY && item.detail.isNotBlank() && item.detail != item.summary) {
                             append(" · ")
                             append(item.detail)
                         }
@@ -442,16 +471,152 @@ private fun componentIcon(item: ComponentCompatAssessment): Ic = when {
     else -> Ic.Play
 }
 
+internal data class ProbeDetailParts(
+    val description: String,
+    val diagnostic: String,
+)
+
+/** Splits the user-facing explanation from the long machine diagnostic appended by the probe. */
+internal fun splitProbeDetail(detail: String): ProbeDetailParts {
+    val marker = " 诊断："
+    val index = detail.indexOf(marker)
+    if (index < 0) return ProbeDetailParts(detail.trim(), "")
+    return ProbeDetailParts(
+        description = detail.substring(0, index).trim(),
+        diagnostic = detail.substring(index + marker.length).trim(),
+    )
+}
+
+/** Adds line breaks before known diagnostic fields so the log stays scannable inside the scroll box. */
+internal fun formatDiagnostic(diag: String): String {
+    if (diag.isBlank()) return ""
+    val fields = listOf(
+        "raw=", "componentState=", "live=", "attempts=", "waited=",
+        "error=", "repair=", "log=",
+    )
+    var out = diag
+    fields.forEach { field ->
+        out = out.replace(" $field", "\n$field")
+    }
+    return out.trim()
+}
+
+@Composable
+private fun StatusBadge(status: CompatStatus) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(Corners.Md))
+            .background(status.badgeBackground())
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T(
+            status.label,
+            Type.Caption,
+            FontWeight.SemiBold,
+            status.badgeForeground(),
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 private fun ProbeCheckRow(check: SystemProbeCheck, divider: Boolean) {
-    ListRow(
-        Row1(
-            ic = probeIcon(check.category),
-            label = check.title,
-            value = check.status.label,
-            sub = if (check.detail.isBlank()) check.summary else "${check.summary} · ${check.detail}",
-            valueColor = check.status.tone(),
-        ),
-        divider = divider,
-    )
+    val parts = remember(check.detail) { splitProbeDetail(check.detail) }
+    val diagnostic = remember(parts.diagnostic) { formatDiagnostic(parts.diagnostic) }
+    var expanded by rememberSaveable(check.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(
+                horizontal = Compact.PageInset,
+                vertical = Compact.RowVertical,
+            ),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Spacer(Modifier.width(2.dp))
+            LineIcon(probeIcon(check.category), C.OnSurfaceVar, 20.dp)
+            Spacer(Modifier.width(Compact.RowIconGap))
+            Column(Modifier.weight(1f)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    T(
+                        check.title,
+                        Type.Body,
+                        FontWeight.SemiBold,
+                        C.OnSurface,
+                        Modifier.weight(1f),
+                    )
+                    StatusBadge(check.status)
+                }
+                if (check.summary.isNotBlank()) {
+                    T(
+                        check.summary,
+                        Type.BodySm,
+                        color = C.OnSurfaceVar,
+                        modifier = Modifier.padding(top = 3.dp),
+                        lineHeight = Type.Section,
+                    )
+                }
+                if (parts.description.isNotBlank()) {
+                    T(
+                        parts.description,
+                        Type.Caption,
+                        color = C.Muted,
+                        modifier = Modifier.padding(top = 3.dp),
+                        lineHeight = Type.Section,
+                    )
+                }
+                if (diagnostic.isNotBlank()) {
+                    Row(
+                        Modifier
+                            .padding(top = 6.dp)
+                            .pressable(0.98f) { expanded = !expanded },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        T(
+                            if (expanded) "收起诊断详情" else "查看诊断详情",
+                            Type.Caption,
+                            FontWeight.Medium,
+                            C.Primary,
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        LineIcon(Ic.ChevronRight, C.Muted, 16.dp)
+                    }
+                    if (expanded) {
+                        SelectionContainer {
+                            BasicText(
+                                text = diagnostic,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .heightIn(max = 220.dp)
+                                    .clip(RoundedCornerShape(Corners.Md))
+                                    .background(C.Tonal)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(10.dp),
+                                style = TextStyle(
+                                    color = C.OnSurfaceVar,
+                                    fontSize = Type.Caption,
+                                    lineHeight = Type.Section,
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (divider) {
+            Box(
+                Modifier
+                    .padding(start = Compact.DividerStart, end = Compact.PageInset)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(C.Divider),
+            )
+        }
+    }
 }

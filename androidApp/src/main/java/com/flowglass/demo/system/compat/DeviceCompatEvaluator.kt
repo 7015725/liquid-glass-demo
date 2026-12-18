@@ -519,7 +519,8 @@ object DeviceCompatEvaluator {
             appendLine("## 系统能力体检")
             appendLine()
             report.systemCheckItems.forEach { check ->
-                appendLine("- [${check.status.label}] ${check.title}：${check.summary}")
+                val detail = check.detail.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()
+                appendLine("- [${check.status.label}] ${check.title}：${check.summary}$detail")
             }
             appendLine()
         }

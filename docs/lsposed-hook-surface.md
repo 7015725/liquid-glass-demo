@@ -57,7 +57,7 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 | `task.setResumedActivity` | FOREGROUND | OBSERVE | 否 |
 | `taskFragment.setResumedActivity` | FOREGROUND | OBSERVE | 否 |
 | `activityRecord.setState` | FOREGROUND / ACTIVITY | OBSERVE | 否 |
-| `atms.cleanUpRemovedTaskLocked` | TASK | OBSERVE | 否 |
+| `ats.onRecentTaskRemoved` | TASK | OBSERVE | 否 |
 | `mediaFocusControl.requestAudioFocus` | AUDIO | OBSERVE | 否 |
 | `mediaFocusControl.abandonAudioFocus` | AUDIO | OBSERVE | 否 |
 | `imms.showSoftInput` | IME | OBSERVE | 否 |

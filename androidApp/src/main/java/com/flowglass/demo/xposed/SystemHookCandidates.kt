@@ -159,15 +159,18 @@ internal object SystemHookCandidates {
     )
 
     /**
-     * Recent-task removal. `cleanUpRemovedTaskLocked(Task, boolean, boolean)` is the AOSP path
-     * used when a task is removed from recents on Android 12–15. The Task carries realActivity
-     * (ComponentName), so no Intent or user state has to be reconstructed.
+     * Recent-task removal. `RecentTasks` publishes each removal through its
+     * `Callbacks.onRecentTaskRemoved(Task, boolean, boolean)` callback, implemented by
+     * `ActivityTaskSupervisor`; this covers swipe, clear-all and system cleanup. The Task carries
+     * realActivity (ComponentName) and mUserId, so no Intent or user state has to be reconstructed.
+     * (The earlier `ActivityTaskManagerService.cleanUpRemovedTaskLocked` assumption does not exist
+     * on current AOSP/ROM builds, which left the task family at hooks=0.)
      */
     val tasks = listOf(
         HookSpec(
-            label = "atms.cleanUpRemovedTaskLocked",
-            className = "com.android.server.wm.ActivityTaskManagerService",
-            methodName = "cleanUpRemovedTaskLocked",
+            label = "ats.onRecentTaskRemoved",
+            className = "com.android.server.wm.ActivityTaskSupervisor",
+            methodName = "onRecentTaskRemoved",
             source = HookEventSource.FIRST_ARGUMENT_TASK,
             family = SystemHookFamily.TASK,
             kind = SystemHookProtocol.EVENT_TASK_REMOVED,

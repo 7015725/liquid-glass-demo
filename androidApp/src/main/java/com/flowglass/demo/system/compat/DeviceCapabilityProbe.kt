@@ -1,19 +1,18 @@
 package com.flowglass.demo.system.compat
 
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.app.KeyguardManager
-import android.content.ComponentName
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
-import android.os.SystemClock
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
-import android.service.notification.NotificationListenerService
 import android.speech.tts.TextToSpeech
 import com.flowglass.demo.system.DeviceCompatProfile
 import com.flowglass.demo.system.EngineDiagnostics
@@ -338,19 +337,33 @@ object DeviceCapabilityProbe {
         var listenerLive = runCatching { FlowNotificationListener.instance != null }.getOrDefault(false)
         if (listenerEnabled && !listenerLive) {
             // Permission is granted but the system may have left the listener unbound (common
-            // right after an APK update or on aggressive OEM backgrounds). Ask for a rebind.
-            runCatching {
-                NotificationListenerService.requestRebind(
-                    ComponentName(app, FlowNotificationListener::class.java),
-                )
+            // right after an APK update or on aggressive OEM backgrounds). Request a rebind
+            // repeatedly and allow the binder/OEM enough time to deliver onListenerConnected.
+            listenerLive = runCatching {
+                FlowNotificationListener.ensureConnected(app, 3_000L, allowRootRepair = true)
+            }.getOrDefault(false)
+        }
+        val listenerComponent = ComponentName(app, FlowNotificationListener::class.java)
+        val listenerDiag = buildString {
+            if (Build.VERSION.SDK_INT >= 27) {
+                val apiGranted = runCatching {
+                    app.getSystemService(NotificationManager::class.java)
+                        ?.isNotificationListenerAccessGranted(listenerComponent)
+                }.getOrNull()
+                append("systemGranted=").append(apiGranted)
+            } else {
+                append("systemGranted=n/a")
             }
-            val deadline = SystemClock.elapsedRealtime() + 800L
-            while (FlowNotificationListener.instance == null &&
-                SystemClock.elapsedRealtime() < deadline
-            ) {
-                Thread.sleep(50L)
-            }
-            listenerLive = FlowNotificationListener.instance != null
+            val raw = runCatching {
+                Settings.Secure.getString(app.contentResolver, "enabled_notification_listeners")
+                    .orEmpty().split(':').filter { it.contains(app.packageName) }
+            }.getOrDefault(emptyList())
+            append(" raw=").append(raw)
+            val componentState = runCatching {
+                app.packageManager.getComponentEnabledSetting(listenerComponent)
+            }.getOrNull()
+            append(" componentState=").append(componentState)
+            append(' ').append(FlowNotificationListener.lastConnectDiagnostic)
         }
         checks += SystemProbeCheck(
             id = "notification.listener",
@@ -366,7 +379,8 @@ object DeviceCapabilityProbe {
                 listenerEnabled -> "已启用但监听未连接"
                 else -> "未启用"
             },
-            detail = "用于收到通知、通知移除等触发器；若已授权但未连接，可在通知使用权中重新关闭再开启。",
+            detail = "用于收到通知、通知移除与媒体曲目变化等触发器，以及通知相关条件与动作。" +
+                " 诊断：$listenerDiag",
         )
         val engine = runCatching { EngineDiagnostics.snapshot(app) }.getOrNull()
         checks += SystemProbeCheck(
