@@ -583,7 +583,7 @@ private fun ProbeCheckRow(check: SystemProbeCheck, divider: Boolean) {
                             C.Primary,
                         )
                         Spacer(Modifier.width(2.dp))
-                        LineIcon(Ic.ChevronRight, C.Primary, 16.dp)
+                        LineIcon(Ic.ChevronRight, C.Muted, 16.dp)
                     }
                     if (expanded) {
                         SelectionContainer {
