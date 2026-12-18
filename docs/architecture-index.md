@@ -351,7 +351,7 @@
 | `system_server` | CLIPBOARD | `clipboard.setPrimaryClip` | `com.android.server.clipboard.ClipboardService$ClipboardImpl#setPrimaryClip` | 只读观察 | 否 |
 | `system_server` | KEYS | `ims.interceptKeyBeforeDispatching` | `com.android.server.input.InputManagerService#interceptKeyBeforeDispatching` | 只读观察 | 否 |
 | `system_server` | KEYS | `pwm.interceptKeyBeforeQueueing` | `com.android.server.policy.PhoneWindowManager#interceptKeyBeforeQueueing` | 拦截 | 是 |
-| `system_server` | TASK | `atms.cleanUpRemovedTaskLocked` | `com.android.server.wm.ActivityTaskManagerService#cleanUpRemovedTaskLocked` | 只读观察 | 否 |
+| `system_server` | TASK | `ats.onRecentTaskRemoved` | `com.android.server.wm.ActivityTaskSupervisor#onRecentTaskRemoved` | 只读观察 | 否 |
 | `system_server` | AUDIO | `mediaFocusControl.abandonAudioFocus` | `com.android.server.audio.MediaFocusControl#abandonAudioFocus` | 只读观察 | 否 |
 | `system_server` | AUDIO | `mediaFocusControl.requestAudioFocus` | `com.android.server.audio.MediaFocusControl#requestAudioFocus` | 只读观察 | 否 |
 | `system_server` | IME | `imms.hideCurrentInputLocked` | `com.android.server.inputmethod.InputMethodManagerService#hideCurrentInputLocked` | 只读观察 | 否 |

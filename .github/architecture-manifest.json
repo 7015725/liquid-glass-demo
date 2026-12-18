@@ -4398,10 +4398,10 @@
       },
       {
         "process": "system_server",
-        "label": "atms.cleanUpRemovedTaskLocked",
+        "label": "ats.onRecentTaskRemoved",
         "family": "TASK",
-        "className": "com.android.server.wm.ActivityTaskManagerService",
-        "methodName": "cleanUpRemovedTaskLocked",
+        "className": "com.android.server.wm.ActivityTaskSupervisor",
+        "methodName": "onRecentTaskRemoved",
         "intent": "OBSERVE",
         "interceptAllowed": false
       },

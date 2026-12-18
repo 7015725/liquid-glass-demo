@@ -89,7 +89,7 @@
 | typeId | 名称 | 执行层 | 核心语义与边界 |
 | --- | --- | --- | --- |
 | `trigger.activity` | Activity 生命周期 | LSPosed | 复用 `ActivityRecord#setState`（`started`/`stopped`/`destroyed`），按 `ActivityRecord` 弱引用去重；高频率，建议配包名/类名过滤 |
-| `trigger.task_removed` | 任务移除 | LSPosed | 观察 `ATMS#cleanUpRemovedTaskLocked`（AOSP 12–15），读取 `Task.realActivity` / `mCallingPackage`，不读 extras/缩略图 |
+| `trigger.task_removed` | 任务移除 | LSPosed | 观察 `ActivityTaskSupervisor#onRecentTaskRemoved`（RecentTasks 回调），读取 `Task.realActivity` / `mUserId`，不读 extras/缩略图 |
 | `trigger.app_foreground_any` | 任意应用前台/离开 | XPOSED / Root / 普通 | 宿主维护 `app.previous` 使 `background` 输出离开的应用；重启首事件无历史不补发 `background` |
 | `trigger.app_process` | 应用进程启动/结束 | LSPosed | `package` 留空观察所有应用（事件量高，按需使用） |
 | `trigger.window_focus` | 窗口焦点 | 普通（无障碍） | 过滤状态栏/导航栏/输入法，首次采样建基线 |
