@@ -560,7 +560,7 @@ private fun DiscardDraftDialog(
     AppDialog(show = show,onDismissRequest = onKeep, ) {
         Box(Modifier.fillMaxSize().background(C.ScrimSubtle).padding(24.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
+                Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Dialog)).background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 T(title, Type.Section, FontWeight.Bold)

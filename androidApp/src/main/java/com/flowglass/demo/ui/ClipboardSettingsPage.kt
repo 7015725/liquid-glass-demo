@@ -354,7 +354,7 @@ private fun IgnoredPackagesDialog(
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedRectangle(Corners.Card))
+                .clip(RoundedRectangle(Corners.Dialog))
                 .background(C.Card)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -470,7 +470,7 @@ private fun ClipboardRetentionDialog(
 ) {
     AppDialog(show = show, onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Md)).background(C.Card)
+            Modifier.fillMaxWidth().clip(RoundedRectangle(Corners.Dialog)).background(C.Card)
                 .verticalScroll(rememberScrollState()).padding(Compact.PageInset),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

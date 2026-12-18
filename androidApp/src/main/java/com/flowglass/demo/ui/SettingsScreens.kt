@@ -255,6 +255,21 @@ internal data class Row1(
 @Composable
 internal fun GroupTitle(text: String, index: Int) {
     val inset = Compact.PageInset
+    if (AppStyle.current == UiStyle.COUI) {
+        T(
+            text,
+            Type.Label,
+            FontWeight.Medium,
+            C.Muted,
+            Modifier.fillMaxWidth().staggerIn(index).padding(
+                start = inset + 16.dp,
+                end = inset + 16.dp,
+                top = if (index == 0) 8.dp else 10.dp,
+                bottom = 6.dp,
+            ),
+        )
+        return
+    }
     Column(Modifier.fillMaxWidth().staggerIn(index)) {
         if (index > 0) {
             Box(Modifier.padding(top = Compact.DividerTop).fillMaxWidth().height(1.dp).background(C.Divider))
@@ -384,6 +399,17 @@ internal fun StatusPillButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    if (AppStyle.current == UiStyle.COUI) {
+        CouiPillButton(
+            text = text,
+            label = text,
+            primary = primary,
+            danger = danger,
+            enabled = enabled,
+            action = onClick,
+        )
+        return
+    }
     val targetBg = when {
         !enabled -> C.Tonal
         danger && primary -> C.Bad
@@ -1201,7 +1227,7 @@ private fun RootGrantDialog(show: Boolean, count: Int, busy: Boolean, onCancel: 
         ) {
             Column(
                 Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
-                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp),
+                    .clip(RoundedRectangle(Corners.Dialog)).background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 T("用 Root 授予所需权限？", Type.Section, FontWeight.Bold)
@@ -1563,7 +1589,7 @@ private fun BackupRestorePage(
             onDismissRequest = { safetyFiles = null },
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Card))
+                Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Dialog))
                     .background(C.Card).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

@@ -278,31 +278,35 @@ fun Modifier.animatePlacement(): Modifier = composed {
 
 /** Shared press-scale behaviour for small controls. */
 fun Modifier.pressable(scaleTo: Float = 0.92f, onClick: () -> Unit): Modifier = composed {
-    var pressed by remember { mutableStateOf(false) }
-    val p by animateFloatAsState(if (pressed) 1f else 0f, spatial(), label = "pressable")
-    val click by rememberUpdatedState(onClick)
-    val action = click
-    this
-        .semantics {
-            role = Role.Button
-            onClick { action(); true }
-        }
-        .focusable()
-        .onKeyEvent { event ->
-            if (event.type == KeyEventType.KeyUp && (event.key == Key.Enter || event.key == Key.Spacebar)) {
-                action(); true
-            } else false
-        }
-        .graphicsLayer {
-            val s = 1f - (1f - scaleTo) * p
-            scaleX = s; scaleY = s
-        }
-        .pointerInput(Unit) {
-            detectTapGestures(
-                onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                onTap = { click() }
-            )
-        }
+    if (AppStyle.current == UiStyle.COUI) {
+        couiPressable(scaleTo = CouiMotionTokens.PressScale, haptic = true, onClick = onClick)
+    } else {
+        var pressed by remember { mutableStateOf(false) }
+        val p by animateFloatAsState(if (pressed) 1f else 0f, spatial(), label = "pressable")
+        val click by rememberUpdatedState(onClick)
+        val action = click
+        this
+            .semantics {
+                role = Role.Button
+                onClick { action(); true }
+            }
+            .focusable()
+            .onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp && (event.key == Key.Enter || event.key == Key.Spacebar)) {
+                    action(); true
+                } else false
+            }
+            .graphicsLayer {
+                val s = 1f - (1f - scaleTo) * p
+                scaleX = s; scaleY = s
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                    onTap = { click() }
+                )
+            }
+    }
 }
 
 // ---------------------------------------------------------------- pills & labels

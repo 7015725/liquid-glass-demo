@@ -49,7 +49,7 @@ enum class UiStyle(
         usesGlassBackdrop = false,
         usesChromeBackdrop = true,
         pageInset = 16.dp,
-        dividerStart = 52.dp,
+        dividerStart = 16.dp,
         corners = ThemeCornerScale(md = 16.dp, card = 20.dp, sheet = 28.dp),
         selectorIcon = Ic.Leaf,
     );

@@ -183,13 +183,8 @@ internal fun AnchoredMenu(
     }
     val coui = AppStyle.current == UiStyle.COUI
     var mounted by remember { mutableStateOf(show) }
-    LaunchedEffect(show, coui) {
-        if (show) {
-            mounted = true
-        } else if (mounted) {
-            if (coui) delay(CouiMotionTokens.DialogExitMs.toLong())
-            mounted = false
-        }
+    LaunchedEffect(show) {
+        if (show) mounted = true
     }
     if (coui) {
         if (!mounted) return
@@ -202,7 +197,10 @@ internal fun AnchoredMenu(
         properties = PopupProperties(focusable = true),
     ) {
         if (coui) {
-            CouiMenuTransitionHost(if (show) Unit else null) { _, _ ->
+            CouiMenuTransitionHost(
+                request = if (show) Unit else null,
+                onDismissed = { mounted = false },
+            ) { _, _ ->
                 CouiMenuSurface(items, onDismiss)
             }
         } else {
@@ -231,7 +229,37 @@ internal fun OverlayMenu(
             AnchoredMenu(show = open, anchor = anchor, onDismiss = onDismiss, items = items)
             return
         }
-        UiStyle.COUI, UiStyle.GLASS -> Unit
+        UiStyle.COUI -> {
+            BackHandler(enabled = open, onBack = onDismiss)
+            CouiMenuTransitionHost(if (open) Unit else null) { _, _ ->
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val density = LocalDensity.current
+                    val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
+                    val margin = with(density) { 8.dp.roundToPx() }
+                    val gap = with(density) { 6.dp.roundToPx() }
+                    val menuW = with(density) { width.roundToPx() }
+                    val menuH = with(density) { (itemHeight * items.size + 8.dp * 2).roundToPx() }
+                    val rect = anchor?.let {
+                        IntRect(it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt())
+                    } ?: IntRect.Zero
+                    val offset = menuOffset(rect, window, IntSize(menuW, menuH), margin, gap)
+                    Box(
+                        Modifier.fillMaxSize().pointerInput(onDismiss) {
+                            detectTapGestures { onDismiss() }
+                        },
+                    )
+                    CouiMenuSurface(
+                        items = items,
+                        onDismiss = onDismiss,
+                        modifier = Modifier.offset { IntOffset(offset.x, offset.y) },
+                        width = width,
+                        itemHeight = itemHeight,
+                    )
+                }
+            }
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     // No early return: the transition host must stay composed to play the exit frame.
     BackHandler(enabled = open, onBack = onDismiss)
@@ -542,7 +570,14 @@ internal fun ItemQuickMenu(
         }
         return
         }
-        UiStyle.COUI, UiStyle.GLASS -> Unit
+        UiStyle.COUI -> {
+            CouiMenuTransitionHost(livePayload?.anchor) { _, _ ->
+                val shown = livePayload ?: lastPayload ?: return@CouiMenuTransitionHost
+                QuickMenuCoui(shown, open, width, onDismiss)
+            }
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     // Key the transition on the anchor Rect (value-equal across recompositions) instead of
     // livePayload so unrelated ticks never replay the open animation, while lastPayload keeps
@@ -701,6 +736,178 @@ internal fun ItemQuickMenu(
                             if (open) {
                                 if (action.dismissOnClick) onDismiss()
                                 if (action.enabled) action.onClick()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickMenuCoui(
+    shown: QuickMenuPayload,
+    open: Boolean,
+    width: Dp,
+    onDismiss: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
+        val topInset = WindowInsets.statusBars.getTop(density)
+        val bottomInset = WindowInsets.navigationBars.getBottom(density)
+        val marginX = with(density) { 16.dp.roundToPx() }
+        val marginY = with(density) { 12.dp.roundToPx() }
+        val gap = with(density) { 8.dp.roundToPx() }
+        val cardWidth = maxWidth.coerceAtMost(width)
+        val estWidthPx = with(density) { cardWidth.roundToPx() }
+        val estHeightPx = with(density) { (52.dp + 46.dp * shown.actions.size + 16.dp).roundToPx() }
+        var measured by remember { mutableStateOf(IntSize.Zero) }
+        val popupSize = if (measured == IntSize.Zero) IntSize(estWidthPx, estHeightPx) else measured
+        val rect = IntRect(
+            shown.anchor.left.roundToInt(),
+            shown.anchor.top.roundToInt(),
+            shown.anchor.right.roundToInt(),
+            shown.anchor.bottom.roundToInt(),
+        )
+        val minY = topInset + marginY
+        val maxY = (window.height - bottomInset - popupSize.height - marginY).coerceAtLeast(minY)
+        val maxX = (window.width - popupSize.width - marginX).coerceAtLeast(marginX)
+        val x = rect.left.coerceIn(marginX, maxX)
+        val below = rect.bottom + gap
+        val above = rect.top - popupSize.height - gap
+        val y = if (below <= maxY) below else above.coerceIn(minY, maxY)
+        val maxMenuHeight = with(density) {
+            (window.height - topInset - bottomInset - marginY * 2).coerceAtLeast(120).toDp()
+        }
+
+        Box(
+            Modifier
+                .fillMaxSize()
+                .testTag("item-quick-menu-dismiss")
+                .background(C.ScrimSubtle)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "关闭快捷操作菜单",
+                ) {
+                    if (open) onDismiss()
+                },
+        )
+
+        val shape = RoundedRectangle(Corners.Sheet)
+        Column(
+            Modifier
+                .offset { IntOffset(x, y) }
+                .onSizeChanged { measured = it }
+                .width(cardWidth)
+                .heightIn(max = maxMenuHeight)
+                .testTag("item-quick-menu")
+                .shadow(
+                    elevation = if (C.dark) 18.dp else 14.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = CouiChromeTokens.menuShadow(C.dark),
+                    spotColor = CouiChromeTokens.menuShadow(C.dark),
+                )
+                .clip(shape)
+                .background(C.GlassStrong)
+                .border(1.dp, CouiChromeTokens.hairline(C.dark), shape)
+                .pointerInput(Unit) { detectTapGestures { } },
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LineIcon(shown.header.icon, C.OnSurfaceVar, 20.dp)
+                Spacer(Modifier.width(12.dp))
+                T(
+                    shown.header.title,
+                    Type.BodySm,
+                    FontWeight.Medium,
+                    C.OnSurface,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                T(
+                    shown.header.statusLabel,
+                    Type.Caption,
+                    color = if (shown.header.statusActive) C.Primary else C.Muted,
+                    maxLines = 1,
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 5.dp)
+                    .height(1.dp)
+                    .background(C.Divider),
+            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                shown.actions.forEachIndexed { index, action ->
+                    if (index > 0 && action.dividerBefore) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .height(1.dp)
+                                .background(C.Divider),
+                        )
+                    }
+                    val labelColor = when {
+                        !action.enabled -> C.Muted
+                        action.danger -> C.Bad
+                        action.accent -> C.Primary
+                        else -> C.OnSurface
+                    }
+                    val iconColor = when {
+                        !action.enabled -> C.Muted
+                        action.danger -> C.Bad
+                        action.accent -> C.Primary
+                        else -> C.OnSurfaceVar
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (action.testTag != null) Modifier.testTag(action.testTag) else Modifier)
+                            .heightIn(min = if (action.subtitle != null) 52.dp else 44.dp)
+                            .then(
+                                if (action.enabled) {
+                                    Modifier.couiPressable(
+                                        scaleTo = 1f,
+                                        pressTint = CouiChromeTokens.menuPress(C.dark),
+                                        pressShape = RoundedRectangle(CouiChromeTokens.MenuItemPressRadius),
+                                        onClick = {
+                                            if (open) {
+                                                if (action.dismissOnClick) onDismiss()
+                                                action.onClick()
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .semantics { contentDescription = action.label }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LineIcon(action.icon, iconColor, 20.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            T(action.label, Type.BodySm, FontWeight.Medium, labelColor, maxLines = 1)
+                            if (!action.subtitle.isNullOrBlank()) {
+                                T(action.subtitle, Type.Caption, color = C.Muted, maxLines = 1)
                             }
                         }
                     }

@@ -528,7 +528,7 @@ private fun KeyCodeField(current: String, tag: String, onValue: (String) -> Unit
     }
     AppDialog(show = open, onDismissRequest = { open = false }) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Md))
+            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Dialog))
                 .background(C.Card).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
