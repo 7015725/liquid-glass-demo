@@ -185,10 +185,12 @@ internal object ScreenInputActions {
     }
 
     // ── Text Edit Action ──────────────────────────────────────────────────
-    suspend fun textEditAction(raw: String): TaskOutcome = withContext(Dispatchers.IO) {
+    suspend fun textEditAction(raw: String): TaskOutcome = withContext(Dispatchers.Main.immediate) {
         val a11y = FlowAccessibilityService.instance
             ?: return@withContext TaskOutcome(StepStatus.FAILURE, "无障碍服务未启用")
         val op = parseActionParams("action.text_edit_action", raw).str("operation", "paste")
+        // AccessibilityNodeInfo lookup/actions must stay on the main thread; binding them from
+        // Dispatchers.IO can make findFocus/performAction return null/false on some ROMs.
         val ok = a11y.performFocusTextEdit(op)
         if (ok) TaskOutcome(StepStatus.SUCCESS, "已执行文本编辑操作：$op")
         else TaskOutcome(StepStatus.FAILURE, "未找到焦点输入框或操作被拒绝")
