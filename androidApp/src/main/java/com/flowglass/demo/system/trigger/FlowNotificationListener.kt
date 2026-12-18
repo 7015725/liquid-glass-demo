@@ -56,7 +56,7 @@ internal object NotificationEvents {
  * Requires notification access in system settings. It forwards only display fields and state
  * flags; the full payload, RemoteViews and PendingIntents remain inside the system service.
  */
-class FlowNotificationListener : NotificationListenerService() {
+open class FlowNotificationListener : NotificationListenerService() {
     /** Recent notification keys and their display fingerprints; bounded to avoid process growth. */
     private val seen = LinkedHashMap<String, String>()
 
@@ -248,19 +248,23 @@ class FlowNotificationListener : NotificationListenerService() {
             } ?: return "rootCheckFailed"
             if (!root.granted) return "rootUnavailable"
             val component = ComponentName(context, FlowNotificationListener::class.java).flattenToString()
+            val altComponent = ComponentName(context, FlowNotificationListenerAlt::class.java).flattenToString()
             val quoted = "\"" + component + "\""
+            val altQuoted = "\"" + altComponent + "\""
             val script = """
                 COMP=$quoted
+                ALT=$altQuoted
                 has() { case "${'$'}1" in *FlowNotificationListener*) echo 1;; *) echo 0;; esac; }
                 cur=${'$'}(/system/bin/settings get secure enabled_notification_listeners 2>&1)
                 d=${'$'}(/system/bin/cmd notification disallow_listener "${'$'}COMP" 2>&1)
                 /system/bin/sleep 1
                 mid=${'$'}(/system/bin/settings get secure enabled_notification_listeners 2>&1)
                 a=${'$'}(/system/bin/cmd notification allow_listener "${'$'}COMP" 2>&1)
+                alt=${'$'}(/system/bin/cmd notification allow_listener "${'$'}ALT" 2>&1)
                 /system/bin/sleep 2
                 fin=${'$'}(/system/bin/settings get secure enabled_notification_listeners 2>&1)
                 log=${'$'}(/system/bin/logcat -d -v threadtime -t 800 2>&1 | /system/bin/grep -iE 'Not binding|Unable to bind|notification listener|FlowNotificationListener|registerService|Enabling component|SecurityException|bindService' | /system/bin/tail -6)
-                printf 'curHas=%s d=[%s] midHas=%s a=[%s] finHas=%s\nlog=%s\n' "${'$'}(has "${'$'}cur")" "${'$'}d" "${'$'}(has "${'$'}mid")" "${'$'}a" "${'$'}(has "${'$'}fin")" "${'$'}log"
+                printf 'curHas=%s d=[%s] midHas=%s a=[%s] alt=[%s] finHas=%s\nlog=%s\n' "${'$'}(has "${'$'}cur")" "${'$'}d" "${'$'}(has "${'$'}mid")" "${'$'}a" "${'$'}alt" "${'$'}(has "${'$'}fin")" "${'$'}log"
             """.trimIndent()
             val result = runBlocking {
                 runCatching {
@@ -365,3 +369,11 @@ class FlowNotificationListener : NotificationListenerService() {
         }
     }
 }
+
+/**
+ * Alternate manifest component with a fresh ComponentName. ColorOS can leave the primary
+ * component in NMS's mServicesBound forever after an aborted bind ("is already bound"),
+ * which makes every rebind a no-op even though the service was never created. A distinct
+ * component name is not in that stale set and can bind normally.
+ */
+class FlowNotificationListenerAlt : FlowNotificationListener()
