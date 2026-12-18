@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import com.flowglass.demo.system.Perms
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.RunningNotification
 import com.flowglass.demo.system.SystemHookSettings
@@ -13,6 +14,7 @@ import com.flowglass.demo.system.exec.JavaCodeCrashMarker
 import com.flowglass.demo.system.log.CrashLogHandler
 import com.flowglass.demo.system.log.DiagnosticLevel
 import com.flowglass.demo.system.log.FlowLog
+import com.flowglass.demo.system.trigger.FlowNotificationListener
 import com.flowglass.demo.system.trigger.TriggerService
 import com.flowglass.demo.ui.AppRuntime
 import com.flowglass.demo.ui.primeComposeStateOnMainThread
@@ -25,6 +27,7 @@ import com.flowglass.demo.xposed.method.MethodHookConfigPublisher
  */
 class FlowApp : Application() {
     private var resumedActivities = 0
+    private var lastListenerRebindAt = 0L
     private val watchHandler = Handler(Looper.getMainLooper())
     private val hookWatch = object : Runnable {
         override fun run() {
@@ -32,6 +35,16 @@ class FlowApp : Application() {
             SystemHookSettings.watchHook(this@FlowApp)
             watchHandler.postDelayed(this, HOOK_WATCH_INTERVAL_MS)
         }
+    }
+
+    private fun ensureNotificationListenerBinding() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastListenerRebindAt < 5_000L) return
+        if (!Perms.isNotificationListenerEnabled(this) || FlowNotificationListener.instance != null) return
+        lastListenerRebindAt = now
+        Thread({
+            runCatching { FlowNotificationListener.ensureConnected(this, 4_500L) }
+        }, "flowglass-listener-rebind").apply { isDaemon = true }.start()
     }
 
     override fun onCreate() {
@@ -52,6 +65,7 @@ class FlowApp : Application() {
                 if (resumedActivities++ == 0) {
                     SystemHookSettings.watchHook(this@FlowApp)
                     watchHandler.postDelayed(hookWatch, HOOK_WATCH_INTERVAL_MS)
+                    ensureNotificationListenerBinding()
                 }
             }
 
@@ -95,6 +109,10 @@ class FlowApp : Application() {
         // A reboot, an alarm or a plain launch all end here; the service itself decides whether
         // the engine switch and the enabled-rule set still justify listening.
         TriggerService.ensureStarted(this)
+        // Package updates and OEM cleanups can leave notification access granted but the system
+        // listener unbound; rebind off the main thread so notification components are not
+        // incorrectly reported as degraded.
+        ensureNotificationListenerBinding()
         // The accessibility watchdog follows the process and the checked list, not a particular
         // service: whenever Flowglass is alive and targets exist, checked services are re-added.
         val a11yTargets = com.flowglass.demo.system.a11y.A11yKeepAliveSettings.targets(this)

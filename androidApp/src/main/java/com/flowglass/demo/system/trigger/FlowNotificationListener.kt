@@ -1,10 +1,15 @@
 package com.flowglass.demo.system.trigger
 
 import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
+import com.flowglass.demo.system.Perms
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 internal data class NotificationInfo(
     val app: String,
@@ -134,6 +139,37 @@ class FlowNotificationListener : NotificationListenerService() {
         @Volatile
         var instance: FlowNotificationListener? = null
             private set
+
+        private const val REBIND_INTERVAL_MS = 500L
+        private val lastRebindAt = AtomicLong(0L)
+
+        /**
+         * Waits for a granted listener to finish binding. Android can leave the permission
+         * enabled (e.g. right after an APK update or returning from Settings) while the system
+         * has not yet re-bound the service, which otherwise surfaces as seven degraded
+         * notification components. Blocking; call from an IO/background thread.
+         */
+        fun ensureConnected(context: Context, timeoutMs: Long = 3_000L): Boolean {
+            val app = context.applicationContext ?: context
+            if (!Perms.isNotificationListenerEnabled(app)) return false
+            if (instance != null) return true
+            val component = ComponentName(app, FlowNotificationListener::class.java)
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            var nextRequestAt = 0L
+            while (instance == null) {
+                val now = SystemClock.elapsedRealtime()
+                if (now >= deadline) break
+                if (now >= nextRequestAt) {
+                    val last = lastRebindAt.get()
+                    if (now - last >= REBIND_INTERVAL_MS && lastRebindAt.compareAndSet(last, now)) {
+                        runCatching { NotificationListenerService.requestRebind(component) }
+                    }
+                    nextRequestAt = now + REBIND_INTERVAL_MS
+                }
+                runCatching { Thread.sleep(50L) }
+            }
+            return instance != null
+        }
 
         fun activeNotificationsSnapshot(): List<com.flowglass.engine.ActiveNotificationInfo>? {
             val service = instance ?: return null
