@@ -34,7 +34,7 @@ internal fun CommandCreateMenu(
         }
         add(MenuItemSpec("新建分类", Ic.Grid, onClick = onCategory))
     }
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         AnchoredMenu(show = show, anchor = anchor, onDismiss = onDismiss, items = items)
         return
     }

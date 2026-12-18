@@ -46,7 +46,8 @@ internal fun GlassSegmented(
     onSelect: (Int) -> Unit,
 ) {
     if (options.isEmpty()) return
-    if (AppStyle.current == UiStyle.MIUIX) {
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
         // Native Miuix tabs: no backdrop is sampled in the flat style.
         //
         // The tab row sits on a white card, and Miuix paints the selected tab with the surface
@@ -79,6 +80,12 @@ internal fun GlassSegmented(
             )
         }
         return
+        }
+        UiStyle.COUI -> {
+            CouiSegmented(options, selected, modifier, onSelect)
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     val index = selected.coerceIn(0, options.lastIndex)
     val anim by animateFloatAsState(index.toFloat(), spatial(), label = "segment")

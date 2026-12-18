@@ -79,12 +79,12 @@ internal sealed interface ActiveAppOverlay {
 
 @Composable
 private fun AppThemeRoot(dark: Boolean, content: @Composable () -> Unit) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTheme(colors = miuixColorScheme(C.palette, dark), textStyles = MiuixTextStyles) {
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> MiuixTheme(colors = miuixColorScheme(C.palette, dark), textStyles = MiuixTextStyles) {
             content()
         }
-    } else {
-        content()
+        UiStyle.COUI -> CouiThemeRoot { content() }
+        UiStyle.GLASS -> content()
     }
 }
 
@@ -240,6 +240,15 @@ fun FlowGlassApp() {
             Box(Modifier.fillMaxSize().background(C.Bg)) {
                 when (AppStyle.current) {
                     UiStyle.MIUIX -> MiuixAuthorizationDetourScaffold(
+                        state = state,
+                        authorizationPage = authorizationPage,
+                        title = authTitle,
+                        scroll = scrollOf(30 + authorizationPage),
+                        statusTop = statusTop,
+                        navBottom = navBottom,
+                        onBack = closeAuthorization,
+                    )
+                    UiStyle.COUI -> CouiAuthorizationDetourScaffold(
                         state = state,
                         authorizationPage = authorizationPage,
                         title = authTitle,
@@ -407,36 +416,69 @@ fun FlowGlassApp() {
                     }
                 }
             }
-            if (AppStyle.current == UiStyle.MIUIX) {
-                // Miuix: four peer destinations switch directly (3+ sibling pages),
-                // and settings depth changes are owned by the stock navigation/back host.
-                key(activePageKey) { pageContent(activePageKey) }
-            } else {
-                // Glass brand transition; kept only for the glass style and tokenized below.
-                AnimatedContent(
-                    targetState = activePageKey,
-                    transitionSpec = {
-                        val targetDepth = if (targetState >= 30) SettingsPage.depth(targetState - 30) else 0
-                        val initialDepth = if (initialState >= 30) SettingsPage.depth(initialState - 30) else 0
-                        val forward = if (targetState >= 30 && initialState >= 30 && targetDepth != initialDepth) {
-                            targetDepth > initialDepth
-                        } else {
-                            targetState > initialState
-                        }
-                        val motion = tween<androidx.compose.ui.unit.IntOffset>(
-                            durationMillis = MotionTokens.GlassPageDurationMs,
-                            easing = FastOutSlowInEasing,
-                        )
-                        val enter = slideInHorizontally(motion) { width ->
-                            if (forward) width / 12 else -width / 12
-                        } + fadeIn(tween(durationMillis = MotionTokens.GlassPageFadeInMs))
-                        val exit = slideOutHorizontally(motion) { width ->
-                            if (forward) -width / 12 else width / 12
-                        } + fadeOut(tween(durationMillis = MotionTokens.GlassPageFadeOutMs))
-                        enter togetherWith exit
-                    },
-                    label = "page",
-                ) { page -> pageContent(page) }
+            when (AppStyle.current) {
+                UiStyle.MIUIX -> {
+                    // Miuix: four peer destinations switch directly (3+ sibling pages),
+                    // and settings depth changes are owned by the stock navigation/back host.
+                    key(activePageKey) { pageContent(activePageKey) }
+                }
+                UiStyle.COUI -> {
+                    if (activePageKey < 30) {
+                        key(activePageKey) { pageContent(activePageKey) }
+                    } else {
+                        AnimatedContent(
+                            targetState = activePageKey,
+                            transitionSpec = {
+                                val targetDepth = SettingsPage.depth(targetState - 30)
+                                val initialDepth = SettingsPage.depth(initialState - 30)
+                                val forward = if (initialState >= 30 && targetDepth != initialDepth) {
+                                    targetDepth > initialDepth
+                                } else {
+                                    targetState > initialState
+                                }
+                                val motion = tween<androidx.compose.ui.unit.IntOffset>(
+                                    durationMillis = CouiMotionTokens.DepthSlideMs,
+                                    easing = androidx.compose.animation.core.CubicBezierEasing(0.20f, 0f, 0f, 1f),
+                                )
+                                val enter = slideInHorizontally(motion) { width ->
+                                    if (forward) width else -width / 4
+                                } + fadeIn(tween(durationMillis = 180))
+                                val exit = slideOutHorizontally(motion) { width ->
+                                    if (forward) -width / 4 else width
+                                } + fadeOut(tween(durationMillis = 140))
+                                enter togetherWith exit
+                            },
+                            label = "couiPage",
+                        ) { page -> pageContent(page) }
+                    }
+                }
+                UiStyle.GLASS -> {
+                    // Glass brand transition; kept only for the glass style and tokenized below.
+                    AnimatedContent(
+                        targetState = activePageKey,
+                        transitionSpec = {
+                            val targetDepth = if (targetState >= 30) SettingsPage.depth(targetState - 30) else 0
+                            val initialDepth = if (initialState >= 30) SettingsPage.depth(initialState - 30) else 0
+                            val forward = if (targetState >= 30 && initialState >= 30 && targetDepth != initialDepth) {
+                                targetDepth > initialDepth
+                            } else {
+                                targetState > initialState
+                            }
+                            val motion = tween<androidx.compose.ui.unit.IntOffset>(
+                                durationMillis = MotionTokens.GlassPageDurationMs,
+                                easing = FastOutSlowInEasing,
+                            )
+                            val enter = slideInHorizontally(motion) { width ->
+                                if (forward) width / 12 else -width / 12
+                            } + fadeIn(tween(durationMillis = MotionTokens.GlassPageFadeInMs))
+                            val exit = slideOutHorizontally(motion) { width ->
+                                if (forward) -width / 12 else width / 12
+                            } + fadeOut(tween(durationMillis = MotionTokens.GlassPageFadeOutMs))
+                            enter togetherWith exit
+                        },
+                        label = "page",
+                    ) { page -> pageContent(page) }
+                }
             }
         }
 
@@ -473,6 +515,31 @@ fun FlowGlassApp() {
                             PageSwitchHost(
                                 includeInlineHeader = false,
                                 scrollBehavior = scrollBehavior,
+                                scaffoldPadding = innerPadding,
+                            )
+                        },
+                    )
+                    UiStyle.COUI -> CouiMainShell(
+                        state = state,
+                        nav = nav,
+                        pageKey = pageKey,
+                        dark = dark,
+                        statusTop = statusTop,
+                        navBottom = navBottom,
+                        topBarVisible = topBarVisible,
+                        topBarHide = topBarHide,
+                        navHide = navHide,
+                        connection = connection,
+                        backdrop = backdrop,
+                        titleOf = { key -> titleOf(key) },
+                        onTabSelected = { index -> selectBottomTab(index) },
+                        onSearchTab = { index -> setTab(index) },
+                        triggerCreateMenu = triggerCreateMenu,
+                        createAnchor = createAnchor,
+                        gridScroll = scrollOf(1),
+                        content = { innerPadding ->
+                            PageSwitchHost(
+                                includeInlineHeader = false,
                                 scaffoldPadding = innerPadding,
                             )
                         },
@@ -526,30 +593,52 @@ fun FlowGlassApp() {
             var lastCreateMenuTab by remember { mutableStateOf<Int?>(null) }
             createMenuTab?.let { lastCreateMenuTab = it }
             val effectiveCreateMenuTab = createMenuTab ?: lastCreateMenuTab
-            if (AppStyle.current == UiStyle.MIUIX) {
-                if (effectiveCreateMenuTab != null) {
+            when (AppStyle.current) {
+                UiStyle.MIUIX -> {
+                    if (effectiveCreateMenuTab != null) {
+                        CommandCreateMenu(
+                            show = createMenuTab != null,
+                            anchor = createAnchor.value,
+                            auto = effectiveCreateMenuTab == 1,
+                            progress = remember { androidx.compose.animation.core.Animatable(0f) },
+                            backdrop = backdrop,
+                            onDismiss = { activeOverlay = null },
+                            onCommand = {
+                                activeOverlay = null
+                                state.openEditor(state.create(auto = effectiveCreateMenuTab == 1).id)
+                            },
+                            onTemplate = {
+                                openOverlay(ActiveAppOverlay.TemplateGallery(initialAutoFilter = effectiveCreateMenuTab == 1))
+                            },
+                            onCategory = {
+                                activeOverlay = null
+                                state.categoryCreatingAuto = effectiveCreateMenuTab == 1
+                            },
+                        )
+                    }
+                }
+                UiStyle.COUI -> CouiMenuTransitionHost(createMenuTab) { menuTab, _ ->
                     CommandCreateMenu(
-                        show = createMenuTab != null,
+                        show = true,
                         anchor = createAnchor.value,
-                        auto = effectiveCreateMenuTab == 1,
-                        progress = remember { androidx.compose.animation.core.Animatable(0f) },
+                        auto = menuTab == 1,
+                        progress = remember { androidx.compose.animation.core.Animatable(1f) },
                         backdrop = backdrop,
                         onDismiss = { activeOverlay = null },
                         onCommand = {
                             activeOverlay = null
-                            state.openEditor(state.create(auto = effectiveCreateMenuTab == 1).id)
+                            state.openEditor(state.create(auto = menuTab == 1).id)
                         },
                         onTemplate = {
-                            openOverlay(ActiveAppOverlay.TemplateGallery(initialAutoFilter = effectiveCreateMenuTab == 1))
+                            openOverlay(ActiveAppOverlay.TemplateGallery(initialAutoFilter = menuTab == 1))
                         },
                         onCategory = {
                             activeOverlay = null
-                            state.categoryCreatingAuto = effectiveCreateMenuTab == 1
+                            state.categoryCreatingAuto = menuTab == 1
                         },
                     )
                 }
-            } else {
-                MenuTransitionHost(createMenuTab) { menuTab, progress ->
+                UiStyle.GLASS -> MenuTransitionHost(createMenuTab) { menuTab, progress ->
                     CommandCreateMenu(
                         show = true,
                         anchor = createAnchor.value,
@@ -608,17 +697,16 @@ internal fun PageColumn(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val isMiuix = AppStyle.current == UiStyle.MIUIX
-    val scrollModifier = if (isMiuix) {
-        Modifier
+    val scrollModifier = when (AppStyle.current) {
+        UiStyle.MIUIX -> Modifier
             .scrollEndHaptic()
             .overScrollVertical(
                 onOffsetChanged = { offset -> scrollBehavior?.state?.overscrollOffset = offset },
             )
             .then(scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier)
             .verticalScroll(scroll)
-    } else {
-        Modifier.verticalScroll(scroll)
+        UiStyle.COUI -> Modifier.verticalScroll(scroll, overscrollEffect = rememberCouiOverscrollEffect())
+        UiStyle.GLASS -> Modifier.verticalScroll(scroll)
     }
     val topInset = if (scaffoldPadding != null) {
         scaffoldPadding.calculateTopPadding() + if (flat) 0.dp else Compact.SectionGap

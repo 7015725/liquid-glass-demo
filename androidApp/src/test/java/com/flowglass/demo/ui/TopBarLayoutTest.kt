@@ -19,6 +19,9 @@ class TopBarLayoutTest {
             AppStyle.current = UiStyle.MIUIX
             assertEquals(12.dp, TopBarPageInset)
             assertEquals(Compact.PageInset, TopBarPageInset)
+            AppStyle.current = UiStyle.COUI
+            assertEquals(16.dp, TopBarPageInset)
+            assertEquals(Compact.PageInset, TopBarPageInset)
             AppStyle.current = UiStyle.GLASS
             assertEquals(16.dp, TopBarPageInset)
             assertEquals(Compact.PageInset, TopBarPageInset)

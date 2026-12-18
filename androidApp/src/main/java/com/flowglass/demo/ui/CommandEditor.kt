@@ -94,8 +94,8 @@ fun CommandEditorHost(state: AppState, backdrop: com.kyant.backdrop.backdrops.La
     var last by remember { mutableStateOf<Cmd?>(null) }
     if (cmd != null) last = cmd
     val shown = cmd ?: last
-    if (AppStyle.current == UiStyle.MIUIX) {
-        // Miuix host owns the editor route; no custom scale/fade on the full-screen editor.
+    if (AppStyle.current.usesFlatControls) {
+        // Flat host owns the editor route; no custom scale/fade on the full-screen editor.
         if (cmd != null && shown != null) {
             key(shown.id) { CommandEditor(state, shown, scope, onAuthorization, backdrop) }
         }
@@ -203,8 +203,18 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
     Column(Modifier.fillMaxSize()
         .then(if (panel != null) Modifier.clearAndSetSemantics { } else Modifier)
         .statusBarsPadding().navigationBarsPadding().imePadding()
-        .then(if (AppStyle.current == UiStyle.MIUIX) Modifier.scrollEndHaptic().overScrollVertical() else Modifier)
-        .verticalScroll(editorScroll).padding(Compact.PageInset),
+        .then(
+            when (AppStyle.current) {
+                UiStyle.MIUIX -> Modifier.scrollEndHaptic().overScrollVertical()
+                UiStyle.COUI, UiStyle.GLASS -> Modifier
+            },
+        )
+        .then(
+            when (AppStyle.current) {
+                UiStyle.MIUIX, UiStyle.GLASS -> Modifier.verticalScroll(editorScroll)
+                UiStyle.COUI -> Modifier.verticalScroll(editorScroll, overscrollEffect = rememberCouiOverscrollEffect())
+            },
+        ).padding(Compact.PageInset),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DetailTopBar(
             onBack = { back() },
@@ -232,9 +242,9 @@ private fun CommandEditor(state: AppState, cmd: Cmd, scope: CoroutineScope, onAu
                             if (wasFocused && !it.isFocused) state.clearTitleDraft()
                         }
                         .alpha(if (titleFocused) 1f else 0f)
-                    if (AppStyle.current == UiStyle.MIUIX) {
+                    if (AppStyle.current.usesFlatControls) {
                         // Transparent, borderless and margin-free so the title stays bare text inside the header.
-                        MiuixTextField(
+                        ThemedTextField(
                             titleText,
                             { state.setTitle(cmd.id, it) },
                             field,
@@ -997,9 +1007,9 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
         androidx.compose.foundation.text.input.rememberTextFieldState(initial)
     }
     T("只显示你手写的描述；留空则列表不显示说明。", Type.Caption, color = C.Muted, lineHeight = LineHeight.Caption)
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesFlatControls) {
         Box(Modifier.fillMaxWidth()) {
-            MiuixTextField(
+            ThemedTextField(
                 state = miuixState,
                 modifier = Modifier.fillMaxWidth().testTag("description-editor").imeAutoScroll(),
                 singleLine = false,
@@ -1041,7 +1051,7 @@ private fun DescriptionPanel(state: AppState, cmd: Cmd, onDone: () -> Unit) {
             onDone()
         }
         EditorPrimaryPill("完成", "保存描述", Modifier.weight(1f)) {
-            val value = if (AppStyle.current == UiStyle.MIUIX) miuixState.text.toString() else text
+            val value = if (AppStyle.current.usesFlatControls) miuixState.text.toString() else text
             state.setDescription(cmd.id, value.trim())
             onDone()
         }
@@ -1241,8 +1251,8 @@ private fun ItemNotePanel(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         T("为「${item.name}」添加备注", Type.BodySm, FontWeight.SemiBold, C.OnSurface)
         T("备注会显示在步骤列表与流程大纲中，方便长流程快速辨识。", Type.Caption, color = C.Muted)
-        if (AppStyle.current == UiStyle.MIUIX) {
-            MiuixTextField(
+        if (AppStyle.current.usesFlatControls) {
+            ThemedTextField(
                 value = text,
                 onValueChange = { text = it.take(80) },
                 modifier = Modifier.fillMaxWidth().testTag("item-note-field").imeAutoScroll(),
@@ -1486,8 +1496,13 @@ private fun ConfigItemList(
     val density = LocalDensity.current
     val gap = with(density) { 0.dp.toPx() }
     val dragShape = RoundedRectangle(Corners.Md)
-    val isMiuix = AppStyle.current == UiStyle.MIUIX
-    val dragShadow = with(density) { if (isMiuix) 3.dp.toPx() else 10.dp.toPx() }
+    val dragShadow = with(density) {
+        when (AppStyle.current) {
+            UiStyle.MIUIX -> 3.dp.toPx()
+            UiStyle.COUI -> 4.dp.toPx()
+            UiStyle.GLASS -> 10.dp.toPx()
+        }
+    }
     val shown = preview?.let { ids -> ids.mapNotNull { id -> items.firstOrNull { it.id == id } } } ?: items
 
     fun movePreview(id: Long, direction: Int) {
@@ -1522,7 +1537,7 @@ private fun ConfigItemList(
                         .then(
                             if (isDragging) {
                                 Modifier.background(C.Card, dragShape)
-                                    .then(if (isMiuix) Modifier.border(1.dp, C.Divider, dragShape) else Modifier)
+                                    .then(if (!AppStyle.current.usesGlassBackdrop) Modifier.border(1.dp, C.Divider, dragShape) else Modifier)
                             } else Modifier.animatePlacement(),
                         ),
                 ) {
@@ -1676,7 +1691,7 @@ internal fun DeleteCommandDialog(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         WindowDialog(
             show = show,
             title = "删除指令？",
@@ -1878,8 +1893,13 @@ internal fun ActionList(
     val density = LocalDensity.current
     val gap = with(density) { (if (flat) 0.dp else 8.dp).toPx() }
     val dragShape = RoundedRectangle(Corners.Md)
-    val isMiuix = AppStyle.current == UiStyle.MIUIX
-    val dragShadow = with(density) { if (isMiuix) 3.dp.toPx() else 10.dp.toPx() }
+    val dragShadow = with(density) {
+        when (AppStyle.current) {
+            UiStyle.MIUIX -> 3.dp.toPx()
+            UiStyle.COUI -> 4.dp.toPx()
+            UiStyle.GLASS -> 10.dp.toPx()
+        }
+    }
     val shown = preview?.let { ids -> ids.mapNotNull { id -> items.firstOrNull { it.id == id } } } ?: items
 
     fun movePreview(id: Long, direction: Int) {
@@ -1914,7 +1934,7 @@ internal fun ActionList(
                         .then(
                             if (isDragging) {
                                 Modifier.background(C.Card, dragShape)
-                                    .then(if (isMiuix) Modifier.border(1.dp, C.Divider, dragShape) else Modifier)
+                                    .then(if (!AppStyle.current.usesGlassBackdrop) Modifier.border(1.dp, C.Divider, dragShape) else Modifier)
                             } else Modifier.animatePlacement(),
                         ),
                 ) {

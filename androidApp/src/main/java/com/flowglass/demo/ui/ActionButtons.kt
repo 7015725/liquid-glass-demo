@@ -72,7 +72,8 @@ internal fun InlineTextAction(
             this.role = role
             if (selected != null) this.selected = selected
         }
-    if (AppStyle.current == UiStyle.MIUIX) {
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
         if (icon == null) {
             TextButton(
                 text = text,
@@ -107,6 +108,27 @@ internal fun InlineTextAction(
             }
         }
         return
+        }
+        UiStyle.COUI -> {
+            Row(
+                base.clip(Capsule()).background(bg)
+                    .then(
+                        if (enabled) Modifier.couiPressable(haptic = true, onClick = onClick)
+                        else Modifier,
+                    )
+                    .padding(horizontal = if (style == InlineActionStyle.Link) 6.dp else 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                if (icon != null) {
+                    LineIcon(icon, fg, 16.dp)
+                    Spacer(Modifier.width(4.dp))
+                }
+                T(text, Type.Label, FontWeight.SemiBold, fg, maxLines = 1)
+            }
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     Row(
         base.clip(Capsule()).background(bg)
@@ -169,14 +191,23 @@ internal fun RowIconButton(
             )
         }
     }
-    if (AppStyle.current == UiStyle.MIUIX) {
-        IconButton(
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> IconButton(
             onClick = onClick,
             enabled = enabled,
             modifier = modifier.size(ActionTouch).semantics { contentDescription = label },
         ) { disc() }
-    } else {
-        Box(
+        UiStyle.COUI -> Box(
+            modifier
+                .size(ActionTouch)
+                .semantics { contentDescription = label }
+                .then(
+                    if (enabled) Modifier.couiPressable(haptic = true, onClick = onClick)
+                    else Modifier,
+                ),
+            contentAlignment = Alignment.Center,
+        ) { disc() }
+        UiStyle.GLASS -> Box(
             modifier
                 .size(ActionTouch)
                 .then(

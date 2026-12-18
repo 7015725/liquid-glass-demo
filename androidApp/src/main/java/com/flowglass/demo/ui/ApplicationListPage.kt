@@ -273,8 +273,8 @@ internal fun ApplicationListPage(
 
 @Composable
 private fun ApplicationSearchField(value: String, onQueryChange: (String) -> Unit) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTextField(
+    if (AppStyle.current.usesFlatControls) {
+        ThemedTextField(
             value, onQueryChange,
             Modifier.fillMaxWidth().testTag("application-search").imeAutoScroll(),
             singleLine = true,
@@ -402,8 +402,8 @@ private fun ManualApplicationDialog(
                     Type.Caption,
                     color = C.OnSurfaceVar,
                 )
-                if (AppStyle.current == UiStyle.MIUIX) {
-                    MiuixTextField(
+                if (AppStyle.current.usesFlatControls) {
+                    ThemedTextField(
                         value, onValueChange,
                         Modifier.fillMaxWidth().testTag("application-manual-field").imeAutoScroll(),
                         singleLine = true,

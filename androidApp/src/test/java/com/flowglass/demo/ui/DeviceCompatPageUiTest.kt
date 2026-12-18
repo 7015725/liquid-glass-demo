@@ -40,6 +40,8 @@ class DeviceCompatPageUiTest {
                 colors = miuixColorScheme(C.palette, dark = false),
                 textStyles = MiuixTextStyles,
             ) { content() }
+        } else if (style == UiStyle.COUI) {
+            CouiThemeRoot { content() }
         } else {
             content()
         }
@@ -47,7 +49,7 @@ class DeviceCompatPageUiTest {
 
     @Test
     fun runtimeEntryNavigatesToDeviceCompatAndFiltersWorkInBothStyles() {
-        for (style in listOf(UiStyle.MIUIX, UiStyle.GLASS)) {
+        for (style in UiStyle.entries) {
             AppStyle.current = style
             AppFeedback.resetForTests()
             val state = AppState()

@@ -28,7 +28,7 @@ internal fun SimpleHookActionRow(
     onRemove: () -> Unit,
 ) {
     val title = if (item.enabled) item.name else "${item.name}（已停用）"
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         BasicComponent(
             modifier = Modifier.fillMaxWidth(),
             title = title,

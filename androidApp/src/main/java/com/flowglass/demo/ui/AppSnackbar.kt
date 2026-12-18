@@ -123,16 +123,19 @@ internal fun AppSnackbarOverlay(
         AppFeedback.events.collect { event ->
             activeJob?.cancel()
             activeJob = launch {
-                if (AppStyle.current == UiStyle.MIUIX) {
-                    glassMessage = null
-                    miuixHostState.showSnackbar(
-                        message = event.message,
-                        duration = if (event.long) SnackbarDuration.Long else SnackbarDuration.Short,
-                    )
-                } else {
-                    glassMessage = event
-                    delay(if (event.long) 3400L else 2200L)
-                    if (glassMessage?.id == event.id) glassMessage = null
+                when (AppStyle.current) {
+                    UiStyle.MIUIX -> {
+                        glassMessage = null
+                        miuixHostState.showSnackbar(
+                            message = event.message,
+                            duration = if (event.long) SnackbarDuration.Long else SnackbarDuration.Short,
+                        )
+                    }
+                    UiStyle.COUI, UiStyle.GLASS -> {
+                        glassMessage = event
+                        delay(if (event.long) 3400L else 2200L)
+                        if (glassMessage?.id == event.id) glassMessage = null
+                    }
                 }
             }
         }
@@ -147,9 +150,9 @@ internal fun AppSnackbarOverlay(
             .testTag("app-snackbar-host"),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        if (AppStyle.current == UiStyle.MIUIX) {
-            SnackbarHost(state = miuixHostState)
-        } else {
+        when (AppStyle.current) {
+            UiStyle.MIUIX -> SnackbarHost(state = miuixHostState)
+            UiStyle.COUI, UiStyle.GLASS -> {
             val active = glassMessage
             AnimatedVisibility(
                 visible = active != null,
@@ -174,6 +177,7 @@ internal fun AppSnackbarOverlay(
                         )
                     }
                 }
+            }
             }
         }
     }

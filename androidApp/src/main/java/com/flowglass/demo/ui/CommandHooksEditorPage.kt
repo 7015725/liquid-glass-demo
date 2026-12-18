@@ -249,7 +249,7 @@ private fun HookGroupCard(
             if (group.actions.size > 1) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(C.Divider))
                 val isParallel = group.actionMode == ActionExecutionMode.PARALLEL
-                if (AppStyle.current == UiStyle.MIUIX) {
+                if (AppStyle.current.usesMiuixControls) {
                     val items = remember {
                         listOf(
                             DropdownItem(text = "串行执行", summary = "按顺序逐条执行本组钩子动作"),

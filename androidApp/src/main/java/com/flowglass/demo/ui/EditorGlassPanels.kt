@@ -1,8 +1,10 @@
 package com.flowglass.demo.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -44,7 +46,8 @@ internal fun EditorGlassPanel(
     maxHeightFraction: Float = 0.78f,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
         val screenHeight = rememberWindowContainerHeightDp()
         val panelMaxHeight = screenHeight * maxHeightFraction
         val body: @Composable ColumnScope.() -> Unit = {
@@ -94,6 +97,74 @@ internal fun EditorGlassPanel(
             }
         }
         return
+        }
+        UiStyle.COUI -> {
+            val close by rememberUpdatedState(onClose)
+            var mounted by remember { mutableStateOf(show) }
+            LaunchedEffect(show) {
+                if (show) {
+                    mounted = true
+                } else if (mounted) {
+                    delay(CouiMotionTokens.DialogExitMs.toLong())
+                    mounted = false
+                }
+            }
+            if (!mounted) return
+            val progress = remember { Animatable(if (show) 1f else 0f) }
+            LaunchedEffect(show) {
+                progress.animateTo(
+                    if (show) 1f else 0f,
+                    tween(durationMillis = if (show) 240 else CouiMotionTokens.DialogExitMs),
+                )
+            }
+            BoxWithConstraints(Modifier.fillMaxSize().testTag("editor-panel").imePadding()) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(C.Scrim.copy(alpha = C.Scrim.alpha * progress.value.coerceIn(0f, 1f)))
+                        .testTag("editor-scrim")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "关闭面板"
+                            onClick { onClose(); true }
+                        }
+                        .pointerInput(Unit) { detectTapGestures { close() } },
+                )
+                val shape = RoundedRectangle(Corners.Sheet)
+                Column(
+                    Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.Center)
+                        .navigationBarsPadding().statusBarsPadding().padding(16.dp).fillMaxWidth()
+                        .heightIn(max = maxHeight * maxHeightFraction)
+                        .graphicsLayer {
+                            val p = progress.value.coerceIn(0f, 1f)
+                            alpha = p
+                            val s = 0.94f + 0.06f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = if (bottom) (1f - p) * 48.dp.toPx() else 0f
+                        }
+                        .testTag("editor-panel-surface")
+                        .clip(shape)
+                        .background(C.Card)
+                        .border(1.dp, CouiChromeTokens.hairline(C.dark), shape)
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .padding(16.dp),
+                ) {
+                    SheetTopBar(title, onClose)
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .then(
+                                if (contentScrollable) Modifier.verticalScroll(rememberScrollState())
+                                else Modifier.weight(1f),
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        content = content,
+                    )
+                }
+            }
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
 
     val close by rememberUpdatedState(onClose)
@@ -231,21 +302,37 @@ private fun EditorPillStyled(
         primary -> C.Primary
         else -> C.TonalStrong
     }
-    if (AppStyle.current == UiStyle.MIUIX) {
-        Button(
-            onClick = action,
-            enabled = enabled,
-            modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
-            colors = ButtonDefaults.buttonColors(color = background, contentColor = foreground),
-            insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-        ) {
-            if (icon != null) {
-                LineIcon(icon, foreground, ActionGlyph)
-                Spacer(Modifier.width(8.dp))
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
+            Button(
+                onClick = action,
+                enabled = enabled,
+                modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
+                colors = ButtonDefaults.buttonColors(color = background, contentColor = foreground),
+                insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                if (icon != null) {
+                    LineIcon(icon, foreground, ActionGlyph)
+                    Spacer(Modifier.width(8.dp))
+                }
+                T(text, Type.BodySm, FontWeight.SemiBold, foreground, maxLines = 1)
             }
-            T(text, Type.BodySm, FontWeight.SemiBold, foreground, maxLines = 1)
+            return
         }
-        return
+        UiStyle.COUI -> {
+            CouiPillButton(
+                text = text,
+                label = label,
+                modifier = modifier,
+                icon = icon,
+                primary = primary,
+                danger = danger,
+                enabled = enabled,
+                action = action,
+            )
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     Row(
         modifier.heightIn(min = 48.dp).clip(Capsule()).background(glassBackground)

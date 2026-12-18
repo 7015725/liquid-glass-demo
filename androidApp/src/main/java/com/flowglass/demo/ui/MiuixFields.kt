@@ -27,15 +27,14 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 
 /**
- * Miuix text field for the flat style.
- *
- * The editors keep plain `String` state everywhere, but Miuix's canonical field is state-based
- * (`TextFieldState`); the deprecated value overloads are disabled in 0.9.5-rc05. This adapter
- * mirrors the caller's String into the field and pushes edits back, including cursor placement
- * for programmatic writes such as variable insertion or draft restore.
+ * Flat-theme text field dispatcher. The editors keep plain `String` state everywhere; Miuix's
+ * canonical field is state-based (`TextFieldState`), so the shared adapter mirrors the caller's
+ * String into a field state and pushes edits back (including cursor placement for programmatic
+ * writes such as variable insertion or draft restore). COUI renders the ColorOS matte field with
+ * the same contract; GLASS callers keep their own BasicTextField branches.
  */
 @Composable
-internal fun MiuixTextField(
+internal fun ThemedTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -69,24 +68,62 @@ internal fun MiuixTextField(
             if (text != currentValue) currentOnValueChange(text)
         }
     }
-    MiuixTextField(
-        state = state,
-        modifier = modifier,
-        enabled = enabled,
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = maxLines,
-        placeholder = placeholder,
-        textStyle = textStyle,
-        containerColor = containerColor,
-        focusBorderColor = focusBorderColor,
-        insideMargin = insideMargin,
-        keyboardOptions = keyboardOptions,
-        onDone = onDone,
-        inputTransformation = inputTransformation,
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-    )
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> MiuixTextFieldStateImpl(
+            state = state,
+            modifier = modifier,
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            placeholder = placeholder,
+            textStyle = textStyle,
+            containerColor = containerColor,
+            focusBorderColor = focusBorderColor,
+            insideMargin = insideMargin,
+            keyboardOptions = keyboardOptions,
+            onDone = onDone,
+            inputTransformation = inputTransformation,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+        )
+        UiStyle.COUI -> CouiTextField(
+            state = state,
+            modifier = modifier,
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            placeholder = placeholder,
+            textStyle = textStyle,
+            containerColor = containerColor,
+            focusBorderColor = focusBorderColor,
+            insideMargin = insideMargin,
+            keyboardOptions = keyboardOptions,
+            onDone = onDone,
+            inputTransformation = inputTransformation,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+        )
+        UiStyle.GLASS -> CouiTextField(
+            state = state,
+            modifier = modifier,
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            placeholder = placeholder,
+            textStyle = textStyle,
+            containerColor = containerColor,
+            focusBorderColor = focusBorderColor,
+            insideMargin = insideMargin,
+            keyboardOptions = keyboardOptions,
+            onDone = onDone,
+            inputTransformation = inputTransformation,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+        )
+    }
 }
 
 /**
@@ -94,7 +131,66 @@ internal fun MiuixTextField(
  * for example to insert a variable token at the cursor.
  */
 @Composable
-internal fun MiuixTextField(
+internal fun ThemedTextField(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = Int.MAX_VALUE,
+    placeholder: String? = null,
+    textStyle: TextStyle = TextStyle(color = C.OnSurface, fontSize = Type.Field),
+    containerColor: Color = C.Field,
+    focusBorderColor: Color = C.Primary,
+    insideMargin: DpSize = DpSize(16.dp, 16.dp),
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onDone: (() -> Unit)? = null,
+    inputTransformation: InputTransformation? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+) {
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> MiuixTextFieldStateImpl(
+            state = state,
+            modifier = modifier,
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            placeholder = placeholder,
+            textStyle = textStyle,
+            containerColor = containerColor,
+            focusBorderColor = focusBorderColor,
+            insideMargin = insideMargin,
+            keyboardOptions = keyboardOptions,
+            onDone = onDone,
+            inputTransformation = inputTransformation,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+        )
+        UiStyle.COUI, UiStyle.GLASS -> CouiTextField(
+            state = state,
+            modifier = modifier,
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            placeholder = placeholder,
+            textStyle = textStyle,
+            containerColor = containerColor,
+            focusBorderColor = focusBorderColor,
+            insideMargin = insideMargin,
+            keyboardOptions = keyboardOptions,
+            onDone = onDone,
+            inputTransformation = inputTransformation,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+        )
+    }
+}
+
+@Composable
+private fun MiuixTextFieldStateImpl(
     state: TextFieldState,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,

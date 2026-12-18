@@ -350,7 +350,7 @@ private fun SecretToggleRow(secret: Boolean, onToggle: (Boolean) -> Unit) {
             T("密钥变量（敏感脱敏）", Type.BodySm, FontWeight.Medium)
             T("列表与日志自动掩码，分享指令时自动清空初始值", Type.Caption, color = C.Muted)
         }
-        if (AppStyle.current == UiStyle.MIUIX) {
+        if (AppStyle.current.usesMiuixControls) {
             top.yukonga.miuix.kmp.basic.Switch(
                 checked = secret,
                 onCheckedChange = onToggle,

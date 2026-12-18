@@ -314,11 +314,7 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
                 val blocked = state.validationIssues(cmd)
                 Box(Modifier.graphicsLayer { alpha = if (blocked.isNotEmpty() && !cmd.enabled) 0.45f else 1f }) {
                 val toggleModifier = Modifier.testTag("command-toggle-${cmd.id}").then(
-                    if (AppStyle.current == UiStyle.MIUIX) {
-                        // Miuix Switch owns its click handling. The extra Main-pass consumer below
-                        // exists only for the custom glass thumb and can swallow OEM touch events.
-                        Modifier
-                    } else {
+                    if (AppStyle.current.usesGlassBackdrop) {
                         Modifier.pointerInput(Unit) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false).consume()
@@ -328,6 +324,9 @@ fun CommandCard(cmd: Cmd, state: AppState, modifier: Modifier) {
                                 } while (event.changes.any { it.pressed })
                             }
                         }
+                    } else {
+                        // Miuix Switch and CouiSwitch own their click handling.
+                        Modifier
                     },
                 )
                 LiquidToggle({ cmd.enabled }, { desired ->
@@ -452,7 +451,7 @@ private data class MenuAction(val ic: Ic, val label: String, val danger: Boolean
 /** Long-press action menu anchored to the press point, rendered as a liquid-glass surface. */
 @Composable
 fun CommandMenuOverlay(state: AppState, backdrop: Backdrop) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         var lastReq by remember { mutableStateOf<MenuReq?>(null) }
         state.menu?.let { lastReq = it }
         val req = state.menu ?: lastReq
@@ -657,7 +656,7 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .then(
-                    if (AppStyle.current == UiStyle.MIUIX) {
+                    if (!AppStyle.current.usesGlassBackdrop) {
                         Modifier.clip(RoundedRectangle(Corners.Sheet)).background(C.Card)
                     } else {
                         Modifier
@@ -685,8 +684,8 @@ fun RenameOverlay(state: AppState, backdrop: Backdrop) {
             Spacer(Modifier.height(4.dp))
             T(if (cmd.auto) "自动指令" else "一键指令", Type.Label, color = C.Muted)
             Spacer(Modifier.height(10.dp))
-            if (AppStyle.current == UiStyle.MIUIX) {
-                MiuixTextField(
+            if (AppStyle.current.usesFlatControls) {
+                ThemedTextField(
                     text.text,
                     { next -> text = TextFieldValue(next, TextRange(next.length)) },
                     Modifier.fillMaxWidth().imeAutoScroll().focusRequester(focus),
@@ -777,7 +776,7 @@ fun UndoBar(state: AppState, backdrop: Backdrop, modifier: Modifier) {
         Row(
             Modifier
                 .then(
-                    if (AppStyle.current == UiStyle.MIUIX) {
+                    if (!AppStyle.current.usesGlassBackdrop) {
                         Modifier.clip(Capsule()).background(C.InverseSurface)
                     } else {
                         Modifier.drawBackdrop(
@@ -814,10 +813,10 @@ fun SearchBarOverlay(state: AppState, backdrop: Backdrop, modifier: Modifier) {
     LaunchedEffect(open) {
         if (open) { delay(100); runCatching { focus.requestFocus() } }
     }
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesFlatControls) {
         // The flat style uses the native field itself as the capsule; the trailing action exits
         // search (clears the query) rather than only clearing text.
-        MiuixTextField(
+        ThemedTextField(
             state.query.orEmpty(),
             { state.query = it },
             modifier

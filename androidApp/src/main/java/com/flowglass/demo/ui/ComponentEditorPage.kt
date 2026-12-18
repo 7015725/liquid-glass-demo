@@ -396,7 +396,7 @@ private fun ConditionOptionsCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         T("条件选项", Type.Caption, FontWeight.SemiBold, C.Muted)
-        if (AppStyle.current == UiStyle.MIUIX) {
+        if (AppStyle.current.usesMiuixControls) {
             top.yukonga.miuix.kmp.basic.Card(
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -485,7 +485,7 @@ internal fun ActionOptionsCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         T("动作选项", Type.Caption, FontWeight.SemiBold, C.Muted)
-        if (AppStyle.current == UiStyle.MIUIX) {
+        if (AppStyle.current.usesMiuixControls) {
             top.yukonga.miuix.kmp.basic.Card(
                 modifier = Modifier.fillMaxWidth(),
             ) {

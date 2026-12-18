@@ -77,9 +77,14 @@ internal fun <T> DragReorderColumn(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val isMiuix = AppStyle.current == UiStyle.MIUIX
     val dragShape = RoundedRectangle(Corners.Md)
-    val dragShadow = with(density) { if (isMiuix) 3.dp.toPx() else 10.dp.toPx() }
+    val dragShadow = with(density) {
+        when (AppStyle.current) {
+            UiStyle.MIUIX -> 3.dp.toPx()
+            UiStyle.COUI -> 4.dp.toPx()
+            UiStyle.GLASS -> 10.dp.toPx()
+        }
+    }
     val latestItems by rememberUpdatedState(items)
     val latestKeyOf by rememberUpdatedState(keyOf)
     val latestMove by rememberUpdatedState(onMove)
@@ -129,7 +134,7 @@ internal fun <T> DragReorderColumn(
                         .then(
                             if (isDragging) {
                                 Modifier.background(C.Card, dragShape)
-                                    .then(if (isMiuix) Modifier.border(1.dp, C.Divider, dragShape) else Modifier)
+                                    .then(if (!AppStyle.current.usesGlassBackdrop) Modifier.border(1.dp, C.Divider, dragShape) else Modifier)
                             } else Modifier.animatePlacement(),
                         )
                         .then(if (tag != null) Modifier.testTag(tag) else Modifier)

@@ -42,6 +42,7 @@ import androidx.compose.ui.util.lerp
 import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.UiStyle
+import com.flowglass.demo.ui.CouiSlider
 import com.flowglass.demo.ui.spatial
 import com.flowglass.demo.ui.themedBlur
 import com.flowglass.demo.ui.themedLensX
@@ -77,15 +78,28 @@ fun LiquidSlider(
     modifier: Modifier = Modifier,
     tag: String? = null,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .then(if (tag != null) Modifier.testTag(tag) else Modifier),
-            valueRange = valueRange,
-        )
-        return
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
+            Slider(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+                valueRange = valueRange,
+            )
+            return
+        }
+        UiStyle.COUI -> {
+            CouiSlider(
+                value = value,
+                onValueChange = onValueChange,
+                valueRange = valueRange,
+                modifier = modifier,
+                tag = tag,
+            )
+            return
+        }
+        UiStyle.GLASS -> Unit
     }
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val progressOf = { v: Float -> ((v - valueRange.start) / span).fastCoerceIn(0f, 1f) }

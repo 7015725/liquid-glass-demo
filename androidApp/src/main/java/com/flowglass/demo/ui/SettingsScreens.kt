@@ -292,7 +292,8 @@ private fun Divider() {
 
 @Composable
 internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> Unit)? = null) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    when (AppStyle.current) {
+        UiStyle.MIUIX -> {
         BasicComponent(
             modifier = Modifier.fillMaxWidth().heightIn(min = Compact.RowMinHeight),
             title = row.label,
@@ -324,11 +325,16 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
             insideMargin = PaddingValues(horizontal = Compact.PageInset, vertical = Compact.RowVertical),
             onClick = row.onClick,
         )
-        if (divider) Divider()
-        return
-    }
-    Column {
-        val wholeRowClickable = row.onClick != null && trailing == null
+            if (divider) Divider()
+            return
+        }
+        UiStyle.COUI -> {
+            CouiListRow(row, divider, trailing)
+            return
+        }
+        UiStyle.GLASS -> {
+            Column {
+                val wholeRowClickable = row.onClick != null && trailing == null
         val contentClickable = row.onClick != null && trailing != null
         Row(
             Modifier.fillMaxWidth().heightIn(min = Compact.RowMinHeight)
@@ -365,6 +371,8 @@ internal fun ListRow(row: Row1, divider: Boolean, trailing: (@Composable () -> U
             }
         }
         if (divider) Divider()
+            }
+        }
     }
 }
 
@@ -712,7 +720,7 @@ private fun LicensePage(asset: String, project: String, url: String) {
 private fun UiStylePage() {
     val ctx = LocalContext.current
     var k = 0
-    val glassSelected = AppStyle.current == UiStyle.GLASS
+    val supportsReducedTransparency = AppStyle.current.usesChromeBackdrop
     val reduced = GraphicsCapability.userReducedTransparency
     GroupCard(k++) { bd ->
         UiStyle.entries.forEachIndexed { index, style ->
@@ -726,12 +734,12 @@ private fun UiStylePage() {
                         AppearanceSettings.writeUiStyle(ctx, style)
                     },
                 ),
-                divider = index < UiStyle.entries.lastIndex || glassSelected,
+                divider = index < UiStyle.entries.lastIndex || supportsReducedTransparency,
             ) {
                 if (AppStyle.current == style) LineIcon(Ic.Check, C.Primary, 20.dp)
             }
         }
-        if (glassSelected) {
+        if (supportsReducedTransparency) {
             ListRow(
                 Row1(
                     ic = Ic.Layers,
@@ -752,7 +760,7 @@ private fun UiStylePage() {
             }
         }
     }
-    NoteCard(k, "切换后立即应用到整个 App，两种风格共用同一套数据、规则与权限。")
+    NoteCard(k, "切换后立即应用到整个 App，各套风格共用同一套数据、规则与权限。")
 }
 
 @Composable

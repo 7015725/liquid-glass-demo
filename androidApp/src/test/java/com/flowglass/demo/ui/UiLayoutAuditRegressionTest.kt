@@ -49,7 +49,7 @@ class UiLayoutAuditRegressionTest {
             ScreenHarness {
                 MiuixTheme(colors = miuixColorScheme(C.palette, dark = false)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        MiuixTextField(
+                        ThemedTextField(
                             value = "",
                             onValueChange = {},
                             modifier = Modifier.fillMaxWidth().testTag("audit-search"),

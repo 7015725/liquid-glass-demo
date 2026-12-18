@@ -47,7 +47,7 @@ class NarrowDeviceNavigationTest {
     fun narrowPhoneKeepsAllFourDockTabsAndOpensSettingsInBothStyles() {
         savedStyle = AppStyle.current
         try {
-            for (style in listOf(UiStyle.MIUIX, UiStyle.GLASS)) {
+            for (style in UiStyle.entries) {
                 AppStyle.current = style
                 ScreenHarness(widthPx = 640, heightPx = 1136) { FlowGlassApp() }.use { ui ->
                     ui.await("${style}: 窄屏首页应显示底部导航") { ui.hasTag("bottom-navigation") }

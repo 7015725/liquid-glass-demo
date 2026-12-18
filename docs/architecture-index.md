@@ -4,7 +4,7 @@
 
 > **自动生成，禁止手改。** 本文件由 `.github/scripts/architecture_manifest.py --render` 从 `.github/architecture-manifest.json` 确定性渲染；机器可读单一真源是清单 JSON，人工维护的模块/包职责在 `.github/architecture-packages.json`。源码注册表变化后依次运行 `ArchitectureManifestSyncTest`（`FLOWGLASS_ARCH_MANIFEST_UPDATE=1`）与 `architecture_manifest.py --sync`。
 
-> **统计**：Gradle 模块 3 · 源码包 24 · 映射表/注册表 24 · 内置组件 228（触发器 88 / 条件 45 / 动作 84 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 27 · 主题 2
+> **统计**：Gradle 模块 3 · 源码包 24 · 映射表/注册表 24 · 内置组件 228（触发器 88 / 条件 45 / 动作 84 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 27 · 主题 3
 
 ## 1. Gradle 模块清单
 
@@ -434,6 +434,7 @@
 | --- | --- | --- |
 | `GLASS` | 液态玻璃 | `docs/themes/liquid-glass.md` |
 | `MIUIX` | Miuix | `docs/themes/miuix.md` |
+| `COUI` | COUI | `docs/themes/coui.md` |
 
 ---
 

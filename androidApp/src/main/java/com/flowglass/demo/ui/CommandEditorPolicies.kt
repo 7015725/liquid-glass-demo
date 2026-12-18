@@ -96,7 +96,7 @@ internal fun AdvancedOptionsCard(
             .clip(RoundedRectangle(Corners.Card))
             .background(C.Card),
     ) {
-        if (AppStyle.current == UiStyle.MIUIX) {
+        if (AppStyle.current.usesMiuixControls) {
             BasicComponent(
                 modifier = Modifier.fillMaxWidth().testTag("advanced-toggle")
                     .semantics { contentDescription = toggleLabel },
@@ -220,7 +220,7 @@ private fun AdvancedSubpageRow(
     testTag: String,
     onClick: () -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         BasicComponent(
             modifier = Modifier.fillMaxWidth().testTag(testTag),
             title = title,
@@ -255,7 +255,7 @@ private fun ExecutionConcurrencyControls(state: AppState, cmd: Cmd) {
     } else {
         "不同指令之间互不阻塞，可同时运行（默认）"
     }
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         val actionItems = remember {
             listOf(
                 DropdownItem(text = "串行执行", summary = "按顺序逐条执行任务动作"),
@@ -370,7 +370,7 @@ private fun ExecutionSideControls(state: AppState, cmd: Cmd) {
         }
     }
 
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         val items = remember {
             listOf(
                 DropdownItem(text = "自动", summary = "按触发器与动作自动选择"),
@@ -470,7 +470,7 @@ internal fun ConditionPolicyControls(state: AppState, cmd: Cmd) {
         MatchMode.ALL -> "多个条件全部满足才会执行"
         MatchMode.CUSTOM -> "当前使用未支持的自定义组合，请重新选择"
     }
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         val items = remember {
             listOf(
                 DropdownItem(text = "全部满足", summary = "多个条件全部满足才会执行"),
@@ -514,7 +514,7 @@ private fun TriggerPolicyControls(state: AppState, cmd: Cmd) {
         RunMode.PARALLEL -> "最多同时运行 $MAX_PARALLEL_RUNS 个实例，超出后丢弃"
     }
 
-    if (AppStyle.current == UiStyle.MIUIX) {
+    if (AppStyle.current.usesMiuixControls) {
         val matchItems = remember {
             listOf(
                 DropdownItem(text = "任一满足", summary = "任一触发器命中即可执行"),

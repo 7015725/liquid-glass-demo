@@ -113,8 +113,8 @@ private fun NotificationField(
     multiline: Boolean,
     onValue: (String) -> Unit,
 ) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTextField(
+    if (AppStyle.current.usesFlatControls) {
+        ThemedTextField(
             value, onValue,
             Modifier.fillMaxWidth().testTag(tag).imeAutoScroll()
                 .semantics { contentDescription = label },

@@ -227,6 +227,12 @@ class UiDesignSpecTest {
             "Miuix 壳层不得出现底部渐隐遮罩或玻璃顶栏",
             "Brush.verticalGradient" !in miuixShell && "drawBackdrop(" !in miuixShell,
         )
+        val couiShell = stripComments(UI_DIR.resolve("CouiShellChrome.kt").readText())
+        assertTrue(
+            "COUI 壳层禁止进入环境光斑或底部渐隐遮罩",
+            "AmbientBackground" !in couiShell && "Brush.verticalGradient" !in couiShell,
+        )
+        assertTrue("COUI 壳层不得引用 MiuixTheme", "MiuixTheme" !in couiShell)
         val settingsSource = stripComments(UI_DIR.resolve("SettingsScreens.kt").readText())
         val groupCardBlock = settingsSource.substringAfter("internal fun GroupCard(").substringBefore("internal fun NoteCard(")
         assertTrue(
@@ -332,7 +338,7 @@ class UiDesignSpecTest {
         )
         val miuixSearch = clipboard.substringAfter("private fun ClipboardMiuixSearchField(")
             .substringBefore("@Composable\nprivate fun MiuixClipboardDetailDialog")
-        assertTrue("全局浮窗 Miuix 搜索框必须使用 MiuixTextField", "MiuixTextField(" in miuixSearch)
+        assertTrue("全局浮窗 Miuix 搜索框必须使用 ThemedTextField（内部分发 Miuix/COUI）", "ThemedTextField(" in miuixSearch)
         assertTrue("全局浮窗 Miuix 搜索框不得退回 BasicTextField", "BasicTextField(" !in miuixSearch)
 
         val overlayWindow = stripComments(SRC_DIR.resolve("system/clipboard/ClipboardOverlay.kt").readText())
@@ -551,6 +557,7 @@ class UiDesignSpecTest {
             "AnchoredMenu.kt", "GlassShellChrome.kt", "CommandList.kt", "EditorGlassPanels.kt",
             // Controls that are themselves glass; they only draw inside a floating host.
             "GlassSegmented.kt",
+            "CouiShellChrome.kt",
         )
 
         val REPO_ROOT: File by lazy {

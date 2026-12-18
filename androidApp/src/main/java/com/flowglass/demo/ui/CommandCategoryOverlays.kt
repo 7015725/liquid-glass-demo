@@ -56,8 +56,8 @@ internal fun CategoryCreateOverlay(state: AppState) {
     BackHandler { close() }
     CategoryModal("新建分类", ::close) {
         T(if (auto) "自动指令分类" else "一键指令分类", Type.Label, color = C.Muted)
-        if (AppStyle.current == UiStyle.MIUIX) {
-            MiuixTextField(
+        if (AppStyle.current.usesFlatControls) {
+            ThemedTextField(
                 text, { text = it; error = null },
                 Modifier.fillMaxWidth().testTag("category-name"),
                 enabled = !busy,

@@ -112,8 +112,8 @@ internal fun VariableTextField(
         verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (AppStyle.current == UiStyle.MIUIX) {
-            MiuixTextField(
+        if (AppStyle.current.usesFlatControls) {
+            ThemedTextField(
                 miuixState,
                 Modifier.weight(1f).testTag(tag).imeAutoScroll().focusRequester(focus),
                 singleLine = !multiline,
@@ -159,7 +159,7 @@ internal fun VariableTextField(
     }
     VariableListDialog(show = menu, variables, onDismiss = { menu = false }) { option ->
         val snippet = option.templateReference()
-        if (AppStyle.current == UiStyle.MIUIX) {
+        if (AppStyle.current.usesFlatControls) {
             val text = miuixState.text
             val start = miuixState.selection.min.coerceIn(0, text.length)
             val end = miuixState.selection.max.coerceIn(start, text.length)
@@ -502,8 +502,8 @@ internal fun DurationField(value: String, tag: String, onValue: (String) -> Unit
     }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (AppStyle.current == UiStyle.MIUIX) {
-            MiuixTextField(
+        if (AppStyle.current.usesFlatControls) {
+            ThemedTextField(
                 draft.number,
                 { next -> edit(draft.copy(number = next)) },
                 Modifier.weight(1f).testTag(tag).imeAutoScroll(),
@@ -554,8 +554,8 @@ internal fun StepperField(spec: ParamSpec, value: String, tag: String, onValue: 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         EditorPill("－", "减少${spec.label}") { commit((current ?: min) - 1) }
-        if (AppStyle.current == UiStyle.MIUIX) {
-            MiuixTextField(
+        if (AppStyle.current.usesFlatControls) {
+            ThemedTextField(
                 value,
                 { text -> text.toLongOrNull()?.let(::commit) },
                 Modifier.weight(1f).testTag(tag).imeAutoScroll(),

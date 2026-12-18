@@ -61,7 +61,7 @@ class MultiDeviceUiConsistencyTest {
     fun largeFontScaleExpandsTextBarsWithoutZeroOrClippedBounds() {
         savedStyle = AppStyle.current
         try {
-            for (style in listOf(UiStyle.MIUIX, UiStyle.GLASS)) {
+            for (style in UiStyle.entries) {
                 AppStyle.current = style
                 val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
                 val fontScale = 2f

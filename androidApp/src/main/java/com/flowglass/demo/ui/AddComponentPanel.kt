@@ -379,8 +379,8 @@ private fun CommandSection.kindOf() = when (this) {
 
 @Composable
 private fun PickerSearch(query: String, onQuery: (String) -> Unit) {
-    if (AppStyle.current == UiStyle.MIUIX) {
-        MiuixTextField(
+    if (AppStyle.current.usesFlatControls) {
+        ThemedTextField(
             query, onQuery,
             Modifier.fillMaxWidth().testTag("component-search").imeAutoScroll(),
             singleLine = true,
