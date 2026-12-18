@@ -12,8 +12,10 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
 import com.flowglass.demo.system.Perms
+import com.flowglass.demo.system.Root
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.runBlocking
 
 internal data class NotificationInfo(
     val app: String,
@@ -171,7 +173,11 @@ class FlowNotificationListener : NotificationListenerService() {
          * has not yet re-bound the service, which otherwise surfaces as seven degraded
          * notification components. Blocking; call from an IO/background thread.
          */
-        fun ensureConnected(context: Context, timeoutMs: Long = 3_000L): Boolean {
+        fun ensureConnected(
+            context: Context,
+            timeoutMs: Long = 3_000L,
+            allowRootRepair: Boolean = false,
+        ): Boolean {
             val app = context.applicationContext ?: context
             if (!Perms.isNotificationListenerEnabled(app)) {
                 lastConnectDiagnostic = "rawPermission=false"
@@ -183,7 +189,31 @@ class FlowNotificationListener : NotificationListenerService() {
             }
             val component = ComponentName(app, FlowNotificationListener::class.java)
             val startedAt = SystemClock.elapsedRealtime()
-            val deadline = startedAt + timeoutMs
+            val first = pollForConnection(component, timeoutMs)
+            var live = first.live
+            var attempts = first.attempts
+            var lastError = first.error
+            var repair = "notNeeded"
+            if (!live && allowRootRepair) {
+                repair = repairWithRoot(app)
+                if (repair.startsWith("rootRepair exit=0 timedOut=false")) {
+                    val second = pollForConnection(component, 2_500L)
+                    live = second.live
+                    attempts += second.attempts
+                    if (second.error.isNotBlank()) lastError = second.error
+                }
+            }
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            lastConnectDiagnostic =
+                "live=$live attempts=$attempts waited=${elapsed}ms error=${lastError.ifBlank { "none" }} repair=$repair"
+            FlowLog.app(DiagnosticLevel.INFO, "NotifListener", "ensureConnected: $lastConnectDiagnostic")
+            return live
+        }
+
+        private data class PollResult(val live: Boolean, val attempts: Int, val error: String)
+
+        private fun pollForConnection(component: ComponentName, timeoutMs: Long): PollResult {
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
             var nextRequestAt = 0L
             var attempts = 0
             var lastError = ""
@@ -203,10 +233,36 @@ class FlowNotificationListener : NotificationListenerService() {
                 }
                 runCatching { Thread.sleep(50L) }
             }
-            val elapsed = SystemClock.elapsedRealtime() - startedAt
-            lastConnectDiagnostic = "live=${instance != null} attempts=$attempts waited=${elapsed}ms error=${lastError.ifBlank { "none" }}"
-            FlowLog.app(DiagnosticLevel.INFO, "NotifListener", "ensureConnected: $lastConnectDiagnostic")
-            return instance != null
+            return PollResult(instance != null, attempts, lastError)
+        }
+
+        /**
+         * ColorOS can leave NMS with a stale bound entry after rapid APK updates: the listener is
+         * allowed and not snoozed, but requestRebind is a no-op and the service is never created.
+         * Cycle the grant once through the shell (root only, same access the user already holds) to
+         * force NMS to unregister and bind a fresh connection.
+         */
+        private fun repairWithRoot(context: Context): String {
+            val root = runBlocking {
+                runCatching { Root.check(request = false) }.getOrNull()
+            } ?: return "rootCheckFailed"
+            if (!root.granted) return "rootUnavailable"
+            val component = ComponentName(context, FlowNotificationListener::class.java).flattenToString()
+            val quoted = "\"" + component + "\""
+            val script = "/system/bin/cmd notification disallow_listener $quoted >/dev/null 2>&1;" +
+                " /system/bin/sleep 1;" +
+                " /system/bin/cmd notification allow_listener $quoted"
+            val result = runBlocking {
+                runCatching {
+                    Root.runProcess(
+                        arguments = listOf(root.suPath, "-c", script),
+                        timeoutMs = 5_000,
+                        outputLimit = 256,
+                    )
+                }.getOrNull()
+            } ?: return "rootRepair execFailed"
+            val output = result.output.trim().replace('\n', ' ').take(160)
+            return "rootRepair exit=${result.exitCode} timedOut=${result.timedOut} out=${output.ifBlank { "empty" }}"
         }
 
         fun activeNotificationsSnapshot(): List<com.flowglass.engine.ActiveNotificationInfo>? {

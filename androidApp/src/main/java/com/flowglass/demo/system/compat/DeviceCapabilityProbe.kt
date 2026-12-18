@@ -340,7 +340,7 @@ object DeviceCapabilityProbe {
             // right after an APK update or on aggressive OEM backgrounds). Request a rebind
             // repeatedly and allow the binder/OEM enough time to deliver onListenerConnected.
             listenerLive = runCatching {
-                FlowNotificationListener.ensureConnected(app, 4_000L)
+                FlowNotificationListener.ensureConnected(app, 3_000L, allowRootRepair = true)
             }.getOrDefault(false)
         }
         val listenerComponent = ComponentName(app, FlowNotificationListener::class.java)
