@@ -68,4 +68,59 @@ class RunningNotificationTest {
         RunningNotification.onTriggerStatus(ctx, 0)
         assertEquals(0, posted(ctx).size)
     }
+
+    @Test
+    fun startupDeletesLegacyChannelsAndKeepsRunning() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        listOf("keepalive", "triggers", "running").forEach { id ->
+            manager.createNotificationChannel(android.app.NotificationChannel(id, id, NotificationManager.IMPORTANCE_LOW))
+        }
+        RunningNotification.cleanupLegacyChannels(context)
+        org.junit.Assert.assertNull(manager.getNotificationChannel("keepalive"))
+        org.junit.Assert.assertNull(manager.getNotificationChannel("triggers"))
+        assertNotNull(manager.getNotificationChannel("running"))
+    }
+
+    @Test
+    fun shortcutPinTokensVerifyOnlyForMatchingCommand() {
+        val context = RuntimeEnvironment.getApplication()
+        val tokenA = ShortcutPins.issueToken(context, 101L)
+        val tokenB = ShortcutPins.issueToken(context, 202L)
+        assertTrue(tokenA.isNotBlank())
+        org.junit.Assert.assertNotEquals(tokenA, tokenB)
+        assertTrue(ShortcutPins.verifyToken(context, 101L, tokenA))
+        assertTrue(ShortcutPins.verifyToken(context, 202L, tokenB))
+        org.junit.Assert.assertFalse(ShortcutPins.verifyToken(context, 101L, null))
+        org.junit.Assert.assertFalse(ShortcutPins.verifyToken(context, 101L, ""))
+        org.junit.Assert.assertFalse(ShortcutPins.verifyToken(context, 101L, tokenB))
+        org.junit.Assert.assertFalse(ShortcutPins.verifyToken(context, 101L, "forged-token"))
+        org.junit.Assert.assertFalse(ShortcutPins.verifyToken(context, 999L, tokenA))
+    }
+
+    @Test
+    fun clockEpochTracksRollbacksAndIgnoresReboots() {
+        val context = RuntimeEnvironment.getApplication()
+        val base = 10_000_000L
+
+        ClockEpoch.reset(context)
+        assertEquals(0L, ClockEpoch.observe(context, base, 1_000L))
+        assertEquals(0L, ClockEpoch.observe(context, base + 1_000, 2_000L))
+        assertEquals(1L, ClockEpoch.observe(context, base - 100_000, 3_000L))
+        assertEquals(2L, ClockEpoch.observe(context, base + 2_000, 4_000L))
+        assertEquals(2L, ClockEpoch.current(context))
+
+        ClockEpoch.reset(context)
+        assertEquals(0L, ClockEpoch.observe(context, base, 1_000L))
+        assertEquals(1L, ClockEpoch.observe(context, base - 500, 601_000L))
+
+        ClockEpoch.reset(context)
+        assertEquals(0L, ClockEpoch.observe(context, base, 100_000L))
+        assertEquals(0L, ClockEpoch.observe(context, base + 5_000, 2_000L))
+
+        ClockEpoch.reset(context)
+        ClockEpoch.observe(context, base, 1_000L)
+        assertEquals(1L, ClockEpoch.observe(context, base - 100_000, 2_000L))
+        assertEquals(2L, ClockEpoch.observe(context, base - 200_000, 3_000L))
+    }
 }

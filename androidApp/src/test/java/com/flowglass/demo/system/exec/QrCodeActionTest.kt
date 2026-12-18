@@ -44,4 +44,33 @@ class QrCodeActionTest {
         assertTrue("应包含当前字节数：${outcome.detail}", outcome.detail.contains(utf8Bytes.toString()))
         assertFalse("不应直接暴露英文原始异常：${outcome.detail}", outcome.detail.contains("Data too big"))
     }
+
+    @Test
+    fun imageOverlayUsesWrapContentWithoutDimBehind() {
+        val spec = ActionOverlays.imageOverlaySpec()
+        assertEquals(android.view.WindowManager.LayoutParams.WRAP_CONTENT, spec.width)
+        assertEquals(android.view.WindowManager.LayoutParams.WRAP_CONTENT, spec.height)
+        assertEquals(0f, spec.dimAmount, 0.0001f)
+        assertFalse(
+            "悬浮预览图片窗口不得使用 FLAG_DIM_BEHIND 黑幕遮罩",
+            spec.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0,
+        )
+    }
+
+    @Test
+    fun runResultReturnsTheActualTraceIdUsedByTraceEvents() = kotlinx.coroutines.runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val recorded = mutableListOf<com.flowglass.engine.log.TraceEvent>()
+        val engine = ExecutionEngine(context) { _, _ -> TaskOutcome(StepStatus.SUCCESS, "ok") }
+        engine.traceSink = com.flowglass.engine.log.TraceSink { recorded += it }
+        val cmd = com.flowglass.demo.ui.Cmd(
+            id = 42L, title = "Trace 关联测试", desc = "", auto = false, enabled = true,
+            ic = com.flowglass.demo.ui.Ic.Bolt,
+            actions = listOf(com.flowglass.demo.ui.CommandItem(100L, "等待", "1 毫秒", com.flowglass.demo.ui.Ic.Timer, "action.delay")),
+        )
+        val result = engine.run(cmd, "手动执行", traceId = "trace-explicit-42")
+        assertEquals("trace-explicit-42", result.traceId)
+        assertTrue(recorded.isNotEmpty())
+        assertTrue(recorded.all { it.traceId == result.traceId })
+    }
 }

@@ -64,4 +64,103 @@ class TriggerListenStateTest {
         TriggerStatus.listeningRuleIds = setOf(cmd.id)
         assertEquals(RuleListenState.LISTENING, cmd.listenState(true, app))
     }
+
+    @Test
+    fun locationWatcherResumesWhenProvidersTurnOn() {
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        val location = app.getSystemService(android.location.LocationManager::class.java)
+        val shadow = org.robolectric.Shadows.shadowOf(location)
+        shadow.setProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER, false)
+        shadow.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, false)
+        val watcher = LocationWatcher(app) { _, _, _ -> }
+        watcher.start()
+        org.junit.Assert.assertFalse("没有 provider 时不应假装在监听", watcher.listening)
+
+        shadow.setProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER, true)
+        app.sendBroadcast(android.content.Intent(android.location.LocationManager.PROVIDERS_CHANGED_ACTION))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        org.junit.Assert.assertTrue("打开定位后必须恢复监听", watcher.listening)
+        watcher.stop()
+    }
+
+    @Test
+    fun mobileDataStateFallsBackToSettingsAndReadsGlobalKey() {
+        assertEquals(
+            true,
+            resolveMobileDataState(
+                readTelephony = { throw SecurityException("READ_PHONE_STATE denied") },
+                readSettings = { true },
+            ),
+        )
+        assertEquals(false, resolveMobileDataState(readTelephony = { false }, readSettings = { true }))
+        org.junit.Assert.assertNull(resolveMobileDataState(readTelephony = { null }, readSettings = { null }))
+
+        android.provider.Settings.Global.putInt(app.contentResolver, "mobile_data", 1)
+        assertEquals(true, mobileDataFromSettings(app))
+        android.provider.Settings.Global.putInt(app.contentResolver, "mobile_data", 0)
+        assertEquals(false, mobileDataFromSettings(app))
+        android.provider.Settings.Global.putString(app.contentResolver, "mobile_data", null)
+        org.junit.Assert.assertNull(mobileDataFromSettings(app))
+    }
+
+    @Test
+    fun qsTileLayerSelectionFollowsSystemUiSwitch() {
+        val meta = requireNotNull(com.flowglass.engine.BuiltInComponents.registry().find(com.flowglass.engine.trigger.TriggerTypes.QS_TILE))
+        org.junit.Assert.assertTrue(TriggerLayers.hasImplementation(com.flowglass.engine.trigger.TriggerTypes.QS_TILE, com.flowglass.engine.ExecutionLayer.NORMAL))
+        org.junit.Assert.assertTrue(TriggerLayers.hasImplementation(com.flowglass.engine.trigger.TriggerTypes.QS_TILE, com.flowglass.engine.ExecutionLayer.XPOSED))
+
+        fun systemUi(loaded: Boolean, enabled: Boolean) {
+            app.getSharedPreferences(com.flowglass.demo.xposed.systemui.SystemUiProtocol.PREFS, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(com.flowglass.demo.xposed.systemui.SystemUiProtocol.KEY_LOADED, loaded)
+                .putBoolean(com.flowglass.demo.xposed.systemui.SystemUiProtocol.KEY_ENABLED, enabled)
+                .commit()
+        }
+        systemUi(loaded = true, enabled = false)
+        assertEquals(com.flowglass.engine.ExecutionLayer.NORMAL, TriggerLayers.selectedLayer(meta, app))
+        org.junit.Assert.assertTrue(TriggerLayers.requiredPermissions(meta, app).contains("a11y"))
+
+        systemUi(loaded = true, enabled = true)
+        assertEquals(com.flowglass.engine.ExecutionLayer.XPOSED, TriggerLayers.selectedLayer(meta, app))
+        org.junit.Assert.assertFalse(TriggerLayers.requiredPermissions(meta, app).contains("a11y"))
+    }
+
+    private fun resetBoot(count: Int) {
+        TriggerService.resetProcessBootClaimForTest()
+        org.junit.Assert.assertTrue(android.provider.Settings.Global.putInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, count))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
+    }
+
+    @Test
+    fun bootDedupeClaimsOncePerBootCount() {
+        resetBoot(7)
+        org.junit.Assert.assertTrue(TriggerService.claimBootEvent(app))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(60_000))
+        org.junit.Assert.assertFalse(TriggerService.claimBootEvent(app))
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(10_000))
+        android.provider.Settings.Global.putInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 8)
+        org.junit.Assert.assertTrue(TriggerService.claimBootEvent(app))
+    }
+
+    @Test
+    fun bootDedupeSurvivesProcessRecreation() {
+        resetBoot(17)
+        org.junit.Assert.assertTrue(TriggerService.claimBootEvent(app))
+        TriggerService.resetProcessBootClaimForTest()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(90_000))
+        org.junit.Assert.assertFalse(TriggerService.claimBootEvent(app))
+        android.provider.Settings.Global.putInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 18)
+        org.junit.Assert.assertTrue(TriggerService.claimBootEvent(app))
+    }
+
+    @Test
+    fun bootDedupeHandlesUnavailableBootCount() {
+        resetBoot(-1)
+        org.junit.Assert.assertTrue(TriggerService.claimBootEvent(app))
+        org.junit.Assert.assertFalse(TriggerService.claimBootEvent(app))
+    }
 }

@@ -1,6 +1,5 @@
 package com.flowglass.demo.xposed.method
 
-import com.flowglass.engine.methodhook.MethodHookRuntimeJson
 import com.flowglass.engine.methodhook.MethodHookSpec
 import com.flowglass.engine.methodhook.MethodHookStatus
 import com.flowglass.engine.methodhook.MethodHookVariables
@@ -125,13 +124,167 @@ class MethodHookEventVerifierTest {
     }
 
     @Test
-    fun runtimeConfigRoundTripsWithoutLosingTheToken() {
-        val config = com.flowglass.engine.methodhook.MethodHookRuntimeConfig(
-            hooks = listOf(com.flowglass.engine.methodhook.MethodHookRuntimeHook(spec, token)),
+    fun hmacSignatureAndCallerValidation() {
+        val mac = MethodHookHmac.sign("test-token-32-bytes", """{"hookId":"h1","seq":1}""")
+        assertTrue(mac.isNotBlank())
+        assertTrue(MethodHookHmac.verify("test-token-32-bytes", """{"hookId":"h1","seq":1}""", mac))
+        assertFalse(MethodHookHmac.verify("test-token-32-bytes", """{"hookId":"h1","seq":1} """, mac))
+        assertFalse(MethodHookHmac.verify("test-token-32-bytes-x", """{"hookId":"h1","seq":1}""", mac))
+        assertFalse(MethodHookHmac.verify("test-token-32-bytes", """{"hookId":"h1","seq":1}""", mac.dropLast(1) + "A"))
+        assertFalse(MethodHookHmac.verify("", """{"hookId":"h1","seq":1}""", mac))
+        assertFalse(MethodHookHmac.verify("test-token-32-bytes", """{"hookId":"h1","seq":1}""", ""))
+
+        assertTrue(MethodHookCallerValidator.matches(MethodHookCaller(10001, 0, setOf("com.example.target")), spec))
+        assertFalse(MethodHookCallerValidator.matches(MethodHookCaller(10001, 10, setOf("com.example.target")), spec))
+        assertFalse(MethodHookCallerValidator.matches(MethodHookCaller(10001, 0, setOf("com.example.other")), spec))
+        assertFalse(MethodHookCallerValidator.matches(MethodHookCaller(-1, 0, emptySet()), spec))
+    }
+
+    @Test
+    fun replayGuardEnforcesSessionsWindowAndBound() {
+        var t = 10_000L
+        val g = MethodHookReplayGuard { t }
+        val key = MethodHookReplayGuard.Key("h1", "com.example", 0, "com.example")
+        assertFalse(g.accept(key, "s1", 1, t))
+        assertTrue(g.hello(key, "s1", t))
+        assertTrue(g.accept(key, "s1", 1, t))
+        assertFalse(g.accept(key, "s1", 1, t))
+        assertFalse(g.accept(key, "s1", 0, t))
+        t += 1
+        assertTrue(g.accept(key, "s1", 2, t))
+        assertFalse(g.accept(key, "s2", 3, t))
+
+        assertFalse(g.hello(key, "new", t))
+        t += 1
+        assertTrue(g.hello(key, "new", t))
+        assertTrue(g.accept(key, "new", 1, t))
+        assertFalse(g.accept(key, "s1", 3, t))
+
+        val windowGuard = MethodHookReplayGuard { 1_000_000L }
+        assertFalse(windowGuard.hello(key, "s1", 1_000_000L - 300_001L))
+        assertTrue(windowGuard.hello(key, "s1", 1_000_000L - 10_000L))
+
+        val boundedGuard = MethodHookReplayGuard { 1_000_000L }
+        for (i in 0 until 600) {
+            assertTrue(boundedGuard.hello(MethodHookReplayGuard.Key("h$i", "com.example", 0, "proc"), "s$i", 1_000_000L))
+        }
+        val statesField = MethodHookReplayGuard::class.java.getDeclaredField("states").apply { isAccessible = true }
+        val map = statesField.get(boundedGuard) as Map<*, *>
+        assertTrue("states map must stay bounded, was ${map.size}", map.size <= 512)
+    }
+
+    @Test
+    fun rateLimiterRefillsAndIsolatesHooks() {
+        var t = 0L
+        val limiter = MethodHookRateLimiter(maxPerMinute = 60, burst = 2, clock = { t })
+        assertTrue(limiter.tryAcquire())
+        assertTrue(limiter.tryAcquire())
+        assertFalse(limiter.tryAcquire())
+        assertEquals(1, limiter.suppressed())
+        t = 999L
+        assertFalse(limiter.tryAcquire())
+        t = 1_000L
+        assertTrue(limiter.tryAcquire())
+        assertEquals(2, limiter.suppressed())
+
+        t = 0L
+        val first = MethodHookRateLimiter(60, 1, clock = { t })
+        val second = MethodHookRateLimiter(60, 1, clock = { t })
+        assertTrue(first.tryAcquire())
+        assertFalse(first.tryAcquire())
+        assertTrue(second.tryAcquire())
+        t = 1_000L
+        assertTrue(first.tryAcquire())
+    }
+
+    @Test
+    fun ingressLimiterBudgetsAndRuntimeSpecCacheRefresh() {
+        var t = 1_000L
+        val limiter = MethodHookIngressLimiter(clock = { t })
+        var accepted = 0
+        repeat(3_000) { if (limiter.tryAcquire("uid:10001", 2_400)) accepted++ }
+        assertEquals(600, accepted)
+        var hookAccepted = 0
+        repeat(5_000) { if (limiter.tryAcquire("hook", 4_800)) hookAccepted++ }
+        assertEquals(1_200, hookAccepted)
+        assertTrue(limiter.suppressed() > 0)
+
+        var published: List<com.flowglass.engine.methodhook.MethodHookRuntimeHook> = emptyList()
+        val cache = RuntimeSpecCache(
+            load = { com.flowglass.engine.methodhook.MethodHookRuntimeConfig(hooks = published) },
+            ttlMs = 60_000,
+            refreshGapMs = 1_000,
+            clock = { t },
         )
-        val decoded = MethodHookRuntimeJson.decode(MethodHookRuntimeJson.encode(config))
-        assertEquals(token, decoded.hooks.single().token)
-        assertEquals(spec, decoded.hooks.single().spec)
+        org.junit.Assert.assertNull(cache.spec(spec.id))
+        published = listOf(com.flowglass.engine.methodhook.MethodHookRuntimeHook(spec, "token"))
+        org.junit.Assert.assertNull(cache.spec(spec.id))
+        t += 1_001
+        org.junit.Assert.assertNotNull(cache.spec(spec.id))
+        assertFalse(cache.spec("call-9-9") != null)
+    }
+
+    @Test
+    fun variableContractAcceptsAllDeclaredExtractionsAndTrimmedNames() {
+        val extractions = (1..36).map {
+            com.flowglass.engine.methodhook.MethodExtraction(
+                name = "v$it",
+                source = com.flowglass.engine.methodhook.MethodExtractionSource.ARGUMENT,
+                argIndex = it - 1,
+                path = "",
+            )
+        }
+        val manySpec = spec.copy(id = "h-vars", extractions = extractions)
+        var received: Map<String, String> = emptyMap()
+        val v = MethodHookEventVerifier(
+            specFor = { if (it == manySpec.id) manySpec else null },
+            tokenFor = { token },
+            onEvent = { _, vars -> received = vars },
+            onStatus = {},
+            clock = { now },
+        )
+        val g = MethodHookReplayGuard { now }
+        fun signed(type: String, seq: Long, vars: Map<String, String> = emptyMap()): String {
+            val body = MethodHookWireJson.encodeEnvelope(
+                MethodHookWireEnvelope(
+                    hookId = manySpec.id, packageName = manySpec.packageName, userId = manySpec.userId,
+                    processName = "com.example.target", session = "session", seq = seq,
+                    timestamp = now, type = type, variables = vars,
+                )
+            )
+            return MethodHookWireJson.encodePacket(MethodHookWirePacket(manySpec.id, body, MethodHookHmac.sign(token, body)))
+        }
+        val vars = linkedMapOf<String, String>()
+        MethodHookVariables.reserved.forEach { vars[it] = "x" }
+        extractions.forEach { vars[it.name] = "1" }
+        assertTrue(v.verify(caller, signed(MethodHookWireEnvelope.TYPE_HELLO, 0), g) is MethodHookVerification.Accepted)
+        assertTrue(v.verify(caller, signed(MethodHookWireEnvelope.TYPE_EVENT, 1, vars), g) is MethodHookVerification.Accepted)
+        assertEquals(vars.size, received.size)
+
+        val paddedSpec = spec.copy(
+            id = "h-vars",
+            extractions = listOf(
+                com.flowglass.engine.methodhook.MethodExtraction(
+                    name = "  count  ",
+                    source = com.flowglass.engine.methodhook.MethodExtractionSource.RESULT,
+                    path = "",
+                )
+            ),
+        )
+        val v2 = MethodHookEventVerifier(
+            specFor = { if (it == paddedSpec.id) paddedSpec else null },
+            tokenFor = { token },
+            onEvent = { _, m -> received = m },
+            onStatus = {},
+            clock = { now },
+        )
+        val g2 = MethodHookReplayGuard { now }
+        assertTrue(v2.verify(caller, signed(MethodHookWireEnvelope.TYPE_HELLO, 0), g2) is MethodHookVerification.Accepted)
+        assertTrue(
+            v2.verify(caller, signed(MethodHookWireEnvelope.TYPE_EVENT, 1, mapOf(MethodHookVariables.APP to "com.example.target", "count" to "7")), g2)
+                is MethodHookVerification.Accepted
+        )
+        assertEquals("7", received["count"])
     }
     @Test
     fun aFloodingTargetIsStoppedByTheHostIngressLimit() {

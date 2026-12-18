@@ -71,4 +71,72 @@ class CommandCategoryDataTest {
         target.applyCommandImport(transfer)
         assertNull(target.snapshot().toRuleDocument().ui.presentation.values.last().userCategoryId)
     }
+
+    @Test fun uiOnlyChangesAreDistinctSnapshots() {
+        val before = PersistedAppState(emptyList(), emptyList(), emptyList(), true, 1)
+        val after = PersistedAppState(emptyList(), emptyList(), emptyList(), true, 1,
+            engineUi = RuleUiMetadata(startedAt = 17))
+        assertNotEquals("仅 UI metadata 变化也必须触发 snapshotFlow", before, after)
+        assertNotEquals(before.hashCode(), after.hashCode())
+    }
+
+    @Test fun saverAndProcessNavigationRestoreStablePageIdsAndEnabledFilter() {
+        val auto = newCategory(true, "家中")
+        val tap = newCategory(false, "家中")
+        val before = NavSnapshot(tab = 2, autoCategoryId = auto.id, oneTapCategoryId = tap.id, onlyEnabled = true)
+        val encoded = requireNotNull(with(NavSnapshotSaver) { object : androidx.compose.runtime.saveable.SaverScope {
+            override fun canBeSaved(value: Any) = true
+        }.save(before) })
+        val nav = requireNotNull(NavSnapshotSaver.restore(encoded))
+        assertEquals("导航保存器不能丢失稳定分类ID", before, nav)
+        val state = AppState().apply { engineUi = engineUi.copy(categories = listOf(auto, tap)) }
+        restoreNavigation(state, nav)
+        assertEquals(auto.id, state.autoCategoryId)
+        assertEquals(tap.id, state.oneTapCategoryId)
+        assertTrue(state.onlyEnabled)
+        val invalid = state.snapshot().let(::AppState)
+        restoreNavigation(invalid, nav.copy(autoCategoryId = tap.id, oneTapCategoryId = "不存在"))
+        assertNull("跨页身份不能恢复", invalid.autoCategoryId)
+        assertNull("悬空身份退回全部", invalid.oneTapCategoryId)
+    }
+
+    @Test fun oldSixIsBackedUpAndUpgradedWithoutAutomaticCategories() {
+        org.junit.Assume.assumeFalse(
+            "AtomicFile 在 Windows 上无法覆盖已有文件，请在 Linux CI 上运行",
+            System.getProperty("os.name").orEmpty().startsWith("Windows"),
+        )
+        val state = AppState().also { it.autoCmds += Cmd(72, true, Ic.Bolt, "旧亮屏", "保留",
+            actions = emptyList(), category = 4, enabled = true, executionSide = "system") }
+        val old = org.json.JSONObject(AppStateJson.encode(state.snapshot())).put("formatVersion", 6).apply {
+            getJSONObject("ui").remove("categories")
+            getJSONObject("ui").getJSONObject("presentation").keys().forEach { key ->
+                getJSONObject("ui").getJSONObject("presentation").getJSONObject(key).remove("userCategoryId")
+            }
+        }.toString()
+        val folder = java.nio.file.Files.createTempDirectory("category-migrate").toFile()
+        val file = java.io.File(folder, "commands.json").also { it.writeText(old) }
+        val loaded = CommandStore(file).load()
+        assertNull(loaded.error)
+        assertEquals("文档格式必须升级", CURRENT_FORMAT_VERSION, org.json.JSONObject(file.readText()).getInt("formatVersion"))
+        assertEquals(old, java.io.File(folder, "commands.v6.bak.json").readText())
+        val cmd = loaded.saved!!.autoCmds.single()
+        assertEquals("旧亮屏", cmd.title)
+        assertTrue(cmd.enabled)
+        assertEquals("system", cmd.executionSide)
+        assertEquals(4, cmd.category)
+        val json = org.json.JSONObject(AppStateJson.encode(loaded.saved))
+        assertEquals(0, json.getJSONObject("ui").getJSONArray("categories").length())
+        val sidecars = json.getJSONObject("ui").getJSONObject("presentation")
+        assertTrue(sidecars.getJSONObject(sidecars.keys().next()).isNull("userCategoryId"))
+    }
+
+    @Test fun namesUseCodePointsAndPageLocalCaseInsensitiveIdentity() {
+        val cat = newCategory(true, " 家中 ")
+        assertEquals("家中", cat.name)
+        assertNull(categoryNameProblem("😀".repeat(64), true, listOf(cat)))
+        assertEquals("分类名称最多64个字符", categoryNameProblem("😀".repeat(65), true, emptyList()))
+        assertEquals("分类名称不能为空", categoryNameProblem("  \n ", true, emptyList()))
+        assertNotNull(categoryNameProblem("home", true, listOf(newCategory(true, "Home"))))
+        assertNull(categoryNameProblem("home", false, listOf(newCategory(true, "Home"))))
+    }
 }

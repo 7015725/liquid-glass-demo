@@ -232,4 +232,119 @@ class ClipboardHistoryStoreTest {
             store.close()
         }
     }
+
+    @Test
+    fun settingsDefaultsPersistAndClamp() {
+        context.getSharedPreferences(ClipboardSettings.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        val settings = ClipboardSettings(context)
+        org.junit.Assert.assertTrue(settings.enabled)
+        org.junit.Assert.assertTrue(settings.mergeDuplicates)
+        assertEquals(emptySet<String>(), settings.ignoredPackages)
+        assertEquals(7, settings.retentionDays)
+        assertEquals(5_000, settings.maxEntries)
+
+        settings.enabled = false
+        settings.ignoredPackages = setOf("com.keepass.app", " ", "com.bank.app")
+        kotlinx.coroutines.runBlocking { settings.changeRetention(200, shownDays = settings.retentionDays) }
+        settings.maxEntries = 10
+        assertEquals(false, settings.enabled)
+        assertEquals(setOf("com.keepass.app", "com.bank.app"), settings.ignoredPackages)
+        org.junit.Assert.assertTrue(settings.isPackageIgnored("com.keepass.app"))
+        assertEquals(false, settings.isPackageIgnored(""))
+        assertEquals(90, settings.retentionDays)
+        assertEquals(100, settings.maxEntries)
+    }
+
+    @Test
+    fun payloadReaderReadsTextIgnoresEmptyAndTruncates() {
+        val payload = ClipboardPayloadReader.fromClip(
+            clip = android.content.ClipData.newPlainText("标签", "第一行\n第二行"),
+            packageName = "com.android.chrome",
+            userId = 10,
+            source = ClipboardCaptureSource.SYSTEM_HOOK,
+            atEpochMs = 1_700_000_000_000,
+        )
+        assertNotNull(payload)
+        assertEquals("第一行\n第二行", payload!!.content)
+        assertEquals("com.android.chrome", payload.packageName)
+        assertEquals(10, payload.userId)
+        assertEquals("text/plain", payload.mimeType)
+        assertEquals(ClipboardCaptureSource.SYSTEM_HOOK, payload.source)
+
+        assertNull(
+            ClipboardPayloadReader.fromClip(
+                clip = android.content.ClipData.newPlainText("空", ""),
+                packageName = "com.a", userId = 0,
+                source = ClipboardCaptureSource.FOREGROUND, atEpochMs = 1L,
+            ),
+        )
+
+        val longPayload = ClipboardPayloadReader.fromClip(
+            clip = android.content.ClipData.newPlainText("长文本", "x".repeat(40_000)),
+            packageName = "", userId = 0,
+            source = ClipboardCaptureSource.FOREGROUND, atEpochMs = 1L,
+        )
+        assertNotNull(longPayload)
+        assertEquals(ClipboardPayloadReader.MAX_CONTENT_CHARS, longPayload!!.content.length)
+        org.junit.Assert.assertTrue(longPayload.truncated)
+        assertEquals(40_000, longPayload.originalLength)
+    }
+
+    @Test
+    fun archiveRecordsSuppressesOwnCopyAndSkipsIgnoredPackages() {
+        val s1 = store("archive")
+        try {
+            val payload = ClipboardPayload(
+                content = "全局内容", originalLength = 4,
+                packageName = "com.android.chrome", userId = 10,
+                mimeType = "text/plain", label = "标签",
+                source = ClipboardCaptureSource.SYSTEM_HOOK,
+                atEpochMs = System.currentTimeMillis(), truncated = false,
+            )
+            org.junit.Assert.assertTrue(kotlinx.coroutines.runBlocking { ClipboardArchive.recordForTest(payload, s1) })
+            val row = s1.query(ClipboardQuery(limit = 1)).rows.single()
+            assertEquals("全局内容", row.content)
+            assertEquals("com.android.chrome", row.packageName)
+            assertEquals(10, row.userId)
+        } finally {
+            s1.close()
+        }
+
+        val s2 = store("suppress")
+        try {
+            val own = ClipboardPayload(
+                content = "来自浮窗的复制", originalLength = 7,
+                packageName = "com.flowglass.demo", userId = 0,
+                mimeType = "text/plain", label = "",
+                source = ClipboardCaptureSource.FOREGROUND,
+                atEpochMs = System.currentTimeMillis(), truncated = false,
+            )
+            ClipboardArchive.suppressNextForTest("来自浮窗的复制")
+            org.junit.Assert.assertFalse(kotlinx.coroutines.runBlocking { ClipboardArchive.recordForTest(own, s2) })
+            org.junit.Assert.assertTrue(s2.query(ClipboardQuery(limit = 10)).rows.isEmpty())
+        } finally {
+            s2.close()
+        }
+
+        val settings = ClipboardSettings(context)
+        settings.ignoredPackages = setOf("com.vault.password")
+        ClipboardArchive.sync(context)
+        val s3 = store("ignored")
+        try {
+            val secret = ClipboardPayload(
+                content = "secret-token", originalLength = 12,
+                packageName = "com.vault.password", userId = 0,
+                mimeType = "text/plain", label = "",
+                source = ClipboardCaptureSource.SYSTEM_HOOK,
+                atEpochMs = System.currentTimeMillis(), truncated = false,
+            )
+            org.junit.Assert.assertFalse(kotlinx.coroutines.runBlocking { ClipboardArchive.recordForTest(secret, s3) })
+            assertEquals(0, s3.count())
+        } finally {
+            s3.close()
+            settings.ignoredPackages = emptySet()
+            settings.enabled = false
+            ClipboardArchive.sync(context)
+        }
+    }
 }

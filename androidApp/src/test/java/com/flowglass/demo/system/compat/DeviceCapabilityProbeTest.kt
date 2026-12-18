@@ -73,4 +73,34 @@ class DeviceCapabilityProbeTest {
         assertFalse(snapshot.touchInputNodes)
         assertEquals(null, snapshot.restrictedSettingsAllowed)
     }
+
+    @Test
+    fun compatCatalogTargetsRealComponentsAlignsHookFamiliesAndKeepsProbeReadOnly() {
+        val registry = com.flowglass.engine.BuiltInComponents.registry()
+        val missing = ComponentCompatCatalog.all().map { it.typeId }.filter { registry.find(it) == null }
+        assertTrue("兼容规则存在不在内置组件注册表中的 typeId：$missing", missing.isEmpty())
+
+        var checked = 0
+        registry.all().forEach { meta ->
+            val expected = com.flowglass.demo.system.trigger.SystemHookSubscriptions.familyOf(meta.typeId)
+                ?: com.flowglass.demo.system.trigger.SystemHookSubscriptions.conditionFamilyOf(meta.typeId)
+            assertEquals("${meta.typeId} 的 Hook 族映射与 SystemHookSubscriptions 不一致", expected, ComponentCompatCatalog.hookFamilyOf(meta.typeId))
+            if (expected != null) checked++
+        }
+        assertTrue("应校验到真实的 Hook 族组件，而不是空集", checked > 0)
+
+        val script = DeviceCapabilityProbe.readOnlyRootProbeScript("com.flowglass.demo")
+        listOf("put ", "set ", "pm disable", "am force-stop", "rm ", ">", "chmod", "kill ",
+            "settings put", "appops set", "svc ", "reboot", "install ").forEach { keyword ->
+            assertFalse("Root 只读探针包含写操作关键字「$keyword」：\n$script", script.contains(keyword, ignoreCase = true))
+        }
+        assertTrue(script.contains("cmd -l"))
+        assertTrue(script.contains("/dev/input/event*"))
+        assertTrue(script.contains("appops get com.flowglass.demo ACCESS_RESTRICTED_SETTINGS"))
+
+        val source = mapOf("systemui.shade.manager" to 0, "systemui.qs.click" to 3, "bootstrap.systemMain" to 2)
+        val encoded = com.flowglass.demo.xposed.SystemHookProtocol.encodeCandidateCounts(source)
+        assertEquals(source, com.flowglass.demo.xposed.SystemHookProtocol.decodeCandidateCounts(encoded))
+        assertTrue(encoded.startsWith("bootstrap.systemMain=2;"))
+    }
 }

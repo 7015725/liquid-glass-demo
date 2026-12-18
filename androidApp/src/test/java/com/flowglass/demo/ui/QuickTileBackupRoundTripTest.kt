@@ -81,4 +81,41 @@ class QuickTileBackupRoundTripTest {
             SystemHookSettings.isEnabled(context),
         )
     }
+
+    @Test
+    fun backupRoundTripsQuickPanelsWithoutRestoringPrivilegedBackgroundSettings() {
+        val state = AppState()
+        val oneTap = state.create(auto = false)
+        state.rename(oneTap.id, "一键锁屏")
+
+        val preset = com.flowglass.demo.system.quickpanel.QuickPanelPreset(
+            id = "qp_backup",
+            name = "夜间面板",
+            grid = com.flowglass.demo.system.quickpanel.QuickPanelGrid.GRID_4X4,
+            position = com.flowglass.demo.system.quickpanel.QuickPanelPosition(0.45f, 0.80f),
+            slots = listOf(com.flowglass.demo.system.quickpanel.QuickPanelSlot(index = 3, cmdId = oneTap.id, label = "锁屏")),
+        )
+        com.flowglass.demo.system.quickpanel.QuickPanelStore.save(context, listOf(preset))
+        SystemHookSettings.setEnabled(context, true)
+
+        val exportedSettings = readBackupAppSettings(context)
+        assertTrue(exportedSettings.containsKey("quick_panels.v1"))
+        val json = exportBackupJson(state, ThemeMode.DARK, exportedSettings)
+
+        com.flowglass.demo.system.quickpanel.QuickPanelStore.save(context, emptyList())
+        SystemHookSettings.setEnabled(context, false)
+
+        val parsed = parseImport(json, state)
+        applyBackupAppSettings(context, requireNotNull(parsed.settings).appSettings, includeBackground = false)
+
+        val restoredPanels = com.flowglass.demo.system.quickpanel.QuickPanelStore.load(context)
+        assertEquals(1, restoredPanels.size)
+        assertEquals("夜间面板", restoredPanels.single().name)
+        assertEquals(com.flowglass.demo.system.quickpanel.QuickPanelGrid.GRID_4X4, restoredPanels.single().grid)
+        assertEquals(oneTap.id, restoredPanels.single().visibleSlots()[3].cmdId)
+        assertEquals("锁屏", restoredPanels.single().visibleSlots()[3].label)
+        assertFalse("STO-01: 恢复备份不得自动开启系统钩子后台开关", SystemHookSettings.isEnabled(context))
+
+        com.flowglass.demo.system.quickpanel.QuickPanelStore.save(context, emptyList())
+    }
 }

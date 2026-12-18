@@ -1,6 +1,8 @@
 package com.flowglass.demo.ui
 
+import com.flowglass.demo.system.trigger.toSystemRuleEntry
 import com.flowglass.engine.RuleUiMetadata
+import com.flowglass.engine.trigger.SystemActionWhitelist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,5 +72,36 @@ class EngineRunningPersistenceTest {
 
         assertTrue("旧存档里的手动暂停必须被常开引擎恢复", state.running)
         assertTrue("恢复后必须有运行起点", state.engineStartedAt > 0L)
+    }
+
+    @Test
+    fun executionSidePersistsAndResolvesSystemVsAppSideSafely() {
+        fun keyRule(side: String, actionType: String = "action.delay") = Cmd(
+            id = 7, auto = true, ic = Ic.Bolt, title = "音量上", desc = "",
+            triggers = listOf(CommandItem(8, "按键", "24 | 关闭", Ic.Bolt, "trigger.key_event")),
+            actions = listOf(CommandItem(9, "动作", "100 毫秒", Ic.Bolt, actionType)),
+            executionSide = side,
+        )
+        val doc = PersistedAppState(listOf(keyRule("app")), emptyList(), emptyList(), true, 1).toRuleDocument()
+        assertEquals("app", doc.rules.single().executionSide)
+        assertEquals("app", doc.toPersistedAppState().autoCmds.single().executionSide)
+        assertEquals("auto", Cmd(id = 1, auto = true, ic = Ic.Bolt, title = "t", desc = "", actions = emptyList()).executionSide)
+
+        assertEquals("system", keyRule("auto").toSystemRuleEntry().executionSide)
+        assertEquals("app", keyRule("app").toSystemRuleEntry().executionSide)
+
+        val fallback = keyRule("system", actionType = "action.post_notification").toSystemRuleEntry()
+        assertEquals("app", fallback.executionSide)
+        assertEquals(
+            listOf("action.post_notification"),
+            fallback.actions.filterNot { SystemActionWhitelist.supports(it.typeId) }.map { it.typeId },
+        )
+
+        val nonKey = Cmd(
+            id = 3, auto = true, ic = Ic.Bolt, title = "前台", desc = "",
+            triggers = listOf(CommandItem(4, "前台", "com.example.app", Ic.Bolt, "trigger.app_foreground")),
+            actions = listOf(CommandItem(5, "延时", "100 毫秒", Ic.Bolt, "action.delay")),
+        )
+        assertEquals("app", nonKey.toSystemRuleEntry().executionSide)
     }
 }

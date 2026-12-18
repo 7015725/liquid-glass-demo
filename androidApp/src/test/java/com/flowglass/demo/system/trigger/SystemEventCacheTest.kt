@@ -40,4 +40,87 @@ class SystemEventCacheTest {
         assertNull(SystemEventCache.isProcessRunning("com.example.app", 0, 10 + 120_001))
         assertNull(SystemEventCache.isProcessRunning("com.example.app", 0, 20))
     }
+
+    @Test
+    fun sameCommandListeningOnBothSidesIsCountedOnce() {
+        assertEquals(1, countListeningRules(listOf(7L), setOf(7L)))
+        assertEquals(2, countListeningRules(listOf(7L, 8L), setOf(7L)))
+        assertEquals(1, countListeningRules(emptyList(), setOf(7L)))
+    }
+
+    @Test
+    fun httpRequestEventKeepsReceivingEndpointPort() {
+        val request = HttpTriggerServer.Request("GET", "/status", "", "")
+        for (port in listOf(8765, 9123)) {
+            val event = request.toEvent(localPort = port, remoteAddress = "127.0.0.1")
+            assertEquals(com.flowglass.engine.trigger.TriggerKinds.HTTP_REQUEST, event.kind)
+            assertEquals(com.flowglass.engine.trigger.TriggerSource.HTTP, event.source)
+            assertEquals("GET", event.data["http.method"])
+            assertEquals("/status", event.data["http.path"])
+            assertEquals("Receiving port is listener metadata", port, event.httpLocalPort)
+        }
+    }
+
+    @Test
+    fun logcatSourceParsesBriefLinesAndRejectsMalformedOrOversized() {
+        val src = LogcatSource(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())) { _, _, _ -> }
+        val line = requireNotNull(src.parse("I/Auth( 1234): Login token success"))
+        assertEquals("I", line.level)
+        assertEquals("Auth", line.tag)
+        assertEquals(1234, line.pid)
+        assertEquals("Login token success", line.message)
+
+        val spaced = requireNotNull(src.parse("W/Tag with space(  42): disk almost full"))
+        assertEquals("Tag with space", spaced.tag)
+        assertEquals(42, spaced.pid)
+
+        assertNull(src.parse("--------- beginning of main"))
+        assertNull(src.parse(""))
+        assertNull(src.parse("I/Auth: missing pid"))
+        assertNull(src.parse("I/Tag(1): " + "x".repeat(9_000)))
+    }
+
+    @Test
+    fun bluetoothAudioPresenceTracksProfilesAndReceiverFlags() {
+        val p1 = BluetoothAudioPresence()
+        org.junit.Assert.assertTrue(p1.added("AA:01"))
+        org.junit.Assert.assertTrue(p1.added("AA:02"))
+        org.junit.Assert.assertFalse(p1.added("AA:02"))
+        org.junit.Assert.assertFalse(p1.removed("AA:01"))
+        org.junit.Assert.assertFalse(p1.removed("AA:02"))
+        org.junit.Assert.assertTrue(p1.removed("AA:02"))
+
+        val p2 = BluetoothAudioPresence()
+        org.junit.Assert.assertTrue(p2.added("AA:01"))
+        org.junit.Assert.assertFalse(p2.added("AA:01"))
+        org.junit.Assert.assertFalse(p2.removed("AA:01"))
+        org.junit.Assert.assertTrue(p2.removed("AA:01"))
+        org.junit.Assert.assertFalse(p2.removed("AA:01"))
+
+        p2.added("AA:01")
+        p2.reset()
+        org.junit.Assert.assertTrue(p2.added("AA:01"))
+
+        assertEquals(android.content.Context.RECEIVER_EXPORTED, receiverFlags(exported = true))
+        assertEquals(android.content.Context.RECEIVER_NOT_EXPORTED, receiverFlags(exported = false))
+    }
+
+    @Test
+    fun cornerPriorityGateClaimsMatchingFreshSiblingEdgeOnly() {
+        fun ev(kind: String, corner: String = "top_left", direction: String = "right", at: Long = 1_000L) =
+            com.flowglass.engine.trigger.TriggerEvent(
+                kind = kind, source = com.flowglass.engine.trigger.TriggerSource.ROOT_INPUT, atEpochMs = at,
+                data = mapOf("gesture.corner" to corner, "gesture.edge" to "left", "gesture.direction" to direction, "gesture.distance" to "20"),
+            )
+        val g1 = CornerPriorityGate()
+        g1.record(ev(com.flowglass.engine.trigger.TriggerKinds.CORNER_SWIPE), handled = true)
+        org.junit.Assert.assertTrue(g1.claims(ev(com.flowglass.engine.trigger.TriggerKinds.EDGE_GESTURE, at = 1_001L)))
+        org.junit.Assert.assertFalse(g1.claims(ev(com.flowglass.engine.trigger.TriggerKinds.EDGE_GESTURE, corner = "top_right", at = 1_001L)))
+        org.junit.Assert.assertFalse(g1.claims(ev(com.flowglass.engine.trigger.TriggerKinds.EDGE_GESTURE, direction = "up", at = 1_001L)))
+        org.junit.Assert.assertFalse(g1.claims(ev(com.flowglass.engine.trigger.TriggerKinds.EDGE_GESTURE, at = 1_400L)))
+
+        val g2 = CornerPriorityGate()
+        g2.record(ev(com.flowglass.engine.trigger.TriggerKinds.CORNER_SWIPE), handled = false)
+        org.junit.Assert.assertFalse(g2.claims(ev(com.flowglass.engine.trigger.TriggerKinds.EDGE_GESTURE, at = 1_001L)))
+    }
 }

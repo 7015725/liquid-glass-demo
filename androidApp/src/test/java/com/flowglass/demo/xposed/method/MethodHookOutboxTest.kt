@@ -79,4 +79,36 @@ class MethodHookOutboxTest {
         // 上限淘汰队首时如果丢的是 hello，必须重新武装，否则这个钩子永远不会再发 hello。
         assertEquals(listOf("call-1-1"), dropped)
     }
+
+    @Test
+    fun theSenderQueueIsBounded() {
+        val executor = methodHookSenderExecutor()
+        assertTrue(executor.queue is java.util.concurrent.ArrayBlockingQueue<*>)
+        assertEquals(METHOD_HOOK_QUEUE_CAPACITY, executor.queue.remainingCapacity())
+        val policy = executor.rejectedExecutionHandler
+        assertTrue("队列满时必须丢最旧的任务而不是阻塞 hook 回调", policy is java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy)
+        executor.shutdownNow()
+    }
+
+    private data class Address(val city: String)
+    private data class Order(val id: String, val address: Address?, val amount: Int)
+    private class Exploding { override fun toString(): String = error("toString must not escape") }
+    private class PrivateBox(private val value: String)
+
+    @Test
+    fun valueReaderReadsNestedFieldsHandlesFailuresAndTruncates() {
+        val order = Order("A-1", Address("Shanghai"), 42)
+        assertEquals("A-1", MethodValueReader.read(order, "id"))
+        assertEquals("Shanghai", MethodValueReader.read(order, "address.city"))
+        assertEquals("42", MethodValueReader.read(order, "amount"))
+        assertTrue(MethodValueReader.read(order, "")?.contains("A-1") == true)
+        org.junit.Assert.assertNull(MethodValueReader.read(order, "address.missing"))
+        org.junit.Assert.assertNull(MethodValueReader.read(Order("A-2", null, 1), "address.city"))
+        org.junit.Assert.assertNull(MethodValueReader.read(null, ""))
+        org.junit.Assert.assertNull(MethodValueReader.read(Exploding(), ""))
+        assertEquals("x", MethodValueReader.read(PrivateBox("x"), "value"))
+        org.junit.Assert.assertNull(MethodValueReader.read(PrivateBox("x"), "missing"))
+        val long = "x".repeat(MethodValueReader.MAX_TEXT + 100)
+        assertEquals(MethodValueReader.MAX_TEXT, MethodValueReader.read(long, "")?.length)
+    }
 }

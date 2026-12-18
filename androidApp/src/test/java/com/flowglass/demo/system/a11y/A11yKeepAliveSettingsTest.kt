@@ -95,4 +95,38 @@ class A11yKeepAliveSettingsTest {
         A11yKeepAliveSettings.setBackend(app, A11yKeepAliveSettings.BACKEND_ROOT)
         assertEquals(A11yKeepAliveSettings.BACKEND_ROOT, A11yKeepAliveSettings.backend(app))
     }
+
+    @Test
+    fun `direct writer appends without duplicating canonical entries`() {
+        assertEquals("com.a/com.a.A", A11yDirectWriter.append("", "com.a/com.a.A"))
+        assertEquals("com.a/com.a.A", A11yDirectWriter.append("null", "com.a/com.a.A"))
+        assertEquals(
+            "com.b/com.b.B:com.a/com.a.A",
+            A11yDirectWriter.append("com.b/com.b.B", "com.a/com.a.A"),
+        )
+        org.junit.Assert.assertNull(A11yDirectWriter.append("com.a/.A", "com.a/com.a.A"))
+        org.junit.Assert.assertNull(A11yDirectWriter.append("com.b/com.b.B:com.a/com.a.A", "com.a/com.a.A"))
+    }
+
+    @Test
+    fun `ksu module assets declare id and posix enforcement script`() {
+        fun asset(name: String): String =
+            app.assets.open("a11y-keepalive/$name").bufferedReader().use { it.readText() }
+
+        val prop = asset("module.prop")
+        assertTrue(prop.contains("id=flowglass_a11y_keepalive"))
+        assertTrue(prop.contains("version=v1"))
+
+        val script = asset("service.sh")
+        assertTrue(script.startsWith("#!/system/bin/sh"))
+        assertTrue(script.contains("INTERVAL=10"))
+        assertTrue(script.contains("THROTTLE=60"))
+        assertTrue(script.contains("pidof"))
+        assertTrue(script.contains("stopped=true"))
+        assertTrue(script.contains("enabled_accessibility_services"))
+        assertTrue(script.contains("enable \$comp"))
+        assertTrue(script.contains("pm list packages"))
+        assertTrue(script.contains("ACCESS_RESTRICTED_SETTINGS"))
+        assertTrue(script.contains("accessibility_enabled"))
+    }
 }

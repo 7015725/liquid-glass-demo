@@ -64,7 +64,7 @@ Flowglass（流光自动化）：Android 自动化 App（包名 `com.flowglass.d
 - **禁止凭记忆猜第三方 UI 库 API**：涉及 Miuix `0.9.5-rc05`（commit `a5e9370f2d553ff5c5c2c559df088a4312b0eced`）或未来引入的其他组件库，一律先查对应 Skill `references/` 与主题分册，缺失再核对 pinned 源码。
 - **独立覆盖窗补齐 owner 并用真实上下文测试**：`WindowManager` 覆盖窗 `ComposeView` 运行在 application context，没有 `ComponentActivity`，必须显式提供 `LocalNavigationEventDispatcherOwner`（`OverlayNavigationOwnerProvider`）并转发平台返回；必须补 application context `ComposeView` 组合回归测试。
 - **语义树文本不等于无视觉截断**：Compose `Text` 在视觉省略后语义树仍返回完整字符串，标签栏/窄屏排版必须按实测宽度或真机截图确认。
-- **UI 单测隔离**：`androidApp` Compose 单测保持 `forkEvery = 1`，防止全局主题状态 `AppStyle.current` 跨测试类串扰。
+- **单测隔离与精炼**：`androidApp` 保持 `forkEvery = 1` + `maxParallelForks` 并行，防止全局主题状态 `AppStyle.current` 与 Compose 时钟跨测试类串扰；同领域回归用例优先合并到现有测试类（不按单个小场景新开碎片文件），不依赖 Android 框架的纯逻辑单测不加 `@RunWith(RobolectricTestRunner::class)`；同类内组合多个 `ScreenHarness` 场景时放在同一个 `@Test` 方法内顺序执行，避免 Robolectric 在方法间重置主线程 Looper 导致 `AndroidUiDispatcher` 失联。
 
 ---
 
