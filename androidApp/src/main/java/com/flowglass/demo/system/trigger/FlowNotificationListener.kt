@@ -249,20 +249,30 @@ class FlowNotificationListener : NotificationListenerService() {
             if (!root.granted) return "rootUnavailable"
             val component = ComponentName(context, FlowNotificationListener::class.java).flattenToString()
             val quoted = "\"" + component + "\""
-            val script = "/system/bin/cmd notification disallow_listener $quoted >/dev/null 2>&1;" +
-                " /system/bin/sleep 1;" +
-                " /system/bin/cmd notification allow_listener $quoted"
+            val script = """
+                COMP=$quoted
+                has() { case "${'$'}1" in *FlowNotificationListener*) echo 1;; *) echo 0;; esac; }
+                cur=${'$'}(/system/bin/settings get secure enabled_notification_listeners 2>&1)
+                d=${'$'}(/system/bin/cmd notification disallow_listener "${'$'}COMP" 2>&1)
+                /system/bin/sleep 1
+                mid=${'$'}(/system/bin/settings get secure enabled_notification_listeners 2>&1)
+                a=${'$'}(/system/bin/cmd notification allow_listener "${'$'}COMP" 2>&1)
+                /system/bin/sleep 2
+                fin=${'$'}(/system/bin/settings get secure enabled_notification_listeners 2>&1)
+                log=${'$'}(/system/bin/logcat -d -v threadtime -t 800 2>&1 | /system/bin/grep -iE 'Not binding|Unable to bind|notification listener|FlowNotificationListener|registerService|Enabling component|SecurityException|bindService' | /system/bin/tail -6)
+                printf 'curHas=%s d=[%s] midHas=%s a=[%s] finHas=%s\nlog=%s\n' "${'$'}(has "${'$'}cur")" "${'$'}d" "${'$'}(has "${'$'}mid")" "${'$'}a" "${'$'}(has "${'$'}fin")" "${'$'}log"
+            """.trimIndent()
             val result = runBlocking {
                 runCatching {
                     Root.runProcess(
                         arguments = listOf(root.suPath, "-c", script),
-                        timeoutMs = 5_000,
-                        outputLimit = 256,
+                        timeoutMs = 8_000,
+                        outputLimit = 2_000,
                     )
                 }.getOrNull()
             } ?: return "rootRepair execFailed"
-            val output = result.output.trim().replace('\n', ' ').take(160)
-            return "rootRepair exit=${result.exitCode} timedOut=${result.timedOut} out=${output.ifBlank { "empty" }}"
+            val output = result.output.trim().replace('\n', ' ').take(900)
+            return "rootRepair exit=${result.exitCode} timedOut=${result.timedOut} ${output.ifBlank { "out=empty" }}"
         }
 
         fun activeNotificationsSnapshot(): List<com.flowglass.engine.ActiveNotificationInfo>? {
