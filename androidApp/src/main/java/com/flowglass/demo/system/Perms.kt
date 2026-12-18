@@ -680,28 +680,107 @@ class FlowAccessibilityService : android.accessibilityservice.AccessibilityServi
         return null
     }
 
+    /**
+     * Resolve the editable input node that currently has focus. `findFocus(FOCUS_INPUT)` can be
+     * null or point at a non-editable host on some OEM accessibility stacks, so try both the
+     * service and active-window lookups and finally scan for a focused editable node.
+     */
+    private fun findEditableFocus(): android.view.accessibility.AccessibilityNodeInfo? {
+        fun accepted(node: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
+            val n = node ?: return null
+            runCatching { n.refresh() }
+            return n.takeIf { it.isEditable && it.isEnabled }
+        }
+        accepted(runCatching { findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull())?.let { return it }
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return null
+        accepted(runCatching { root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull())?.let { return it }
+        accepted(runCatching { root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) }.getOrNull())?.let { return it }
+        val queue = ArrayDeque<Pair<android.view.accessibility.AccessibilityNodeInfo, Int>>()
+        queue.addLast(root to 0)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 400) {
+            val (node, depth) = queue.removeFirst()
+            visited++
+            if (node.isEditable && node.isFocused && node.isEnabled) return node
+            if (depth < 20) {
+                for (i in 0 until node.childCount) {
+                    runCatching { node.getChild(i) }.getOrNull()?.let { queue.addLast(it to depth + 1) }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun setEditNodeText(node: android.view.accessibility.AccessibilityNodeInfo, text: String): Boolean {
+        val args = android.os.Bundle().apply {
+            putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        return node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    private fun selectionBounds(node: android.view.accessibility.AccessibilityNodeInfo, text: String): IntRange? {
+        val start = node.textSelectionStart
+        val end = node.textSelectionEnd
+        if (start < 0 || end < 0) return null
+        val from = minOf(start, end).coerceIn(0, text.length)
+        val to = maxOf(start, end).coerceIn(0, text.length)
+        return if (from < to) from until to else null
+    }
+
+    private fun copyTextToClipboard(text: String): Boolean = runCatching {
+        val manager = getSystemService(android.content.ClipboardManager::class.java) ?: return false
+        com.flowglass.demo.system.clipboard.ClipboardArchive.suppressNext(text)
+        manager.setPrimaryClip(android.content.ClipData.newPlainText("流光文本", text))
+        true
+    }.getOrDefault(false)
+
+    private fun readClipboardText(): String? = runCatching {
+        val manager = getSystemService(android.content.ClipboardManager::class.java) ?: return null
+        val item = manager.primaryClip?.getItemAt(0) ?: return null
+        item.coerceToText(this)?.toString()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
     fun performFocusTextEdit(operation: String): Boolean {
-        val focused = runCatching {
-            findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
-        }.getOrNull() ?: return false
+        val focused = findEditableFocus() ?: return false
+        val text = focused.text?.toString().orEmpty()
+        val selected = selectionBounds(focused, text)
         return when (operation) {
             "select_all" -> {
-                val len = focused.text?.length ?: 0
                 val args = android.os.Bundle().apply {
                     putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
-                    putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
+                    putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, text.length)
                 }
                 focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION, args)
             }
-            "copy" -> focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_COPY)
-            "cut" -> focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CUT)
-            "paste" -> focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_PASTE)
-            "clear" -> {
-                val args = android.os.Bundle().apply {
-                    putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+            "copy" -> {
+                if (focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_COPY)) {
+                    true
+                } else {
+                    selected?.let { copyTextToClipboard(text.substring(it.first, it.last + 1)) } ?: false
                 }
-                focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             }
+            "cut" -> {
+                if (focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CUT)) {
+                    true
+                } else {
+                    val range = selected ?: return false
+                    val picked = text.substring(range.first, range.last + 1)
+                    if (!copyTextToClipboard(picked)) return false
+                    setEditNodeText(focused, text.removeRange(range.first, range.last + 1))
+                }
+            }
+            "paste" -> {
+                if (focused.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_PASTE)) {
+                    true
+                } else {
+                    val clip = readClipboardText() ?: return false
+                    val start = focused.textSelectionStart
+                    val end = focused.textSelectionEnd
+                    val next = com.flowglass.demo.system.exec.TextInputPlan.insert(text, start, end, clip)
+                    setEditNodeText(focused, next)
+                }
+            }
+            "clear" -> setEditNodeText(focused, "")
             else -> false
         }
     }

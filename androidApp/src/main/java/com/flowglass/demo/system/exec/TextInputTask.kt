@@ -16,11 +16,12 @@ import kotlinx.coroutines.withContext
 /**
  * Types into the currently focused editable field.
  *
- * Root is tried first when the selected execution layer provides it. Printable ASCII uses
- * `input text`; other text (Chinese, newlines, etc.) is placed on the clipboard and pasted with a
- * root key event, so Root input is no longer limited to ASCII. Accessibility remains the fallback
- * for unrooted devices and for inputs that reject paste. The text itself is never included in
- * failure/success details or trace parameters.
+ * Root is tried first when the selected execution layer provides it. All text is placed on the
+ * clipboard and pasted with KEYCODE_PASTE: `input text` synthesizes key events through the active
+ * IME, so a Chinese pinyin IME rewrites ASCII paths into Chinese candidates. Paste inserts the
+ * literal text (ASCII, Chinese, newlines). Accessibility remains the fallback for unrooted devices
+ * and for inputs that reject paste. The text itself is never included in failure/success details
+ * or trace parameters.
  */
 internal object TextInputTask {
     /** True when the current accessibility window has an editable input focus. */
@@ -88,11 +89,6 @@ internal object TextInputTask {
         text: String,
         root: RootInfo,
     ): TaskOutcome {
-        val command = TextInputPlan.rootCommand(text)
-        if (command != null) {
-            return runRootCommand(root, command, text.length)
-        }
-
         val manager = context.getSystemService(ClipboardManager::class.java)
             ?: return TaskOutcome(StepStatus.FAILURE, "剪贴板服务不可用")
         val setClipboard = withContext(Dispatchers.Main.immediate) {
