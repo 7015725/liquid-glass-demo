@@ -379,7 +379,7 @@ object DeviceCapabilityProbe {
                 listenerEnabled -> "已启用但监听未连接"
                 else -> "未启用"
             },
-            detail = "用于收到通知、通知移除等触发器；若已授权但未连接，可在通知使用权中重新关闭再开启。" +
+            detail = "用于收到通知、通知移除与媒体曲目变化等触发器，以及通知相关条件与动作。" +
                 " 诊断：$listenerDiag",
         )
         val engine = runCatching { EngineDiagnostics.snapshot(app) }.getOrNull()

@@ -79,8 +79,7 @@ class DeviceCompatPageUiTest {
                 }
                 assertTrue("应包含纯平分组标题", ui.hasTextContaining("系统能力与 Hook 命中"))
                 assertTrue("应包含组件支持度清单", ui.hasTextContaining("组件支持度清单"))
-                assertTrue("默认筛选应选中不兼容", ui.hasTextContaining("不兼容"))
-                assertTrue("应有全部筛选项", ui.hasTextContaining("全部"))
+                assertTrue("默认筛选应为全部并含各状态项", ui.hasTextContaining("全部") && ui.hasTextContaining("不兼容"))
 
                 ui.clickTagged("compat-filter-DEGRADED")
                 ui.await("切换到降级后应显示筛选计数（$style）", 10_000) {
@@ -92,5 +91,21 @@ class DeviceCompatPageUiTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun probeDiagnosticIsSplitFromDescriptionAndFormatted() {
+        val parts = splitProbeDetail(
+            "用于收到通知、通知移除等触发器。 诊断：systemGranted=true raw=[a, b] componentState=0 live=true",
+        )
+        assertEquals("用于收到通知、通知移除等触发器。", parts.description)
+        assertEquals("systemGranted=true raw=[a, b] componentState=0 live=true", parts.diagnostic)
+        assertEquals(
+            "systemGranted=true\nraw=[a, b]\ncomponentState=0\nlive=true",
+            formatDiagnostic(parts.diagnostic),
+        )
+        val plain = splitProbeDetail("只读说明，不含诊断")
+        assertEquals("只读说明，不含诊断", plain.description)
+        assertEquals("", plain.diagnostic)
     }
 }
