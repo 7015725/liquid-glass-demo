@@ -42,6 +42,7 @@ class FlowApp : Application() {
         if (now - lastListenerRebindAt < 5_000L) return
         if (!Perms.isNotificationListenerEnabled(this) || FlowNotificationListener.instance != null) return
         lastListenerRebindAt = now
+        FlowLog.app(DiagnosticLevel.INFO, "FlowApp", "listener permission granted but not bound; start ensureConnected")
         Thread({
             runCatching { FlowNotificationListener.ensureConnected(this, 4_500L) }
         }, "flowglass-listener-rebind").apply { isDaemon = true }.start()

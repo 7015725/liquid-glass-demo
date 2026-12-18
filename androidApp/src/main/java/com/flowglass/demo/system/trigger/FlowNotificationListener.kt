@@ -3,7 +3,11 @@ package com.flowglass.demo.system.trigger
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.os.IBinder
 import android.os.SystemClock
+import com.flowglass.demo.system.log.DiagnosticLevel
+import com.flowglass.demo.system.log.FlowLog
 import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
@@ -54,17 +58,30 @@ class FlowNotificationListener : NotificationListenerService() {
     /** Recent notification keys and their display fingerprints; bounded to avoid process growth. */
     private val seen = LinkedHashMap<String, String>()
 
+    override fun onCreate() {
+        super.onCreate()
+        FlowLog.app(DiagnosticLevel.INFO, "NotifListener", "service onCreate")
+    }
+
+    override fun onBind(intent: Intent?): IBinder? {
+        FlowLog.app(DiagnosticLevel.INFO, "NotifListener", "service onBind action=${intent?.action}")
+        return super.onBind(intent)
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
+        FlowLog.app(DiagnosticLevel.INFO, "NotifListener", "onListenerConnected")
     }
 
     override fun onListenerDisconnected() {
+        FlowLog.app(DiagnosticLevel.WARN, "NotifListener", "onListenerDisconnected")
         if (instance === this) instance = null
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
+        FlowLog.app(DiagnosticLevel.INFO, "NotifListener", "service onDestroy")
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -143,6 +160,11 @@ class FlowNotificationListener : NotificationListenerService() {
         private const val REBIND_INTERVAL_MS = 500L
         private val lastRebindAt = AtomicLong(0L)
 
+        /** Last connection attempt summary surfaced by the read-only deep probe. */
+        @Volatile
+        var lastConnectDiagnostic: String = "尚未执行重绑"
+            private set
+
         /**
          * Waits for a granted listener to finish binding. Android can leave the permission
          * enabled (e.g. right after an APK update or returning from Settings) while the system
@@ -151,23 +173,39 @@ class FlowNotificationListener : NotificationListenerService() {
          */
         fun ensureConnected(context: Context, timeoutMs: Long = 3_000L): Boolean {
             val app = context.applicationContext ?: context
-            if (!Perms.isNotificationListenerEnabled(app)) return false
-            if (instance != null) return true
+            if (!Perms.isNotificationListenerEnabled(app)) {
+                lastConnectDiagnostic = "rawPermission=false"
+                return false
+            }
+            if (instance != null) {
+                lastConnectDiagnostic = "alreadyLive"
+                return true
+            }
             val component = ComponentName(app, FlowNotificationListener::class.java)
-            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            val startedAt = SystemClock.elapsedRealtime()
+            val deadline = startedAt + timeoutMs
             var nextRequestAt = 0L
+            var attempts = 0
+            var lastError = ""
             while (instance == null) {
                 val now = SystemClock.elapsedRealtime()
                 if (now >= deadline) break
                 if (now >= nextRequestAt) {
                     val last = lastRebindAt.get()
                     if (now - last >= REBIND_INTERVAL_MS && lastRebindAt.compareAndSet(last, now)) {
+                        attempts++
                         runCatching { NotificationListenerService.requestRebind(component) }
+                            .onFailure {
+                                lastError = "${it.javaClass.simpleName}:${it.message.orEmpty().take(100)}"
+                            }
                     }
                     nextRequestAt = now + REBIND_INTERVAL_MS
                 }
                 runCatching { Thread.sleep(50L) }
             }
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            lastConnectDiagnostic = "live=${instance != null} attempts=$attempts waited=${elapsed}ms error=${lastError.ifBlank { "none" }}"
+            FlowLog.app(DiagnosticLevel.INFO, "NotifListener", "ensureConnected: $lastConnectDiagnostic")
             return instance != null
         }
 

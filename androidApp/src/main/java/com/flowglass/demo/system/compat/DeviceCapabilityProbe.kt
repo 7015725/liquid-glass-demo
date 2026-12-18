@@ -1,8 +1,10 @@
 package com.flowglass.demo.system.compat
 
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
@@ -341,6 +343,28 @@ object DeviceCapabilityProbe {
                 FlowNotificationListener.ensureConnected(app, 4_000L)
             }.getOrDefault(false)
         }
+        val listenerComponent = ComponentName(app, FlowNotificationListener::class.java)
+        val listenerDiag = buildString {
+            if (Build.VERSION.SDK_INT >= 27) {
+                val apiGranted = runCatching {
+                    app.getSystemService(NotificationManager::class.java)
+                        ?.isNotificationListenerAccessGranted(listenerComponent)
+                }.getOrNull()
+                append("systemGranted=").append(apiGranted)
+            } else {
+                append("systemGranted=n/a")
+            }
+            val raw = runCatching {
+                Settings.Secure.getString(app.contentResolver, "enabled_notification_listeners")
+                    .orEmpty().split(':').filter { it.contains(app.packageName) }
+            }.getOrDefault(emptyList())
+            append(" raw=").append(raw)
+            val componentState = runCatching {
+                app.packageManager.getComponentEnabledSetting(listenerComponent)
+            }.getOrNull()
+            append(" componentState=").append(componentState)
+            append(' ').append(FlowNotificationListener.lastConnectDiagnostic)
+        }
         checks += SystemProbeCheck(
             id = "notification.listener",
             category = "通知使用权",
@@ -355,7 +379,8 @@ object DeviceCapabilityProbe {
                 listenerEnabled -> "已启用但监听未连接"
                 else -> "未启用"
             },
-            detail = "用于收到通知、通知移除等触发器；若已授权但未连接，可在通知使用权中重新关闭再开启。",
+            detail = "用于收到通知、通知移除等触发器；若已授权但未连接，可在通知使用权中重新关闭再开启。" +
+                " 诊断：$listenerDiag",
         )
         val engine = runCatching { EngineDiagnostics.snapshot(app) }.getOrNull()
         checks += SystemProbeCheck(
