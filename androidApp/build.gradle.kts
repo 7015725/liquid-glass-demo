@@ -129,7 +129,10 @@ android {
         unitTests.isIncludeAndroidResources = true
         // Compose tests use a process-wide recomposer; isolate test classes so a later
         // Robolectric class cannot inherit a paused/finished Compose clock.
-        unitTests.all { it.forkEvery = 1 }
+        unitTests.all {
+            it.forkEvery = 1
+            it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+        }
     }
 }
 

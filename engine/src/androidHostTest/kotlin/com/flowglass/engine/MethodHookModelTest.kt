@@ -140,4 +140,68 @@ class MethodHookModelTest {
         assertEquals("secret-token", decoded.hooks.single().token)
         assertEquals(spec(), decoded.hooks.single().spec)
     }
+
+    @Test
+    fun onlyTheHookThatSignedThePacketFiresItsRule() {
+        fun hookTrigger(itemId: Long) = com.flowglass.engine.trigger.TriggerComponent(
+            typeId = com.flowglass.engine.trigger.TriggerTypes.APP_METHOD_CALL,
+            name = "应用方法调用",
+            itemId = itemId,
+            params = kotlinx.serialization.json.buildJsonObject {
+                put("package", JsonPrimitive("com.example.target"))
+                put("className", JsonPrimitive("com.example.Target"))
+                put("methodName", JsonPrimitive("pay"))
+                put("paramTypes", JsonPrimitive(""))
+                put("extractions", JsonPrimitive(""))
+            },
+        )
+        fun rule(id: String, cmdId: Long, itemId: Long) = com.flowglass.engine.trigger.TriggerRule(
+            id = id, cmdId = cmdId, name = id, enabled = true, triggers = listOf(hookTrigger(itemId)),
+        )
+        val executed = mutableListOf<String>()
+        val executor = object : com.flowglass.engine.trigger.TriggerExecutor {
+            override fun isRunning(rule: com.flowglass.engine.trigger.TriggerRule): Boolean = false
+            override fun execute(
+                rule: com.flowglass.engine.trigger.TriggerRule,
+                binding: com.flowglass.engine.trigger.TriggerBinding,
+                reason: String,
+                variables: Map<String, Any?>,
+                readOnlyNames: Set<String>,
+            ): Boolean {
+                executed += rule.id
+                return true
+            }
+        }
+        val env = object : com.flowglass.engine.trigger.TriggerEnvironment {
+            override fun zoneOffsetMinutes(atEpochMs: Long): Int = 0
+            override fun batteryPercent(): Int? = null
+            override fun isCharging(): Boolean = false
+            override fun isScreenOn(): Boolean = true
+            override fun isDndOn(): Boolean? = false
+            override fun networkType(): com.flowglass.engine.trigger.NetworkType =
+                com.flowglass.engine.trigger.NetworkType.NONE
+        }
+        val dispatcher = com.flowglass.engine.trigger.TriggerDispatcher(
+            Clock { 0L },
+            env,
+            executor,
+            com.flowglass.engine.trigger.TriggerSkipRecorder { _, _, _, _ -> },
+        )
+        val event = com.flowglass.engine.trigger.TriggerEvent(
+            kind = com.flowglass.engine.trigger.TriggerKinds.METHOD_CALL,
+            source = com.flowglass.engine.trigger.TriggerSource.METHOD_HOOK,
+            atEpochMs = 0,
+            data = mapOf(
+                "app" to "com.example.target",
+                "method.class" to "com.example.Target",
+                "method.name" to "pay",
+                "method.parameterTypes" to "",
+                "hook.id" to AppMethodCall.hookId(7, 11),
+            ),
+        )
+
+        dispatcher.dispatch(event, listOf(rule("first", cmdId = 7, itemId = 11), rule("second", cmdId = 7, itemId = 12)))
+
+        assertEquals(listOf("first"), executed)
+    }
 }

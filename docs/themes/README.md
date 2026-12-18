@@ -74,5 +74,5 @@ Flowglass 采用**多主题 UX 架构**：在 **设置 → 外观 → 界面风�
 
 ### 3.4 自动化门禁与实屏验收
 1. 补充/扩展 `UiDesignSpecTest` 对新主题调色板对比度及材质边界的断言；
-2. 新增 Robolectric 冒烟测试（参考 `MiuixStyleTest`、`MiuixNavigationSmokeTest`、`MiuixUxAlignmentTest`），覆盖主题持久化切换、4 根页导航、弹窗退场、覆盖窗组合与返回；
+2. 新增 Robolectric 冒烟测试（参考 `MiuixNavigationSmokeTest`、`MiuixTextFieldTest`、`MiuixUxAlignmentTest`），覆盖主题持久化切换、4 根页导航、弹窗退场、覆盖窗组合与返回；
 3. 递增候选包 `versionCode` / `versionName`，在真机（优先）或模拟器完成新主题浅/深色实屏走查并截图复核，同时回归核验 Miuix 默认态与液态玻璃态无退化。

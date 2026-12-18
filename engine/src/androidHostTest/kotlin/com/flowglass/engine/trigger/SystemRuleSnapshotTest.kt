@@ -184,4 +184,51 @@ class SystemRuleSnapshotTest {
         assertEquals("\"hi\"", decoded.rules[0].actions[0].params["text"])
         assertEquals(com.flowglass.engine.OnError.CONTINUE, decoded.rules[0].actions[0].onError)
     }
+
+    private fun runReport() = SystemRunReport(
+        ruleId = "r-1",
+        ruleName = "音量上",
+        status = SystemRunReport.STATUS_SUCCESS,
+        durationMs = 42,
+        steps = 2,
+        detail = "",
+        atEpochMs = 1_700_000_000_000,
+    )
+
+    @Test
+    fun runReportRoundTripKeepsEveryField() {
+        val report = runReport()
+        assertEquals(report, SystemRunReportCodec.decode(SystemRunReportCodec.encode(report)))
+    }
+
+    @Test
+    fun runReportUnknownFieldsAreIgnoredSoOlderAppsStillLog() {
+        val raw = """{"ruleId":"r","ruleName":"n","status":"success","durationMs":1,"future":true}"""
+        val decoded = SystemRunReportCodec.decode(raw)
+        assertEquals("r", decoded?.ruleId)
+        assertEquals(0, decoded?.steps)
+    }
+
+    @Test
+    fun runReportGarbageIsRejectedInsteadOfThrowing() {
+        assertNull(SystemRunReportCodec.decode("{"))
+        assertNull(SystemRunReportCodec.decode(""))
+        assertNull(SystemRunReportCodec.decode(null))
+        assertNull(SystemRunReportCodec.decode("x".repeat(9 * 1024)))
+    }
+
+    @Test
+    fun runReportFailureAndAppOnlyStatusesSurviveTheWire() {
+        val report = runReport()
+        val failed = report.copy(status = SystemRunReport.STATUS_FAILED, detail = "action.launch_app: 无启动页")
+        val decoded = SystemRunReportCodec.decode(SystemRunReportCodec.encode(failed))
+        assertEquals(SystemRunReport.STATUS_FAILED, decoded?.status)
+        assertEquals("action.launch_app: 无启动页", decoded?.detail)
+
+        val appOnly = report.copy(status = SystemRunReport.STATUS_APP_ONLY, steps = 0)
+        assertEquals(
+            SystemRunReport.STATUS_APP_ONLY,
+            SystemRunReportCodec.decode(SystemRunReportCodec.encode(appOnly))?.status,
+        )
+    }
 }

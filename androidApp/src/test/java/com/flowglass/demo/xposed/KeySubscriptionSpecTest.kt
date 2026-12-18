@@ -49,4 +49,47 @@ class KeySubscriptionSpecTest {
         val spec = mapOf(24 to 33, 25 to 30, 26 to 16)
         assertEquals(spec, KeySubscriptionSpec.decode(KeySubscriptionSpec.encode(spec)))
     }
+
+    private class FakeKeyEvent(val code: Int, val action: Int)
+
+    @Test
+    fun keyEventExtractorReadsFieldsHandlesNullsAndChecksInterceptable() {
+        val access = KeyEventAccess { instance, name ->
+            instance as FakeKeyEvent
+            when (name) {
+                "getKeyCode" -> instance.code
+                "getAction" -> instance.action
+                else -> null
+            }
+        }
+        assertEquals(KeySnapshot(24, 0), KeyEventExtractor.snapshot(FakeKeyEvent(24, 0), access))
+        org.junit.Assert.assertNull(KeyEventExtractor.snapshot(null, access))
+        org.junit.Assert.assertNull(KeyEventExtractor.snapshot(FakeKeyEvent(24, 0), KeyEventAccess { _, _ -> null }))
+
+        val pwm = HookSpec(
+            "pwm", "c", "m", HookEventSource.FIRST_ARGUMENT_KEY_EVENT,
+            SystemHookFamily.KEYS, SystemHookProtocol.EVENT_KEY_DOWN,
+            HookIntent.INTERCEPT, interceptAllowed = true,
+        )
+        val ims = pwm.copy(label = "ims", source = HookEventSource.SECOND_ARGUMENT_KEY_EVENT)
+        org.junit.Assert.assertTrue(KeyEventExtractor.interceptable(pwm))
+        org.junit.Assert.assertFalse(KeyEventExtractor.interceptable(ims))
+    }
+
+    @Test
+    fun keyInterceptPolicySwallowsOnlyValidInterceptedDownUpAndNeverPower() {
+        val intercepting = KeySubscriptionSpec.INTERCEPT or KeySubscriptionSpec.SINGLE
+        org.junit.Assert.assertTrue(KeyInterceptPolicy.shouldSwallow(24, KeyInterceptPolicy.ACTION_DOWN, intercepting))
+        org.junit.Assert.assertTrue(KeyInterceptPolicy.shouldSwallow(24, KeyInterceptPolicy.ACTION_UP, intercepting))
+        org.junit.Assert.assertFalse(KeyInterceptPolicy.shouldSwallow(24, 2, intercepting))
+        org.junit.Assert.assertFalse(KeyInterceptPolicy.shouldSwallow(24, 3, intercepting))
+        org.junit.Assert.assertFalse(
+            KeyInterceptPolicy.shouldSwallow(24, KeyInterceptPolicy.ACTION_DOWN, KeySubscriptionSpec.PLAIN or KeySubscriptionSpec.COMBINE),
+        )
+        org.junit.Assert.assertFalse(KeyInterceptPolicy.shouldSwallow(24, KeyInterceptPolicy.ACTION_DOWN, null))
+        org.junit.Assert.assertFalse(KeyInterceptPolicy.shouldSwallow(KeyInterceptPolicy.KEYCODE_POWER, KeyInterceptPolicy.ACTION_DOWN, intercepting))
+        org.junit.Assert.assertFalse(KeyInterceptPolicy.shouldSwallow(0, KeyInterceptPolicy.ACTION_DOWN, intercepting))
+        org.junit.Assert.assertFalse(KeyInterceptPolicy.shouldSwallow(-1, KeyInterceptPolicy.ACTION_DOWN, intercepting))
+        org.junit.Assert.assertFalse(KeyInterceptPolicy.shouldSwallow(KeySubscriptionSpec.MAX_CODE + 1, KeyInterceptPolicy.ACTION_DOWN, intercepting))
+    }
 }

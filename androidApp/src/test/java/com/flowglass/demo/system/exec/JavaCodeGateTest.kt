@@ -37,4 +37,17 @@ class JavaCodeGateTest {
         assertTrue(JavaCodeGate.isPending(context, code))
         JavaCodeGate.confirm(context, code)
     }
+
+    @Test
+    fun crashMarkerSurvivesUntilConsumedAndRespectsConcurrentRuns() {
+        JavaCodeCrashMarker.markRunning(context)
+        assertTrue(JavaCodeCrashMarker.consumeCrash(context))
+        assertFalse(JavaCodeCrashMarker.consumeCrash(context))
+
+        JavaCodeCrashMarker.markRunning(context)
+        JavaCodeCrashMarker.markRunning(context)
+        JavaCodeCrashMarker.clear(context)
+        assertTrue(JavaCodeCrashMarker.consumeCrash(context))
+        assertFalse(JavaCodeCrashMarker.consumeCrash(context))
+    }
 }

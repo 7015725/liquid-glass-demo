@@ -138,4 +138,23 @@ class ClipboardTriggerTest {
         clock.now = 2_000
         assertEquals(1, d.dispatch(event(2_000, "later"), listOf(rule())).executions.size)
     }
+
+    @Test
+    fun clipboardBodyIsAlwaysRedactedButPackageStaysReadable() {
+        val output = com.flowglass.engine.log.TraceRedaction.event(
+            mapOf(
+                "clipboard.text" to "my-password-123",
+                "clipboard.package" to "com.android.chrome",
+            ),
+            includeRaw = true,
+        )
+        assertEquals("***", output["clipboard.text"])
+        assertEquals("com.android.chrome", output["clipboard.package"])
+    }
+
+    @Test
+    fun clipboardVariableNameIsRedacted() {
+        val output = com.flowglass.engine.log.TraceRedaction.values(mapOf("剪贴板内容" to "secret"))
+        assertEquals("***", output["剪贴板内容"])
+    }
 }

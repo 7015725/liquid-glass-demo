@@ -72,4 +72,16 @@ class GestureZonesTest {
             ),
         )
     }
+
+    @Test
+    fun gestureInterceptGateRequiresEnabledFamilyZonesAndNotObserveOnly() {
+        val gesture = SystemHookFamily.GESTURE.mask
+        assertTrue(gestureInterceptAllowed(true, gesture, 1, 0, observeOnly = false))
+        assertTrue(gestureInterceptAllowed(true, gesture, 0, 1, observeOnly = false))
+        assertFalse(gestureInterceptAllowed(true, 0, 1, 1, observeOnly = false))
+        assertFalse(gestureInterceptAllowed(false, gesture, 1, 1, observeOnly = false))
+        assertFalse(gestureInterceptAllowed(false, 0, 0, 0, observeOnly = false))
+        assertFalse(gestureInterceptAllowed(true, gesture, 1, 1, observeOnly = true))
+        assertFalse(gestureInterceptAllowed(true, gesture, 0, 0, observeOnly = false))
+    }
 }

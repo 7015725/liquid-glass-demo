@@ -151,4 +151,91 @@ class VariableSetActionTest {
         })
         failure?.let { throw it }
     }
+
+    private val condEnv = object : ConditionEnvironment {
+        override fun zoneOffsetMinutes(atEpochMs: Long): Int = 480
+        override fun batteryPercent(): Int? = 50
+        override fun isCharging(): Boolean = false
+        override fun isScreenOn(): Boolean = true
+        override fun isDndOn(): Boolean? = false
+        override fun networkType(): com.flowglass.engine.trigger.NetworkType =
+            com.flowglass.engine.trigger.NetworkType.WIFI
+        override fun fileExists(path: String, layer: ExecutionLayer?): Boolean? =
+            path in setOf("/sdcard/Download", "/data/adb")
+    }
+
+    private fun condition(left: String, op: String, right: String = ""): RuleComponent =
+        RuleComponent("condition.variable", params = mapOf(
+            "left" to JsonPrimitive(left),
+            "op" to JsonPrimitive(op),
+            "right" to JsonPrimitive(right),
+        ))
+
+    @Test
+    fun unsetAndEmptyAreDifferent() {
+        val empty = mapOf("空" to "")
+        assertTrue(Conditions.evaluate(condition("{空}", "set"), empty, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{空}", "empty"), empty, condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("{空}", "unset"), empty, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{不存在}", "unset"), empty, condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("{不存在}", "empty"), empty, condEnv, 0))
+    }
+
+    @Test
+    fun numericTextAndEveryComparisonOperatorOutcomes() {
+        val variables = mapOf("数" to 5L, "空" to "", "有" to "内容", "文本" to "你好", "真" to true, "假" to false)
+        assertTrue(Conditions.evaluate(condition("{数}", "gt", "4"), variables, condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("{数}", "gt", "5"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{数}", "ge", "5"), variables, condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("{数}", "ge", "6"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{数}", "lt", "6"), variables, condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("{数}", "lt", "5"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{数}", "le", "5"), variables, condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("{数}", "le", "4"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{数}", "eq", "05"), variables, condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("{数}", "ne", "5"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{文本}", "eq", "你好"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{有}", "contains", "内"), variables, condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("{有}", "not_contains", "内"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{有}", "not_empty"), variables, condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("{空}", "not_empty"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{真}", "eq", "true"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{假}", "ne", "真"), variables, condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("/not/a/real/path", "file_not_exists"), emptyMap(), condEnv, 0))
+    }
+
+    @Test
+    fun invalidIntegerComparisonsFailWithAReason() {
+        val result = Conditions.evaluateDetailed(
+            condition("{数}", "gt", "不是整数"),
+            mapOf("数" to 5L),
+            condEnv,
+            0,
+        )
+        kotlin.test.assertFalse(result.passed)
+        assertTrue(result.detail.contains("不是整数"))
+    }
+
+    @Test
+    fun fileChecksAcceptVariablesAndDirectPaths() {
+        assertTrue(Conditions.evaluate(condition("/sdcard/Download", "file_exists"), emptyMap(), condEnv, 0))
+        kotlin.test.assertFalse(Conditions.evaluate(condition("/sdcard/Download", "file_not_exists"), emptyMap(), condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("{路径}", "file_exists"), mapOf("路径" to "/data/adb"), condEnv, 0))
+        assertTrue(Conditions.evaluate(condition("/data/adb", "file_exists"), emptyMap(), condEnv, 0, ExecutionLayer.ROOT))
+    }
+
+    @Test
+    fun pathsRejectControlCharactersAndQuoteShellWords() {
+        kotlin.test.assertNull(ConditionPaths.validate("a\nb"))
+        kotlin.test.assertNull(ConditionPaths.validate("a\u0000b"))
+        kotlin.test.assertNull(ConditionPaths.validate(""))
+        assertEquals("test -e '/sdcard/Download'", ConditionPaths.rootTestCommand("/sdcard/Download"))
+        assertEquals(
+            "test -e 'a'\\''; touch /tmp/x'",
+            ConditionPaths.rootTestCommand("a'; touch /tmp/x"),
+        )
+        val injected = Conditions.evaluateDetailed(condition("a\nb", "file_exists"), emptyMap(), condEnv, 0)
+        kotlin.test.assertFalse(injected.passed)
+        assertTrue(injected.detail.contains("换行"))
+    }
 }

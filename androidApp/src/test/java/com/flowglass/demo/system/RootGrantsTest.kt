@@ -72,4 +72,33 @@ class RootGrantsTest {
         assertTrue(old.none { it.key == "bluetooth_connect" })
         assertTrue(old.none { it.key == "alarm" })
     }
+
+    @Test fun locationRequestsBothAccuracyLevels() {
+        val item = Perms.all.single { it.key == "location" }
+        val grant = item.grant as Grant.Runtime
+        assertTrue(grant.permissions.contains(android.Manifest.permission.ACCESS_FINE_LOCATION))
+        assertTrue(grant.permissions.contains(android.Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+
+    @Test fun foregroundTypeStateKeepsSpecialUseAndAcceptedLocation() {
+        val state = ForegroundTypeState()
+        assertEquals(ForegroundStartAction.SPECIAL_USE, state.next(includeLocation = false))
+        state.onStarted(ForegroundStartAction.SPECIAL_USE)
+        assertEquals(ForegroundStartAction.LOCATION, state.next(includeLocation = true))
+        state.onLocationFailure()
+        assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE, state.currentTypes)
+        org.junit.Assert.assertFalse(state.hasLocation)
+
+        val accepted = ForegroundTypeState()
+        accepted.onStarted(ForegroundStartAction.LOCATION)
+        assertEquals(ForegroundStartAction.NONE, accepted.next(includeLocation = false))
+        assertEquals(ForegroundStartAction.NONE, accepted.next(includeLocation = true))
+        accepted.onLocationFailure()
+        assertTrue(accepted.hasLocation)
+        assertEquals(
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+            accepted.currentTypes,
+        )
+    }
 }
