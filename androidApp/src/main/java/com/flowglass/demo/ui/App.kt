@@ -303,9 +303,12 @@ fun FlowGlassApp() {
         )
         val density = LocalDensity.current
 
-        // bottom bar and Miuix top bar sink on actual scroll-down, float back on scroll-up/top
+        // bottom bar and top bar sink on actual scroll-down, float back on scroll-up/top
         val currentScroll = scrollOf(pageKey)
-        val hideThresholdPx = with(density) { 24.dp.toPx() }
+        val coui = AppStyle.current == UiStyle.COUI
+        val hideThresholdPx = with(density) {
+            (if (coui) CouiMotionTokens.ScrollHideThresholdDp.dp else 24.dp).toPx()
+        }
         val atTop by remember(currentScroll, hideThresholdPx) {
             derivedStateOf { currentScroll.value <= hideThresholdPx }
         }
@@ -315,12 +318,28 @@ fun FlowGlassApp() {
         }
         LaunchedEffect(pageKey) { chromeVisible = true }
         val topBarVisible = chromeVisible || state.query != null || activeOverlay != null
-        val navHide by animateFloatAsState(if (chromeVisible) 0f else 1f, spatial(), label = "navHide")
-        val topBarHide by animateFloatAsState(if (topBarVisible) 0f else 1f, spatial(), label = "topBarHide")
+        val couiCubic = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.8f, 0.25f, 1f)
+        val navHide by animateFloatAsState(
+            targetValue = if (chromeVisible) 0f else 1f,
+            animationSpec = if (coui) {
+                if (chromeVisible) CouiMotionTokens.BarRestoreSpring
+                else tween(durationMillis = CouiMotionTokens.BarHideMs, easing = couiCubic)
+            } else spatial(),
+            label = "navHide",
+        )
+        val topBarHide by animateFloatAsState(
+            targetValue = if (topBarVisible) 0f else 1f,
+            animationSpec = if (coui) {
+                if (topBarVisible) CouiMotionTokens.BarRestoreSpring
+                else tween(durationMillis = CouiMotionTokens.BarHideMs, easing = couiCubic)
+            } else spatial(),
+            label = "topBarHide",
+        )
         val connection = remember(currentScroll, hideThresholdPx) {
             object : NestedScrollConnection {
+                private var couiAccum = 0f
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (available.y > 4f) chromeVisible = true
+                    if (available.y > 4f && AppStyle.current != UiStyle.COUI) chromeVisible = true
                     return Offset.Zero
                 }
 
@@ -329,7 +348,19 @@ fun FlowGlassApp() {
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
-                    if (consumed.y < -4f && currentScroll.value > hideThresholdPx) {
+                    if (AppStyle.current == UiStyle.COUI) {
+                        if (consumed.y != 0f) {
+                            if (couiAccum != 0f && (couiAccum > 0f) != (consumed.y > 0f)) couiAccum = 0f
+                            couiAccum += consumed.y
+                            if (couiAccum < -hideThresholdPx) {
+                                chromeVisible = false
+                                couiAccum = 0f
+                            } else if (couiAccum > hideThresholdPx) {
+                                chromeVisible = true
+                                couiAccum = 0f
+                            }
+                        }
+                    } else if (consumed.y < -4f && currentScroll.value > hideThresholdPx) {
                         chromeVisible = false
                     } else if (consumed.y > 4f) {
                         chromeVisible = true

@@ -326,7 +326,7 @@ private fun TimePickerDialog(show: Boolean, initial: String, onDismiss: () -> Un
         ) {
             Column(
                 Modifier.widthIn(max = 360.dp).fillMaxWidth()
-                    .clip(RoundedRectangle(Corners.Md)).background(C.Card).padding(18.dp),
+                    .clip(RoundedRectangle(Corners.Dialog)).background(C.Card).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -60,6 +60,7 @@ class CouiControlsAndMotionTest {
             assertTrue("${p.name}: 弱化/内嵌 ≥ 4.5", contrast(p.muted, p.tonal) >= 4.5)
             assertTrue("${p.name}: 主色/浅底 ≥ 4.5", contrast(p.primary, p.primarySoft) >= 4.5)
             assertTrue("${p.name}: 按钮字/主色 ≥ 4.5", contrast(p.onPrimary, p.primary) >= 4.5)
+            assertEquals("${p.name}: 底栏焦散阴影必须为 45/255 alpha", 45f / 255f, p.navShadow.alpha, 0.002f)
         }
     }
 
@@ -71,6 +72,8 @@ class CouiControlsAndMotionTest {
         assertEquals(1.30f, CouiMotionTokens.SwitchStretchPeak, 0.0001f)
         assertTrue("低动效门控依赖系统缩放", CouiMotionTokens.BarHideMs in 1..1000)
         assertTrue("模糊半径应保持 25px", CouiChromeTokens.BarBlurRadiusPx == 25f)
+        assertTrue("返回键模糊半径应保持 4px", CouiChromeTokens.BackBlurRadiusPx == 4f)
         assertTrue("亮/暗细边必须不同", CouiChromeTokens.hairline(false) != CouiChromeTokens.hairline(true))
+        assertTrue("菜单按压高亮必须区分亮/暗", CouiChromeTokens.menuPress(false) != CouiChromeTokens.menuPress(true))
     }
 }

@@ -177,7 +177,7 @@ private fun ConditionOperatorPicker(current: String, onSelect: (String) -> Unit)
     AppDialog(show = open, onDismissRequest = { open = false }) {
             Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(Corners.Md))
+                    Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedRectangle(Corners.Dialog))
                         .background(C.Card).verticalScroll(rememberScrollState()).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {

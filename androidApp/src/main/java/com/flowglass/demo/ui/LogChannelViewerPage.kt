@@ -254,7 +254,7 @@ internal fun LogConfirmDialog(
     ) {
         Column(
             Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
-                .clip(RoundedRectangle(Corners.Card))
+                .clip(RoundedRectangle(Corners.Dialog))
                 .background(C.Card)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -313,7 +313,7 @@ private fun LogLineDetailDialog(
     ) {
         Column(
             Modifier.padding(horizontal = 24.dp).widthIn(max = 400.dp).fillMaxWidth()
-                .clip(RoundedRectangle(Corners.Card))
+                .clip(RoundedRectangle(Corners.Dialog))
                 .background(C.Card)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

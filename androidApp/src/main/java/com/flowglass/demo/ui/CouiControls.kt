@@ -1,7 +1,11 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +60,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -110,30 +115,43 @@ internal fun CouiSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
     label: String? = null,
 ) {
     val view = LocalView.current
     val motion = rememberMotionEnabled()
     val progress = remember { Animatable(if (checked) 1f else 0f) }
-    LaunchedEffect(checked) {
-        progress.animateTo(
-            if (checked) 1f else 0f,
-            if (motion) CouiMotionTokens.switchSpring() else tween(0),
-        )
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(checked, dragging) {
+        if (!dragging) {
+            progress.animateTo(
+                if (checked) 1f else 0f,
+                if (motion) CouiMotionTokens.switchSpring() else tween(0),
+            )
+        }
     }
     fun toggle() {
-        if (!enabled) return
+        if (!enabled || loading) return
         performCouiSwitchHaptic(view)
         onCheckedChange?.invoke(!checked)
     }
+    val visual = dragValue ?: progress.value
     val stretch = if (motion) {
-        val p = progress.value
+        val p = visual
         val mid = CouiMotionTokens.SwitchStretchMid
         val bump = if (p <= mid) p / mid else (1f - p) / (1f - mid)
         1f + (CouiMotionTokens.SwitchStretchPeak - 1f) * bump.coerceIn(0f, 1f)
     } else {
         1f
     }
+    val spin = rememberInfiniteTransition(label = "couiSwitchLoading")
+    val angle by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing)),
+        label = "couiSwitchAngle",
+    )
     Box(
         modifier
             .heightIn(min = 48.dp)
@@ -141,13 +159,50 @@ internal fun CouiSwitch(
                 role = Role.Switch
                 toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
                 if (label != null) contentDescription = label
-                onClick {
-                    toggle()
-                    true
+                if (!loading) {
+                    onClick {
+                        toggle()
+                        true
+                    }
                 }
             }
-            .then(if (onCheckedChange != null) Modifier.pointerInput(enabled, checked) {
-                if (enabled) detectTapGestures { toggle() }
+            .then(if (onCheckedChange != null && enabled && !loading) {
+                Modifier.pointerInput(enabled, checked, loading) {
+                    val widthPx = 44.dp.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        dragging = true
+                        var startX = down.position.x
+                        var lastX = startX
+                        var moved = false
+                        down.consume()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            lastX = change.position.x
+                            val dx = lastX - startX
+                            if (abs(dx) > 3.dp.toPx()) moved = true
+                            if (moved) {
+                                dragValue = ((dragValue ?: progress.value) + (change.position.x - change.previousPosition.x) / widthPx).coerceIn(0f, 1f)
+                                change.consume()
+                            }
+                        }
+                        if (!moved) {
+                            dragValue = null
+                            dragging = false
+                            toggle()
+                        } else {
+                            val next = (dragValue ?: progress.value) >= 0.5f
+                            dragValue = null
+                            dragging = false
+                            if (next != checked) {
+                                performCouiSwitchHaptic(view)
+                                onCheckedChange?.invoke(next)
+                            }
+                        }
+                    }
+                }
             } else Modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -161,14 +216,26 @@ internal fun CouiSwitch(
                 .clip(Capsule())
                 .background(if (checked) C.Primary else C.ToggleTrack),
         )
-        Box(
-            Modifier
-                .padding(start = 3.dp, top = 3.dp)
-                .graphicsLayer { translationX = 20.dp.toPx() * progress.value.coerceIn(0f, 1f) }
-                .size(18.dp)
-                .clip(Capsule())
-                .background(C.ToggleThumb),
-        )
+        if (loading) {
+            Canvas(Modifier.padding(start = 3.dp, top = 3.dp).size(18.dp).graphicsLayer { rotationZ = angle }) {
+                drawArc(
+                    color = C.Primary,
+                    startAngle = 0f,
+                    sweepAngle = 312f,
+                    useCenter = false,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        } else {
+            Box(
+                Modifier
+                    .padding(start = 3.dp, top = 3.dp)
+                    .graphicsLayer { translationX = 20.dp.toPx() * visual.coerceIn(0f, 1f) }
+                    .size(18.dp)
+                    .clip(Capsule())
+                    .background(C.ToggleThumb),
+            )
+        }
     }
 }
 
@@ -183,6 +250,7 @@ internal fun CouiSlider(
     modifier: Modifier = Modifier,
     tag: String? = null,
     enabled: Boolean = true,
+    hapticDetents: Int = 0,
 ) {
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     fun progressOf(v: Float): Float = ((v - valueRange.start) / span).coerceIn(0f, 1f)
@@ -219,15 +287,17 @@ internal fun CouiSlider(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         dragging = true
-                        var lastStep = (progressOf(valueAt(down.position.x, widthPx, valueRange, span)) * 20f).roundToInt()
+                        var lastStep = if (hapticDetents > 0) (progressOf(valueAt(down.position.x, widthPx, valueRange, span)) * hapticDetents).roundToInt() else 0
                         fun apply(x: Float) {
                             val next = valueAt(x, widthPx, valueRange, span)
                             local = next
                             onValueChange(next)
-                            val step = (progressOf(next) * 20f).roundToInt()
-                            if (step != lastStep) {
-                                lastStep = step
-                                performCouiSliderStepHaptic(view)
+                            if (hapticDetents > 0) {
+                                val step = (progressOf(next) * hapticDetents).roundToInt()
+                                if (step != lastStep) {
+                                    lastStep = step
+                                    performCouiSliderStepHaptic(view)
+                                }
                             }
                         }
                         apply(down.position.x)
@@ -248,16 +318,13 @@ internal fun CouiSlider(
             Canvas(
                 Modifier
                     .fillMaxWidth()
-                    .height(18.dp)
-                    .graphicsLayer {
-                        scaleY = 1f + 0.08f * press
-                    },
+                    .height(18.dp),
             ) {
                 val r = size.height / 2f
                 val thumbR = r - 2.2.dp.toPx()
                 val centerX = r + frac * (size.width - 2f * r)
                 drawRoundRect(
-                    color = C.Tonal,
+                    color = CouiChromeTokens.sliderTrack(C.dark),
                     size = size,
                     cornerRadius = CornerRadius(r, r),
                 )
@@ -265,6 +332,11 @@ internal fun CouiSlider(
                     color = C.Primary,
                     size = Size((centerX + r).coerceAtMost(size.width), size.height),
                     cornerRadius = CornerRadius(r, r),
+                )
+                drawCircle(
+                    color = CouiChromeTokens.thumbShadow(C.dark),
+                    radius = thumbR + 1.5.dp.toPx(),
+                    center = Offset(centerX, size.height / 2f + 0.7.dp.toPx()),
                 )
                 drawCircle(
                     color = C.ToggleThumb,
@@ -352,7 +424,6 @@ internal fun CouiCard(
                         pressed = false
                     },
                     onTap = {
-                        if (motion && action != null) performCouiSwitchHaptic(view)
                         click?.invoke()
                     },
                     onLongPress = { local ->
@@ -602,7 +673,7 @@ internal fun CouiPillButton(
     }
     Row(
         modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 46.dp)
             .clip(Capsule())
             .background(background)
             .then(
@@ -612,13 +683,13 @@ internal fun CouiPillButton(
                     Modifier.semantics { contentDescription = label }
                 },
             )
-            .semantics { contentDescription = label }
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) LineIcon(icon, foreground, ActionGlyph)
-        T(text, Type.BodySm, FontWeight.SemiBold, foreground, maxLines = 1)
+        T(text, Type.Pill, FontWeight.Medium, foreground, maxLines = 1)
     }
 }
 
@@ -656,7 +727,7 @@ internal fun CouiIconButton(
 
 // ---------------------------------------------------------------- list row
 
-/** Flat COUI settings/editor row: no ripple, no card, inset hairline divider. */
+/** Flat COUI settings/editor row: no ripple, no leading icon, 16dp inset hairline divider. */
 @Composable
 internal fun CouiListRow(
     row: Row1,
@@ -664,8 +735,8 @@ internal fun CouiListRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Column {
-        val wholeRowClickable = row.onClick != null && trailing == null
-        val contentClickable = row.onClick != null && trailing != null
+        val wholeRowClickable = row.onClick != null
+        val contentClickable = false
         val rowModifier = Modifier
             .fillMaxWidth()
             .heightIn(min = Compact.RowMinHeight)
@@ -691,13 +762,11 @@ internal fun CouiListRow(
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LineIcon(row.ic, C.OnSurfaceVar, 20.dp)
-                Spacer(Modifier.width(Compact.RowIconGap))
                 Column(Modifier.weight(1f)) {
                     T(row.label, Type.CardTitle, FontWeight.Medium)
                     if (row.sub != null) {
                         Spacer(Modifier.height(2.dp))
-                        T(row.sub, Type.Caption, color = C.OnSurfaceVar, lineHeight = LineHeight.Tight)
+                        T(row.sub, Type.Label, color = C.Muted, lineHeight = LineHeight.Label)
                     }
                 }
             }
@@ -708,8 +777,8 @@ internal fun CouiListRow(
                 if (row.value != null) {
                     T(
                         row.value,
-                        Type.Body,
-                        color = if (row.valueColor == C.Muted) C.OnSurfaceVar else row.valueColor,
+                        Type.BodySm,
+                        color = row.valueColor,
                         maxLines = 1,
                         modifier = Modifier.widthIn(max = 136.dp),
                     )
@@ -750,7 +819,13 @@ internal fun CouiMenuSurface(
         modifier
             .width(width)
             .then(heightCap)
-            .shadow(14.dp, shape, clip = false)
+            .shadow(
+                elevation = if (C.dark) 18.dp else 14.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = CouiChromeTokens.menuShadow(C.dark),
+                spotColor = CouiChromeTokens.menuShadow(C.dark),
+            )
             .clip(shape)
             .background(C.GlassStrong)
             .border(1.dp, CouiChromeTokens.hairline(C.dark), shape)
@@ -763,7 +838,7 @@ internal fun CouiMenuSurface(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 5.dp)
                         .height(1.dp)
                         .background(C.Divider),
                 )
@@ -787,16 +862,22 @@ private fun CouiMenuItemRow(item: MenuItemSpec, height: Dp, onClick: () -> Unit)
         Modifier
             .fillMaxWidth()
             .then(if (item.testTag != null) Modifier.testTag(item.testTag) else Modifier)
-            .heightIn(min = height)
+            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .heightIn(min = height - 2.dp)
             .then(
                 if (item.enabled) {
-                    Modifier.couiPressable(scaleTo = 1f, pressTint = C.Tonal, onClick = onClick)
+                    Modifier.couiPressable(
+                        scaleTo = 1f,
+                        pressTint = CouiChromeTokens.menuPress(C.dark),
+                        pressShape = RoundedRectangle(CouiChromeTokens.MenuItemPressRadius),
+                        onClick = onClick,
+                    )
                 } else {
                     Modifier
                 },
             )
             .semantics { contentDescription = item.label }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item.icon != null) {
@@ -814,12 +895,14 @@ private fun CouiMenuItemRow(item: MenuItemSpec, height: Dp, onClick: () -> Unit)
 @Composable
 internal fun <T : Any> CouiMenuTransitionHost(
     request: T?,
+    onDismissed: () -> Unit = {},
     content: @Composable (T, Float) -> Unit,
 ) {
     var shown by remember { mutableStateOf<T?>(null) }
-    val scale = remember { Animatable(0.90f) }
+    val scale = remember { Animatable(CouiMotionTokens.DialogEnterScale) }
     val alpha = remember { Animatable(0f) }
     val path = remember { Animatable(0f) }
+    val dismissed by rememberUpdatedState(onDismissed)
     LaunchedEffect(request) {
         if (request != null) {
             shown = request
@@ -830,11 +913,12 @@ internal fun <T : Any> CouiMenuTransitionHost(
             }
         } else if (shown != null) {
             kotlinx.coroutines.coroutineScope {
-                launch { scale.animateTo(0.92f, CouiMotionTokens.menuCloseScale()) }
+                launch { scale.animateTo(CouiMotionTokens.DialogEnterScale, CouiMotionTokens.menuCloseScale()) }
                 launch { alpha.animateTo(0f, CouiMotionTokens.menuCloseOpacity()) }
                 launch { path.animateTo(0f, CouiMotionTokens.menuClosePath()) }
             }
             shown = null
+            dismissed()
         }
     }
     val current = shown ?: return

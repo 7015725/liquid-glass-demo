@@ -40,12 +40,14 @@ internal fun CommandCreateMenu(
     }
     if (anchor == null) return
     BackHandler(onBack = onDismiss)
+    val coui = AppStyle.current == UiStyle.COUI
     val density = LocalDensity.current
     var measured by remember { mutableStateOf(IntSize.Zero) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
         val width = maxWidth.coerceAtMost(232.dp)
-        val estimatedHeight = (items.size * 48 + 16).dp
+        val rowHeight = if (coui) 44.dp else 48.dp
+        val estimatedHeight = (items.size * if (coui) 44 else 48 + if (coui) 16 else 16).dp
         val popup = if (measured == IntSize.Zero) with(density) { IntSize(width.roundToPx(), estimatedHeight.roundToPx()) } else measured
         val offset = menuOffset(
             IntRect(anchor.left.toInt(), anchor.top.toInt(), anchor.right.toInt(), anchor.bottom.toInt()),
@@ -56,13 +58,26 @@ internal fun CommandCreateMenu(
         val pivotY = (anchor.center.y - offset.y) / popup.height
         Box(Modifier.fillMaxSize().testTag("command-create-dismiss")
             .pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
-        MenuSurface(
-            items, onDismiss,
-            Modifier.offset { offset }
-                .pressOriginTransition(progress, pivotX, pivotY)
-                .onSizeChanged { measured = it }.testTag("command-create-menu"),
-            width = width, itemHeight = 48.dp, maxHeight = maxHeight - 16.dp,
-            dividers = true, flexibleRows = true, backdrop = backdrop,
-        )
+        if (coui) {
+            CouiMenuSurface(
+                items = items,
+                onDismiss = onDismiss,
+                modifier = Modifier.offset { offset }
+                    .onSizeChanged { measured = it }.testTag("command-create-menu"),
+                width = width,
+                itemHeight = rowHeight,
+                maxHeight = maxHeight - 16.dp,
+                dividers = true,
+            )
+        } else {
+            MenuSurface(
+                items, onDismiss,
+                Modifier.offset { offset }
+                    .pressOriginTransition(progress, pivotX, pivotY)
+                    .onSizeChanged { measured = it }.testTag("command-create-menu"),
+                width = width, itemHeight = rowHeight, maxHeight = maxHeight - 16.dp,
+                dividers = true, flexibleRows = true, backdrop = backdrop,
+            )
+        }
     }
 }

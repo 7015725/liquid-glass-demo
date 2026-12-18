@@ -1,5 +1,7 @@
 package com.flowglass.demo.system.clipboard
 
+import com.kyant.shapes.RoundedRectangle
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -75,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import com.flowglass.demo.ui.AppStyle
 import com.flowglass.demo.ui.C
 import com.flowglass.demo.ui.Corners
+import com.flowglass.demo.ui.CouiMotionTokens
 import com.flowglass.demo.ui.Ic
 import com.flowglass.demo.ui.InlineActionStyle
 import com.flowglass.demo.ui.InlineTextAction
@@ -85,6 +88,7 @@ import com.flowglass.demo.ui.Spinner
 import com.flowglass.demo.ui.T
 import com.flowglass.demo.ui.Type
 import com.flowglass.demo.ui.UiStyle
+import com.flowglass.demo.ui.couiTopSheetShape
 import com.flowglass.demo.ui.spatial
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -154,13 +158,26 @@ internal fun ClipboardOverlayScreen(
 
     val sheetOffsetY = remember { Animatable(0f) }
     val dismissThresholdPx = with(density) { MotionTokens.GlassSheetDismissDp.dp.toPx() }
+    val coui = AppStyle.current == UiStyle.COUI
+    val sheetAlpha = remember { Animatable(if (sheetVisible) 1f else 0f) }
 
     LaunchedEffect(closeRequested) {
         if (closeRequested) sheetVisible = false
     }
     LaunchedEffect(sheetVisible, miuix) {
-        if (!miuix && !sheetVisible) {
-            delay(MotionTokens.GlassDialogExitMs.toLong())
+        if (miuix) return@LaunchedEffect
+        if (sheetVisible) {
+            if (coui) {
+                sheetAlpha.animateTo(1f, CouiMotionTokens.menuOpenOpacity())
+            } else {
+                sheetAlpha.animateTo(1f, tween(MotionTokens.GlassDialogExitMs))
+            }
+        } else {
+            if (coui) {
+                sheetAlpha.animateTo(0f, CouiMotionTokens.menuCloseOpacity())
+            } else {
+                sheetAlpha.animateTo(0f, tween(MotionTokens.GlassDialogExitMs))
+            }
             finishDismiss()
         }
     }
@@ -351,11 +368,7 @@ internal fun ClipboardOverlayScreen(
         return
     }
 
-    val glassAlpha by animateFloatAsState(
-        targetValue = if (sheetVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = MotionTokens.GlassDialogExitMs),
-        label = "clipboardSheetExit",
-    )
+    val glassAlpha = sheetAlpha.value
     Box(
         Modifier
             .fillMaxSize()
@@ -448,12 +461,16 @@ private fun ClipboardSheet(
     onClose: () -> Unit,
 ) {
     val miuix = AppStyle.current.usesMiuixControls
-    val shape = RoundedCornerShape(
-        topStart = Corners.Sheet,
-        topEnd = Corners.Sheet,
-        bottomStart = Corners.Card,
-        bottomEnd = Corners.Card,
-    )
+    val shape = if (AppStyle.current == UiStyle.COUI) {
+        couiTopSheetShape()
+    } else {
+        RoundedCornerShape(
+            topStart = Corners.Sheet,
+            topEnd = Corners.Sheet,
+            bottomStart = Corners.Card,
+            bottomEnd = Corners.Card,
+        )
+    }
     val sheetModifier = if (nativeHost) {
         Modifier
             .fillMaxWidth()
@@ -766,7 +783,7 @@ private fun ClipboardRow(
             )
         }
     } else {
-        val shape = RoundedCornerShape(Corners.Md)
+        val shape = if (AppStyle.current == UiStyle.COUI) RoundedRectangle(Corners.Card) else RoundedCornerShape(Corners.Md)
         val cardModifier = Modifier
             .fillMaxWidth()
             .clip(shape)
@@ -928,7 +945,7 @@ private fun ClipboardDetailOverlay(
 ) {
     val context = LocalContext.current
     val app = remember(entry.packageName) { appLabelOrNull(context, entry.packageName) }
-    val shape = RoundedCornerShape(Corners.Card)
+    val shape = if (AppStyle.current == UiStyle.COUI) RoundedRectangle(Corners.Dialog) else RoundedCornerShape(Corners.Card)
     Box(
         Modifier
             .fillMaxSize()
@@ -978,7 +995,7 @@ private fun ClipboardDetailOverlay(
                 Modifier
                     .fillMaxWidth()
                     .height(260.dp)
-                    .clip(RoundedCornerShape(Corners.Md))
+                    .clip(if (AppStyle.current == UiStyle.COUI) RoundedRectangle(Corners.Md) else RoundedCornerShape(Corners.Md))
                     .background(C.Tonal)
                     .verticalScroll(rememberScrollState())
                     .padding(12.dp),
@@ -1089,7 +1106,7 @@ private fun EmptyClipboard(searched: Boolean) {
         Box(
             Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(Corners.Md))
+                .clip(if (AppStyle.current == UiStyle.COUI) RoundedRectangle(Corners.Md) else RoundedCornerShape(Corners.Md))
                 .background(C.Card),
             contentAlignment = Alignment.Center,
         ) {
@@ -1171,7 +1188,7 @@ private fun MiuixClipboardDetailDialog(
                 Modifier
                     .fillMaxWidth()
                     .height(260.dp)
-                    .clip(RoundedCornerShape(Corners.Md))
+                    .clip(if (AppStyle.current == UiStyle.COUI) RoundedRectangle(Corners.Md) else RoundedCornerShape(Corners.Md))
                     .background(C.Tonal)
                     .verticalScroll(rememberScrollState())
                     .padding(12.dp),

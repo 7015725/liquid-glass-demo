@@ -10,9 +10,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -322,7 +324,7 @@ val CouiDarkPalette = DarkPalette.copy(
     navSurface = Color(0xFF1E1E1E),
     navAccent = Color(0xFF5C9DFF),
     navSelection = Color(0x295C9DFF),
-    navShadow = Color(0x59000000),
+    navShadow = Color(0x2D000000),
     toggleTrack = Color(0xFF48484A),
     toggleThumb = Color(0xFFFFFFFF),
     glass = Color(0xFF242426),
@@ -406,6 +408,8 @@ object Corners {
     val Md: Dp get() = AppStyle.current.corners.md
     val Card: Dp get() = AppStyle.current.corners.card
     val Sheet: Dp get() = AppStyle.current.corners.sheet
+    /** COUI dialogs use 28dp continuous corners; other themes keep their card radius. */
+    val Dialog: Dp get() = if (AppStyle.current == UiStyle.COUI) 28.dp else Card
     /** Extra press-radius inflation; shared so no surface hardcodes a raw radius delta. */
     val PressDelta: Dp = 6.dp
 }
@@ -426,16 +430,20 @@ object Type {
     val BodySm = 14.sp
     val Label = 13.sp
     val Caption = 12.sp
+    /** COUI root Settings large title (32-34sp Bold). */
+    val CouiLarge = 32.sp
+    /** COUI pill button label (16sp Medium). */
+    val Pill = 16.sp
 }
 
 /** Compact layout density shared by every page. Touch targets stay in ActionTouch/TopBar tokens. */
 object Compact {
     val PageInset: Dp get() = AppStyle.current.pageInset
     val SectionGap: Dp = 8.dp
-    val CardPadding: Dp = 12.dp
+    val CardPadding: Dp get() = if (AppStyle.current == UiStyle.COUI) 16.dp else 12.dp
     val CardGap: Dp = 8.dp
     val RowMinHeight: Dp = 52.dp
-    val RowVertical: Dp = 8.dp
+    val RowVertical: Dp get() = if (AppStyle.current == UiStyle.COUI) 14.dp else 8.dp
     val RowIconGap: Dp = 10.dp
     val GroupTitleFirstTop: Dp = 4.dp
     val GroupTitleTop: Dp = 10.dp
@@ -496,15 +504,48 @@ object MotionTokens {
 /** COUI floating-chrome material values (ColorOS 17 bottom-bar recipe). */
 internal object CouiChromeTokens {
     const val BarBlurRadiusPx = 25f
+    const val BackBlurRadiusPx = 4f
+    val BarLensHeight = 12.dp
+    val BarLensAmount = 24.dp
+    val BackLensHeight = 10.dp
+    val BackLensAmount = 20.dp
     val LightFirstTint = Color(0xB3666666)
     val LightLuminosityTint = Color(0x99F5F5F5)
     val DarkFirstTint = Color(0x80666666)
     val DarkLuminosityTint = Color(0xB3262626)
     val LightBackFill = Color(0xB8F6F7F9)
     val DarkBackFill = Color(0x28FFFFFF)
+    val MenuItemPressRadius = 14.dp
     val LightHairline = Color(0x14000000)
     val DarkHairline = Color(0x1FFFFFFF)
+    val LightMenuPress = Color(0x0F000000)
+    val DarkMenuPress = Color(0x16FFFFFF)
+    val LightMenuShadow = Color(0x30000000)
+    val DarkMenuShadow = Color(0x96000000)
+    val LightNavSelected = Color(0xFF141414)
+    val DarkNavSelected = Color(0xFFFAFAFA)
+    val LightNavUnselected = Color(0xFF555555)
+    val DarkNavUnselected = Color(0xFFA8FFFFFF)
+    val LightSpotLight = Color(0x1FFFFFFF)
+    val DarkSpotLight = Color(0x14FFFFFF)
+    val LightSliderTrack = Color(0xFFE5E6EA)
+    val DarkSliderTrack = Color(0xFF2C2C2E)
+    val LightThumbShadow = Color(0x26000000)
+    val DarkThumbShadow = Color(0x38000000)
+    val LightBarEdge = Color(0x40FFFFFF)
+    val DarkBarEdge = Color(0xCCFFFFFF)
+    val LightBackShadow = Color(0x17000000)
+    val DarkBackShadow = Color(0x52000000)
     fun hairline(dark: Boolean): Color = if (dark) DarkHairline else LightHairline
+    fun menuPress(dark: Boolean): Color = if (dark) DarkMenuPress else LightMenuPress
+    fun menuShadow(dark: Boolean): Color = if (dark) DarkMenuShadow else LightMenuShadow
+    fun navSelected(dark: Boolean): Color = if (dark) DarkNavSelected else LightNavSelected
+    fun navUnselected(dark: Boolean): Color = if (dark) DarkNavUnselected else LightNavUnselected
+    fun spotLight(dark: Boolean): Color = if (dark) DarkSpotLight else LightSpotLight
+    fun sliderTrack(dark: Boolean): Color = if (dark) DarkSliderTrack else LightSliderTrack
+    fun thumbShadow(dark: Boolean): Color = if (dark) DarkThumbShadow else LightThumbShadow
+    fun barEdge(dark: Boolean): Color = if (dark) DarkBarEdge else LightBarEdge
+    fun backShadow(dark: Boolean): Color = if (dark) DarkBackShadow else LightBackShadow
 }
 
 /** COUI physical motion values: ColorOS (response, bounce) pairs converted to Compose springs. */
@@ -530,9 +571,17 @@ internal object CouiMotionTokens {
     fun <T> menuClosePath(): SpringSpec<T> = springOf(response = 0.26f, bounce = 0f)
 
     const val DialogExitMs = 180
+    const val DialogEnterMs = 220
     const val DepthSlideMs = 340
     const val BarHideMs = 280
     val BarRestoreSpring: SpringSpec<Float> = spring(dampingRatio = 0.9f, stiffness = 500f)
+    val BackPressSpring: SpringSpec<Float> = spring(dampingRatio = 0.70f, stiffness = 600f)
+    const val BackPressScale = 0.94f
+    const val NavPressScale = 0.985f
+    const val DialogEnterScale = 0.90f
+    const val ScrollHideThresholdDp = 50f
+    const val EdgeHapticDragDp = 10f
+    const val ReverseFlingThreshold = 6000f
 
     const val OverscrollFriction = 12.19f
     const val OverscrollTension = 16f * 2.15f
@@ -571,6 +620,20 @@ fun T(
             lineHeight = lineHeight,
             letterSpacing = letterSpacing,
             textAlign = textAlign ?: androidx.compose.ui.text.style.TextAlign.Unspecified,
+            platformStyle = if (AppStyle.current == UiStyle.COUI) {
+                PlatformTextStyle(includeFontPadding = true)
+            } else {
+                null
+            },
+            lineHeightStyle = if (AppStyle.current == UiStyle.COUI) {
+                LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Top,
+                    trim = LineHeightStyle.Trim.LastLineBottom,
+                    mode = LineHeightStyle.Mode.Minimum,
+                )
+            } else {
+                null
+            },
         ),
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,

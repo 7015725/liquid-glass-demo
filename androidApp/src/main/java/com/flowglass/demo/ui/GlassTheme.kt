@@ -189,18 +189,43 @@ internal fun BackdropEffectScope.couiBarGlassEffects(
 ) {
     if (!couiChromeBlurActive()) return
     themedVibrancy()
-    blur(themedBlur(blurRadiusPx))
+    blur(blurRadiusPx)
     if (withLens) {
         lens(
-            refractionHeight = themedLensX(12.dp.toPx()),
-            refractionAmount = themedLensY(24.dp.toPx()),
+            refractionHeight = CouiChromeTokens.BarLensHeight.toPx(),
+            refractionAmount = CouiChromeTokens.BarLensAmount.toPx(),
             depthEffect = true,
         )
     }
 }
 
+/** COUI 17 scrolled detail top bar: progressive frosted blur kept inside the glass helper. */
+internal fun BackdropEffectScope.couiTopBarGlassEffects() {
+    if (!couiChromeBlurActive()) return
+    themedVibrancy()
+    blur(6.dp.toPx())
+}
+
+/** COUI 17 circular back button: 4dp blur + 10/20dp lens (brand glass chain stays separate). */
+internal fun BackdropEffectScope.couiBackGlassEffects() {
+    if (!couiChromeBlurActive()) return
+    themedVibrancy()
+    blur(CouiChromeTokens.BackBlurRadiusPx)
+    lens(
+        refractionHeight = CouiChromeTokens.BackLensHeight.toPx(),
+        refractionAmount = CouiChromeTokens.BackLensAmount.toPx(),
+        depthEffect = true,
+    )
+}
+
 internal fun couiBarHighlight(dark: Boolean): Highlight? =
     if (couiChromeBlurActive()) Highlight(width = 0.85.dp, alpha = if (dark) 0.80f else 0.35f) else null
 
+internal fun couiBackHighlight(dark: Boolean): Highlight? =
+    if (couiChromeBlurActive()) Highlight(width = 0.75.dp, alpha = if (dark) 0.45f else 0.90f) else null
+
 internal fun couiBarShadow(): Shadow =
     Shadow(radius = 24.dp, offset = DpOffset(0.dp, 4.8.dp), color = C.NavShadow)
+
+internal fun couiBackShadow(dark: Boolean): Shadow =
+    Shadow(radius = 18.dp, offset = DpOffset(0.dp, 5.dp), color = CouiChromeTokens.backShadow(dark))

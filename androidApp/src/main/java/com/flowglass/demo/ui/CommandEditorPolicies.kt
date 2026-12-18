@@ -426,7 +426,7 @@ private fun SystemSideWarningDialog(
         ) {
             Column(
                 Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).fillMaxWidth()
-                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(20.dp)
+                    .clip(RoundedRectangle(Corners.Dialog)).background(C.Card).padding(20.dp)
                     .pointerInput(Unit) { detectTapGestures { } },
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

@@ -1,9 +1,12 @@
 package com.flowglass.demo.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -20,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -32,6 +37,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.kyant.shapes.UnevenRoundedRectangle
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -54,8 +63,11 @@ internal fun Modifier.couiPressable(
     enabled: Boolean = true,
     scaleTo: Float = CouiMotionTokens.PressScale,
     pressTint: Color? = null,
+    pressShape: Shape? = null,
     haptic: Boolean = false,
     role: Role = Role.Button,
+    pressSpec: SpringSpec<Float> = CouiMotionTokens.pressSpring(),
+    releaseSpec: SpringSpec<Float> = CouiMotionTokens.releaseSpring(),
     onClick: () -> Unit,
 ): Modifier = composed {
     val view = LocalView.current
@@ -71,16 +83,22 @@ internal fun Modifier.couiPressable(
             if (down) {
                 scale.animateTo(
                     if (motion) scaleTo else 1f,
-                    if (motion) CouiMotionTokens.pressSpring() else tween(0),
+                    if (motion) pressSpec else tween(0),
                 )
             } else {
-                scale.animateTo(1f, if (motion) CouiMotionTokens.releaseSpring() else tween(0))
+                scale.animateTo(1f, if (motion) releaseSpec else tween(0))
             }
         }
     }
 
     this
-        .then(if (pressTint != null && pressed) Modifier.background(pressTint) else Modifier)
+        .then(
+            if (pressTint != null && pressed) {
+                Modifier.clip(pressShape ?: RectangleShape).background(pressTint)
+            } else {
+                Modifier
+            },
+        )
         .semantics {
             if (enabled) {
                 this.role = role
@@ -123,27 +141,35 @@ internal fun Modifier.couiPressable(
 }
 
 /**
- * Keeps content composed while its exit animation runs, then reports completion. Dialogs, panels
- * and the clipboard drawer use this so windows are only removed after the exit settles.
+ * Keeps content composed while its enter/exit spring channels run, then reports completion.
+ * Dialogs, panels and the clipboard drawer use this so windows are only removed after settle.
  */
 @Composable
 internal fun CouiScaleVisibility(
     visible: Boolean,
     onDismissFinished: () -> Unit = {},
     modifier: Modifier = Modifier,
-    enterFrom: Float = 0.92f,
+    enterFrom: Float = CouiMotionTokens.DialogEnterScale,
+    exitTo: Float = CouiMotionTokens.DialogEnterScale,
     content: @Composable () -> Unit,
 ) {
     var mounted by remember { mutableStateOf(visible) }
-    val progress = remember { Animatable(if (visible) 1f else 0f) }
+    val scale = remember { Animatable(enterFrom) }
+    val alpha = remember { Animatable(0f) }
     val latestDismiss by rememberUpdatedState(onDismissFinished)
 
     LaunchedEffect(visible) {
         if (visible) {
             mounted = true
-            progress.animateTo(1f, CouiMotionTokens.springOf(response = 0.35f, bounce = 0.15f))
+            coroutineScope {
+                launch { scale.animateTo(1f, CouiMotionTokens.menuOpenScale()) }
+                launch { alpha.animateTo(1f, CouiMotionTokens.menuOpenOpacity()) }
+            }
         } else if (mounted) {
-            progress.animateTo(0f, tween(durationMillis = CouiMotionTokens.DialogExitMs))
+            coroutineScope {
+                launch { scale.animateTo(exitTo, CouiMotionTokens.menuCloseScale()) }
+                launch { alpha.animateTo(0f, CouiMotionTokens.menuCloseOpacity()) }
+            }
             mounted = false
             latestDismiss()
         }
@@ -151,14 +177,24 @@ internal fun CouiScaleVisibility(
     if (!mounted) return
     Box(
         modifier.graphicsLayer {
-            val p = progress.value.coerceIn(0f, 1f)
-            alpha = p
-            val s = enterFrom + (1f - enterFrom) * p
+            val s = scale.value
             scaleX = s
             scaleY = s
+            this.alpha = alpha.value.coerceIn(0f, 1f)
         },
         contentAlignment = Alignment.Center,
     ) {
         content()
     }
+}
+
+/** Top-only continuous ColorOS 17 sheet shape (28dp top corners). */
+internal fun couiTopSheetShape(radius: Dp = Corners.Sheet): Shape {
+    val flat = 0.dp
+    return UnevenRoundedRectangle(
+        topStart = radius,
+        topEnd = radius,
+        bottomEnd = flat,
+        bottomStart = flat,
+    )
 }

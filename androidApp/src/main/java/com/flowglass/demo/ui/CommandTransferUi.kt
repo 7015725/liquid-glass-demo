@@ -68,7 +68,7 @@ internal fun ShareCommandDialog(show: Boolean, state: AppState, cmd: Cmd, onDism
 
     AppDialog(show = show, onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().padding(28.dp).clip(RoundedRectangle(Corners.Card))
+            Modifier.fillMaxWidth().padding(28.dp).clip(RoundedRectangle(Corners.Dialog))
                 .background(C.Card).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -129,7 +129,7 @@ internal fun ImportPreviewDialog(
     val isBackup = preview.kind == ImportKind.BACKUP
     AppDialog(show = show, onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Card))
+            Modifier.fillMaxWidth().padding(24.dp).clip(RoundedRectangle(Corners.Dialog))
                 .background(C.Card).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

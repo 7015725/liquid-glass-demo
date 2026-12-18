@@ -5,6 +5,7 @@ import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -18,6 +19,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Pure-Kotlin ColorOS 17 overscroll physics. Kept free of Android / Compose imports so the RK4
@@ -37,7 +40,7 @@ internal class CouiSpringOverScroller {
     fun applyDragDelta(currentOffset: Float, deltaPx: Float, viewportPx: Float): Float {
         if (deltaPx == 0f) return currentOffset
         val vp = viewportPx.coerceAtLeast(1f)
-        val used = (abs(currentOffset) / vp).coerceAtMost(0.95f)
+        val used = (abs(currentOffset) / vp).coerceAtMost(1f)
         val factor = CouiMotionTokens.OverscrollDragResistance * (1f - used)
         val maxPull = vp * 0.60f
         return (currentOffset + deltaPx * factor).coerceIn(-maxPull, maxPull)
@@ -49,8 +52,9 @@ internal class CouiSpringOverScroller {
      */
     fun absorbFlingVelocity(velocityPxPerSec: Float, viewportPx: Float): Float {
         val vp = viewportPx.coerceAtLeast(1f)
-        val maxOver = vp * CouiMotionTokens.OverscrollFlingSaturation
-        val magnitude = (abs(velocityPxPerSec) * 0.06f).coerceAtMost(maxOver)
+        val limit = vp * CouiMotionTokens.OverscrollFlingSaturation
+        val over = abs(velocityPxPerSec) * 0.06f
+        val magnitude = if (over > 0f) over * limit / sqrt(over * over + limit * limit) else 0f
         return if (velocityPxPerSec < 0f) -magnitude else magnitude
     }
 
@@ -103,7 +107,10 @@ internal class CouiOverscrollEffect(
 ) : OverscrollEffect {
     var offsetY by mutableFloatStateOf(0f)
         private set
+    var offsetYPx by mutableIntStateOf(0)
+        private set
     private var viewportPx: Float = 1f
+    private var dragTravelPx: Float = 0f
 
     override val isInProgress: Boolean get() = offsetY != 0f
 
@@ -122,6 +129,8 @@ internal class CouiOverscrollEffect(
     private fun setOffset(next: Float) {
         scroller.offset = next
         if (offsetY != next) offsetY = next
+        val rounded = next.roundToInt()
+        if (offsetYPx != rounded) offsetYPx = rounded
     }
 
     override fun applyToScroll(
@@ -154,8 +163,8 @@ internal class CouiOverscrollEffect(
                     val before = offsetY
                     val next = scroller.applyDragDelta(before, leftover, viewportPx)
                     setOffset(next)
+                    dragTravelPx += abs(next - before)
                     consumedY += innerConsumedY + (next - before)
-                    if (before == 0f && next != 0f) onEdge?.invoke()
                 } else {
                     consumedY += innerConsumedY
                 }
@@ -174,11 +183,24 @@ internal class CouiOverscrollEffect(
             return
         }
         val leftover = performFling(velocity)
+        val reverseFling = offsetY != 0f &&
+            leftover.y != 0f &&
+            (leftover.y > 0f) != (offsetY > 0f) &&
+            abs(leftover.y) > CouiMotionTokens.ReverseFlingThreshold
+        if (reverseFling) {
+            setOffset(0f)
+            scroller.reset()
+            dragTravelPx = 0f
+            performFling(leftover)
+            return
+        }
         if (offsetY == 0f && abs(leftover.y) > 1f) {
             setOffset(scroller.absorbFlingVelocity(leftover.y, viewportPx))
             if (offsetY != 0f) onEdge?.invoke()
         } else if (offsetY != 0f) {
             scroller.velocity = (leftover.y * 0.2f).coerceIn(-6000f, 6000f)
+            if (dragTravelPx >= CouiMotionTokens.EdgeHapticDragDp) onEdge?.invoke()
+            dragTravelPx = 0f
         }
         if (offsetY != 0f) springBack()
     }
@@ -198,6 +220,7 @@ internal class CouiOverscrollEffect(
             setOffset(scroller.offset)
         }
         scroller.reset()
+        dragTravelPx = 0f
         setOffset(0f)
     }
 }
@@ -211,10 +234,11 @@ private class CouiTranslateNode(
     ): androidx.compose.ui.layout.MeasureResult {
         effect.onViewportHeight(constraints.maxHeight)
         val placeable = measurable.measure(constraints)
-        val offsetY = effect.offsetY
+        val offsetY = effect.offsetYPx
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0) {
-                translationY = offsetY
+                translationY = offsetY.toFloat()
+                clip = true
             }
         }
     }

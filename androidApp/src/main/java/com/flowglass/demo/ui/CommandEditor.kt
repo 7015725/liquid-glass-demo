@@ -1732,7 +1732,7 @@ internal fun DeleteCommandDialog(
         ) {
             Column(
                 Modifier.padding(horizontal = 16.dp).widthIn(max = 380.dp).fillMaxWidth()
-                    .clip(RoundedRectangle(Corners.Card)).background(C.Card).padding(16.dp),
+                    .clip(RoundedRectangle(Corners.Dialog)).background(C.Card).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 T("删除指令？", Type.Section, FontWeight.Bold)

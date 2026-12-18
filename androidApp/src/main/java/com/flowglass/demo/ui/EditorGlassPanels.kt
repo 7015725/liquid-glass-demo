@@ -100,23 +100,25 @@ internal fun EditorGlassPanel(
         }
         UiStyle.COUI -> {
             val close by rememberUpdatedState(onClose)
+            val motionOk = rememberMotionEnabled()
             var mounted by remember { mutableStateOf(show) }
+            val progress = remember { Animatable(0f) }
             LaunchedEffect(show) {
                 if (show) {
                     mounted = true
+                    progress.animateTo(
+                        1f,
+                        if (motionOk) CouiMotionTokens.menuOpenScale() else tween(0),
+                    )
                 } else if (mounted) {
-                    delay(CouiMotionTokens.DialogExitMs.toLong())
+                    progress.animateTo(
+                        0f,
+                        if (motionOk) CouiMotionTokens.menuCloseScale() else tween(0),
+                    )
                     mounted = false
                 }
             }
             if (!mounted) return
-            val progress = remember { Animatable(if (show) 1f else 0f) }
-            LaunchedEffect(show) {
-                progress.animateTo(
-                    if (show) 1f else 0f,
-                    tween(durationMillis = if (show) 240 else CouiMotionTokens.DialogExitMs),
-                )
-            }
             BoxWithConstraints(Modifier.fillMaxSize().testTag("editor-panel").imePadding()) {
                 Box(
                     Modifier.fillMaxSize()
