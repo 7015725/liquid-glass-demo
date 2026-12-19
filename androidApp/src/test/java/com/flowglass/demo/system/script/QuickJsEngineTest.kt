@@ -45,4 +45,24 @@ class QuickJsEngineTest {
         assertTrue(NativeRuntimeBridge.pageSizeOrDefault() >= 4096)
         assertTrue(NativeRuntimeBridge.abiOrUnknown().isNotBlank())
     }
+
+    @Test
+    fun scriptEditorParameterFormRoundTripsNewQuickJsAndLegacyRhino() {
+        val meta = BuiltInActions.metadata.first { it.typeId == "action.script" }
+        val defaultJson = com.flowglass.engine.ParameterCodec.formatComponent(
+            meta,
+            meta.params.associate { it.key to it.defaultValue },
+        )
+        assertEquals(JsEngineKind.QUICKJS, JsScriptRuntime.resolveEngine(defaultJson))
+        val newFields = com.flowglass.demo.ui.ParameterForm.fields(meta, defaultJson)
+        val composedNew = com.flowglass.demo.ui.ParameterForm.compose(
+            meta,
+            newFields + ("script" to "const x = 1 + 2; x;"),
+        ).getOrThrow()
+        assertEquals(JsEngineKind.QUICKJS, JsScriptRuntime.resolveEngine(composedNew))
+
+        val legacyFields = com.flowglass.demo.ui.ParameterForm.fields(meta, """{"script":"log(1);","timeout":"10"}""")
+        val composedLegacy = com.flowglass.demo.ui.ParameterForm.compose(meta, legacyFields).getOrThrow()
+        assertEquals(JsEngineKind.RHINO, JsScriptRuntime.resolveEngine(composedLegacy))
+    }
 }
