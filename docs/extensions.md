@@ -16,7 +16,13 @@
 
 | 扩展包 ID | 底层引擎 | 驱动组件 |
 | --- | --- | --- |
-| `pack.ocr.rapid` | RapidOCR / PP-OCRv4 (`OcrEngineProvider`) | `action.ocr_screen`、`action.click_ocr_text`、`condition.screen_text_ocr` |
-| `pack.speech.sherpa` | sherpa-onnx (`SpeechEngineProvider`) | `action.speech_to_text` |
+| `pack.ocr.rapid` | ONNX Runtime 1.32.0 + PP-OCRv3 det/rec (`OcrEngineProvider`) | `action.ocr_screen`、`action.click_ocr_text`、`condition.screen_text_ocr` |
+| `pack.speech.sherpa` | sherpa-onnx 2.0.4 static ORT + 流式中文 Zipformer CTC int8 (`SpeechEngineProvider`) | `action.speech_to_text` |
 
 设置入口位于「设置 → 运行环境 → 扩展能力」（`SettingsPage.Extensions`，纯平无卡片三主题适配），支持在线下载（GitHub Releases `extensions-v1`）、本地 `.fgpack` 离线导入与二次确认卸载。
+
+## 3. 构建与发布要点
+
+- 提供器源码位于 `tools/extensions/providers/{ocr,speech}/`，以 `d8 --min-api 26 --release --lib android.jar` 与上游 Java 绑定类一起编译为包内 `classes.dex`，再由 `build_fgpack.py --sign-key <本机 PEM>` 生成清单、逐文件 SHA-256 与 ECDSA P-256 签名。私钥仅存放于本机 `~/.flowglass/signing/`，严禁入库。
+- **扩展包 dex 必须自给自足**：DexClassLoader 以主包为父加载器，而主包 Release 经 R8 混淆，`kotlin.*` 等类名不可依赖。sherpa-onnx 的 Java 绑定由 Kotlin 编译，因此 `pack.speech.sherpa` 必须把其引用的最小 Kotlin 运行时类一并打入 dex（`kotlin/jvm/internal/{Intrinsics,Intrinsics$Kotlin,DefaultConstructorMarker}`、`kotlin/{Unit,Function,Metadata,KotlinNullPointerException,UninitializedPropertyAccessException}`、`kotlin/jvm/JvmStatic`、`kotlin/jvm/functions/{Function0,Function1}`），否则 `initialize()` 会因 `NoClassDefFoundError: kotlin/jvm/internal/Intrinsics` 返回 `false`。纯 Java 的 ONNX Runtime 绑定（`pack.ocr.rapid`）无此要求。
+- 修复提供器或模型后可直接 `gh release upload extensions-v1 <pack> --clobber` 覆盖发布，无需重新出主包；若调整了 SPI 或清单字段，须同步提高 `minAppVersionCode`。
