@@ -1,6 +1,8 @@
 package com.flowglass.demo.system.ext
 
 import android.content.Context
+import com.flowglass.demo.system.log.DiagnosticLevel
+import com.flowglass.demo.system.log.FlowLog
 import dalvik.system.DexClassLoader
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -53,7 +55,6 @@ internal class ExtensionPackManager(
     private val signatureVerifier: PackSignatureVerifier = defaultSignatureVerifier(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val loadedProviders = mutableMapOf<String, Any>()
 
     fun listInstalled(): List<InstalledExtensionInfo> {
         val base = File(rootDir, "extensions")
@@ -79,9 +80,13 @@ internal class ExtensionPackManager(
             )
             if (outcome !is ExtensionVerifier.VerifyOutcome.Valid) {
                 deleteRecursivelyWritable(staging)
+                if (outcome is ExtensionVerifier.VerifyOutcome.Invalid) {
+                    FlowLog.app(DiagnosticLevel.WARN, "ExtPack", "install rejected: ${outcome.reason}")
+                }
                 return outcome
             }
             val target = File(base, outcome.manifest.packId)
+            releaseCachedProvider(outcome.manifest.packId)
             if (target.exists()) {
                 deleteRecursivelyWritable(target)
             }
@@ -89,10 +94,15 @@ internal class ExtensionPackManager(
                 deleteRecursivelyWritable(staging)
                 return ExtensionVerifier.VerifyOutcome.Invalid("激活扩展包目录失败")
             }
-            loadedProviders.remove(outcome.manifest.packId)
+            FlowLog.app(
+                DiagnosticLevel.INFO,
+                "ExtPack",
+                "installed ${outcome.manifest.packId} v${outcome.manifest.version} (${outcome.manifest.files.size} files)",
+            )
             return outcome
         } catch (error: Throwable) {
             deleteRecursivelyWritable(staging)
+            FlowLog.app(DiagnosticLevel.ERROR, "ExtPack", "install exception", error)
             return ExtensionVerifier.VerifyOutcome.Invalid("安装扩展包异常：${error.message ?: error.javaClass.simpleName}")
         }
     }
@@ -102,22 +112,43 @@ internal class ExtensionPackManager(
         onProgress: (Float) -> Unit = {},
     ): ExtensionVerifier.VerifyOutcome {
         val tempFile = File(rootDir, "dl_${spec.packId}_${System.nanoTime()}.fgpack")
+        FlowLog.app(DiagnosticLevel.INFO, "ExtPack", "download start: ${spec.packId} <- ${spec.downloadUrl}")
         return try {
-            val conn = (URL(spec.downloadUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
+            var currentUrl = spec.downloadUrl
+            var conn: HttpURLConnection? = null
+            var code = -1
+            var hops = 0
+            while (hops++ < MAX_REDIRECTS) {
+                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 20_000
+                    readTimeout = 60_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "Flowglass-Extension-Client/1.0")
+                    setRequestProperty("Accept", "application/octet-stream, */*")
+                }
+                code = c.responseCode
+                if (code in setOf(301, 302, 303, 307, 308)) {
+                    val loc = c.getHeaderField("Location")
+                    c.disconnect()
+                    if (loc.isNullOrBlank()) break
+                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    continue
+                }
+                conn = c
+                break
+            }
+            if (conn == null || code !in 200..299) {
+                conn?.disconnect()
+                val msg = "下载失败（HTTP $code），请检查网络或改用本地导入 .fgpack"
+                FlowLog.app(DiagnosticLevel.WARN, "ExtPack", "${spec.packId}: $msg")
+                return ExtensionVerifier.VerifyOutcome.Invalid(msg)
             }
             try {
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    return ExtensionVerifier.VerifyOutcome.Invalid("下载失败（HTTP $code），可改用本地导入 .fgpack")
-                }
                 val total = conn.contentLengthLong
                 var received = 0L
                 conn.inputStream.use { input ->
                     tempFile.outputStream().use { out ->
-                        val buf = ByteArray(16 * 1024)
+                        val buf = ByteArray(32 * 1024)
                         while (true) {
                             val read = input.read(buf)
                             if (read <= 0) break
@@ -127,11 +158,13 @@ internal class ExtensionPackManager(
                         }
                     }
                 }
+                FlowLog.app(DiagnosticLevel.INFO, "ExtPack", "downloaded ${spec.packId}: $received bytes")
             } finally {
                 conn.disconnect()
             }
             installFromArchive(tempFile)
         } catch (error: Throwable) {
+            FlowLog.app(DiagnosticLevel.ERROR, "ExtPack", "download failed: ${spec.packId}", error)
             ExtensionVerifier.VerifyOutcome.Invalid("下载扩展包失败：${error.message ?: error.javaClass.simpleName}")
         } finally {
             runCatching { tempFile.delete() }.getOrNull()
@@ -139,49 +172,71 @@ internal class ExtensionPackManager(
     }
 
     fun uninstall(packId: String): Boolean {
-        val removed = loadedProviders.remove(packId)
-        (removed as? OcrEngineProvider)?.let { runCatching { it.release() }.getOrNull() }
-        (removed as? SpeechEngineProvider)?.let { runCatching { it.release() }.getOrNull() }
+        releaseCachedProvider(packId)
         val target = File(File(rootDir, "extensions"), packId)
         if (!target.exists()) return false
         return deleteRecursivelyWritable(target)
     }
 
-    @Synchronized
     fun <T : Any> loadProvider(
         context: Context,
         packId: String,
         expectedType: Class<T>,
-    ): T? {
-        loadedProviders[packId]?.let { existing ->
+    ): T? = synchronized(providerLock) {
+        val cacheKey = "${rootDir.absolutePath}::$packId"
+        sharedLoadedProviders[cacheKey]?.let { existing ->
             if (expectedType.isInstance(existing)) return expectedType.cast(existing)
         }
         val installed = getInstalled(packId) ?: return null
         val dexFile = File(installed.directory, "classes.dex")
         if (!dexFile.isFile) return null
-        // Android 14+ strictly enforces read-only dex before DexClassLoader.
+        // Android 14+ strictly enforces read-only dex/so before DexClassLoader.
         dexFile.setWritable(false, false)
         val libDir = File(installed.directory, "lib/${ExtensionVerifier.ALLOWED_ABI}")
-        val optDir = File(context.codeCacheDir, "ext_opt/$packId").apply { mkdirs() }
-        val loader = DexClassLoader(
-            dexFile.absolutePath,
-            optDir.absolutePath,
-            if (libDir.isDirectory) libDir.absolutePath else null,
-            context.classLoader,
-        )
-        val clazz = loader.loadClass(installed.manifest.entryClass)
-        val instance = clazz.getDeclaredConstructor().newInstance()
-        if (!expectedType.isInstance(instance)) return null
-        val typed = expectedType.cast(instance)!!
-        val modelDir = File(installed.directory, "models")
-        val initOk = when (typed) {
-            is OcrEngineProvider -> typed.initialize(modelDir)
-            is SpeechEngineProvider -> typed.initialize(modelDir)
-            else -> true
+        if (libDir.isDirectory) {
+            libDir.listFiles().orEmpty().forEach { so ->
+                if (so.isFile) runCatching { so.setWritable(false, false) }.getOrNull()
+            }
         }
-        if (!initOk) return null
-        loadedProviders[packId] = typed
-        return typed
+        val optDir = File(context.codeCacheDir, "ext_opt/$packId").apply { mkdirs() }
+        return try {
+            val loader = DexClassLoader(
+                dexFile.absolutePath,
+                optDir.absolutePath,
+                if (libDir.isDirectory) libDir.absolutePath else null,
+                context.classLoader,
+            )
+            val clazz = loader.loadClass(installed.manifest.entryClass)
+            val instance = clazz.getDeclaredConstructor().newInstance()
+            if (!expectedType.isInstance(instance)) {
+                FlowLog.app(DiagnosticLevel.ERROR, "ExtPack", "provider type mismatch for $packId: ${instance.javaClass.name}")
+                return null
+            }
+            val typed = expectedType.cast(instance)!!
+            val modelDir = File(installed.directory, "models")
+            val initOk = when (typed) {
+                is OcrEngineProvider -> typed.initialize(modelDir)
+                is SpeechEngineProvider -> typed.initialize(modelDir)
+                else -> true
+            }
+            if (!initOk) {
+                FlowLog.app(DiagnosticLevel.ERROR, "ExtPack", "provider initialize() returned false for $packId")
+                return null
+            }
+            sharedLoadedProviders[cacheKey] = typed
+            FlowLog.app(DiagnosticLevel.INFO, "ExtPack", "loaded provider $packId (${installed.manifest.entryClass})")
+            typed
+        } catch (error: Throwable) {
+            FlowLog.app(DiagnosticLevel.ERROR, "ExtPack", "loadProvider failed for $packId", error)
+            null
+        }
+    }
+
+    private fun releaseCachedProvider(packId: String) = synchronized(providerLock) {
+        val cacheKey = "${rootDir.absolutePath}::$packId"
+        val removed = sharedLoadedProviders.remove(cacheKey)
+        (removed as? OcrEngineProvider)?.let { runCatching { it.release() }.getOrNull() }
+        (removed as? SpeechEngineProvider)?.let { runCatching { it.release() }.getOrNull() }
     }
 
     private fun loadInstalledFrom(dir: File): InstalledExtensionInfo? {
@@ -202,13 +257,17 @@ internal class ExtensionPackManager(
     }
 
     companion object {
-        // Placeholder official release signing public key (Ed25519 SPKI Base64);
-        // real signing key pair is kept in CI release environment (never committed).
-        private const val OFFICIAL_ED25519_SPKI_B64 =
-            "MCowBQYDK2VwAyEAf1o7g2r8c4J6pQ9mN2sT5vX8yA1bC4dE7fG0hI3jK6k="
+        private const val MAX_REDIRECTS = 6
+        private val providerLock = Any()
+        private val sharedLoadedProviders = mutableMapOf<String, Any>()
+
+        // Official release signing public key (EC P-256 / SHA256withECDSA SPKI Base64; works across Android API 26-37).
+        // Corresponding private key is stored strictly outside the repository (~/.flowglass/signing).
+        private const val OFFICIAL_ECDSA_P256_SPKI_B64 =
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEQsorr7xYM5YrmCM8Xlyv7HptSWjP5EhCN5la7IiK369Z3vBu7ypHC7XldV6idIHp2puIaEhfRm/SB82EG7QnQ=="
 
         fun defaultSignatureVerifier(): PackSignatureVerifier =
-            ExtensionVerifier.jcaVerifier("Ed25519", OFFICIAL_ED25519_SPKI_B64)
+            ExtensionVerifier.jcaVerifier("SHA256withECDSA", OFFICIAL_ECDSA_P256_SPKI_B64)
 
         fun of(context: Context): ExtensionPackManager {
             val verCode = runCatching {
