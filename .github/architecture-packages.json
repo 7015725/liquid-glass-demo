@@ -281,6 +281,19 @@
     },
     {
       "module": ":androidApp",
+      "package": "com.flowglass.demo.system.dexkit",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/dexkit",
+      "layer": "system-service",
+      "summary": "主进程独立 DexKit 字节码定位与指纹/版本缓存：仅辅助只读系统钩子抗 ROM 漂移与应用方法调用查找，绝不注入 system_server 或目标进程",
+      "entryPoints": [
+        "HookResolutionCache.kt",
+        "DexKitScanner.kt",
+        "SystemHookDexResolver.kt",
+        "AppMethodDexFinder.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
       "package": "com.flowglass.demo.system.trigger",
       "path": "androidApp/src/main/java/com/flowglass/demo/system/trigger",
       "layer": "system-trigger",

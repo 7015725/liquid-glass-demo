@@ -60,6 +60,10 @@
     public static void main(java.lang.String[]);
 }
 
+# DexKit JNI bridge and FlatBuffers models (loaded strictly in main app process).
+-keep class org.luckypray.dexkit.** { *; }
+-dontwarn org.luckypray.dexkit.**
+
 # Sora Editor + TextMate + pure-Java Joni Oniguruma (supplements AAR consumer-rules.pro)
 -keep class org.eclipse.tm4e.core.internal.theme.** { *; }
 -keep class org.eclipse.tm4e.core.internal.oniguruma.** { *; }

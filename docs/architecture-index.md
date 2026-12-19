@@ -4,7 +4,7 @@
 
 > **自动生成，禁止手改。** 本文件由 `.github/scripts/architecture_manifest.py --render` 从 `.github/architecture-manifest.json` 确定性渲染；机器可读单一真源是清单 JSON，人工维护的模块/包职责在 `.github/architecture-packages.json`。源码注册表变化后依次运行 `ArchitectureManifestSyncTest`（`FLOWGLASS_ARCH_MANIFEST_UPDATE=1`）与 `architecture_manifest.py --sync`。
 
-> **统计**：Gradle 模块 3 · 源码包 28 · 映射表/注册表 24 · 内置组件 235（触发器 88 / 条件 48 / 动作 88 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 28 · 主题 3
+> **统计**：Gradle 模块 3 · 源码包 29 · 映射表/注册表 24 · 内置组件 235（触发器 88 / 条件 48 / 动作 88 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 28 · 主题 3
 
 ## 1. Gradle 模块清单
 
@@ -37,6 +37,7 @@
 | `:androidApp` | `com.flowglass.demo.system.script` | `androidApp/src/main/java/com/flowglass/demo/system/script` | system-exec | 脚本运行时与原生基建桥：QuickJS-NG 现代 ES2023 沙箱引擎、Rhino 兼容路由与 16KB 原生核心桥 | `JsScriptRuntime.kt`<br>`QuickJsRuntime.kt`<br>`NativeRuntimeBridge.kt` |
 | `:androidApp` | `com.flowglass.demo.system.vision` | `androidApp/src/main/java/com/flowglass/demo/system/vision` | system-exec | 原生 C++ 屏幕视觉与底层输入桥：多点找色、粗精两级 ZNCC 找图、画面静止检测与 evdev/uinput 接口 | `NativeVision.kt`<br>`NativeInputBridge.kt`<br>`ScreenVisionActions.kt` |
 | `:androidApp` | `com.flowglass.demo.system.ext` | `androidApp/src/main/java/com/flowglass/demo/system/ext` | system-service | 按需扩展包底座：.fgpack 签名/SHA-256/16KB ELF 校验、只读 DexClassLoader 与离线 OCR/语音 SPI 运行时 | `ExtensionManifest.kt`<br>`ExtensionVerifier.kt`<br>`ExtensionPackManager.kt`<br>`ExtensionRuntimeActions.kt` |
+| `:androidApp` | `com.flowglass.demo.system.dexkit` | `androidApp/src/main/java/com/flowglass/demo/system/dexkit` | system-service | 主进程独立 DexKit 字节码定位与指纹/版本缓存：仅辅助只读系统钩子抗 ROM 漂移与应用方法调用查找，绝不注入 system_server 或目标进程 | `HookResolutionCache.kt`<br>`DexKitScanner.kt`<br>`SystemHookDexResolver.kt`<br>`AppMethodDexFinder.kt` |
 | `:androidApp` | `com.flowglass.demo.system.trigger` | `androidApp/src/main/java/com/flowglass/demo/system/trigger` | system-trigger | 触发宿主与来源：服务、监听器、规则映射、Hook 订阅与调度 | `TriggerService.kt`<br>`TriggerHost.kt`<br>`TriggerLayers.kt`<br>`TriggerSources.kt`<br>`TriggerMapping.kt`<br>`SystemHookSubscriptions.kt`<br>`TriggerWorker.kt` |
 | `:androidApp` | `com.flowglass.demo.ui` | `androidApp/src/main/java/com/flowglass/demo/ui` | ui | 共享页面、主题令牌、双主题壳层、编辑器与设置页 | `App.kt`<br>`MiuixShellChrome.kt`<br>`GlassShellChrome.kt`<br>`Tokens.kt`<br>`UiStyle.kt`<br>`Components.kt`<br>`SettingsScreens.kt`<br>`CommandList.kt`<br>`CommandEditor.kt`<br>`Model.kt`<br>`AppPersistence.kt` |
 | `:androidApp` | `com.flowglass.demo.ui.editor` | `androidApp/src/main/java/com/flowglass/demo/ui/editor` | ui | Sora 脚本编辑器宿主、TextMate 语法加载与品牌主题桥接 | `SoraEditorHost.kt`<br>`SoraTextMateRegistry.kt`<br>`FlowglassScriptLanguage.kt` |

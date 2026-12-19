@@ -169,3 +169,12 @@ FOREGROUND(obs=5,int=0); PROCESS(obs=4,int=0); CRASH(obs=2,int=0); KEYGUARD(obs=
 3. 无规则依据地消费输入，或绕过 `HookSurfaceAuditTest` 白名单新增写钩子。
 
 用户态方法 Hook 保持只读；无障碍保活只做连接重绑与 `enabled_accessibility_services` 回写。新增任何写钩子必须先改 `HookSurfaceAuditTest` 白名单并在评审中说明理由。
+
+## 主进程 DexKit 跨 ROM 只读补位（Phase 5）
+
+当特定 ROM 对公开 AOSP 方法改名导致某条只读系统观察家族回报 `hooks=0` 时，由 `com.flowglass.demo.system.dexkit.SystemHookDexResolver` 在 **Flowglass 主进程内** 按需使用 `libdexkit.so` 扫描 `/system/framework/services.jar`：
+
+- **零注入进程隔离**：`libdexkit.so` 仅加载于 `com.flowglass.demo` 主进程，**严禁**在 `xposed/**` 导入或注入 `system_server`、`SystemUI` 及任何目标应用进程（由 `DexKitResolutionTest` 静态源码扫描断言）。
+- **只读白名单硬约束**：`SystemHookDexResolver.isAllowedFamily` 硬排除所有包含 `HookIntent.INTERCEPT` 的家族（如 `KEYS`、`GESTURE`），绝不放宽 `HookSurfaceAuditTest` 拦截白名单。
+- **指纹与负缓存**：结果按 `Build.FINGERPRINT` 持久化于 `filesDir/dexkit/hook-resolution-cache.json`，OTA/ROM 更新自动失效；未命中也会写入负缓存防止反复全量扫描。
+

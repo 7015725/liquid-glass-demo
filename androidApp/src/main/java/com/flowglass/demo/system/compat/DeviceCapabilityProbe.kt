@@ -489,6 +489,30 @@ object DeviceCapabilityProbe {
             )
         }
 
+        val dexKitSummary = runCatching {
+            com.flowglass.demo.system.dexkit.SystemHookDexResolver.probeSummary(app)
+        }.getOrNull()
+        if (dexKitSummary != null) {
+            val stats = dexKitSummary.cacheStats
+            val missingLabel = if (dexKitSummary.missingReadOnlyFamilies.isEmpty()) {
+                "当前无待补位只读钩子家族"
+            } else {
+                "待补位只读家族：${dexKitSummary.missingReadOnlyFamilies.joinToString("、")}"
+            }
+            checks += SystemProbeCheck(
+                id = "lsposed.dexkit_assist",
+                category = "LSPosed / Hook",
+                title = "DexKit 跨 ROM 字节码定位（主进程只读）",
+                status = if (dexKitSummary.nativeAvailable) CompatStatus.READY else CompatStatus.DEGRADED,
+                summary = if (dexKitSummary.nativeAvailable) {
+                    "引擎已就绪（本机系统缓存命中 ${stats.resolvedSystemHits}/${stats.validSystemEntries}，应用缓存 ${stats.appEntries}）"
+                } else {
+                    "未加载 libdexkit.so（仅使用静态候选名称）"
+                },
+                detail = "仅在 Flowglass 主进程按需扫描，绝不注入 system_server 或目标应用；$missingLabel；services.jar 直接可读=${dexKitSummary.servicesJarReadable}。",
+            )
+        }
+
         return DeepProbeResult(
             completed = true,
             root = rootProbe,
