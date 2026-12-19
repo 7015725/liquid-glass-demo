@@ -178,6 +178,15 @@ class NativeVisionTest {
     }
 
     @Test
+    fun grayDiffRatioMatchesChangedPixelFraction() {
+        val a = ByteArray(16) { 100 }
+        val b = a.copyOf()
+        assertEquals(0.0, com.flowglass.demo.system.vision.ScreenVisionActions.grayDiffRatio(a, b, 4, 4), 0.0001)
+        for (i in 0 until 4) b[i] = 160.toByte()
+        assertEquals(0.25, com.flowglass.demo.system.vision.ScreenVisionActions.grayDiffRatio(a, b, 4, 4, channelThreshold = 12), 0.0001)
+    }
+
+    @Test
     fun nativeInputBridgeParsesEvdevTouchProbeLines() {
         val parsed = NativeInputBridge.parseTouchProbeLines(
             """
