@@ -666,6 +666,12 @@ internal object PrivilegedDaemons {
     private var frameDir: File? = null
 
     @Volatile
+    private var shizukuClient: ShizukuPrivilegedClient? = null
+
+    @Volatile
+    private var shizukuOverride: PrivilegedBackend? = null
+
+    @Volatile
     private var backendFactory: (RootInfo) -> PrivilegedBackend = { root -> defaultClient.bind(root) }
 
     private val defaultClient = AppProcessPrivilegedClient(
@@ -674,8 +680,10 @@ internal object PrivilegedDaemons {
     )
 
     fun install(context: Context) {
-        apkPath = runCatching { context.applicationInfo.sourceDir }.getOrNull()
-        frameDir = runCatching { context.cacheDir }.getOrNull()
+        val app = context.applicationContext ?: context
+        apkPath = runCatching { app.applicationInfo.sourceDir }.getOrNull()
+        frameDir = runCatching { app.cacheDir }.getOrNull()
+        shizukuClient = ShizukuPrivilegedClient(RealShizukuHost(app))
     }
 
     /** Test seam for swapping the backend in unit tests without spawning `su`. */
@@ -683,7 +691,37 @@ internal object PrivilegedDaemons {
         backendFactory = factory ?: { root -> defaultClient.bind(root) }
     }
 
+    internal fun overrideShizukuForTests(backend: PrivilegedBackend?) {
+        shizukuOverride = backend
+    }
+
     fun backend(root: RootInfo): PrivilegedBackend = backendFactory(root)
+
+    /** Shizuku backend when Shizuku binder is alive and permission granted (or test override). */
+    fun shizukuBackendOrNull(): PrivilegedBackend? =
+        shizukuOverride ?: shizukuClient?.takeIf { runCatching { it.isReady() }.getOrDefault(false) }
+
+    fun shizukuState(): ShizukuBackendState? =
+        runCatching { shizukuClient?.state() }.getOrNull()
+
+    /** Returns the Shizuku client for diagnostic probes even when not yet authorized/connected. */
+    fun shizukuClientForProbe(): ShizukuPrivilegedClient? = shizukuClient
+
+    fun requestShizukuPermission(permissionCode: Int = 1001) {
+        val viaClient = runCatching { shizukuClient?.requestPermission(permissionCode) }.isSuccess
+        if (!viaClient) {
+            runCatching { rikka.shizuku.Shizuku.requestPermission(permissionCode) }
+        }
+    }
+
+    /** Pure routing rule: granted Root wins; otherwise Shizuku; otherwise null (a11y fallback). */
+    internal fun selectAutoBackend(root: RootInfo?, shizuku: PrivilegedBackend?): PrivilegedBackend? =
+        if (root?.granted == true) backend(root) else shizuku
+
+    suspend fun autoBackend(): PrivilegedBackend? {
+        val root = runCatching { com.flowglass.demo.system.Root.check(request = false) }.getOrNull()
+        return selectAutoBackend(root, shizukuBackendOrNull())
+    }
 
     suspend fun ping(
         root: RootInfo,

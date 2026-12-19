@@ -61,6 +61,14 @@
     public static void main(java.lang.String[]);
 }
 
+# Shizuku provider + UserService entry (loaded reflectively by Shizuku server) and AIDL stubs.
+-keep class rikka.shizuku.** { *; }
+-keep class com.flowglass.demo.system.privileged.ShizukuPrivilegedUserService { *; }
+-keep class com.flowglass.demo.system.privileged.IPrivilegedUserService { *; }
+-keep class com.flowglass.demo.system.privileged.IPrivilegedUserService$Stub { *; }
+-keep class com.flowglass.demo.system.privileged.IPrivilegedUserService$Stub$Proxy { *; }
+-keep class com.flowglass.demo.system.privileged.ShizukuPrivilegedClient { *; }
+
 # DexKit JNI bridge and FlatBuffers models (loaded strictly in main app process).
 -keep class org.luckypray.dexkit.** { *; }
 -dontwarn org.luckypray.dexkit.**

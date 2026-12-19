@@ -58,7 +58,10 @@ internal object ScreenInputActions {
     // ── Tap ───────────────────────────────────────────────────────────────
     suspend fun tapNormal(raw: String, context: Context? = null): TaskOutcome = withContext(Dispatchers.IO) {
         val a11y = FlowAccessibilityService.instance
-            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "无障碍服务未启用")
+        val shizuku = PrivilegedDaemons.shizukuBackendOrNull()
+        if (a11y == null && shizuku == null) {
+            return@withContext TaskOutcome(StepStatus.FAILURE, "无障碍服务未启用")
+        }
         val (w, h) = screenMetrics(context ?: a11y)
         val params = parseActionParams("action.tap", raw)
         val x = resolveCoord(params.str("x"), w)
@@ -66,7 +69,14 @@ internal object ScreenInputActions {
         val y = resolveCoord(params.str("y"), h)
             ?: return@withContext TaskOutcome(StepStatus.FAILURE, "纵坐标 Y 必须是数字或比例（如 1200 / 0.5 / 50%）")
         val dur = params.longVal("duration", 50L).coerceIn(10L, 10_000L)
-        val ok = a11y.dispatchTap(x, y, dur)
+        if (shizuku != null) {
+            val fast = shizuku.tap(x, y, dur, timeoutMs = dur + 5_000L)
+            if (fast is PrivilegedResult.Ok) {
+                return@withContext TaskOutcome(StepStatus.SUCCESS, "已点击坐标 (${x.toInt()}, ${y.toInt()})（Shizuku）")
+            }
+        }
+        val service = a11y ?: return@withContext TaskOutcome(StepStatus.FAILURE, "无障碍服务未启用")
+        val ok = service.dispatchTap(x, y, dur)
         if (ok) TaskOutcome(StepStatus.SUCCESS, "已点击坐标 (${x.toInt()}, ${y.toInt()})")
         else TaskOutcome(StepStatus.FAILURE, "无障碍手势点击失败")
     }
@@ -91,7 +101,10 @@ internal object ScreenInputActions {
     // ── Swipe ─────────────────────────────────────────────────────────────
     suspend fun swipeNormal(raw: String, context: Context? = null): TaskOutcome = withContext(Dispatchers.IO) {
         val a11y = FlowAccessibilityService.instance
-            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "无障碍服务未启用")
+        val shizuku = PrivilegedDaemons.shizukuBackendOrNull()
+        if (a11y == null && shizuku == null) {
+            return@withContext TaskOutcome(StepStatus.FAILURE, "无障碍服务未启用")
+        }
         val (w, h) = screenMetrics(context ?: a11y)
         val params = parseActionParams("action.swipe", raw)
         val sx = resolveCoord(params.str("startX"), w)
@@ -103,7 +116,14 @@ internal object ScreenInputActions {
         val ey = resolveCoord(params.str("endY"), h)
             ?: return@withContext TaskOutcome(StepStatus.FAILURE, "终点 Y 必须是数字或比例")
         val dur = params.longVal("duration", 300L).coerceIn(50L, 10_000L)
-        val ok = a11y.dispatchSwipe(sx, sy, ex, ey, dur)
+        if (shizuku != null) {
+            val fast = shizuku.swipe(sx, sy, ex, ey, dur, timeoutMs = dur + 5_000L)
+            if (fast is PrivilegedResult.Ok) {
+                return@withContext TaskOutcome(StepStatus.SUCCESS, "已滑动 (${sx.toInt()},${sy.toInt()})→(${ex.toInt()},${ey.toInt()})（Shizuku）")
+            }
+        }
+        val service = a11y ?: return@withContext TaskOutcome(StepStatus.FAILURE, "无障碍服务未启用")
+        val ok = service.dispatchSwipe(sx, sy, ex, ey, dur)
         if (ok) TaskOutcome(StepStatus.SUCCESS, "已滑动 (${sx.toInt()},${sy.toInt()})→(${ex.toInt()},${ey.toInt()})")
         else TaskOutcome(StepStatus.FAILURE, "无障碍滑动手势失败")
     }

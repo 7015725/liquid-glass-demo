@@ -57,8 +57,8 @@ android {
         applicationId = "com.flowglass.demo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 329
-        versionName = "0.8.0-alpha291"
+        versionCode = 330
+        versionName = "0.8.0-alpha292"
         androidResources.localeFilters += arrayOf("zh", "en")
         ndk {
             abiFilters += "arm64-v8a"
@@ -182,6 +182,9 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // 跨 ROM 与混淆字节码检索：DexKit（仅在主 App 进程按需运行，绝不注入 system_server / 目标进程）
     implementation("org.luckypray:dexkit:2.3.1")
+    // Shizuku 特权通道：纯 Java/AIDL（零 .so），未 Root 设备经无线调试/ADB 复用 PrivilegedOps
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
     implementation(platform(libs.sora.editor.bom))
     implementation(libs.sora.editor)
     implementation(libs.sora.language.textmate)

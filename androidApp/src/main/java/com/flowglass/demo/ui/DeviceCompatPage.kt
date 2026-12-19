@@ -333,7 +333,28 @@ internal fun DeviceCompatPage(state: AppState) {
                 )
             } else {
                 checks.forEachIndexed { index, check ->
-                    ProbeCheckRow(check, divider = index < checks.lastIndex)
+                    if (check.id == "shizuku.privileged_service" &&
+                        check.status == CompatStatus.NEEDS_PERMISSION
+                    ) {
+                        ListRow(
+                            Row1(
+                                Ic.Key,
+                                check.title,
+                                "${check.summary}（点此请求授权）",
+                                sub = check.detail,
+                                valueColor = C.WarnText,
+                                onClick = {
+                                    runCatching {
+                                        com.flowglass.demo.system.privileged.PrivilegedDaemons.requestShizukuPermission()
+                                    }
+                                    AppFeedback.show("已请求 Shizuku 授权；允许后请重新运行只读深度体检")
+                                },
+                            ),
+                            divider = index < checks.lastIndex,
+                        )
+                    } else {
+                        ProbeCheckRow(check, divider = index < checks.lastIndex)
+                    }
                 }
             }
         }
