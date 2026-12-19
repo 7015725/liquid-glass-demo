@@ -511,12 +511,21 @@ internal class AndroidConditionProvider(
         }.getOrNull()
     }
 
-    /** Returns `(packageName, activityClass, userId)` from Root `dumpsys activity activities`. */
+    /** Returns `(packageName, activityClass, userId)` from privileged daemon or Root `dumpsys`. */
     private fun queryRootTopActivity(): Triple<String, String, Int>? {
         val root = runCatching {
             kotlinx.coroutines.runBlocking { Root.check(request = false) }
         }.getOrNull() ?: return null
         if (!root.granted) return null
+        val fast = runCatching {
+            kotlinx.coroutines.runBlocking {
+                com.flowglass.demo.system.privileged.PrivilegedDaemons.getTopActivity(root, timeoutMs = 2_500L)
+            }
+        }.getOrNull()
+        val fastInfo = (fast as? com.flowglass.demo.system.privileged.PrivilegedResult.Ok)?.value
+        if (fastInfo != null && fastInfo.packageName.isNotBlank()) {
+            return Triple(fastInfo.packageName, fastInfo.activityClass, fastInfo.userId)
+        }
         val res = runCatching {
             kotlinx.coroutines.runBlocking {
                 RootSessions.run(

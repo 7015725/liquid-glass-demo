@@ -40,12 +40,19 @@ internal class RootForegroundWatcher(
                 }
                 // Root may be granted, revoked or restored after this watcher started. A missing
                 // grant is a retryable state, not the end of the watcher.
-                val output = if (dump != null) dump.invoke() else defaultDump()
-                if (output == null) {
-                    delay(ROOT_RETRY_MS)
-                    continue
+                val foreground = if (dump != null) {
+                    val output = dump.invoke()
+                    if (output == null) {
+                        delay(ROOT_RETRY_MS)
+                        continue
+                    }
+                    parseForeground(output)
+                } else {
+                    queryDefaultForeground() ?: run {
+                        delay(ROOT_RETRY_MS)
+                        continue
+                    }
                 }
-                val foreground = parseForeground(output)
                 if (foreground != null && foreground != lastForeground) {
                     // A main-user app ends a clone's foreground stay without emitting here.
                     lastForeground = foreground
@@ -74,9 +81,21 @@ internal class RootForegroundWatcher(
     private fun isScreenOn(): Boolean =
         screenOn?.invoke() ?: (context.getSystemService(PowerManager::class.java)?.isInteractive == true)
 
-    private suspend fun defaultDump(): String? {
+    private suspend fun queryDefaultForeground(): ForegroundApp? {
         val root = runCatching { Root.check(request = false) }.getOrNull() ?: return null
         if (!root.granted) return null
+        val fast = runCatching {
+            com.flowglass.demo.system.privileged.PrivilegedDaemons.getTopActivity(root, timeoutMs = 2_500L)
+        }.getOrNull()
+        val fastInfo = (fast as? com.flowglass.demo.system.privileged.PrivilegedResult.Ok)?.value
+        if (fastInfo != null && fastInfo.packageName.isNotBlank()) {
+            return ForegroundApp(fastInfo.packageName, fastInfo.userId)
+        }
+        val output = defaultDump(root) ?: return null
+        return parseForeground(output)
+    }
+
+    private suspend fun defaultDump(root: com.flowglass.demo.system.RootInfo): String? {
         val result = runCatching {
             RootSessions.run(
                 root,

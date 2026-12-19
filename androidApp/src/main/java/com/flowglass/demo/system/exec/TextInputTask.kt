@@ -5,11 +5,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.RootInfo
 import com.flowglass.demo.system.clipboard.ClipboardArchive
+import com.flowglass.demo.system.privileged.KeyInjectMode
+import com.flowglass.demo.system.privileged.PrivilegedDaemons
+import com.flowglass.demo.system.privileged.PrivilegedResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -89,16 +93,29 @@ internal object TextInputTask {
         text: String,
         root: RootInfo,
     ): TaskOutcome {
-        val manager = context.getSystemService(ClipboardManager::class.java)
-            ?: return TaskOutcome(StepStatus.FAILURE, "剪贴板服务不可用")
-        val setClipboard = withContext(Dispatchers.Main.immediate) {
-            runCatching {
-                ClipboardArchive.suppressNext(text)
-                manager.setPrimaryClip(ClipData.newPlainText("流光输入", text))
-            }.isSuccess
+        ClipboardArchive.suppressNext(text)
+        val daemonClipOk = PrivilegedDaemons.setClipboard(root, text, timeoutMs = 3_000L) is PrivilegedResult.Ok
+        if (!daemonClipOk) {
+            val manager = context.getSystemService(ClipboardManager::class.java)
+                ?: return TaskOutcome(StepStatus.FAILURE, "剪贴板服务不可用")
+            val setClipboard = withContext(Dispatchers.Main.immediate) {
+                runCatching {
+                    ClipboardArchive.suppressNext(text)
+                    manager.setPrimaryClip(ClipData.newPlainText("流光输入", text))
+                }.isSuccess
+            }
+            if (!setClipboard) {
+                return TaskOutcome(StepStatus.FAILURE, "Root 输入准备失败：无法写入剪贴板")
+            }
         }
-        if (!setClipboard) {
-            return TaskOutcome(StepStatus.FAILURE, "Root 输入准备失败：无法写入剪贴板")
+        val fastPaste = PrivilegedDaemons.injectKey(
+            root = root,
+            mode = KeyInjectMode.SINGLE,
+            keyCode = KeyEvent.KEYCODE_PASTE,
+            timeoutMs = 5_000L,
+        )
+        if (fastPaste is PrivilegedResult.Ok) {
+            return TaskOutcome(StepStatus.SUCCESS, "已输入 ${text.length} 个字符（Root）")
         }
         return runRootCommand(root, "input keyevent 279", text.length)
     }

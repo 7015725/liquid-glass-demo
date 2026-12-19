@@ -4,7 +4,7 @@
 
 > **自动生成，禁止手改。** 本文件由 `.github/scripts/architecture_manifest.py --render` 从 `.github/architecture-manifest.json` 确定性渲染；机器可读单一真源是清单 JSON，人工维护的模块/包职责在 `.github/architecture-packages.json`。源码注册表变化后依次运行 `ArchitectureManifestSyncTest`（`FLOWGLASS_ARCH_MANIFEST_UPDATE=1`）与 `architecture_manifest.py --sync`。
 
-> **统计**：Gradle 模块 3 · 源码包 24 · 映射表/注册表 24 · 内置组件 228（触发器 88 / 条件 45 / 动作 84 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 27 · 主题 3
+> **统计**：Gradle 模块 3 · 源码包 25 · 映射表/注册表 24 · 内置组件 228（触发器 88 / 条件 45 / 动作 84 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 27 · 主题 3
 
 ## 1. Gradle 模块清单
 
@@ -32,6 +32,7 @@
 | `:androidApp` | `com.flowglass.demo.system.floatingtool` | `androidApp/src/main/java/com/flowglass/demo/system/floatingtool` | system-service | 动态悬浮工具窗口管理与共享渲染内容 | `FloatingToolManager.kt`<br>`FloatingToolOverlayContent.kt` |
 | `:androidApp` | `com.flowglass.demo.system.log` | `androidApp/src/main/java/com/flowglass/demo/system/log` | system-service | 单总开关日志系统：SQLite 执行追踪、5 条诊断通道、导出与崩溃回捞 | `AppLogStore.kt`<br>`DiagnosticLogStore.kt`<br>`LogSettings.kt`<br>`AsyncFileLogSink.kt`<br>`ProcessExitReasonRecorder.kt` |
 | `:androidApp` | `com.flowglass.demo.system.quickpanel` | `androidApp/src/main/java/com/flowglass/demo/system/quickpanel` | system-service | 快捷面板预设模型、持久化与悬浮覆盖窗 | `QuickPanelOverlay.kt`<br>`QuickPanelOverlayContent.kt`<br>`QuickPanelStore.kt`<br>`QuickPanelModels.kt` |
+| `:androidApp` | `com.flowglass.demo.system.privileged` | `androidApp/src/main/java/com/flowglass/demo/system/privileged` | system-exec | 特权常驻 app_process 通道与 Shizuku 双兼容操作层：二进制帧 RPC、内存截屏、零 fork 输入注入、后台剪贴板与前台查询 | `PrivilegedProtocol.kt`<br>`PrivilegedBackend.kt`<br>`PrivilegedOps.kt`<br>`PrivilegedDaemonMain.kt`<br>`AppProcessPrivilegedClient.kt` |
 | `:androidApp` | `com.flowglass.demo.system.quicktile` | `androidApp/src/main/java/com/flowglass/demo/system/quicktile` | system-service | 快捷设置磁贴槽位注册、配置持久化、安装与图标渲染 | `QuickTileRegistry.kt`<br>`QuickTileCoordinator.kt`<br>`QuickTileInstaller.kt`<br>`QuickTileStore.kt` |
 | `:androidApp` | `com.flowglass.demo.system.trigger` | `androidApp/src/main/java/com/flowglass/demo/system/trigger` | system-trigger | 触发宿主与来源：服务、监听器、规则映射、Hook 订阅与调度 | `TriggerService.kt`<br>`TriggerHost.kt`<br>`TriggerLayers.kt`<br>`TriggerSources.kt`<br>`TriggerMapping.kt`<br>`SystemHookSubscriptions.kt`<br>`TriggerWorker.kt` |
 | `:androidApp` | `com.flowglass.demo.ui` | `androidApp/src/main/java/com/flowglass/demo/ui` | ui | 共享页面、主题令牌、双主题壳层、编辑器与设置页 | `App.kt`<br>`MiuixShellChrome.kt`<br>`GlassShellChrome.kt`<br>`Tokens.kt`<br>`UiStyle.kt`<br>`Components.kt`<br>`SettingsScreens.kt`<br>`CommandList.kt`<br>`CommandEditor.kt`<br>`Model.kt`<br>`AppPersistence.kt` |

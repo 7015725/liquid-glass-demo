@@ -446,6 +446,37 @@ object DeviceCapabilityProbe {
             if (rootProbe.executed && !rootProbe.touchInputNodes) {
                 warnings += "未发现 /dev/input/event*，Root 手势触发器不可用"
             }
+            val daemonPing = com.flowglass.demo.system.privileged.PrivilegedDaemons.ping(
+                root = rootInfo,
+                forceRetry = true,
+                timeoutMs = 4_000L,
+            )
+            checks += when (daemonPing) {
+                is com.flowglass.demo.system.privileged.PrivilegedResult.Ok -> SystemProbeCheck(
+                    id = "root.privileged_daemon",
+                    category = "Root 只读服务",
+                    title = "特权常驻通道（app_process）",
+                    status = CompatStatus.READY,
+                    summary = "已握手（pid=${daemonPing.value.pid}，uid=${daemonPing.value.uid}）",
+                    detail = "可用快通道：${com.flowglass.demo.system.privileged.PrivilegedCapability.describe(daemonPing.value.capabilities)}；不可用项会自动回退 Shell。",
+                )
+                is com.flowglass.demo.system.privileged.PrivilegedResult.Unsupported -> SystemProbeCheck(
+                    id = "root.privileged_daemon",
+                    category = "Root 只读服务",
+                    title = "特权常驻通道（app_process）",
+                    status = CompatStatus.DEGRADED,
+                    summary = "当前系统不支持快通道，已自动回退 Shell",
+                    detail = daemonPing.reason,
+                )
+                is com.flowglass.demo.system.privileged.PrivilegedResult.Failed -> SystemProbeCheck(
+                    id = "root.privileged_daemon",
+                    category = "Root 只读服务",
+                    title = "特权常驻通道（app_process）",
+                    status = CompatStatus.DEGRADED,
+                    summary = "未就绪，已自动回退 Shell",
+                    detail = daemonPing.reason,
+                )
+            }
         } else {
             rootProbe = RootProbeSnapshot(executed = false)
             checks += SystemProbeCheck(

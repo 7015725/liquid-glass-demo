@@ -44,6 +44,11 @@
 # Java Code scripts call these methods by name; BeanShell resolves them reflectively.
 -keep class com.flowglass.demo.system.exec.JavaCodeHost { public *; }
 
+# Privileged app_process daemon entry is launched by class name from base.apk.
+-keep class com.flowglass.demo.system.privileged.PrivilegedDaemonMain {
+    public static void main(java.lang.String[]);
+}
+
 # Sora Editor + TextMate + pure-Java Joni Oniguruma (supplements AAR consumer-rules.pro)
 -keep class org.eclipse.tm4e.core.internal.theme.** { *; }
 -keep class org.eclipse.tm4e.core.internal.oniguruma.** { *; }

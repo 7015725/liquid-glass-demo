@@ -217,6 +217,20 @@
     },
     {
       "module": ":androidApp",
+      "package": "com.flowglass.demo.system.privileged",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/privileged",
+      "layer": "system-exec",
+      "summary": "特权常驻 app_process 通道与 Shizuku 双兼容操作层：二进制帧 RPC、内存截屏、零 fork 输入注入、后台剪贴板与前台查询",
+      "entryPoints": [
+        "PrivilegedProtocol.kt",
+        "PrivilegedBackend.kt",
+        "PrivilegedOps.kt",
+        "PrivilegedDaemonMain.kt",
+        "AppProcessPrivilegedClient.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
       "package": "com.flowglass.demo.system.quicktile",
       "path": "androidApp/src/main/java/com/flowglass/demo/system/quicktile",
       "layer": "system-service",
