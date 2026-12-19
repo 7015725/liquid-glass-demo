@@ -180,6 +180,7 @@ class ParameterCodecTest {
         val meta = BuiltInComponents.registry().find("action.script") ?: error("missing script action")
         val params = mapOf(
             "script" to JsonPrimitive("if (a || b) {\n  log('x|y');\n}\n42;"),
+            "engine" to JsonPrimitive("quickjs"),
             "timeout" to JsonPrimitive(7),
         )
 
@@ -187,6 +188,11 @@ class ParameterCodecTest {
 
         assertTrue(text.startsWith("{"))
         assertEquals(params, ParameterCodec.parseComponent(meta, text))
+
+        // Legacy JSON without an explicit `engine` key must default to Rhino for backward compatibility.
+        val legacy = ParameterCodec.parseComponent(meta, """{"script":"log(1);","timeout":"10"}""")
+        assertEquals(JsonPrimitive("rhino"), legacy["engine"])
+        assertEquals(JsonPrimitive(10), legacy["timeout"])
     }
 
     @Test fun validatorRejectsNullRequiredValueAndImpossibleMatchThreshold() {

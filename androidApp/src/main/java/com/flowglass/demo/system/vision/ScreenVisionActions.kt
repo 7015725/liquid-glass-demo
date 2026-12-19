@@ -3,6 +3,7 @@ package com.flowglass.demo.system.vision
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.Root
 import com.flowglass.demo.system.RootInfo
@@ -131,15 +132,58 @@ internal object ScreenVisionActions {
         }
     }
 
-    private fun loadTemplateRgba(path: String): RgbaBuffer? {
-        val file = File(path.trim())
-        if (!file.isFile || !file.canRead()) return null
-        val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return null
-        return try {
-            bitmapToRgba(bmp, null)
-        } finally {
-            bmp.recycle()
+    private suspend fun loadTemplateRgba(
+        context: Context,
+        path: String,
+        explicitRoot: RootInfo? = null,
+    ): RgbaBuffer? {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return null
+        // 1. Support SAF / MediaStore content:// URIs without requiring storage permissions.
+        if (trimmed.startsWith("content://")) {
+            val bmp = runCatching {
+                context.contentResolver.openInputStream(Uri.parse(trimmed))?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            }.getOrNull() ?: return null
+            return try {
+                bitmapToRgba(bmp, null)
+            } finally {
+                bmp.recycle()
+            }
         }
+        // 2. Direct POSIX file read (app-private directories or readable external files).
+        val file = File(trimmed)
+        if (file.isFile && file.canRead()) {
+            val bmp = BitmapFactory.decodeFile(file.absolutePath)
+            if (bmp != null) {
+                return try {
+                    bitmapToRgba(bmp, null)
+                } finally {
+                    bmp.recycle()
+                }
+            }
+        }
+        // 3. Scoped-storage fallback: when Root is already granted, copy read-only to cacheDir.
+        val root = explicitRoot ?: runCatching { Root.check(request = false) }.getOrNull()
+        if (root?.granted == true) {
+            val tmp = File(context.cacheDir, "fg_tpl_${System.nanoTime()}.img")
+            return try {
+                val src = shellQuote(trimmed)
+                val dst = shellQuote(tmp.absolutePath)
+                val res = RootSessions.run(root, "cp $src $dst && chmod 644 $dst", timeoutMs = 5_000)
+                if (res.timedOut || !tmp.exists() || tmp.length() <= 0L) return null
+                val bmp = BitmapFactory.decodeFile(tmp.absolutePath) ?: return null
+                try {
+                    bitmapToRgba(bmp, null)
+                } finally {
+                    bmp.recycle()
+                }
+            } finally {
+                runCatching { tmp.delete() }.getOrNull()
+            }
+        }
+        return null
     }
 
     suspend fun findImageNormal(context: Context, raw: String): TaskOutcome =
@@ -173,13 +217,22 @@ internal object ScreenVisionActions {
             .coerceIn(0.3, 1.0)
         val tapOnFound = params.str("tapOnFound", "off") == "on"
 
-        val template = loadTemplateRgba(templatePath)
-            ?: return@withContext TaskOutcome(StepStatus.FAILURE, "无法读取模板图片：$templatePath")
+        val template = loadTemplateRgba(context, templatePath, root)
+            ?: return@withContext TaskOutcome(
+                StepStatus.FAILURE,
+                "无法读取模板图片：$templatePath（若位于系统相册/截图目录，需要已授权 Root 或改用应用私有路径/content://）",
+            )
         val screen = captureScreenRgba(context, region, layer, root)
             ?: return@withContext TaskOutcome(
                 StepStatus.FAILURE,
                 if (layer == ExecutionLayer.ROOT) "Root 截屏找图失败" else "无障碍截屏找图失败（需要 Android 11+）",
             )
+        if (template.width > screen.width || template.height > screen.height) {
+            return@withContext TaskOutcome(
+                StepStatus.FAILURE,
+                "模板图片尺寸（${template.width}×${template.height}）大于查找画面（${screen.width}×${screen.height}），请先裁剪目标区域",
+            )
+        }
 
         val match = NativeVision.findTemplate(
             screenRgba = screen.rgba,
@@ -227,7 +280,7 @@ internal object ScreenVisionActions {
         regionRaw: String,
         layer: ExecutionLayer?,
     ): Boolean? {
-        val template = loadTemplateRgba(templatePath) ?: return false
+        val template = runBlocking { loadTemplateRgba(context, templatePath, null) } ?: return false
         val region = parseRegion(regionRaw)
         val screen = runBlocking { captureScreenRgba(context, region, layer) } ?: return null
         val match = NativeVision.findTemplate(

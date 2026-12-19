@@ -267,16 +267,28 @@ object ParameterCodec {
     private fun parseCode(meta: ComponentMeta, text: String, codeKey: String): Map<String, JsonElement> {
         val timeoutSpec = meta.params.single { it.key == "timeout" }
         val timeoutDefault = timeoutSpec.defaultValue.jsonPrimitive.content
+        val engineSpec = meta.params.firstOrNull { it.key == "engine" }
         val structured = jsonObjectOrNull(text)?.takeIf { it.containsKey(codeKey) }
         if (structured != null) {
             val code = stringField(meta, codeKey, structured[codeKey]?.jsonPrimitive?.contentOrNull ?: "")
             val timeout = stringField(meta, "timeout", structured["timeout"]?.jsonPrimitive?.contentOrNull ?: timeoutDefault)
-            return mapOf(codeKey to code, "timeout" to timeout)
+            return buildMap {
+                put(codeKey, code)
+                if (engineSpec != null) {
+                    // Legacy JSON without an explicit `engine` key preserves Rhino compatibility.
+                    val rawEngine = structured["engine"]?.jsonPrimitive?.contentOrNull
+                    put("engine", enumField(meta, "engine", rawEngine, "rhino"))
+                }
+                put("timeout", timeout)
+            }
         }
-        return mapOf(
-            codeKey to parse(meta.params.single { it.key == codeKey }, text),
-            "timeout" to timeoutSpec.defaultValue,
-        )
+        return buildMap {
+            put(codeKey, parse(meta.params.single { it.key == codeKey }, text))
+            if (engineSpec != null) {
+                put("engine", JsonPrimitive("rhino"))
+            }
+            put("timeout", timeoutSpec.defaultValue)
+        }
     }
 
     private fun parseNotification(meta: ComponentMeta, text: String): Map<String, JsonElement> {
@@ -396,8 +408,14 @@ object ParameterCodec {
             }
         }
         structuredCodeKeys[meta.typeId]?.let { codeKey ->
+            val engineSpec = meta.params.firstOrNull { it.key == "engine" }
             return buildJsonObject {
                 put(codeKey, JsonPrimitive(format(meta.params.single { it.key == codeKey }, params[codeKey])))
+                if (engineSpec != null) {
+                    val engineVal = (params["engine"] as? JsonPrimitive)?.content
+                        ?: engineSpec.defaultValue.jsonPrimitive.content
+                    put("engine", JsonPrimitive(engineVal))
+                }
                 put("timeout", JsonPrimitive(format(meta.params.single { it.key == "timeout" }, params["timeout"])))
             }.toString()
         }

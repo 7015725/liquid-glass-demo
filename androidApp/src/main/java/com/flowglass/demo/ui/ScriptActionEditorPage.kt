@@ -217,9 +217,27 @@ internal fun ScriptActionEditorPage(
                 .clip(RoundedRectangle(Corners.Md))
                 .background(C.Card),
         ) {
+            val engineSpec = meta.params.firstOrNull { it.key == "engine" }
+            val currentEngine = fields["engine"].orEmpty()
+            val isQuickJs = currentEngine.isBlank() || currentEngine == "quickjs" || currentEngine.startsWith("QuickJS")
             ScriptEditorToolbar(
                 controller = controller,
                 searchOpen = searchOpen,
+                engineChipLabel = if (engineSpec != null) {
+                    if (isQuickJs) "QuickJS" else "Rhino"
+                } else {
+                    null
+                },
+                engineSelected = isQuickJs,
+                onToggleEngine = if (engineSpec != null) {
+                    {
+                        val targetValue = if (isQuickJs) "rhino" else "quickjs"
+                        val nextLabel = engineSpec.options.firstOrNull { it.value == targetValue }?.label ?: targetValue
+                        update("engine", nextLabel)
+                    }
+                } else {
+                    null
+                },
                 onToggleWordWrap = { controller.toggleWordWrap(appContext) },
                 onToggleSearch = {
                     searchOpen = !searchOpen
@@ -372,6 +390,9 @@ private fun EditorSurfaceDivider() {
 private fun ScriptEditorToolbar(
     controller: SoraEditorController,
     searchOpen: Boolean,
+    engineChipLabel: String? = null,
+    engineSelected: Boolean = false,
+    onToggleEngine: (() -> Unit)? = null,
     onToggleWordWrap: () -> Unit,
     onToggleSearch: () -> Unit,
 ) {
@@ -388,6 +409,14 @@ private fun ScriptEditorToolbar(
             maxLines = 1,
             modifier = Modifier.weight(1f),
         )
+        if (engineChipLabel != null && onToggleEngine != null) {
+            ToolbarChip(
+                text = engineChipLabel,
+                label = "切换脚本引擎（当前 $engineChipLabel）",
+                selected = engineSelected,
+                onClick = onToggleEngine,
+            )
+        }
         ToolbarChip(
             text = "撤销",
             label = "撤销编辑",
