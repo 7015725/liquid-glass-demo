@@ -217,6 +217,20 @@
     },
     {
       "module": ":androidApp",
+      "package": "com.flowglass.demo.system.privileged",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/privileged",
+      "layer": "system-exec",
+      "summary": "特权常驻 app_process 通道与 Shizuku 双兼容操作层：二进制帧 RPC、内存截屏、零 fork 输入注入、后台剪贴板与前台查询",
+      "entryPoints": [
+        "PrivilegedProtocol.kt",
+        "PrivilegedBackend.kt",
+        "PrivilegedOps.kt",
+        "PrivilegedDaemonMain.kt",
+        "AppProcessPrivilegedClient.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
       "package": "com.flowglass.demo.system.quicktile",
       "path": "androidApp/src/main/java/com/flowglass/demo/system/quicktile",
       "layer": "system-service",
@@ -226,6 +240,56 @@
         "QuickTileCoordinator.kt",
         "QuickTileInstaller.kt",
         "QuickTileStore.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.script",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/script",
+      "layer": "system-exec",
+      "summary": "脚本运行时与原生基建桥：QuickJS-NG 现代 ES2023 沙箱引擎、Rhino 兼容路由与 16KB 原生核心桥",
+      "entryPoints": [
+        "JsScriptRuntime.kt",
+        "QuickJsRuntime.kt",
+        "NativeRuntimeBridge.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.vision",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/vision",
+      "layer": "system-exec",
+      "summary": "原生 C++ 屏幕视觉与底层输入桥：多点找色、粗精两级 ZNCC 找图、画面静止检测与 evdev/uinput 接口",
+      "entryPoints": [
+        "NativeVision.kt",
+        "NativeInputBridge.kt",
+        "ScreenVisionActions.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.ext",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/ext",
+      "layer": "system-service",
+      "summary": "按需扩展包底座：.fgpack 签名/SHA-256/16KB ELF 校验、只读 DexClassLoader 与离线 OCR/语音 SPI 运行时",
+      "entryPoints": [
+        "ExtensionManifest.kt",
+        "ExtensionVerifier.kt",
+        "ExtensionPackManager.kt",
+        "ExtensionRuntimeActions.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.dexkit",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/dexkit",
+      "layer": "system-service",
+      "summary": "主进程独立 DexKit 字节码定位与指纹/版本缓存：仅辅助只读系统钩子抗 ROM 漂移与应用方法调用查找，绝不注入 system_server 或目标进程",
+      "entryPoints": [
+        "HookResolutionCache.kt",
+        "DexKitScanner.kt",
+        "SystemHookDexResolver.kt",
+        "AppMethodDexFinder.kt"
       ]
     },
     {

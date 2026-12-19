@@ -101,6 +101,37 @@ object ComponentCompatCatalog {
             alternativeHint = "授予 Root 后可在旧系统找色",
         ),
         rule(
+            "action.find_image",
+            minSdkByLayer = normal(30),
+            alternativeHint = "授予 Root 后可在旧系统找图",
+        ),
+        rule(
+            "condition.screen_image_exists",
+            minSdkByLayer = normal(30),
+            alternativeHint = "授予 Root 后可在旧系统找图",
+        ),
+        rule(
+            "condition.screen_region_stable",
+            minSdkByLayer = normal(30),
+            alternativeHint = "授予 Root 后可在旧系统检测画面静止",
+        ),
+        rule(
+            "action.ocr_screen",
+            minSdkByLayer = normal(30),
+            alternativeHint = "需安装离线 OCR 扩展包；授予 Root 后可在旧系统截屏",
+        ),
+        rule(
+            "action.click_ocr_text",
+            minSdkByLayer = normal(30),
+            alternativeHint = "需安装离线 OCR 扩展包；授予 Root 后可在旧系统截屏",
+        ),
+        rule(
+            "condition.screen_text_ocr",
+            minSdkByLayer = normal(30),
+            alternativeHint = "需安装离线 OCR 扩展包；授予 Root 后可在旧系统截屏",
+        ),
+        rule("action.speech_to_text", hardware = setOf(HardwareFeature.MICROPHONE)),
+        rule(
             "action.screen_power",
             minSdkByLayer = normal(28),
             alternativeHint = "授予 Root 后可在 Android 9 以下控制锁屏",

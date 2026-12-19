@@ -7,6 +7,10 @@ import android.widget.Toast
 import com.flowglass.demo.system.log.DiagnosticChannel
 import com.flowglass.demo.system.log.DiagnosticLevel
 import com.flowglass.demo.system.log.FlowLog
+import com.flowglass.demo.system.script.JsEngineKind
+import com.flowglass.demo.system.script.JsHostCallbacks
+import com.flowglass.demo.system.script.JsScriptRuntime
+import com.flowglass.demo.system.script.QuickJsRuntime
 import com.flowglass.demo.ui.Cmd
 import com.flowglass.demo.ui.CommandItem
 import com.flowglass.engine.JavaScriptLanguage
@@ -79,16 +83,60 @@ internal object ScriptTask {
         }
         val prepared = JavaScriptLanguage.prepare(script, bindings)
 
+        val preferredEngine = JsScriptRuntime.resolveEngine(task.parameter)
+        val useQuickJs = preferredEngine == JsEngineKind.QUICKJS && QuickJsRuntime.isAvailable()
+
         ScriptCrashBreadcrumb.markEnter(context, "action.script", cmd.title, script.length)
         return try {
-            val text = DeadlineFactory(deadline).call { cx ->
-                val scope = cx.initStandardObjects()
-                installApi(cx, scope, context, cmd, variables, prepared, logs, channelLines, deadline)
-                val result = cx.evaluateString(scope, prepared.source, "script.js", 1, null)
-                // Convert while Rhino's Context is still current. NativeArray.toString()
-                // and other wrapped values need the active context; doing this after call()
-                // throws "No Context associated with current Thread".
-                RhinoContext.toString(result)
+            val text = if (useQuickJs) {
+                QuickJsRuntime.execute(
+                    prepared = prepared,
+                    timeoutSeconds = timeoutSeconds,
+                    host = object : JsHostCallbacks {
+                        override fun readVariable(name: String): Any? = variables?.read(name)
+                        override fun writeVariable(name: String, value: Any?) {
+                            variables?.write(name, value)
+                        }
+                        override fun log(line: String) {
+                            if (logs.length < MAX_LOG_CHARS) logs.append(line).append('\n')
+                            if (FlowLog.isChannelEnabled(DiagnosticChannel.SCRIPT) &&
+                                channelLines.incrementAndGet() <= MAX_SCRIPT_CHANNEL_LINES
+                            ) {
+                                FlowLog.script(
+                                    level = DiagnosticLevel.INFO,
+                                    tag = "JS",
+                                    message = "[${cmd.title}] $line",
+                                )
+                            }
+                        }
+                        override fun toast(text: String) {
+                            Handler(Looper.getMainLooper()).post {
+                                Toast.makeText(context, text.take(500), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        override fun notify(title: String, text: String) {
+                            CommandNotifications.post(context, title.ifBlank { cmd.title }.take(80), text.take(500))
+                        }
+                        override fun http(method: String, url: String, body: String?): String =
+                            this@ScriptTask.http(method, url, body, deadline)
+                        override fun sleep(millis: Long) {
+                            val clamped = millis.coerceIn(0L, MAX_SLEEP_MS)
+                            val remaining = (deadline - System.nanoTime()) / 1_000_000L
+                            if (remaining <= 0) throw ScriptTimeoutException("脚本执行超时")
+                            Thread.sleep(clamped.coerceAtMost(remaining))
+                        }
+                    },
+                )
+            } else {
+                DeadlineFactory(deadline).call { cx ->
+                    val scope = cx.initStandardObjects()
+                    installApi(cx, scope, context, cmd, variables, prepared, logs, channelLines, deadline)
+                    val result = cx.evaluateString(scope, prepared.source, "script.js", 1, null)
+                    // Convert while Rhino's Context is still current. NativeArray.toString()
+                    // and other wrapped values need the active context; doing this after call()
+                    // throws "No Context associated with current Thread".
+                    RhinoContext.toString(result)
+                }
             }
             val logText = logs.toString().take(MAX_LOG_CHARS)
             val output = text.take(MAX_RESULT_CHARS)
@@ -117,7 +165,15 @@ internal object ScriptTask {
             val message = "${timeout.message}（上限 ${timeoutSeconds} 秒）"
             logScriptError(cmd.title, message)
             TaskOutcome(StepStatus.FAILURE, message)
+        } catch (timeout: QuickJsRuntime.QuickJsTimeoutException) {
+            val message = "${timeout.message}（上限 ${timeoutSeconds} 秒）"
+            logScriptError(cmd.title, message)
+            TaskOutcome(StepStatus.FAILURE, message)
         } catch (memory: ScriptMemoryException) {
+            val message = memory.message ?: "脚本资源超过保护上限"
+            logScriptError(cmd.title, message)
+            TaskOutcome(StepStatus.FAILURE, message)
+        } catch (memory: QuickJsRuntime.QuickJsLimitException) {
             val message = memory.message ?: "脚本资源超过保护上限"
             logScriptError(cmd.title, message)
             TaskOutcome(StepStatus.FAILURE, message)
@@ -168,25 +224,29 @@ internal object ScriptTask {
         val bindings = variables.keys.sorted().map { name -> LanguageBinding(name, variables[name]) }
         val prepared = JavaScriptLanguage.prepare(script, bindings)
         return try {
-            val truthy = DeadlineFactory(deadline).call { cx ->
-                cx.setClassShutter { false }
-                val scope = cx.initSafeStandardObjects()
-                val scriptable = scope as? ScriptableObject
-                for ((name, value) in prepared.bindings) {
-                    ScriptableObject.putProperty(scope, name, jsValue(cx, scope, value))
-                    scriptable?.setAttributes(name, ScriptableObject.READONLY)
+            val truthy = if (QuickJsRuntime.isAvailable()) {
+                QuickJsRuntime.evaluateBoolean(prepared, variables, boundedTimeout)
+            } else {
+                DeadlineFactory(deadline).call { cx ->
+                    cx.setClassShutter { false }
+                    val scope = cx.initSafeStandardObjects()
+                    val scriptable = scope as? ScriptableObject
+                    for ((name, value) in prepared.bindings) {
+                        ScriptableObject.putProperty(scope, name, jsValue(cx, scope, value))
+                        scriptable?.setAttributes(name, ScriptableObject.READONLY)
+                    }
+                    ScriptableObject.putProperty(scope, "get", object : BaseFunction() {
+                        override fun getFunctionName(): String = "get"
+                        override fun call(
+                            cx: RhinoContext,
+                            scope: Scriptable,
+                            thisObj: Scriptable,
+                            args: Array<Any?>,
+                        ): Any? = jsValue(cx, scope, variables[RhinoContext.toString(args.firstOrNull())])
+                    })
+                    val result = cx.evaluateString(scope, prepared.source, "condition.js", 1, null)
+                    RhinoContext.toBoolean(result)
                 }
-                ScriptableObject.putProperty(scope, "get", object : BaseFunction() {
-                    override fun getFunctionName(): String = "get"
-                    override fun call(
-                        cx: RhinoContext,
-                        scope: Scriptable,
-                        thisObj: Scriptable,
-                        args: Array<Any?>,
-                    ): Any? = jsValue(cx, scope, variables[RhinoContext.toString(args.firstOrNull())])
-                })
-                val result = cx.evaluateString(scope, prepared.source, "condition.js", 1, null)
-                RhinoContext.toBoolean(result)
             }
             com.flowglass.engine.ConditionEvaluation(truthy)
         } catch (error: kotlinx.coroutines.CancellationException) {
@@ -195,7 +255,11 @@ internal object ScriptTask {
             throw error
         } catch (timeout: ScriptTimeoutException) {
             com.flowglass.engine.ConditionEvaluation(false, "${timeout.message}（上限 ${boundedTimeout} 秒）")
+        } catch (timeout: QuickJsRuntime.QuickJsTimeoutException) {
+            com.flowglass.engine.ConditionEvaluation(false, "${timeout.message}（上限 ${boundedTimeout} 秒）")
         } catch (memory: ScriptMemoryException) {
+            com.flowglass.engine.ConditionEvaluation(false, memory.message ?: "脚本资源超过保护上限")
+        } catch (memory: QuickJsRuntime.QuickJsLimitException) {
             com.flowglass.engine.ConditionEvaluation(false, memory.message ?: "脚本资源超过保护上限")
         } catch (error: EvaluatorException) {
             com.flowglass.engine.ConditionEvaluation(false, "脚本第 ${error.lineNumber} 行：${error.details()}")

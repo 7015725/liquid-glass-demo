@@ -305,6 +305,14 @@ internal object ScreenPickerOverlay {
         FlowAccessibilityService.instance?.captureFullBitmap()?.let { return@withContext it }
         val root = runCatching { Root.check(request = false) }.getOrNull()?.takeIf { it.granted }
             ?: return@withContext null
+        val fast = com.flowglass.demo.system.privileged.PrivilegedDaemons.captureScreen(
+            root = root,
+            format = com.flowglass.demo.system.privileged.CaptureFormat.PNG,
+            timeoutMs = 6_000L,
+        )
+        if (fast is com.flowglass.demo.system.privileged.PrivilegedResult.Ok && fast.value.bytes.isNotEmpty()) {
+            BitmapFactory.decodeByteArray(fast.value.bytes, 0, fast.value.bytes.size)?.let { return@withContext it }
+        }
         val tmp = File(context.cacheDir, "picker-cap-${System.currentTimeMillis()}.png")
         try {
             val res = RootSessions.run(root, "screencap -p '${tmp.absolutePath}'", timeoutMs = 8_000)

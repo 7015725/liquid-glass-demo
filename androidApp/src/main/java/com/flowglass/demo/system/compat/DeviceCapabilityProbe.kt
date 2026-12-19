@@ -446,6 +446,37 @@ object DeviceCapabilityProbe {
             if (rootProbe.executed && !rootProbe.touchInputNodes) {
                 warnings += "未发现 /dev/input/event*，Root 手势触发器不可用"
             }
+            val daemonPing = com.flowglass.demo.system.privileged.PrivilegedDaemons.ping(
+                root = rootInfo,
+                forceRetry = true,
+                timeoutMs = 4_000L,
+            )
+            checks += when (daemonPing) {
+                is com.flowglass.demo.system.privileged.PrivilegedResult.Ok -> SystemProbeCheck(
+                    id = "root.privileged_daemon",
+                    category = "Root 只读服务",
+                    title = "特权常驻通道（app_process）",
+                    status = CompatStatus.READY,
+                    summary = "已握手（pid=${daemonPing.value.pid}，uid=${daemonPing.value.uid}）",
+                    detail = "可用快通道：${com.flowglass.demo.system.privileged.PrivilegedCapability.describe(daemonPing.value.capabilities)}；不可用项会自动回退 Shell。",
+                )
+                is com.flowglass.demo.system.privileged.PrivilegedResult.Unsupported -> SystemProbeCheck(
+                    id = "root.privileged_daemon",
+                    category = "Root 只读服务",
+                    title = "特权常驻通道（app_process）",
+                    status = CompatStatus.DEGRADED,
+                    summary = "当前系统不支持快通道，已自动回退 Shell",
+                    detail = daemonPing.reason,
+                )
+                is com.flowglass.demo.system.privileged.PrivilegedResult.Failed -> SystemProbeCheck(
+                    id = "root.privileged_daemon",
+                    category = "Root 只读服务",
+                    title = "特权常驻通道（app_process）",
+                    status = CompatStatus.DEGRADED,
+                    summary = "未就绪，已自动回退 Shell",
+                    detail = daemonPing.reason,
+                )
+            }
         } else {
             rootProbe = RootProbeSnapshot(executed = false)
             checks += SystemProbeCheck(
@@ -455,6 +486,30 @@ object DeviceCapabilityProbe {
                 status = CompatStatus.NEEDS_PRIVILEGE,
                 summary = "未授权 Root，已跳过",
                 detail = "只在 Root 已授权时执行单条只读命令；不会主动弹出授权框。",
+            )
+        }
+
+        val dexKitSummary = runCatching {
+            com.flowglass.demo.system.dexkit.SystemHookDexResolver.probeSummary(app)
+        }.getOrNull()
+        if (dexKitSummary != null) {
+            val stats = dexKitSummary.cacheStats
+            val missingLabel = if (dexKitSummary.missingReadOnlyFamilies.isEmpty()) {
+                "当前无待补位只读钩子家族"
+            } else {
+                "待补位只读家族：${dexKitSummary.missingReadOnlyFamilies.joinToString("、")}"
+            }
+            checks += SystemProbeCheck(
+                id = "lsposed.dexkit_assist",
+                category = "LSPosed / Hook",
+                title = "DexKit 跨 ROM 字节码定位（主进程只读）",
+                status = if (dexKitSummary.nativeAvailable) CompatStatus.READY else CompatStatus.DEGRADED,
+                summary = if (dexKitSummary.nativeAvailable) {
+                    "引擎已就绪（本机系统缓存命中 ${stats.resolvedSystemHits}/${stats.validSystemEntries}，应用缓存 ${stats.appEntries}）"
+                } else {
+                    "未加载 libdexkit.so（仅使用静态候选名称）"
+                },
+                detail = "仅在 Flowglass 主进程按需扫描，绝不注入 system_server 或目标应用；$missingLabel；services.jar 直接可读=${dexKitSummary.servicesJarReadable}。",
             )
         }
 

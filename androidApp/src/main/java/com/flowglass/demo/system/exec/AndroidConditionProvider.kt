@@ -490,6 +490,33 @@ internal class AndroidConditionProvider(
         layer: ExecutionLayer?,
     ): Boolean? = ScreenColorSampler.matches(context, points, tolerance, matchAll, layer)
 
+    override fun screenImageExists(
+        templatePath: String,
+        threshold: Double,
+        regionRaw: String,
+        layer: ExecutionLayer?,
+    ): Boolean? = com.flowglass.demo.system.vision.ScreenVisionActions.screenImageExists(
+        context, templatePath, threshold, regionRaw, layer,
+    )
+
+    override fun screenRegionStable(
+        intervalMs: Long,
+        maxDiffPercent: Int,
+        regionRaw: String,
+        layer: ExecutionLayer?,
+    ): Boolean? = com.flowglass.demo.system.vision.ScreenVisionActions.screenRegionStable(
+        context, intervalMs, maxDiffPercent, regionRaw, layer,
+    )
+
+    override fun screenTextOcrExists(
+        query: String,
+        matchMode: String,
+        regionRaw: String,
+        layer: ExecutionLayer?,
+    ): Boolean? = com.flowglass.demo.system.ext.ExtensionRuntimeActions.screenTextOcrExists(
+        context, query, matchMode, regionRaw, layer,
+    )
+
     private fun queryNormalForegroundApp(): Pair<String, Int>? {
         FlowAccessibilityService.instance?.currentForegroundPackage()?.let { return it to 0 }
         return runCatching {
@@ -511,12 +538,21 @@ internal class AndroidConditionProvider(
         }.getOrNull()
     }
 
-    /** Returns `(packageName, activityClass, userId)` from Root `dumpsys activity activities`. */
+    /** Returns `(packageName, activityClass, userId)` from privileged daemon or Root `dumpsys`. */
     private fun queryRootTopActivity(): Triple<String, String, Int>? {
         val root = runCatching {
             kotlinx.coroutines.runBlocking { Root.check(request = false) }
         }.getOrNull() ?: return null
         if (!root.granted) return null
+        val fast = runCatching {
+            kotlinx.coroutines.runBlocking {
+                com.flowglass.demo.system.privileged.PrivilegedDaemons.getTopActivity(root, timeoutMs = 2_500L)
+            }
+        }.getOrNull()
+        val fastInfo = (fast as? com.flowglass.demo.system.privileged.PrivilegedResult.Ok)?.value
+        if (fastInfo != null && fastInfo.packageName.isNotBlank()) {
+            return Triple(fastInfo.packageName, fastInfo.activityClass, fastInfo.userId)
+        }
         val res = runCatching {
             kotlinx.coroutines.runBlocking {
                 RootSessions.run(

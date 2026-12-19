@@ -476,6 +476,30 @@ internal object ScreenColorSampler {
             kotlinx.coroutines.runBlocking { Root.check(request = false) }
         }.getOrNull() ?: return null
         if (!root.granted) return null
+        val fast = runCatching {
+            kotlinx.coroutines.runBlocking {
+                com.flowglass.demo.system.privileged.PrivilegedDaemons.captureScreen(
+                    root = root,
+                    format = com.flowglass.demo.system.privileged.CaptureFormat.RAW_RGBA,
+                    timeoutMs = 5_000L,
+                )
+            }
+        }.getOrNull()
+        val frame = (fast as? com.flowglass.demo.system.privileged.PrivilegedResult.Ok)?.value
+        if (frame != null && frame.bytes.size >= frame.width * frame.height * 4) {
+            return IntArray(points.size) { index ->
+                val p = points[index]
+                if (p.x in 0 until frame.width && p.y in 0 until frame.height) {
+                    val i = (p.y * frame.width + p.x) * 4
+                    val r = frame.bytes[i].toInt() and 0xFF
+                    val g = frame.bytes[i + 1].toInt() and 0xFF
+                    val b = frame.bytes[i + 2].toInt() and 0xFF
+                    (r shl 16) or (g shl 8) or b
+                } else {
+                    -1
+                }
+            }
+        }
         val file = File(context.cacheDir, "fg_cond_cap_${System.nanoTime()}.png")
         return try {
             val path = file.absolutePath.replace("'", "'\\''")

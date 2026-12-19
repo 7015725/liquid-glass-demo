@@ -51,6 +51,7 @@ android {
         }
     }
     buildToolsVersion = "37.0.0"
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.flowglass.demo"
@@ -59,6 +60,21 @@ android {
         versionCode = 324
         versionName = "0.8.0-alpha286"
         androidResources.localeFilters += arrayOf("zh", "en")
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
     }
 
     signingConfigs {
@@ -158,10 +174,14 @@ dependencies {
     implementation(libs.miuix.preference)
     implementation(project(":backdrop"))
     implementation("org.mozilla:rhino:1.9.2")
+    // 现代 ES2023 JavaScript 引擎：QuickJS-NG（默认新脚本引擎，arm64-v8a 16KB 对齐）
+    implementation("io.github.dokar3:quickjs-kt:1.1.4")
     // Java 代码解释器：BeanShell 2.0b6（纯解释，不生成 dex）
     implementation("org.apache-extras.beanshell:bsh:2.0b6")
     // 二维码生成与解析：ZXing Core 纯逻辑库
     implementation("com.google.zxing:core:3.5.3")
+    // 跨 ROM 与混淆字节码检索：DexKit（仅在主 App 进程按需运行，绝不注入 system_server / 目标进程）
+    implementation("org.luckypray:dexkit:2.3.1")
     implementation(platform(libs.sora.editor.bom))
     implementation(libs.sora.editor)
     implementation(libs.sora.language.textmate)

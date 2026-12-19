@@ -86,6 +86,7 @@ class FlowApp : Application() {
         // broadcast receiver can touch it from a worker thread.
         primeComposeStateOnMainThread()
         Root.install(this)
+        com.flowglass.demo.system.privileged.PrivilegedDaemons.install(this)
         // API101 no longer injects the module into its own app. Bind the framework service and
         // mark activation from that; the classic entry still marks itself through XposedEntry.
         ModernModuleStatus.install {

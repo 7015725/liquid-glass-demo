@@ -1551,6 +1551,51 @@ object BuiltInComponents {
                 LayerSupport(ExecutionLayer.NORMAL, listOf("a11y")),
             ),
             description = "截取当前屏幕并检查指定坐标的像素颜色是否匹配；优先 Root 截屏，其次 Android 11+ 无障碍截屏。"),
+        ComponentMeta("condition.screen_image_exists", "屏幕存在图像", "屏幕", ComponentKind.CONDITION,
+            listOf(
+                param("templatePath", "模板图片路径", "", ParamType.TEXT, required = true,
+                    hint = "本地 PNG/JPG 模板图绝对路径，支持 {变量}。"),
+                intParam("threshold", "相似度阈值", 85, minValue = 30, maxValue = 100,
+                    hint = "归一化互相关匹配阈值（30–100%），默认 85%。"),
+                param("region", "查找区域", "", ParamType.TEXT, required = false,
+                    hint = "可选 left,top,right,bottom 像素坐标，留空查找全屏。"),
+            ),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL, listOf("a11y")),
+            ),
+            description = "使用原生 C++ 模板匹配判断当前屏幕或区域是否存在指定图像。"),
+        ComponentMeta("condition.screen_region_stable", "屏幕区域静止", "屏幕", ComponentKind.CONDITION,
+            listOf(
+                intParam("intervalMs", "采样间隔（毫秒）", 400, minValue = 100, maxValue = 5000,
+                    hint = "两次截屏对比间隔（100–5000 毫秒），默认 400 毫秒。"),
+                intParam("maxDiffPercent", "允许变化比例", 2, minValue = 0, maxValue = 100,
+                    hint = "变化像素百分比不超过该阈值时判定为静止（0–100%），默认 2%。"),
+                param("region", "监测区域", "", ParamType.TEXT, required = false,
+                    hint = "可选 left,top,right,bottom 像素坐标，留空监测全屏。"),
+            ),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL, listOf("a11y")),
+            ),
+            description = "对比间隔前后两帧屏幕区域像素变化比例，判断画面是否已趋于静止。"),
+        ComponentMeta("condition.screen_text_ocr", "屏幕存在文字(OCR)", "屏幕", ComponentKind.CONDITION,
+            listOf(
+                param("query", "目标文字", "", ParamType.TEXT, required = true,
+                    hint = "屏幕中期望出现的文字，支持 {变量}。"),
+                param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = listOf(
+                    ParamOption("contains", "包含"),
+                    ParamOption("exact", "精确等于"),
+                    ParamOption("regex", "正则匹配"),
+                )),
+                param("region", "识别区域", "", ParamType.TEXT, required = false,
+                    hint = "可选 left,top,right,bottom 像素坐标，留空识别全屏。"),
+            ),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL, listOf("a11y")),
+            ),
+            description = "通过按需安装的离线 OCR 扩展包判断当前屏幕或指定区域是否存在目标文字。"),
 
         // --- 流程控制 ---
         ComponentMeta("condition.variable", "变量判断", "流程控制", ComponentKind.CONDITION,

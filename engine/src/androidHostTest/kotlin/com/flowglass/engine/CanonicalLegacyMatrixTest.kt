@@ -102,6 +102,8 @@ class CanonicalLegacyMatrixTest {
                     "condition.sensors_off", "condition.always_true",
                     "condition.service_running", "condition.app_has_task",
                     "condition.bluetooth_nearby", // 条件对齐扩展，无 v0.5 形态
+                    "condition.screen_image_exists", "condition.screen_region_stable", // Phase 3 原生视觉条件，无 v0.5 形态
+                    "condition.screen_text_ocr", // Phase 4 离线 OCR 条件，无 v0.5 形态
                     "action.auto_brightness", "action.dark_mode", "action.location_switch",
                     "action.nfc_switch", "action.hotspot_switch", "action.master_sync",
                     "action.screen_power", "action.stay_awake", "action.adjust_volume",
@@ -115,7 +117,8 @@ class CanonicalLegacyMatrixTest {
                     "action.tap", "action.swipe", "action.inject_key",
                     "action.click_node", "action.read_node_text", "action.scroll_page",
                     "action.text_edit_action", "action.wait_ui_idle", "action.take_screenshot",
-                    "action.find_color",
+                    "action.find_color", "action.find_image",
+                    "action.ocr_screen", "action.click_ocr_text", "action.speech_to_text",
                     "action.show_dialog", "action.show_danmu", "action.screen_flash",
                     "action.display_image", "action.download_file", "action.share_content",
                     "action.get_location", "action.map_navigate", "action.send_sms",
@@ -223,6 +226,8 @@ class CanonicalLegacyMatrixTest {
             "condition.sensors_off", "condition.always_true",
             "condition.service_running", "condition.app_has_task",
             "condition.bluetooth_nearby",
+            "condition.screen_image_exists", "condition.screen_region_stable",
+            "condition.screen_text_ocr",
             "action.auto_brightness", "action.dark_mode", "action.location_switch",
             "action.nfc_switch", "action.hotspot_switch", "action.master_sync",
             "action.screen_power", "action.screen_rotation", "action.sensors_off",

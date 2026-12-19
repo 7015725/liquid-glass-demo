@@ -33,6 +33,17 @@
 -keep class org.mozilla.javascript.** { *; }
 -dontwarn org.mozilla.javascript.**
 
+# QuickJS-NG JNI bindings and native runtime bridge.
+-keep class com.dokar.quickjs.** { *; }
+-keep class com.flowglass.demo.system.script.NativeRuntimeBridge { *; }
+-keep class com.flowglass.demo.system.vision.NativeVision { *; }
+-keep class com.flowglass.demo.system.vision.NativeInputBridge { *; }
+
+# Extension pack SPI interfaces implemented by dynamically loaded .fgpack dex classes.
+-keep interface com.flowglass.demo.system.ext.OcrEngineProvider { *; }
+-keep interface com.flowglass.demo.system.ext.SpeechEngineProvider { *; }
+-keep class com.flowglass.demo.system.ext.OcrBlock { *; }
+
 # BeanShell 反射加载解释器类；保留核心，并忽略 Android 上不存在的桌面端依赖。
 -keep class bsh.** { *; }
 -dontwarn bsh.**
@@ -43,6 +54,15 @@
 
 # Java Code scripts call these methods by name; BeanShell resolves them reflectively.
 -keep class com.flowglass.demo.system.exec.JavaCodeHost { public *; }
+
+# Privileged app_process daemon entry is launched by class name from base.apk.
+-keep class com.flowglass.demo.system.privileged.PrivilegedDaemonMain {
+    public static void main(java.lang.String[]);
+}
+
+# DexKit JNI bridge and FlatBuffers models (loaded strictly in main app process).
+-keep class org.luckypray.dexkit.** { *; }
+-dontwarn org.luckypray.dexkit.**
 
 # Sora Editor + TextMate + pure-Java Joni Oniguruma (supplements AAR consumer-rules.pro)
 -keep class org.eclipse.tm4e.core.internal.theme.** { *; }

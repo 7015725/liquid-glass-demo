@@ -217,6 +217,20 @@
     },
     {
       "module": ":androidApp",
+      "package": "com.flowglass.demo.system.privileged",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/privileged",
+      "layer": "system-exec",
+      "summary": "特权常驻 app_process 通道与 Shizuku 双兼容操作层：二进制帧 RPC、内存截屏、零 fork 输入注入、后台剪贴板与前台查询",
+      "entryPoints": [
+        "PrivilegedProtocol.kt",
+        "PrivilegedBackend.kt",
+        "PrivilegedOps.kt",
+        "PrivilegedDaemonMain.kt",
+        "AppProcessPrivilegedClient.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
       "package": "com.flowglass.demo.system.quicktile",
       "path": "androidApp/src/main/java/com/flowglass/demo/system/quicktile",
       "layer": "system-service",
@@ -226,6 +240,56 @@
         "QuickTileCoordinator.kt",
         "QuickTileInstaller.kt",
         "QuickTileStore.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.script",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/script",
+      "layer": "system-exec",
+      "summary": "脚本运行时与原生基建桥：QuickJS-NG 现代 ES2023 沙箱引擎、Rhino 兼容路由与 16KB 原生核心桥",
+      "entryPoints": [
+        "JsScriptRuntime.kt",
+        "QuickJsRuntime.kt",
+        "NativeRuntimeBridge.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.vision",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/vision",
+      "layer": "system-exec",
+      "summary": "原生 C++ 屏幕视觉与底层输入桥：多点找色、粗精两级 ZNCC 找图、画面静止检测与 evdev/uinput 接口",
+      "entryPoints": [
+        "NativeVision.kt",
+        "NativeInputBridge.kt",
+        "ScreenVisionActions.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.ext",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/ext",
+      "layer": "system-service",
+      "summary": "按需扩展包底座：.fgpack 签名/SHA-256/16KB ELF 校验、只读 DexClassLoader 与离线 OCR/语音 SPI 运行时",
+      "entryPoints": [
+        "ExtensionManifest.kt",
+        "ExtensionVerifier.kt",
+        "ExtensionPackManager.kt",
+        "ExtensionRuntimeActions.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
+      "package": "com.flowglass.demo.system.dexkit",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/dexkit",
+      "layer": "system-service",
+      "summary": "主进程独立 DexKit 字节码定位与指纹/版本缓存：仅辅助只读系统钩子抗 ROM 漂移与应用方法调用查找，绝不注入 system_server 或目标进程",
+      "entryPoints": [
+        "HookResolutionCache.kt",
+        "DexKitScanner.kt",
+        "SystemHookDexResolver.kt",
+        "AppMethodDexFinder.kt"
       ]
     },
     {
@@ -539,7 +603,7 @@
     }
   ],
   "docs": {
-    "total": 26,
+    "total": 29,
     "files": [
       "docs/README.md",
       "docs/a11y-keepalive.md",
@@ -548,13 +612,16 @@
       "docs/compatibility-matrix.md",
       "docs/component-output-checklist.md",
       "docs/design-system.md",
+      "docs/extensions.md",
       "docs/hook-write-policy.md",
       "docs/icons.md",
       "docs/javascript-script-action.md",
       "docs/logging-architecture.md",
       "docs/lsposed-hook-surface.md",
       "docs/method-hooks.md",
+      "docs/native-vision-input.md",
       "docs/output-variables.md",
+      "docs/privileged-daemon.md",
       "docs/release-version-check.md",
       "docs/restore-and-background-boundaries.md",
       "docs/systemui-hooks.md",
@@ -2433,6 +2500,24 @@
         "outputCount": 0
       },
       {
+        "typeId": "condition.screen_image_exists",
+        "name": "屏幕存在图像",
+        "kind": "CONDITION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 0
+      },
+      {
         "typeId": "condition.screen_node_exists",
         "name": "屏幕存在节点",
         "kind": "CONDITION",
@@ -2497,6 +2582,24 @@
         "outputCount": 0
       },
       {
+        "typeId": "condition.screen_region_stable",
+        "name": "屏幕区域静止",
+        "kind": "CONDITION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 0
+      },
+      {
         "typeId": "condition.screen_state",
         "name": "屏幕状态",
         "kind": "CONDITION",
@@ -2521,6 +2624,24 @@
           "NORMAL"
         ],
         "permissions": [],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 0
+      },
+      {
+        "typeId": "condition.screen_text_ocr",
+        "name": "屏幕存在文字(OCR)",
+        "kind": "CONDITION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
         "triggerSource": null,
         "hookFamily": null,
         "systemSideSupported": false,
@@ -2846,6 +2967,24 @@
         "outputCount": 1
       },
       {
+        "typeId": "action.click_ocr_text",
+        "name": "识别文字并点击",
+        "kind": "ACTION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 3
+      },
+      {
         "typeId": "action.close_floating_tool",
         "name": "关闭悬浮工具",
         "kind": "ACTION",
@@ -2992,6 +3131,24 @@
         "hookFamily": null,
         "systemSideSupported": false,
         "outputCount": 3
+      },
+      {
+        "typeId": "action.find_image",
+        "name": "查找屏幕图像",
+        "kind": "ACTION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 4
       },
       {
         "typeId": "action.flashlight",
@@ -3278,6 +3435,24 @@
         "hookFamily": null,
         "systemSideSupported": false,
         "outputCount": 1
+      },
+      {
+        "typeId": "action.ocr_screen",
+        "name": "屏幕文字识别",
+        "kind": "ACTION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 5
       },
       {
         "typeId": "action.open_clipboard_history",
@@ -3788,6 +3963,23 @@
           "NORMAL"
         ],
         "permissions": [],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 1
+      },
+      {
+        "typeId": "action.speech_to_text",
+        "name": "离线语音转文字",
+        "kind": "ACTION",
+        "category": "设备",
+        "block": null,
+        "layers": [
+          "NORMAL"
+        ],
+        "permissions": [
+          "record_audio"
+        ],
         "triggerSource": null,
         "hookFamily": null,
         "systemSideSupported": false,
@@ -4639,13 +4831,19 @@
           "condition.app_window_focus",
           "condition.ime_visible",
           "condition.screen_color_match",
+          "condition.screen_image_exists",
           "condition.screen_node_exists",
           "condition.screen_node_text",
+          "condition.screen_region_stable",
+          "condition.screen_text_ocr",
           "action.click_node",
+          "action.click_ocr_text",
           "action.expand_panel",
           "action.find_color",
+          "action.find_image",
           "action.global_action",
           "action.input_text",
+          "action.ocr_screen",
           "action.read_node_text",
           "action.screen_power",
           "action.scroll_page",
@@ -4747,7 +4945,8 @@
         "name": "麦克风录音",
         "required": false,
         "usedBy": [
-          "action.audio_record"
+          "action.audio_record",
+          "action.speech_to_text"
         ]
       },
       {
@@ -4972,6 +5171,14 @@
         "id": 26,
         "name": "DeviceCompat",
         "title": "设备兼容体检",
+        "parent": 18,
+        "depth": 2,
+        "restorable": true
+      },
+      {
+        "id": 27,
+        "name": "Extensions",
+        "title": "扩展能力",
         "parent": 18,
         "depth": 2,
         "restorable": true

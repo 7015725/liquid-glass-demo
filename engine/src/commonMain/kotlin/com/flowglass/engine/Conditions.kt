@@ -169,6 +169,24 @@ interface ConditionEnvironment {
         matchAll: Boolean,
         layer: ExecutionLayer? = null,
     ): Boolean? = null
+    fun screenImageExists(
+        templatePath: String,
+        threshold: Double,
+        regionRaw: String,
+        layer: ExecutionLayer? = null,
+    ): Boolean? = null
+    fun screenRegionStable(
+        intervalMs: Long,
+        maxDiffPercent: Int,
+        regionRaw: String,
+        layer: ExecutionLayer? = null,
+    ): Boolean? = null
+    fun screenTextOcrExists(
+        query: String,
+        matchMode: String,
+        regionRaw: String,
+        layer: ExecutionLayer? = null,
+    ): Boolean? = null
 }
 
 /** Path checks and shell quoting shared by the engine tests and the Android host. */
@@ -798,6 +816,32 @@ object Conditions {
             val matchAll = (condition.params["matchMode"]?.stringValue() ?: "all") != "any"
             val matched = environment.screenPixelsMatch(points, tolerance, matchAll, layer)
                 ?: return errorResult("屏幕取色不可用（需要 Root 或 Android 11+ 无障碍服务）")
+            RawEval(matched)
+        }
+        "condition.screen_image_exists" -> {
+            val path = ParamTemplate.expand(condition.params["templatePath"]?.stringValue().orEmpty(), variables).trim()
+            if (path.isEmpty()) return errorResult("模板图片路径不能为空")
+            val thresholdPct = (condition.params["threshold"]?.longValue() ?: 85L).coerceIn(30L, 100L)
+            val region = ParamTemplate.expand(condition.params["region"]?.stringValue().orEmpty(), variables).trim()
+            val matched = environment.screenImageExists(path, thresholdPct / 100.0, region, layer)
+                ?: return errorResult("屏幕找图不可用（需要 Root 或 Android 11+ 无障碍服务）")
+            RawEval(matched)
+        }
+        "condition.screen_region_stable" -> {
+            val intervalMs = (condition.params["intervalMs"]?.longValue() ?: 400L).coerceIn(100L, 5000L)
+            val maxDiff = (condition.params["maxDiffPercent"]?.longValue() ?: 2L).coerceIn(0L, 100L).toInt()
+            val region = ParamTemplate.expand(condition.params["region"]?.stringValue().orEmpty(), variables).trim()
+            val stable = environment.screenRegionStable(intervalMs, maxDiff, region, layer)
+                ?: return errorResult("屏幕静止检测不可用（需要 Root 或 Android 11+ 无障碍服务）")
+            RawEval(stable)
+        }
+        "condition.screen_text_ocr" -> {
+            val query = ParamTemplate.expand(condition.params["query"]?.stringValue().orEmpty(), variables).trim()
+            if (query.isEmpty()) return errorResult("目标文字不能为空")
+            val matchMode = condition.params["matchMode"]?.stringValue() ?: "contains"
+            val region = ParamTemplate.expand(condition.params["region"]?.stringValue().orEmpty(), variables).trim()
+            val matched = environment.screenTextOcrExists(query, matchMode, region, layer)
+                ?: return errorResult("离线 OCR 不可用（请安装离线 OCR 扩展包并授予截屏能力）")
             RawEval(matched)
         }
         else -> errorResult("未知条件：${condition.type}")

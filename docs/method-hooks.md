@@ -37,3 +37,12 @@
 - **固定输出**（只读，可在输出页改名/禁用）：`{调用应用}`、`{调用用户}`、`{调用进程}`、`{调用方法}`（`类名#方法名`）、`{调用签名}`、`{调用标识}`（来自 `hook.id`）。
 - **动态输出**：用户在提取项里命名的中文变量（如 `{订单号}`）直接作为触发器动态输出进入执行上下文，无前缀、只读、不可被脚本或「设置变量」覆盖。保存钩子时与所有已有局部、全局、内置及其他输出名查重，冲突即拒绝。完整规则见 [`output-variables.md`](output-variables.md)。
 - **订阅补发与版本兼容**：`ACTION_CONFIG` 2 秒内容限流被命中时会按持久化最新值延迟补发，避免 A→B→A 或清空时状态错位；系统钩子读取参数按类型定位，不依赖固定下标。
+
+## 5. 主进程 DexKit 辅助查找与版本升级重算（Phase 5）
+
+`com.flowglass.demo.system.dexkit.AppMethodDexFinder` 在 **Flowglass 主进程内** 直接读取目标应用的 `ApplicationInfo.sourceDir`（无需 Root，也不向目标应用加载 `libdexkit.so`）：
+
+- 支持按常量字符串、包名/类名片段、方法名片段、返回值与参数类型/数量检索目标 APK 中的候选方法；
+- 扫描结果按 `(packageName, longVersionCode, queryHash)` 写入 `HookResolutionCache`，目标应用升级导致 `longVersionCode` 变化时自动失效并重算；
+- 重算 `MethodHookSpec` 遵循 `MethodHookResolver` 的 **fail-closed** 约束：仅当特征精确收敛到唯一 1 个方法时更新坐标，命中 0 个或多个候选一律拒绝覆盖。
+

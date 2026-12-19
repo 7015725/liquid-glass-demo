@@ -9,6 +9,11 @@ import android.util.DisplayMetrics
 import android.view.WindowManager
 import com.flowglass.demo.system.FlowAccessibilityService
 import com.flowglass.demo.system.RootInfo
+import com.flowglass.demo.system.privileged.CaptureFormat
+import com.flowglass.demo.system.privileged.CaptureRegion
+import com.flowglass.demo.system.privileged.KeyInjectMode
+import com.flowglass.demo.system.privileged.PrivilegedDaemons
+import com.flowglass.demo.system.privileged.PrivilegedResult
 import com.flowglass.engine.ColorPointSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -74,6 +79,10 @@ internal object ScreenInputActions {
         val y = resolveCoord(params.str("y"), h)?.toInt()
             ?: return TaskOutcome(StepStatus.FAILURE, "纵坐标 Y 必须是数字或比例（如 1200 / 0.5 / 50%）")
         val dur = params.longVal("duration", 50L).coerceIn(10L, 10_000L)
+        val fast = PrivilegedDaemons.tap(root, x.toFloat(), y.toFloat(), dur, timeoutMs = dur + 5_000L)
+        if (fast is PrivilegedResult.Ok) {
+            return TaskOutcome(StepStatus.SUCCESS, "已点击坐标 ($x, $y)（Root）")
+        }
         val cmd = if (dur >= 200L) "input swipe $x $y $x $y $dur" else "input tap $x $y"
         val res = RootSessions.run(root, cmd, timeoutMs = (dur + 5_000L))
         return SystemControlActions.rootResult(res, "已点击坐标 ($x, $y)（Root）", "Root 点击坐标失败")
@@ -111,6 +120,18 @@ internal object ScreenInputActions {
         val ey = resolveCoord(params.str("endY"), h)?.toInt()
             ?: return TaskOutcome(StepStatus.FAILURE, "终点 Y 必须是数字或比例")
         val dur = params.longVal("duration", 300L).coerceIn(50L, 10_000L)
+        val fast = PrivilegedDaemons.swipe(
+            root,
+            sx.toFloat(),
+            sy.toFloat(),
+            ex.toFloat(),
+            ey.toFloat(),
+            dur,
+            timeoutMs = dur + 5_000L,
+        )
+        if (fast is PrivilegedResult.Ok) {
+            return TaskOutcome(StepStatus.SUCCESS, "已滑动 ($sx,$sy)→($ex,$ey)（Root）")
+        }
         val res = RootSessions.run(root, "input swipe $sx $sy $ex $ey $dur", timeoutMs = (dur + 5_000L))
         return SystemControlActions.rootResult(res, "已滑动 ($sx,$sy)→($ex,$ey)（Root）", "Root 滑动失败")
     }
@@ -121,13 +142,17 @@ internal object ScreenInputActions {
         val mode = params.str("mode", "single")
         val key = params.intVal("keyCode", 4).coerceIn(1, 350)
         val second = params.intVal("secondKeyCode", 0).coerceIn(0, 350)
+        if (mode == "combo" && second <= 0) {
+            return TaskOutcome(StepStatus.FAILURE, "组合键模式必须填写第二按键代码")
+        }
+        val fast = PrivilegedDaemons.injectKey(root, KeyInjectMode.fromParam(mode), key, second, timeoutMs = 8_000L)
+        if (fast is PrivilegedResult.Ok) {
+            return TaskOutcome(StepStatus.SUCCESS, "已注入按键事件（KeyCode=$key）")
+        }
         val cmd = when (mode) {
             "long_press" -> "input keyevent --longpress $key"
             "double_tap" -> "input keyevent $key && sleep 0.08 && input keyevent $key"
-            "combo" -> {
-                if (second <= 0) return TaskOutcome(StepStatus.FAILURE, "组合键模式必须填写第二按键代码")
-                "input keycombination $key $second"
-            }
+            "combo" -> "input keycombination $key $second"
             else -> "input keyevent $key"
         }
         val res = RootSessions.run(root, cmd, timeoutMs = 8_000)
@@ -242,6 +267,19 @@ internal object ScreenInputActions {
 
     suspend fun takeScreenshotRoot(context: Context, raw: String, root: RootInfo): TaskOutcome {
         val outFile = buildScreenshotFile(context, raw)
+        val fast = PrivilegedDaemons.captureScreen(root, CaptureFormat.PNG, timeoutMs = 8_000L)
+        if (fast is PrivilegedResult.Ok && fast.value.bytes.isNotEmpty()) {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { outFile.writeBytes(fast.value.bytes) }.isSuccess
+            }
+            if (saved && outFile.exists() && outFile.length() > 0L) {
+                return TaskOutcome(
+                    status = StepStatus.SUCCESS,
+                    detail = "已保存截屏：${outFile.name}（Root）",
+                    outputs = mapOf("screenshot.path" to outFile.absolutePath),
+                )
+            }
+        }
         val quoted = shellQuote(outFile.absolutePath)
         // External storage (/sdcard/Android/data/...) often uses FUSE/sdcardfs where chmod 644
         // fails with EPERM even though screencap succeeded and the file is already readable by app.
@@ -302,6 +340,43 @@ internal object ScreenInputActions {
     }
 
     suspend fun findColorRoot(context: Context, raw: String, root: RootInfo): TaskOutcome {
+        val params = parseActionParams("action.find_color", raw)
+        val regionRaw = params.str("region").trim()
+        val captureRegion = if (regionRaw.isNotEmpty()) {
+            val parts = regionRaw.split(',', '，').mapNotNull { it.trim().toIntOrNull() }
+            if (parts.size != 4) {
+                return TaskOutcome(StepStatus.FAILURE, "查找区域格式应为 left,top,right,bottom")
+            }
+            CaptureRegion(parts[0], parts[1], parts[2], parts[3])
+        } else {
+            null
+        }
+        val fast = PrivilegedDaemons.captureScreen(
+            root = root,
+            format = CaptureFormat.RAW_RGBA,
+            region = captureRegion,
+            timeoutMs = 6_000L,
+        )
+        if (fast is PrivilegedResult.Ok) {
+            val frame = fast.value
+            val offsetX = captureRegion?.left?.coerceAtLeast(0) ?: 0
+            val offsetY = captureRegion?.top?.coerceAtLeast(0) ?: 0
+            return findColorInRgba(
+                width = frame.width,
+                height = frame.height,
+                rgba = frame.bytes,
+                offsetX = offsetX,
+                offsetY = offsetY,
+                raw = raw,
+            ) { x, y ->
+                val tapped = PrivilegedDaemons.tap(root, x.toFloat(), y.toFloat(), 50L, timeoutMs = 5_000L)
+                if (tapped is PrivilegedResult.Ok) {
+                    true
+                } else {
+                    RootSessions.run(root, "input tap $x $y", timeoutMs = 5_000).exitCode == 0
+                }
+            }
+        }
         val temp = File(context.cacheDir, "fg_findcolor_${System.nanoTime()}.png")
         try {
             val q = shellQuote(temp.absolutePath)
@@ -321,6 +396,55 @@ internal object ScreenInputActions {
         } finally {
             runCatching { temp.delete() }
         }
+    }
+
+    internal suspend fun findColorInRgba(
+        width: Int,
+        height: Int,
+        rgba: ByteArray,
+        offsetX: Int,
+        offsetY: Int,
+        raw: String,
+        tapper: suspend (Int, Int) -> Boolean,
+    ): TaskOutcome {
+        val params = parseActionParams("action.find_color", raw)
+        val targetRgb = parseHexRgb(params.str("color", "#FFFFFF"))
+            ?: return TaskOutcome(StepStatus.FAILURE, "颜色格式无效，期望 #RRGGBB")
+        val tolerance = params.intVal("tolerance", 16).coerceIn(0, 255)
+        val tapOnFound = params.str("tapOnFound", "off") == "on"
+        if (width <= 0 || height <= 0 || rgba.size < width * height * 4) {
+            return TaskOutcome(StepStatus.FAILURE, "截屏图像数据无效")
+        }
+        val area = width.toLong() * height.toLong()
+        val step = when {
+            area > 500_000L -> 4
+            area > 50_000L -> 2
+            else -> 1
+        }
+        val matched = com.flowglass.demo.system.vision.NativeVision.findMultiColor(
+            rgba = rgba,
+            width = width,
+            height = height,
+            targetRgb = targetRgb,
+            tolerance = tolerance,
+            step = step,
+        )
+        val foundX = if (matched != null) offsetX + matched.x else -1
+        val foundY = if (matched != null) offsetY + matched.y else -1
+        val found = foundX >= 0
+        if (found && tapOnFound) {
+            tapper(foundX, foundY)
+        }
+        return TaskOutcome(
+            status = StepStatus.SUCCESS,
+            detail = if (found) "找到目标颜色：($foundX, $foundY)" + if (tapOnFound) "，已点击" else ""
+            else "指定区域未找到目标颜色",
+            outputs = mapOf(
+                "color.found" to found,
+                "color.x" to foundX.toLong(),
+                "color.y" to foundY.toLong(),
+            ),
+        )
     }
 
     internal suspend fun findColorInBitmap(
