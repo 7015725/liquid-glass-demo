@@ -23,17 +23,19 @@ import android.os.CancellationSignal
 import android.os.Environment
 import android.telephony.SmsManager
 import androidx.core.content.FileProvider
+import com.flowglass.demo.system.Root
+import com.flowglass.demo.system.RootInfo
 import com.flowglass.demo.system.log.DiagnosticChannel
 import com.flowglass.demo.system.log.FlowLog
 import com.flowglass.demo.system.log.HttpDirection
 import com.flowglass.demo.system.log.HttpLogEntry
+import com.flowglass.demo.system.vision.NativeBarcode
+import com.flowglass.demo.system.vision.RgbaBuffer
+import com.flowglass.demo.system.vision.ScreenVisionActions
+import com.flowglass.engine.ExecutionLayer
 import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
 import com.google.zxing.EncodeHintType
-import com.google.zxing.MultiFormatReader
-import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.WriterException
-import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.CompletableDeferred
@@ -764,20 +766,42 @@ internal object LifeAndNetworkActions {
         runCatching { manager.notify(notifId, notification) }
     }
 
-    // ── QR Code Generate & Decode (ZXing Core) ────────────────────────────
-    suspend fun qrCode(context: Context, raw: String): TaskOutcome = withContext(Dispatchers.IO) {
+    // ── QR Code Generate & Decode (ZXing Core + Native zxing-cpp) ────────
+    suspend fun qrCode(
+        context: Context,
+        raw: String,
+        preferredLayer: ExecutionLayer = ExecutionLayer.NORMAL,
+        root: RootInfo? = null,
+    ): TaskOutcome = withContext(Dispatchers.IO) {
         val params = parseActionParams("action.qr_code", raw)
         val op = params.str("operation", "generate")
         val content = params.str("content")
         val size = params.intVal("size", 512).coerceIn(128, 2048)
-        if (content.isBlank()) {
-            return@withContext TaskOutcome(StepStatus.FAILURE, "内容或图片路径不能为空")
+        when (op) {
+            "decode_screen" -> decodeQrScreen(
+                context = context,
+                preferredLayer = preferredLayer,
+                root = root,
+            )
+            "decode" -> {
+                if (content.isBlank()) {
+                    TaskOutcome(StepStatus.FAILURE, "图片路径或 content:// URI 不能为空")
+                } else {
+                    decodeQrFile(context = context, path = content.trim(), root = root)
+                }
+            }
+            else -> {
+                if (content.isBlank()) {
+                    TaskOutcome(StepStatus.FAILURE, "内容或图片路径不能为空")
+                } else {
+                    generateQrFile(context, content, size)
+                }
+            }
         }
-        if (op == "decode") {
-            return@withContext decodeQrFile(content.trim())
-        }
-        generateQrFile(context, content, size)
     }
+
+    suspend fun qrCodeRoot(context: Context, raw: String, root: RootInfo): TaskOutcome =
+        qrCode(context = context, raw = raw, preferredLayer = ExecutionLayer.ROOT, root = root)
 
     internal const val QR_MAX_UTF8_BYTES = 2_953
 
@@ -827,6 +851,10 @@ internal object LifeAndNetworkActions {
                 outputs = mapOf(
                     "qr.text" to text,
                     "qr.path" to outFile.absolutePath,
+                    "qr.format" to "QR_CODE",
+                    "qr.count" to 1L,
+                    "qr.x" to -1L,
+                    "qr.y" to -1L,
                 ),
             )
         }.getOrElse { error ->
@@ -840,34 +868,191 @@ internal object LifeAndNetworkActions {
         }
     }
 
-    internal fun decodeQrFile(path: String): TaskOutcome {
-        val file = File(path)
-        if (!file.exists() || !file.isFile) {
-            return TaskOutcome(StepStatus.FAILURE, "找不到图片文件：$path")
-        }
-        val bitmap = decodeSampledBitmap(file, maxDim = 2048)
-            ?: return TaskOutcome(StepStatus.FAILURE, "无法解码图片：$path")
-        return try {
-            val w = bitmap.width
-            val h = bitmap.height
-            val pixels = IntArray(w * h)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            val source = RGBLuminanceSource(w, h, pixels)
-            val binary = BinaryBitmap(HybridBinarizer(source))
-            val decoded = MultiFormatReader().decode(binary).text.orEmpty()
-            TaskOutcome(
-                status = StepStatus.SUCCESS,
-                detail = "二维码内容：${decoded.take(80)}",
+    internal fun decodeQrFile(path: String): TaskOutcome =
+        decodeQrBitmapFile(path = path, bitmap = loadDirectQrBitmap(path))
+
+    internal suspend fun decodeQrFile(
+        context: Context,
+        path: String,
+        root: RootInfo? = null,
+    ): TaskOutcome = withContext(Dispatchers.IO) {
+        val trimmed = path.trim()
+        val bitmap = loadQrBitmap(context, trimmed, root)
+            ?: return@withContext TaskOutcome(
+                StepStatus.FAILURE,
+                if (trimmed.startsWith("content://")) {
+                    "无法读取或解码图片 URI：$trimmed"
+                } else {
+                    "找不到或无法解码图片：$trimmed（若位于系统相册/截图目录，需要已授权 Root 或改用 content:// URI）"
+                },
+            )
+        decodeQrBitmapFile(path = trimmed, bitmap = bitmap)
+    }
+
+    internal suspend fun decodeQrScreen(
+        context: Context,
+        preferredLayer: ExecutionLayer = ExecutionLayer.NORMAL,
+        root: RootInfo? = null,
+        frameProvider: suspend () -> RgbaBuffer? = {
+            ScreenVisionActions.captureScreenRgba(context, null, preferredLayer, root)
+        },
+    ): TaskOutcome = withContext(Dispatchers.IO) {
+        val frame = frameProvider()
+            ?: return@withContext TaskOutcome(
+                StepStatus.FAILURE,
+                if (preferredLayer == ExecutionLayer.ROOT) {
+                    "Root 截屏识别二维码失败"
+                } else {
+                    "屏幕截屏失败：识别屏幕二维码需要已启用无障碍服务（Android 11+）或 Root"
+                },
+            )
+        val decoded = NativeBarcode.decodeRgba(
+            rgba = frame.rgba,
+            width = frame.width,
+            height = frame.height,
+            tryHarder = true,
+            tryRotate = true,
+            tryInvert = true,
+            maxSymbols = 8,
+        )
+        if (decoded.isEmpty()) {
+            return@withContext TaskOutcome(
+                status = StepStatus.FAILURE,
+                detail = "当前屏幕未识别到二维码或条形码",
                 outputs = mapOf(
-                    "qr.text" to decoded,
-                    "qr.path" to file.absolutePath,
+                    "qr.text" to "",
+                    "qr.path" to "",
+                    "qr.format" to "",
+                    "qr.count" to 0L,
+                    "qr.x" to -1L,
+                    "qr.y" to -1L,
                 ),
             )
+        }
+        val first = decoded.first()
+        val absX = if (first.centerX >= 0) frame.offsetX + first.centerX else -1
+        val absY = if (first.centerY >= 0) frame.offsetY + first.centerY else -1
+        val suffix = if (decoded.size > 1) "（共 ${decoded.size} 个码）" else ""
+        TaskOutcome(
+            status = StepStatus.SUCCESS,
+            detail = "识别屏幕 ${first.format}：${first.text.take(80)}$suffix",
+            outputs = mapOf(
+                "qr.text" to first.text,
+                "qr.path" to "",
+                "qr.format" to first.format,
+                "qr.count" to decoded.size.toLong(),
+                "qr.x" to absX.toLong(),
+                "qr.y" to absY.toLong(),
+            ),
+        )
+    }
+
+    private fun loadDirectQrBitmap(path: String): Bitmap? {
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+        return decodeSampledBitmap(file, maxDim = 2048)
+    }
+
+    private suspend fun loadQrBitmap(context: Context, path: String, explicitRoot: RootInfo?): Bitmap? {
+        if (path.isEmpty()) return null
+        if (path.startsWith("content://")) {
+            return runCatching {
+                context.contentResolver.openInputStream(Uri.parse(path))?.use { stream ->
+                    decodeSampledStream(stream.readBytes(), maxDim = 2048)
+                }
+            }.getOrNull()
+        }
+        val file = File(path)
+        if (file.isFile && file.canRead()) {
+            decodeSampledBitmap(file, maxDim = 2048)?.let { return it }
+        }
+        val root = explicitRoot ?: runCatching { Root.check(request = false) }.getOrNull()
+        if (root?.granted == true) {
+            val tmp = File(context.cacheDir, "fg_qr_${System.nanoTime()}.img")
+            try {
+                val src = shellQuote(path)
+                val dst = shellQuote(tmp.absolutePath)
+                val res = RootSessions.run(root, "cp $src $dst && chmod 644 $dst", timeoutMs = 5_000)
+                if (!res.timedOut && tmp.exists() && tmp.length() > 0L) {
+                    return decodeSampledBitmap(tmp, maxDim = 2048)
+                }
+            } finally {
+                runCatching { tmp.delete() }.getOrNull()
+            }
+        }
+        return null
+    }
+
+    private fun decodeQrBitmapFile(path: String, bitmap: Bitmap?): TaskOutcome {
+        if (bitmap == null) {
+            val file = File(path)
+            return if (!path.startsWith("content://") && (!file.exists() || !file.isFile)) {
+                TaskOutcome(StepStatus.FAILURE, "找不到图片文件：$path")
+            } else {
+                TaskOutcome(StepStatus.FAILURE, "无法解码图片：$path")
+            }
+        }
+        return try {
+            val rgba = ScreenVisionActions.bitmapToRgba(bitmap)
+            val decoded = NativeBarcode.decodeRgba(
+                rgba = rgba.rgba,
+                width = rgba.width,
+                height = rgba.height,
+                tryHarder = true,
+                tryRotate = true,
+                tryInvert = true,
+                maxSymbols = 8,
+            )
+            if (decoded.isEmpty()) {
+                TaskOutcome(
+                    status = StepStatus.FAILURE,
+                    detail = "图片中未识别到二维码",
+                    outputs = mapOf(
+                        "qr.text" to "",
+                        "qr.path" to path,
+                        "qr.format" to "",
+                        "qr.count" to 0L,
+                        "qr.x" to -1L,
+                        "qr.y" to -1L,
+                    ),
+                )
+            } else {
+                val first = decoded.first()
+                val suffix = if (decoded.size > 1) "（共 ${decoded.size} 个码）" else ""
+                TaskOutcome(
+                    status = StepStatus.SUCCESS,
+                    detail = "二维码内容：${first.text.take(80)}$suffix",
+                    outputs = mapOf(
+                        "qr.text" to first.text,
+                        "qr.path" to if (path.startsWith("content://")) path else File(path).absolutePath,
+                        "qr.format" to first.format,
+                        "qr.count" to decoded.size.toLong(),
+                        "qr.x" to first.centerX.toLong(),
+                        "qr.y" to first.centerY.toLong(),
+                    ),
+                )
+            }
         } catch (_: Throwable) {
             TaskOutcome(StepStatus.FAILURE, "图片中未识别到二维码")
         } finally {
             bitmap.recycle()
         }
+    }
+
+    private fun decodeSampledStream(bytes: ByteArray, maxDim: Int): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        var sampleSize = 1
+        if (width > 0 && height > 0 && maxDim > 0) {
+            while ((width / sampleSize) > maxDim || (height / sampleSize) > maxDim) {
+                sampleSize *= 2
+            }
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     private const val MAX_DOWNLOAD_REDIRECTS = 5

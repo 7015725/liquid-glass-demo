@@ -37,6 +37,7 @@
 -keep class com.dokar.quickjs.** { *; }
 -keep class com.flowglass.demo.system.script.NativeRuntimeBridge { *; }
 -keep class com.flowglass.demo.system.vision.NativeVision { *; }
+-keep class com.flowglass.demo.system.vision.NativeBarcode { *; }
 -keep class com.flowglass.demo.system.vision.NativeInputBridge { *; }
 
 # Extension pack SPI interfaces implemented by dynamically loaded .fgpack dex classes.

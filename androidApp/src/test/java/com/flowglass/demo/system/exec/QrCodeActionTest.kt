@@ -1,6 +1,7 @@
 package com.flowglass.demo.system.exec
 
 import android.app.Application
+import com.flowglass.demo.system.vision.NativeBarcode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,6 +44,86 @@ class QrCodeActionTest {
         assertTrue("应给出中文超长提示：${outcome.detail}", outcome.detail.contains("内容过长"))
         assertTrue("应包含当前字节数：${outcome.detail}", outcome.detail.contains(utf8Bytes.toString()))
         assertFalse("不应直接暴露英文原始异常：${outcome.detail}", outcome.detail.contains("Data too big"))
+    }
+
+    @Test
+    fun decodeQrFileOutputsFormatCountAndCenter() {
+        val context = RuntimeEnvironment.getApplication()
+        val payload = "流光屏幕扫码测试-坐标"
+        val generated = LifeAndNetworkActions.generateQrFile(context, payload, size = 512)
+        assertEquals(generated.detail, StepStatus.SUCCESS, generated.status)
+        val path = generated.outputs["qr.path"] as String
+
+        val decoded = LifeAndNetworkActions.decodeQrFile(path)
+        assertEquals(decoded.detail, StepStatus.SUCCESS, decoded.status)
+        assertEquals(payload, decoded.outputs["qr.text"])
+        assertEquals("QR_CODE", decoded.outputs["qr.format"])
+        assertEquals(1L, decoded.outputs["qr.count"])
+        val x = decoded.outputs["qr.x"] as Long
+        val y = decoded.outputs["qr.y"] as Long
+        assertTrue("center x should be inside image, got $x", x in 100..412)
+        assertTrue("center y should be inside image, got $y", y in 100..412)
+    }
+
+    @Test
+    fun normalizeFormatUnifiesZxingCppAndZxingCoreNames() {
+        assertEquals("QR_CODE", NativeBarcode.normalizeFormat("QRCode"))
+        assertEquals("QR_CODE", NativeBarcode.normalizeFormat("QR_CODE"))
+        assertEquals("EAN_13", NativeBarcode.normalizeFormat("EAN-13"))
+        assertEquals("EAN_13", NativeBarcode.normalizeFormat("EAN_13"))
+        assertEquals("CODE_128", NativeBarcode.normalizeFormat("Code128"))
+        assertEquals("ITF", NativeBarcode.normalizeFormat("ITF"))
+        val records = arrayOf(
+            "QRCode\u001F120\u001F240\u001F流光".toByteArray(Charsets.UTF_8),
+        )
+        val parsed = NativeBarcode.parseNativeRecords(records)
+        assertEquals(1, parsed.size)
+        assertEquals("QR_CODE", parsed[0].format)
+        assertEquals(120, parsed[0].centerX)
+        assertEquals(240, parsed[0].centerY)
+        assertEquals("流光", parsed[0].text)
+    }
+
+    @Test
+    fun decodeQrScreenMapsCoordinatesAndReportsPayload() = kotlinx.coroutines.runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val payload = "https://flowglass.example/screen-qr"
+        val generated = LifeAndNetworkActions.generateQrFile(context, payload, size = 256)
+        val qrPath = generated.outputs["qr.path"] as String
+        val qrBitmap = android.graphics.BitmapFactory.decodeFile(qrPath)!!
+        val canvasW = 720
+        val canvasH = 600
+        val canvas = android.graphics.Bitmap.createBitmap(canvasW, canvasH, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvasObj = android.graphics.Canvas(canvas)
+        canvasObj.drawColor(android.graphics.Color.WHITE)
+        canvasObj.drawBitmap(qrBitmap, 300f, 180f, null)
+        val frame = com.flowglass.demo.system.vision.ScreenVisionActions.bitmapToRgba(canvas)
+        qrBitmap.recycle()
+        canvas.recycle()
+
+        val outcome = LifeAndNetworkActions.decodeQrScreen(
+            context = context,
+            frameProvider = { frame },
+        )
+        assertEquals(outcome.detail, StepStatus.SUCCESS, outcome.status)
+        assertEquals(payload, outcome.outputs["qr.text"])
+        assertEquals("QR_CODE", outcome.outputs["qr.format"])
+        assertEquals(1L, outcome.outputs["qr.count"])
+        val cx = (outcome.outputs["qr.x"] as Long).toInt()
+        val cy = (outcome.outputs["qr.y"] as Long).toInt()
+        assertTrue("screen qr center x expected near 428, got $cx", cx in 360..500)
+        assertTrue("screen qr center y expected near 308, got $cy", cy in 240..380)
+    }
+
+    @Test
+    fun decodeQrScreenReturnsFriendlyFailureWhenNoFrame() = kotlinx.coroutines.runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val outcome = LifeAndNetworkActions.decodeQrScreen(
+            context = context,
+            frameProvider = { null },
+        )
+        assertEquals(StepStatus.FAILURE, outcome.status)
+        assertTrue(outcome.detail.contains("截屏失败"))
     }
 
     @Test

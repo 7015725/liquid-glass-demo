@@ -274,7 +274,7 @@
 | `action.open_url` | 打开网页 | 网络 | `NORMAL` | — | — | — | 是 | 1 |
 | `action.play_ringtone` | 播放提示音 | 设备 | `NORMAL` | — | — | — | 否 | 1 |
 | `action.post_notification` | 发送通知 | 通知 | `NORMAL` | `notify` | — | — | 否 | 1 |
-| `action.qr_code` | 二维码生成与解析 | 文本 | `NORMAL` | — | — | — | 否 | 2 |
+| `action.qr_code` | 二维码生成与解析 | 文本 | `ROOT`<br>`NORMAL` | — | — | — | 否 | 6 |
 | `action.quick_panel` | 打开快捷面板 | 通知 | `NORMAL` | `overlay` | — | — | 否 | 1 |
 | `action.read_clipboard` | 读取剪贴板 | 文本 | `NORMAL` | — | — | — | 否 | 1 |
 | `action.read_node_text` | 读取节点文本 | 屏幕 | `NORMAL` | `a11y` | — | — | 否 | 2 |
