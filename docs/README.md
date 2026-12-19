@@ -1,6 +1,6 @@
 # 文档索引
 
-本目录仅保留**现行有效**的工程规范（共 28 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、主题 Skill 路由与速查映射），再按领域查阅。
+本目录仅保留**现行有效**的工程规范（共 29 篇）。开工前先读根目录 [`AGENTS.md`](../AGENTS.md)（构建命令、红线、主题 Skill 路由与速查映射），再按领域查阅。
 
 > **状态**：`强制` = 由单元测试或 CI 门禁断言，违反即构建失败；`现行` = 与当前代码一致的权威规范。
 
@@ -53,6 +53,7 @@
 | [hook-write-policy.md](hook-write-policy.md) | 写面规范：观察/拦截/Binder/设置写入准入、Root `action.force_stop` 边界、分层与审计 | 强制 |
 | [privileged-daemon.md](privileged-daemon.md) | 特权常驻通道（`app_process` + Shizuku 兼容契约）：二进制帧 RPC、高速截屏与输入注入、熔断与降级边界 | 现行 |
 | [native-vision-input.md](native-vision-input.md) | 原生屏幕视觉引擎（多点找色、ZNCC 找图、画面静止检测）与 Linux `evdev`/`uinput` 触控桥 | 现行 |
+| [extensions.md](extensions.md) | 按需签名扩展包体系（`.fgpack`）：Ed25519/SHA-256/16KB ELF 校验、只读 DCL 加载与离线 OCR/语音 SPI | 现行 |
 | [lsposed-hook-surface.md](lsposed-hook-surface.md) | `HookBridge` / API 102 入口、全量 Hook 注册清单、写面与 fail-open、`HookSurfaceAuditTest` | 强制 |
 | [systemui-hooks.md](systemui-hooks.md) | SystemUI 独立只读钩子（`qs_tile` / `shade` / `keyguard`）线上契约与 Android 14–16 差异 | 现行 |
 | [method-hooks.md](method-hooks.md) | 应用方法钩子（`trigger.app_method_call`）：解析、只读提取、Binder HMAC 通道与信任边界 | 现行 |

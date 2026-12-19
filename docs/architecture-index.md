@@ -4,7 +4,7 @@
 
 > **自动生成，禁止手改。** 本文件由 `.github/scripts/architecture_manifest.py --render` 从 `.github/architecture-manifest.json` 确定性渲染；机器可读单一真源是清单 JSON，人工维护的模块/包职责在 `.github/architecture-packages.json`。源码注册表变化后依次运行 `ArchitectureManifestSyncTest`（`FLOWGLASS_ARCH_MANIFEST_UPDATE=1`）与 `architecture_manifest.py --sync`。
 
-> **统计**：Gradle 模块 3 · 源码包 27 · 映射表/注册表 24 · 内置组件 231（触发器 88 / 条件 47 / 动作 85 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 27 · 主题 3
+> **统计**：Gradle 模块 3 · 源码包 28 · 映射表/注册表 24 · 内置组件 235（触发器 88 / 条件 48 / 动作 88 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 28 · 主题 3
 
 ## 1. Gradle 模块清单
 
@@ -36,6 +36,7 @@
 | `:androidApp` | `com.flowglass.demo.system.quicktile` | `androidApp/src/main/java/com/flowglass/demo/system/quicktile` | system-service | 快捷设置磁贴槽位注册、配置持久化、安装与图标渲染 | `QuickTileRegistry.kt`<br>`QuickTileCoordinator.kt`<br>`QuickTileInstaller.kt`<br>`QuickTileStore.kt` |
 | `:androidApp` | `com.flowglass.demo.system.script` | `androidApp/src/main/java/com/flowglass/demo/system/script` | system-exec | 脚本运行时与原生基建桥：QuickJS-NG 现代 ES2023 沙箱引擎、Rhino 兼容路由与 16KB 原生核心桥 | `JsScriptRuntime.kt`<br>`QuickJsRuntime.kt`<br>`NativeRuntimeBridge.kt` |
 | `:androidApp` | `com.flowglass.demo.system.vision` | `androidApp/src/main/java/com/flowglass/demo/system/vision` | system-exec | 原生 C++ 屏幕视觉与底层输入桥：多点找色、粗精两级 ZNCC 找图、画面静止检测与 evdev/uinput 接口 | `NativeVision.kt`<br>`NativeInputBridge.kt`<br>`ScreenVisionActions.kt` |
+| `:androidApp` | `com.flowglass.demo.system.ext` | `androidApp/src/main/java/com/flowglass/demo/system/ext` | system-service | 按需扩展包底座：.fgpack 签名/SHA-256/16KB ELF 校验、只读 DexClassLoader 与离线 OCR/语音 SPI 运行时 | `ExtensionManifest.kt`<br>`ExtensionVerifier.kt`<br>`ExtensionPackManager.kt`<br>`ExtensionRuntimeActions.kt` |
 | `:androidApp` | `com.flowglass.demo.system.trigger` | `androidApp/src/main/java/com/flowglass/demo/system/trigger` | system-trigger | 触发宿主与来源：服务、监听器、规则映射、Hook 订阅与调度 | `TriggerService.kt`<br>`TriggerHost.kt`<br>`TriggerLayers.kt`<br>`TriggerSources.kt`<br>`TriggerMapping.kt`<br>`SystemHookSubscriptions.kt`<br>`TriggerWorker.kt` |
 | `:androidApp` | `com.flowglass.demo.ui` | `androidApp/src/main/java/com/flowglass/demo/ui` | ui | 共享页面、主题令牌、双主题壳层、编辑器与设置页 | `App.kt`<br>`MiuixShellChrome.kt`<br>`GlassShellChrome.kt`<br>`Tokens.kt`<br>`UiStyle.kt`<br>`Components.kt`<br>`SettingsScreens.kt`<br>`CommandList.kt`<br>`CommandEditor.kt`<br>`Model.kt`<br>`AppPersistence.kt` |
 | `:androidApp` | `com.flowglass.demo.ui.editor` | `androidApp/src/main/java/com/flowglass/demo/ui/editor` | ui | Sora 脚本编辑器宿主、TextMate 语法加载与品牌主题桥接 | `SoraEditorHost.kt`<br>`SoraTextMateRegistry.kt`<br>`FlowglassScriptLanguage.kt` |
@@ -170,7 +171,7 @@
 | `trigger.wifi_status` | WiFi 开关 | 网络 | `NORMAL` | — | WIFI | — | 否 | 2 |
 | `trigger.window_focus` | 窗口焦点 | 应用 | `NORMAL` | `a11y` | A11Y | — | 否 | 3 |
 
-### 条件（47）
+### 条件（48）
 
 | typeId | 名称 | 分类 | 执行层 | 权限 | 触发源 | Hook Family | system_server 白名单 | 输出数 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -212,6 +213,7 @@
 | `condition.screen_region_stable` | 屏幕区域静止 | 屏幕 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 0 |
 | `condition.screen_state` | 屏幕状态 | 设备 | `NORMAL` | — | — | — | 否 | 0 |
 | `condition.screen_stay_awake` | 屏幕常亮状态 | 设备 | `NORMAL` | — | — | — | 否 | 0 |
+| `condition.screen_text_ocr` | 屏幕存在文字(OCR) | 屏幕 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 0 |
 | `condition.sensors_off` | 传感器隐私开关 | 设备 | `ROOT`<br>`NORMAL` | — | — | — | 否 | 0 |
 | `condition.service_running` | 服务正在运行 | 应用 | `ROOT`<br>`NORMAL` | — | — | — | 否 | 0 |
 | `condition.time_range` | 时间段 | 定时 | `NORMAL` | — | — | — | 否 | 0 |
@@ -222,7 +224,7 @@
 | `condition.wifi_connected` | WiFi 连接 | 网络 | `NORMAL` | — | — | — | 否 | 0 |
 | `condition.wifi_signal` | WiFi 信号等级 | 网络 | `NORMAL` | — | — | — | 否 | 0 |
 
-### 动作（85）
+### 动作（88）
 
 | typeId | 名称 | 分类 | 执行层 | 权限 | 触发源 | Hook Family | system_server 白名单 | 输出数 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -237,6 +239,7 @@
 | `action.bluetooth_switch` | 开关蓝牙 | 网络 | `ROOT`<br>`NORMAL` | `bluetooth_connect` | — | — | 否 | 1 |
 | `action.click_node` | 点击屏幕节点 | 屏幕 | `NORMAL` | `a11y` | — | — | 否 | 1 |
 | `action.click_notification` | 点击通知或按钮 | 通知 | `NORMAL` | `notification_listener` | — | — | 否 | 1 |
+| `action.click_ocr_text` | 识别文字并点击 | 屏幕 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 3 |
 | `action.close_floating_tool` | 关闭悬浮工具 | 通知 | `NORMAL` | — | — | — | 否 | 1 |
 | `action.copy_clipboard` | 复制到剪贴板 | 文本 | `NORMAL` | — | — | — | 否 | 1 |
 | `action.dark_mode` | 深色模式 | 设备 | `ROOT` | — | — | — | 否 | 1 |
@@ -265,6 +268,7 @@
 | `action.media_control` | 媒体控制 | 设备 | `NORMAL` | — | — | — | 否 | 1 |
 | `action.mobile_data` | 移动数据 | 网络 | `ROOT`<br>`NORMAL` | — | — | — | 否 | 1 |
 | `action.nfc_switch` | NFC 开关 | 网络 | `ROOT`<br>`NORMAL` | — | — | — | 否 | 1 |
+| `action.ocr_screen` | 屏幕文字识别 | 屏幕 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 5 |
 | `action.open_clipboard_history` | 全局剪贴板 | 文本 | `NORMAL` | `overlay` | — | — | 否 | 1 |
 | `action.open_url` | 打开网页 | 网络 | `NORMAL` | — | — | — | 是 | 1 |
 | `action.play_ringtone` | 播放提示音 | 设备 | `NORMAL` | — | — | — | 否 | 1 |
@@ -297,6 +301,7 @@
 | `action.show_floating_tool` | 显示悬浮工具 | 通知 | `NORMAL` | `overlay` | — | — | 否 | 1 |
 | `action.sim_network` | SIM 与网络模式 | 网络 | `ROOT` | — | — | — | 否 | 1 |
 | `action.speak` | 文字朗读 | 设备 | `NORMAL` | — | — | — | 否 | 1 |
+| `action.speech_to_text` | 离线语音转文字 | 设备 | `NORMAL` | `record_audio` | — | — | 否 | 1 |
 | `action.start_activity` | 启动页面与 Intent | 应用 | `ROOT`<br>`NORMAL` | — | — | — | 否 | 1 |
 | `action.stay_awake` | 保持屏幕常亮 | 设备 | `ROOT`<br>`NORMAL` | — | — | — | 否 | 1 |
 | `action.stop_all_runs` | 停止所有指令 | 流程控制 | `NORMAL` | — | — | — | 否 | 1 |
@@ -387,7 +392,7 @@
 | `bluetooth_scan` | 蓝牙扫描 | 否 | `condition.bluetooth_nearby` |
 | `local_network` | 本地网络 | 否 | `trigger.http_request`<br>`action.download_file`<br>`action.http_request` |
 | `battery` | 忽略电池优化 | 是 | — |
-| `a11y` | 无障碍服务 | 是 | `trigger.browser_url`<br>`trigger.ime_visibility`<br>`trigger.menu_action`<br>`trigger.qs_tile`<br>`trigger.screen_node`<br>`trigger.shortcut`<br>`trigger.window_focus`<br>`condition.app_window_focus`<br>`condition.ime_visible`<br>`condition.screen_color_match`<br>`condition.screen_image_exists`<br>`condition.screen_node_exists`<br>`condition.screen_node_text`<br>`condition.screen_region_stable`<br>`action.click_node`<br>`action.expand_panel`<br>`action.find_color`<br>`action.find_image`<br>`action.global_action`<br>`action.input_text`<br>`action.read_node_text`<br>`action.screen_power`<br>`action.scroll_page`<br>`action.swipe`<br>`action.switch_last_app`<br>`action.take_screenshot`<br>`action.tap`<br>`action.text_edit_action`<br>`action.wait_ui_idle` |
+| `a11y` | 无障碍服务 | 是 | `trigger.browser_url`<br>`trigger.ime_visibility`<br>`trigger.menu_action`<br>`trigger.qs_tile`<br>`trigger.screen_node`<br>`trigger.shortcut`<br>`trigger.window_focus`<br>`condition.app_window_focus`<br>`condition.ime_visible`<br>`condition.screen_color_match`<br>`condition.screen_image_exists`<br>`condition.screen_node_exists`<br>`condition.screen_node_text`<br>`condition.screen_region_stable`<br>`condition.screen_text_ocr`<br>`action.click_node`<br>`action.click_ocr_text`<br>`action.expand_panel`<br>`action.find_color`<br>`action.find_image`<br>`action.global_action`<br>`action.input_text`<br>`action.ocr_screen`<br>`action.read_node_text`<br>`action.screen_power`<br>`action.scroll_page`<br>`action.swipe`<br>`action.switch_last_app`<br>`action.take_screenshot`<br>`action.tap`<br>`action.text_edit_action`<br>`action.wait_ui_idle` |
 | `notification_listener` | 通知使用权 | 否 | `trigger.media_track`<br>`trigger.notification`<br>`trigger.notification_removed`<br>`trigger.notification_updated`<br>`condition.app_has_notification`<br>`action.click_notification`<br>`action.remove_notification` |
 | `phone_state` | 电话状态 | 否 | `trigger.call_state`<br>`trigger.missed_call` |
 | `sms` | 接收短信 | 否 | `trigger.sms_received` |
@@ -397,7 +402,7 @@
 | `usage` | 使用情况访问 | 否 | — |
 | `alarm` | 精确闹钟 | 否 | — |
 | `location` | 位置信息 | 否 | `trigger.location_enter`<br>`trigger.location_exit`<br>`trigger.wifi`<br>`action.get_location` |
-| `record_audio` | 麦克风录音 | 否 | `action.audio_record` |
+| `record_audio` | 麦克风录音 | 否 | `action.audio_record`<br>`action.speech_to_text` |
 | `send_sms` | 发送短信 | 否 | `action.send_sms` |
 
 ## 7. 设置子页路由映射表与主题 UX 分册索引
@@ -433,6 +438,7 @@
 | 24 | `QuickPanelEditor` | 编辑快捷面板 | 23（QuickPanels） | 2 | 否 |
 | 25 | `QuickTileEditor` | 编辑快捷磁贴 | 17（QuickTiles） | 2 | 否 |
 | 26 | `DeviceCompat` | 设备兼容体检 | 18（Runtime） | 2 | 是 |
+| 27 | `Extensions` | 扩展能力 | 18（Runtime） | 2 | 是 |
 
 ### 7.2 主题 UX 分册
 

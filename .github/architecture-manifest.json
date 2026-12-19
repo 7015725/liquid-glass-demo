@@ -268,6 +268,19 @@
     },
     {
       "module": ":androidApp",
+      "package": "com.flowglass.demo.system.ext",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/ext",
+      "layer": "system-service",
+      "summary": "按需扩展包底座：.fgpack 签名/SHA-256/16KB ELF 校验、只读 DexClassLoader 与离线 OCR/语音 SPI 运行时",
+      "entryPoints": [
+        "ExtensionManifest.kt",
+        "ExtensionVerifier.kt",
+        "ExtensionPackManager.kt",
+        "ExtensionRuntimeActions.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
       "package": "com.flowglass.demo.system.trigger",
       "path": "androidApp/src/main/java/com/flowglass/demo/system/trigger",
       "layer": "system-trigger",
@@ -577,7 +590,7 @@
     }
   ],
   "docs": {
-    "total": 28,
+    "total": 29,
     "files": [
       "docs/README.md",
       "docs/a11y-keepalive.md",
@@ -586,6 +599,7 @@
       "docs/compatibility-matrix.md",
       "docs/component-output-checklist.md",
       "docs/design-system.md",
+      "docs/extensions.md",
       "docs/hook-write-policy.md",
       "docs/icons.md",
       "docs/javascript-script-action.md",
@@ -2603,6 +2617,24 @@
         "outputCount": 0
       },
       {
+        "typeId": "condition.screen_text_ocr",
+        "name": "屏幕存在文字(OCR)",
+        "kind": "CONDITION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 0
+      },
+      {
         "typeId": "condition.sensors_off",
         "name": "传感器隐私开关",
         "kind": "CONDITION",
@@ -2920,6 +2952,24 @@
         "hookFamily": null,
         "systemSideSupported": false,
         "outputCount": 1
+      },
+      {
+        "typeId": "action.click_ocr_text",
+        "name": "识别文字并点击",
+        "kind": "ACTION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 3
       },
       {
         "typeId": "action.close_floating_tool",
@@ -3372,6 +3422,24 @@
         "hookFamily": null,
         "systemSideSupported": false,
         "outputCount": 1
+      },
+      {
+        "typeId": "action.ocr_screen",
+        "name": "屏幕文字识别",
+        "kind": "ACTION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 5
       },
       {
         "typeId": "action.open_clipboard_history",
@@ -3882,6 +3950,23 @@
           "NORMAL"
         ],
         "permissions": [],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 1
+      },
+      {
+        "typeId": "action.speech_to_text",
+        "name": "离线语音转文字",
+        "kind": "ACTION",
+        "category": "设备",
+        "block": null,
+        "layers": [
+          "NORMAL"
+        ],
+        "permissions": [
+          "record_audio"
+        ],
         "triggerSource": null,
         "hookFamily": null,
         "systemSideSupported": false,
@@ -4737,12 +4822,15 @@
           "condition.screen_node_exists",
           "condition.screen_node_text",
           "condition.screen_region_stable",
+          "condition.screen_text_ocr",
           "action.click_node",
+          "action.click_ocr_text",
           "action.expand_panel",
           "action.find_color",
           "action.find_image",
           "action.global_action",
           "action.input_text",
+          "action.ocr_screen",
           "action.read_node_text",
           "action.screen_power",
           "action.scroll_page",
@@ -4844,7 +4932,8 @@
         "name": "麦克风录音",
         "required": false,
         "usedBy": [
-          "action.audio_record"
+          "action.audio_record",
+          "action.speech_to_text"
         ]
       },
       {
@@ -5069,6 +5158,14 @@
         "id": 26,
         "name": "DeviceCompat",
         "title": "设备兼容体检",
+        "parent": 18,
+        "depth": 2,
+        "restorable": true
+      },
+      {
+        "id": 27,
+        "name": "Extensions",
+        "title": "扩展能力",
         "parent": 18,
         "depth": 2,
         "restorable": true

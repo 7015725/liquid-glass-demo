@@ -33,6 +33,7 @@ internal object ActionLayers {
         "action.tap", "action.swipe", "action.click_node", "action.read_node_text",
         "action.scroll_page", "action.text_edit_action", "action.wait_ui_idle",
         "action.take_screenshot", "action.find_color", "action.find_image",
+        "action.ocr_screen", "action.click_ocr_text", "action.speech_to_text",
         // Phase 3
         "action.show_dialog", "action.show_danmu", "action.screen_flash", "action.display_image",
         "action.download_file", "action.share_content", "action.get_location",
@@ -58,6 +59,7 @@ internal object ActionLayers {
         // Phase 2
         "action.tap", "action.swipe", "action.inject_key",
         "action.take_screenshot", "action.find_color", "action.find_image",
+        "action.ocr_screen", "action.click_ocr_text",
     )
 
     fun hasImplementation(typeId: String, layer: ExecutionLayer): Boolean = when (layer) {

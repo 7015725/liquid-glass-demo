@@ -181,6 +181,12 @@ interface ConditionEnvironment {
         regionRaw: String,
         layer: ExecutionLayer? = null,
     ): Boolean? = null
+    fun screenTextOcrExists(
+        query: String,
+        matchMode: String,
+        regionRaw: String,
+        layer: ExecutionLayer? = null,
+    ): Boolean? = null
 }
 
 /** Path checks and shell quoting shared by the engine tests and the Android host. */
@@ -828,6 +834,15 @@ object Conditions {
             val stable = environment.screenRegionStable(intervalMs, maxDiff, region, layer)
                 ?: return errorResult("屏幕静止检测不可用（需要 Root 或 Android 11+ 无障碍服务）")
             RawEval(stable)
+        }
+        "condition.screen_text_ocr" -> {
+            val query = ParamTemplate.expand(condition.params["query"]?.stringValue().orEmpty(), variables).trim()
+            if (query.isEmpty()) return errorResult("目标文字不能为空")
+            val matchMode = condition.params["matchMode"]?.stringValue() ?: "contains"
+            val region = ParamTemplate.expand(condition.params["region"]?.stringValue().orEmpty(), variables).trim()
+            val matched = environment.screenTextOcrExists(query, matchMode, region, layer)
+                ?: return errorResult("离线 OCR 不可用（请安装离线 OCR 扩展包并授予截屏能力）")
+            RawEval(matched)
         }
         else -> errorResult("未知条件：${condition.type}")
     }

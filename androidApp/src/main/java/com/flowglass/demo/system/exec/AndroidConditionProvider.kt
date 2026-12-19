@@ -508,6 +508,15 @@ internal class AndroidConditionProvider(
         context, intervalMs, maxDiffPercent, regionRaw, layer,
     )
 
+    override fun screenTextOcrExists(
+        query: String,
+        matchMode: String,
+        regionRaw: String,
+        layer: ExecutionLayer?,
+    ): Boolean? = com.flowglass.demo.system.ext.ExtensionRuntimeActions.screenTextOcrExists(
+        context, query, matchMode, regionRaw, layer,
+    )
+
     private fun queryNormalForegroundApp(): Pair<String, Int>? {
         FlowAccessibilityService.instance?.currentForegroundPackage()?.let { return it to 0 }
         return runCatching {

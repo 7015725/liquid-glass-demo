@@ -268,6 +268,19 @@
     },
     {
       "module": ":androidApp",
+      "package": "com.flowglass.demo.system.ext",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/ext",
+      "layer": "system-service",
+      "summary": "按需扩展包底座：.fgpack 签名/SHA-256/16KB ELF 校验、只读 DexClassLoader 与离线 OCR/语音 SPI 运行时",
+      "entryPoints": [
+        "ExtensionManifest.kt",
+        "ExtensionVerifier.kt",
+        "ExtensionPackManager.kt",
+        "ExtensionRuntimeActions.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
       "package": "com.flowglass.demo.system.trigger",
       "path": "androidApp/src/main/java/com/flowglass/demo/system/trigger",
       "layer": "system-trigger",

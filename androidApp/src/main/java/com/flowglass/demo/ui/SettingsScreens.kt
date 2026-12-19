@@ -112,6 +112,7 @@ object SettingsPage {
     const val QuickPanelEditor = 24
     const val QuickTileEditor = 25
     const val DeviceCompat = 26
+    const val Extensions = 27
 
     fun title(p: Int) = when (p) {
         Runtime, Layers, KeepAlive -> "运行环境"
@@ -136,6 +137,7 @@ object SettingsPage {
         QuickPanels -> "快捷面板"
         QuickPanelEditor -> "编辑快捷面板"
         DeviceCompat -> "设备兼容体检"
+        Extensions -> "扩展能力"
         else -> "设置"
     }
 
@@ -147,6 +149,7 @@ object SettingsPage {
         QuickTileEditor -> QuickTiles
         QuickPanelEditor -> QuickPanels
         DeviceCompat -> Runtime
+        Extensions -> Runtime
         else -> Main
     }
 
@@ -157,13 +160,14 @@ object SettingsPage {
         LogTrace, LogChannel,
         QuickTileEditor,
         QuickPanelEditor,
-        DeviceCompat -> 2
+        DeviceCompat,
+        Extensions -> 2
         LogTraceDetail -> 3
         else -> 1
     }
 
     fun isRestorable(page: Int): Boolean =
-        page in KeepAlive..Privileged || page == QuickPanels || page == DeviceCompat
+        page in KeepAlive..Privileged || page == QuickPanels || page == DeviceCompat || page == Extensions
 }
 
 @Composable
@@ -236,6 +240,7 @@ fun SettingsHost(
         SettingsPage.QuickPanels -> QuickPanelsSettingsPage(state)
         SettingsPage.QuickPanelEditor -> QuickPanelEditorPage(state)
         SettingsPage.DeviceCompat -> DeviceCompatPage(state)
+        SettingsPage.Extensions -> ExtensionManagerPage()
         else -> SettingsMain(state, themeMode)
     }
 }
@@ -885,6 +890,16 @@ private fun RuntimeEnvironmentPage(state: AppState) {
                 sub = "查看本机支持度及不兼容的触发器与动作",
                 valueColor = C.Muted,
             ) { state.settingsPage = SettingsPage.DeviceCompat },
+            true,
+        )
+        ListRow(
+            Row1(
+                Ic.Layers,
+                "扩展能力",
+                null,
+                sub = "按需下载离线 OCR 与离线语音扩展包",
+                valueColor = C.Muted,
+            ) { state.settingsPage = SettingsPage.Extensions },
             true,
         )
         ListRow(

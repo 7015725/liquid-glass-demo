@@ -39,6 +39,11 @@
 -keep class com.flowglass.demo.system.vision.NativeVision { *; }
 -keep class com.flowglass.demo.system.vision.NativeInputBridge { *; }
 
+# Extension pack SPI interfaces implemented by dynamically loaded .fgpack dex classes.
+-keep interface com.flowglass.demo.system.ext.OcrEngineProvider { *; }
+-keep interface com.flowglass.demo.system.ext.SpeechEngineProvider { *; }
+-keep class com.flowglass.demo.system.ext.OcrBlock { *; }
+
 # BeanShell 反射加载解释器类；保留核心，并忽略 Android 上不存在的桌面端依赖。
 -keep class bsh.** { *; }
 -dontwarn bsh.**

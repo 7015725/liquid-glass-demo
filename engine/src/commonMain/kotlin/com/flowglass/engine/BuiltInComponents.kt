@@ -1579,6 +1579,23 @@ object BuiltInComponents {
                 LayerSupport(ExecutionLayer.NORMAL, listOf("a11y")),
             ),
             description = "对比间隔前后两帧屏幕区域像素变化比例，判断画面是否已趋于静止。"),
+        ComponentMeta("condition.screen_text_ocr", "屏幕存在文字(OCR)", "屏幕", ComponentKind.CONDITION,
+            listOf(
+                param("query", "目标文字", "", ParamType.TEXT, required = true,
+                    hint = "屏幕中期望出现的文字，支持 {变量}。"),
+                param("matchMode", "匹配方式", "contains", ParamType.ENUM, options = listOf(
+                    ParamOption("contains", "包含"),
+                    ParamOption("exact", "精确等于"),
+                    ParamOption("regex", "正则匹配"),
+                )),
+                param("region", "识别区域", "", ParamType.TEXT, required = false,
+                    hint = "可选 left,top,right,bottom 像素坐标，留空识别全屏。"),
+            ),
+            supports = listOf(
+                LayerSupport(ExecutionLayer.ROOT),
+                LayerSupport(ExecutionLayer.NORMAL, listOf("a11y")),
+            ),
+            description = "通过按需安装的离线 OCR 扩展包判断当前屏幕或指定区域是否存在目标文字。"),
 
         // --- 流程控制 ---
         ComponentMeta("condition.variable", "变量判断", "流程控制", ComponentKind.CONDITION,

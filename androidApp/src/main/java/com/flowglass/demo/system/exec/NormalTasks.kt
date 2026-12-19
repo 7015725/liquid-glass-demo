@@ -186,6 +186,9 @@ internal object NormalTasks {
             "action.take_screenshot" -> ScreenInputActions.takeScreenshotNormal(context, task.parameter)
             "action.find_color" -> ScreenInputActions.findColorNormal(task.parameter)
             "action.find_image" -> com.flowglass.demo.system.vision.ScreenVisionActions.findImageNormal(context, task.parameter)
+            "action.ocr_screen" -> com.flowglass.demo.system.ext.ExtensionRuntimeActions.ocrScreenNormal(context, task.parameter)
+            "action.click_ocr_text" -> com.flowglass.demo.system.ext.ExtensionRuntimeActions.clickOcrTextNormal(context, task.parameter)
+            "action.speech_to_text" -> com.flowglass.demo.system.ext.ExtensionRuntimeActions.speechToTextNormal(context, task.parameter)
             // Phase 3: Interactive Overlays, Network & Life
             "action.show_dialog" -> ActionOverlays.showDialog(context, task.parameter)
             "action.show_danmu" -> ActionOverlays.showDanmu(context, task.parameter)

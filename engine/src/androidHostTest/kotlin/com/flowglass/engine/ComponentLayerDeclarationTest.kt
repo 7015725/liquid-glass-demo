@@ -36,6 +36,7 @@ class ComponentLayerDeclarationTest {
             "condition.screen_color_match" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
             "condition.screen_image_exists" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
             "condition.screen_region_stable" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
+            "condition.screen_text_ocr" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
             "condition.sensors_off" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
             "condition.service_running" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
             "condition.app_has_task" to listOf(ExecutionLayer.ROOT),
