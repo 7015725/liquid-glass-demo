@@ -13,6 +13,9 @@ import java.io.File;
 /**
  * Self-contained sherpa-onnx (16 KB arm64-v8a static-linked ORT) offline Chinese speech provider.
  * Loaded dynamically from `pack.speech.sherpa-arm64-v8a.fgpack` via read-only DexClassLoader.
+ *
+ * <p>The sherpa-onnx bindings are Kotlin-compiled while the host APK is R8-obfuscated, so the pack
+ * dex must bundle the minimal Kotlin runtime classes it references (see docs/extensions.md §3).
  */
 public final class SherpaSpeechPackProvider implements SpeechEngineProvider {
     private OnlineRecognizer recognizer;
