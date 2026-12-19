@@ -683,6 +683,44 @@ internal class PrivilegedOps(
         return null
     }
 
+    // ── Force-stop (regular apps only) ───────────────────────────────────
+
+    override fun forceStopPackage(packageName: String, userId: Int): PrivilegedResult<Unit> {
+        if (packageName.length > 200 || !PACKAGE_PATTERN.matches(packageName) || userId !in 0..999_999) {
+            return PrivilegedResult.Failed("参数非法：应用包名或 userId 不合法")
+        }
+        if (packageName in RESERVED_FORCE_STOP_PACKAGES) {
+            return PrivilegedResult.Failed("不允许强制停止系统组件或本应用：$packageName")
+        }
+        val service = activityService ?: return PrivilegedResult.Unsupported("IActivityManager 服务不可用")
+        var lastError: Throwable? = null
+        val methods = service.javaClass.methods
+            .filter { it.name == "forceStopPackage" }
+            .sortedByDescending { it.parameterTypes.size }
+        for (method in methods) {
+            val args: Array<Any?> = when {
+                method.parameterTypes.size == 2 &&
+                    method.parameterTypes[0] == String::class.java &&
+                    (method.parameterTypes[1] == Int::class.javaPrimitiveType ||
+                        method.parameterTypes[1] == Int::class.javaObjectType) -> arrayOf(packageName, userId)
+                method.parameterTypes.size == 1 &&
+                    method.parameterTypes[0] == String::class.java && userId == 0 -> arrayOf(packageName)
+                else -> continue
+            }
+            try {
+                method.invoke(service, *args)
+                return PrivilegedResult.Ok(Unit)
+            } catch (error: Throwable) {
+                lastError = error.cause ?: error
+            }
+        }
+        return if (lastError != null) {
+            PrivilegedResult.Failed("forceStopPackage 调用失败：${lastError.message ?: lastError.javaClass.simpleName}")
+        } else {
+            PrivilegedResult.Unsupported("IActivityManager 缺少 forceStopPackage 签名")
+        }
+    }
+
     // ── Reflection helpers ────────────────────────────────────────────────
 
     private class InputBridge(
@@ -726,5 +764,7 @@ internal class PrivilegedOps(
         const val INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH = 2
         const val SHELL_PACKAGE = "com.android.shell"
         const val DEFAULT_STREAM_IDLE_MS = 5_000L
+        val PACKAGE_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\\\.[A-Za-z0-9_]+)*")
+        val RESERVED_FORCE_STOP_PACKAGES = setOf("android", "com.android.systemui", "com.flowglass.demo")
     }
 }

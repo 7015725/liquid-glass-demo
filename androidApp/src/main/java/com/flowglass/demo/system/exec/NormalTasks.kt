@@ -29,10 +29,17 @@ internal object NormalTasks {
         val typeId = task.typeId ?: com.flowglass.engine.BuiltInActions.metadata
             .firstOrNull { it.name == task.name }?.typeId
         return when (typeId) {
-            "action.copy_clipboard" -> withContext(Dispatchers.Main.immediate) {
-                val manager = checkNotNull(context.getSystemService(ClipboardManager::class.java)) { "剪贴板服务不可用" }
-                manager.setPrimaryClip(ClipData.newPlainText(cmd.title, task.parameter))
-                TaskOutcome(StepStatus.SUCCESS, "已复制到剪贴板")
+            "action.copy_clipboard" -> withContext(Dispatchers.IO) {
+                val backend = com.flowglass.demo.system.privileged.PrivilegedDaemons.shizukuBackendOrNull()
+                if (backend != null &&
+                    backend.setClipboard(task.parameter, timeoutMs = 3_000L) is com.flowglass.demo.system.privileged.PrivilegedResult.Ok
+                ) {
+                    TaskOutcome(StepStatus.SUCCESS, "已复制到剪贴板（Shizuku）")
+                } else withContext(Dispatchers.Main.immediate) {
+                    val manager = checkNotNull(context.getSystemService(ClipboardManager::class.java)) { "剪贴板服务不可用" }
+                    manager.setPrimaryClip(ClipData.newPlainText(cmd.title, task.parameter))
+                    TaskOutcome(StepStatus.SUCCESS, "已复制到剪贴板")
+                }
             }
             "action.input_text" -> TextInputTask.run(context, task.parameter, null)
             "action.open_clipboard_history" -> withContext(Dispatchers.Main.immediate) {

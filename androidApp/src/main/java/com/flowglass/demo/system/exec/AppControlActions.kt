@@ -301,6 +301,18 @@ internal object AppControlActions {
 
     // ── Read Clipboard ────────────────────────────────────────────────────
     suspend fun readClipboard(context: Context): TaskOutcome {
+        val shizuku = com.flowglass.demo.system.privileged.PrivilegedDaemons.shizukuBackendOrNull()
+        if (shizuku != null) {
+            val remote = shizuku.getClipboard(timeoutMs = 3_000L)
+            if (remote is com.flowglass.demo.system.privileged.PrivilegedResult.Ok && !remote.value.isNullOrEmpty()) {
+                val text = remote.value
+                return TaskOutcome(
+                    status = StepStatus.SUCCESS,
+                    detail = "已读取剪贴板（${text.length} 字）",
+                    outputs = mapOf("clipboard.text" to text),
+                )
+            }
+        }
         val liveText = withContext(Dispatchers.Main.immediate) {
             runCatching {
                 val cm = context.getSystemService(ClipboardManager::class.java)

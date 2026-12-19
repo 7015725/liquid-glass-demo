@@ -80,6 +80,7 @@
         <package android:name="com.topjohnwu.magisk" />
         <package android:name="me.weishu.kernelsu" />
         <package android:name="me.bmax.apatch" />
+        <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
@@ -136,6 +137,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/log_file_paths" />
         </provider>
+
+        <!-- Shizuku 回调入口；permission 仅允许 Shizuku 服务访问。 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- Explicit external entry point; every payload must carry a rule token. -->
         <!-- System-protected SMS broadcast; only the platform can send it. -->

@@ -202,6 +202,13 @@ internal interface PrivilegedBackend {
 
     suspend fun getTopActivity(timeoutMs: Long = 3_000L): PrivilegedResult<TopActivityInfo?>
 
+    /** Stops a regular app package; reserved system packages are rejected by both client and server. */
+    suspend fun forceStopPackage(
+        packageName: String,
+        userId: Int = 0,
+        timeoutMs: Long = 6_000L,
+    ): PrivilegedResult<Unit> = PrivilegedResult.Unsupported("当前特权后端不支持强制停止应用")
+
     suspend fun close()
 }
 
@@ -215,6 +222,9 @@ internal interface PrivilegedOpsDelegate {
     fun getClipboard(): PrivilegedResult<String?>
     fun setClipboard(text: String): PrivilegedResult<Unit>
     fun getTopActivity(): PrivilegedResult<TopActivityInfo?>
+
+    fun forceStopPackage(packageName: String, userId: Int): PrivilegedResult<Unit> =
+        PrivilegedResult.Unsupported("当前特权进程不支持强制停止应用")
 
     /** v2 capture with region/scale/maxAge; default adapts legacy test fakes. */
     fun captureScreenV2(request: PrivilegedProtocol.CaptureRequest): PrivilegedResult<CaptureOutcome> =

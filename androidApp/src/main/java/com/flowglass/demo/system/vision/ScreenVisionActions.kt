@@ -15,6 +15,8 @@ import com.flowglass.demo.system.exec.shellQuote
 import com.flowglass.demo.system.exec.str
 import com.flowglass.demo.system.privileged.CaptureFormat
 import com.flowglass.demo.system.privileged.CaptureRegion
+import com.flowglass.demo.system.privileged.CaptureSpec
+import com.flowglass.demo.system.privileged.PrivilegedBackend
 import com.flowglass.demo.system.privileged.PrivilegedDaemons
 import com.flowglass.demo.system.privileged.PrivilegedResult
 import com.flowglass.engine.ExecutionLayer
@@ -133,10 +135,34 @@ internal object ScreenVisionActions {
             }
         }
 
+        suspend fun viaShizuku(): RgbaBuffer? {
+            val backend = PrivilegedDaemons.shizukuBackendOrNull() ?: return null
+            val fast = backend.captureScreen(
+                CaptureSpec(
+                    format = CaptureFormat.RAW_RGBA,
+                    region = region,
+                ),
+                timeoutMs = 6_000L,
+            )
+            if (fast is PrivilegedResult.Ok) {
+                val frame = fast.value
+                if (frame.bytes.size >= frame.width * frame.height * 4) {
+                    return RgbaBuffer(
+                        width = frame.width,
+                        height = frame.height,
+                        rgba = frame.bytes,
+                        offsetX = if (frame.offsetX != 0 || frame.offsetY != 0) frame.offsetX else (region?.left?.coerceAtLeast(0) ?: 0),
+                        offsetY = if (frame.offsetX != 0 || frame.offsetY != 0) frame.offsetY else (region?.top?.coerceAtLeast(0) ?: 0),
+                    )
+                }
+            }
+            return null
+        }
+
         when (preferredLayer) {
             ExecutionLayer.ROOT -> viaRoot()
-            ExecutionLayer.NORMAL -> viaA11y()
-            else -> viaRoot() ?: viaA11y()
+            ExecutionLayer.NORMAL -> viaShizuku() ?: viaA11y()
+            else -> viaRoot() ?: viaShizuku() ?: viaA11y()
         }
     }
 
@@ -312,13 +338,19 @@ internal object ScreenVisionActions {
         scaleDiv: Int = 1,
     ): GrayBuffer? = withContext(Dispatchers.IO) {
         val root = explicitRoot ?: runCatching { Root.check(request = false) }.getOrNull()
-        if (root?.granted != true) return@withContext null
-        val fast = PrivilegedDaemons.captureScreen(
-            root = root,
-            format = CaptureFormat.RAW_GRAY,
-            region = region,
+        val backend: PrivilegedBackend = when {
+            root?.granted == true -> PrivilegedDaemons.backend(root)
+            preferredLayer != ExecutionLayer.ROOT ->
+                PrivilegedDaemons.shizukuBackendOrNull() ?: return@withContext null
+            else -> return@withContext null
+        }
+        val fast = backend.captureScreen(
+            CaptureSpec(
+                format = CaptureFormat.RAW_GRAY,
+                region = region,
+                scaleDiv = if (scaleDiv in setOf(2, 4)) scaleDiv else 1,
+            ),
             timeoutMs = 6_000L,
-            scaleDiv = if (scaleDiv in setOf(2, 4)) scaleDiv else 1,
         )
         if (fast is PrivilegedResult.Ok) {
             val frame = fast.value
@@ -363,8 +395,10 @@ internal object ScreenVisionActions {
     ): Boolean? = runBlocking {
         val region = parseRegion(regionRaw)
         val maxDiff = maxDiffPercent.coerceIn(0, 100).toDouble()
-        if (layer == ExecutionLayer.ROOT) {
-            // Daemon-side crop + 1/2 grayscale downscale over the shared-memory ring for ROOT loops.
+        if (layer == ExecutionLayer.ROOT ||
+            (layer == ExecutionLayer.NORMAL && PrivilegedDaemons.shizukuBackendOrNull() != null)
+        ) {
+            // Daemon-side crop + 1/2 grayscale downscale over the fast channel for ROOT/Shizuku loops.
             val first = captureScreenGray(context, region, layer, scaleDiv = 2)
             if (first != null) {
                 delay(intervalMs.coerceIn(100L, 5_000L))

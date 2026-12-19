@@ -489,6 +489,76 @@ object DeviceCapabilityProbe {
             )
         }
 
+        // 4b. Shizuku privileged channel (no prompts; one-click authorize lives on the UI row).
+        val shizukuClient = com.flowglass.demo.system.privileged.PrivilegedDaemons.shizukuClientForProbe()
+        val shizukuState = runCatching { shizukuClient?.state() }.getOrNull()
+        checks += when (shizukuState) {
+            com.flowglass.demo.system.privileged.ShizukuBackendState.CONNECTED -> {
+                val ping = withTimeoutOrNull(3_000L) {
+                    runCatching { shizukuClient?.ping(forceRetry = true, timeoutMs = 2_500L) }.getOrNull()
+                }
+                when (ping) {
+                    is com.flowglass.demo.system.privileged.PrivilegedResult.Ok -> SystemProbeCheck(
+                        id = "shizuku.privileged_service",
+                        category = "特权通道",
+                        title = "Shizuku 特权通道（UserService）",
+                        status = CompatStatus.READY,
+                        summary = "已握手（pid=${ping.value.pid}，uid=${ping.value.uid}，" +
+                            "${if (ping.value.uid == 0) "Root" else if (ping.value.uid == 2000) "Shell" else "uid=${ping.value.uid}"}）",
+                        detail = "可用快通道：${com.flowglass.demo.system.privileged.PrivilegedCapability.describe(ping.value.capabilities)}；复用 PrivilegedOps，不注入系统进程。",
+                    )
+                    is com.flowglass.demo.system.privileged.PrivilegedResult.Unsupported -> SystemProbeCheck(
+                        id = "shizuku.privileged_service",
+                        category = "特权通道",
+                        title = "Shizuku 特权通道（UserService）",
+                        status = CompatStatus.DEGRADED,
+                        summary = "Shizuku 已授权但特权通道不支持",
+                        detail = ping.reason,
+                    )
+                    is com.flowglass.demo.system.privileged.PrivilegedResult.Failed -> SystemProbeCheck(
+                        id = "shizuku.privileged_service",
+                        category = "特权通道",
+                        title = "Shizuku 特权通道（UserService）",
+                        status = CompatStatus.DEGRADED,
+                        summary = "Shizuku 已授权但 UserService 握手失败",
+                        detail = ping.reason,
+                    )
+                    null -> SystemProbeCheck(
+                        id = "shizuku.privileged_service",
+                        category = "特权通道",
+                        title = "Shizuku 特权通道（UserService）",
+                        status = CompatStatus.DEGRADED,
+                        summary = "Shizuku 已授权但握手超时",
+                        detail = "UserService 在 2.5 秒内未完成握手，可重试。",
+                    )
+                }
+            }
+            com.flowglass.demo.system.privileged.ShizukuBackendState.UNAUTHORIZED -> SystemProbeCheck(
+                id = "shizuku.privileged_service",
+                category = "特权通道",
+                title = "Shizuku 特权通道（UserService）",
+                status = CompatStatus.NEEDS_PERMISSION,
+                summary = "Shizuku 服务已运行但未授权",
+                detail = "点按本行请求 Shizuku 授权；授权后可用于内存截屏、输入注入、后台剪贴板与 force_stop。",
+            )
+            com.flowglass.demo.system.privileged.ShizukuBackendState.NOT_RUNNING -> SystemProbeCheck(
+                id = "shizuku.privileged_service",
+                category = "特权通道",
+                title = "Shizuku 特权通道（UserService）",
+                status = CompatStatus.DEGRADED,
+                summary = "已安装 Shizuku，但服务未启动",
+                detail = "请打开 Shizuku 并通过无线调试/ADB 启动服务后重新运行体检。",
+            )
+            else -> SystemProbeCheck(
+                id = "shizuku.privileged_service",
+                category = "特权通道",
+                title = "Shizuku 特权通道（UserService）",
+                status = CompatStatus.NEEDS_PRIVILEGE,
+                summary = "未安装 Shizuku / 未启用 Sui",
+                detail = "未 Root 设备可安装 Shizuku 并启动服务后使用特权通道；不可用时自动降级到无障碍/普通层。",
+            )
+        }
+
         val dexKitSummary = runCatching {
             com.flowglass.demo.system.dexkit.SystemHookDexResolver.probeSummary(app)
         }.getOrNull()
