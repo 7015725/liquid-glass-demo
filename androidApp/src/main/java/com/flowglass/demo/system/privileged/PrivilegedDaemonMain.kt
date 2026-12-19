@@ -94,8 +94,22 @@ object PrivilegedDaemonMain {
             )
             PrivilegedProtocol.Op.CAPTURE_SCREEN -> {
                 val req = PrivilegedProtocol.decodeCaptureRequest(request.payload)
-                resultFrame(request, ops.captureScreen(req.format, req.region)) {
-                    PrivilegedProtocol.encodeCapturedFrame(it)
+                resultFrame(request, ops.captureScreenV2(req)) { outcome ->
+                    when (outcome) {
+                        is CaptureOutcome.Inline -> PrivilegedProtocol.encodeCapturedFrame(outcome.frame)
+                        is CaptureOutcome.Stream -> PrivilegedProtocol.encodeCaptureNotification(outcome.notification)
+                    }
+                }
+            }
+            PrivilegedProtocol.Op.STREAM_ACQUIRE -> {
+                val req = PrivilegedProtocol.decodeStreamAcquireRequest(request.payload)
+                resultFrame(request, ops.acquireFrameStream(req.filePath, req.slotDataCapacity)) {
+                    PrivilegedProtocol.encodeFrameStreamInfo(it)
+                }
+            }
+            PrivilegedProtocol.Op.STREAM_RELEASE -> {
+                resultFrame(request, ops.releaseFrameStream()) {
+                    PrivilegedProtocol.EMPTY_BYTES
                 }
             }
             PrivilegedProtocol.Op.TAP -> {

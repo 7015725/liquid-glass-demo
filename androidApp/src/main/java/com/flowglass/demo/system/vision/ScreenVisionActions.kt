@@ -33,6 +33,14 @@ internal data class RgbaBuffer(
     val offsetY: Int = 0,
 )
 
+internal data class GrayBuffer(
+    val width: Int,
+    val height: Int,
+    val gray: ByteArray,
+    val offsetX: Int = 0,
+    val offsetY: Int = 0,
+)
+
 /**
  * Runtime handlers for Phase 3 native vision actions and conditions (`action.find_image`,
  * `condition.screen_image_exists`, `condition.screen_region_stable`).
@@ -96,8 +104,8 @@ internal object ScreenVisionActions {
                     width = frame.width,
                     height = frame.height,
                     rgba = frame.bytes,
-                    offsetX = region?.left?.coerceAtLeast(0) ?: 0,
-                    offsetY = region?.top?.coerceAtLeast(0) ?: 0,
+                    offsetX = if (frame.offsetX != 0 || frame.offsetY != 0) frame.offsetX else (region?.left?.coerceAtLeast(0) ?: 0),
+                    offsetY = if (frame.offsetX != 0 || frame.offsetY != 0) frame.offsetY else (region?.top?.coerceAtLeast(0) ?: 0),
                 )
             }
             val tmp = File(context.cacheDir, "fg_vision_${System.nanoTime()}.png")
@@ -295,6 +303,56 @@ internal object ScreenVisionActions {
         return match.found
     }
 
+    /** Root-only grayscale fast path (`RAW_GRAY`, optional 1/2 or 1/4 downscale) for frame diffing. */
+    internal suspend fun captureScreenGray(
+        context: Context,
+        region: CaptureRegion?,
+        preferredLayer: ExecutionLayer?,
+        explicitRoot: RootInfo? = null,
+        scaleDiv: Int = 1,
+    ): GrayBuffer? = withContext(Dispatchers.IO) {
+        val root = explicitRoot ?: runCatching { Root.check(request = false) }.getOrNull()
+        if (root?.granted != true) return@withContext null
+        val fast = PrivilegedDaemons.captureScreen(
+            root = root,
+            format = CaptureFormat.RAW_GRAY,
+            region = region,
+            timeoutMs = 6_000L,
+            scaleDiv = if (scaleDiv in setOf(2, 4)) scaleDiv else 1,
+        )
+        if (fast is PrivilegedResult.Ok) {
+            val frame = fast.value
+            val expected = frame.width * frame.height
+            if (frame.bytes.size >= expected) {
+                return@withContext GrayBuffer(
+                    width = frame.width,
+                    height = frame.height,
+                    gray = frame.bytes,
+                    offsetX = frame.offsetX,
+                    offsetY = frame.offsetY,
+                )
+            }
+        }
+        null
+    }
+
+    internal fun grayDiffRatio(
+        grayA: ByteArray,
+        grayB: ByteArray,
+        width: Int,
+        height: Int,
+        channelThreshold: Int = 12,
+    ): Double {
+        val total = width * height
+        if (width <= 0 || height <= 0 || grayA.size < total || grayB.size < total) return 1.0
+        var changed = 0
+        for (i in 0 until total) {
+            val diff = kotlin.math.abs((grayA[i].toInt() and 0xFF) - (grayB[i].toInt() and 0xFF))
+            if (diff > channelThreshold) changed++
+        }
+        return changed.toDouble() / total.toDouble()
+    }
+
     /** Synchronous host hook for `condition.screen_region_stable`. */
     fun screenRegionStable(
         context: Context,
@@ -304,11 +362,23 @@ internal object ScreenVisionActions {
         layer: ExecutionLayer?,
     ): Boolean? = runBlocking {
         val region = parseRegion(regionRaw)
+        val maxDiff = maxDiffPercent.coerceIn(0, 100).toDouble()
+        if (layer == ExecutionLayer.ROOT) {
+            // Daemon-side crop + 1/2 grayscale downscale over the shared-memory ring for ROOT loops.
+            val first = captureScreenGray(context, region, layer, scaleDiv = 2)
+            if (first != null) {
+                delay(intervalMs.coerceIn(100L, 5_000L))
+                val second = captureScreenGray(context, region, layer, scaleDiv = 2) ?: return@runBlocking null
+                if (first.width != second.width || first.height != second.height) return@runBlocking false
+                val ratio = grayDiffRatio(first.gray, second.gray, first.width, first.height)
+                return@runBlocking (ratio * 100.0) <= maxDiff
+            }
+        }
         val first = captureScreenRgba(context, region, layer) ?: return@runBlocking null
         delay(intervalMs.coerceIn(100L, 5_000L))
         val second = captureScreenRgba(context, region, layer) ?: return@runBlocking null
         if (first.width != second.width || first.height != second.height) return@runBlocking false
         val diffRatio = NativeVision.regionDiffRatio(first.rgba, second.rgba, first.width, first.height)
-        (diffRatio * 100.0) <= maxDiffPercent.coerceIn(0, 100).toDouble()
+        (diffRatio * 100.0) <= maxDiff
     }
 }

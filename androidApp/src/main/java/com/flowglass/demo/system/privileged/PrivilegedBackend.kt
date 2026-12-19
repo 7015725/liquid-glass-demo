@@ -6,11 +6,15 @@ internal object PrivilegedCapability {
     const val CAPTURE: Int = 1 shl 1
     const val CLIPBOARD: Int = 1 shl 2
     const val TOP_ACTIVITY: Int = 1 shl 3
+    const val FRAME_STREAM: Int = 1 shl 4
+    const val REGION_CAPTURE: Int = 1 shl 5
 
     fun describe(mask: Int): String {
         val items = buildList {
             if (mask and INPUT != 0) add("输入注入")
             if (mask and CAPTURE != 0) add("内存截屏")
+            if (mask and REGION_CAPTURE != 0) add("区域直出")
+            if (mask and FRAME_STREAM != 0) add("共享内存帧流")
             if (mask and CLIPBOARD != 0) add("后台剪贴板")
             if (mask and TOP_ACTIVITY != 0) add("前台查询")
         }
@@ -21,7 +25,10 @@ internal object PrivilegedCapability {
 internal enum class CaptureFormat(val wireCode: Int) {
     PNG(1),
     RAW_RGBA(2),
+    RAW_GRAY(3),
     ;
+
+    val isRaw: Boolean get() = this != PNG
 
     companion object {
         fun fromWireCode(code: Int): CaptureFormat? = entries.firstOrNull { it.wireCode == code }
@@ -33,6 +40,13 @@ internal data class CaptureRegion(
     val top: Int,
     val right: Int,
     val bottom: Int,
+)
+
+internal data class CaptureSpec(
+    val format: CaptureFormat = CaptureFormat.PNG,
+    val region: CaptureRegion? = null,
+    val scaleDiv: Int = 1,
+    val maxAgeMs: Long = 0L,
 )
 
 internal enum class KeyInjectMode(val wireCode: Int) {
@@ -67,6 +81,9 @@ internal data class CapturedFrame(
     val height: Int,
     val format: CaptureFormat,
     val bytes: ByteArray,
+    val offsetX: Int = 0,
+    val offsetY: Int = 0,
+    val scaleDiv: Int = 1,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -74,6 +91,9 @@ internal data class CapturedFrame(
         return width == other.width &&
             height == other.height &&
             format == other.format &&
+            offsetX == other.offsetX &&
+            offsetY == other.offsetY &&
+            scaleDiv == other.scaleDiv &&
             bytes.contentEquals(other.bytes)
     }
 
@@ -81,9 +101,29 @@ internal data class CapturedFrame(
         var result = width
         result = 31 * result + height
         result = 31 * result + format.hashCode()
+        result = 31 * result + offsetX
+        result = 31 * result + offsetY
+        result = 31 * result + scaleDiv
         result = 31 * result + bytes.contentHashCode()
         return result
     }
+}
+
+/** Tiny pipe notification sent when the frame bytes live in the shared-memory ring. */
+internal data class CaptureNotification(
+    val seq: Long,
+    val slotIndex: Int,
+    val width: Int,
+    val height: Int,
+    val format: CaptureFormat,
+    val byteLen: Int,
+    val metaCrc: Int,
+)
+
+/** Daemon response for `CAPTURE_SCREEN`: inline payload or shared-memory slot reference. */
+internal sealed class CaptureOutcome {
+    data class Inline(val frame: CapturedFrame) : CaptureOutcome()
+    data class Stream(val notification: CaptureNotification) : CaptureOutcome()
 }
 
 internal data class TopActivityInfo(
@@ -127,6 +167,12 @@ internal interface PrivilegedBackend {
         timeoutMs: Long = 6_000L,
     ): PrivilegedResult<CapturedFrame>
 
+    /** Extended capture contract (region pushdown, scale factor, recent-frame cache). */
+    suspend fun captureScreen(
+        spec: CaptureSpec,
+        timeoutMs: Long = 6_000L,
+    ): PrivilegedResult<CapturedFrame> = captureScreen(spec.format, spec.region, timeoutMs)
+
     suspend fun tap(
         x: Float,
         y: Float,
@@ -169,4 +215,18 @@ internal interface PrivilegedOpsDelegate {
     fun getClipboard(): PrivilegedResult<String?>
     fun setClipboard(text: String): PrivilegedResult<Unit>
     fun getTopActivity(): PrivilegedResult<TopActivityInfo?>
+
+    /** v2 capture with region/scale/maxAge; default adapts legacy test fakes. */
+    fun captureScreenV2(request: PrivilegedProtocol.CaptureRequest): PrivilegedResult<CaptureOutcome> =
+        when (val legacy = captureScreen(request.format, request.region)) {
+            is PrivilegedResult.Ok -> PrivilegedResult.Ok(CaptureOutcome.Inline(legacy.value))
+            is PrivilegedResult.Unsupported -> legacy
+            is PrivilegedResult.Failed -> legacy
+        }
+
+    /** Enables the dual-slot shared-memory ring channel for RAW captures. */
+    fun acquireFrameStream(filePath: String, slotDataCapacity: Int): PrivilegedResult<FrameStreamInfo> =
+        PrivilegedResult.Unsupported("当前特权进程不支持共享内存帧流")
+
+    fun releaseFrameStream(): PrivilegedResult<Unit> = PrivilegedResult.Ok(Unit)
 }

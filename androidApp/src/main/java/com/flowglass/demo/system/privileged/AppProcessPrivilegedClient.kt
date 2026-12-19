@@ -16,11 +16,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Test seam for a running privileged daemon process. */
 internal interface PrivilegedProcess {
@@ -93,6 +97,8 @@ internal class AppProcessPrivilegedClient(
     private val handshakeTimeoutMs: Long = 5_000L,
     private val cooldownMs: Long = 60_000L,
     private val maxConsecutiveStartFailures: Int = 2,
+    private val frameDirProvider: () -> File? = { null },
+    private val streamIdleMs: Long = 5_000L,
 ) {
     private val mutex = Mutex()
     private val activeProcess = AtomicReference<PrivilegedProcess?>(null)
@@ -102,6 +108,15 @@ internal class AppProcessPrivilegedClient(
     private val nextReqId = AtomicInteger(1)
     private var consecutiveStartFailures = 0
     private var cooldownUntilMs = 0L
+
+    private val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var streamFile: File? = null
+    private var streamInfo: FrameStreamInfo? = null
+    private var streamReader: PrivilegedFrameStreamReader? = null
+    private var streamActive = false
+    private var streamUnsupported = false
+    private var streamIdleJob: Job? = null
+    private var lastStreamUseMs = 0L
 
     fun bind(root: RootInfo): PrivilegedBackend = BoundBackend(this, root)
 
@@ -123,14 +138,200 @@ internal class AppProcessPrivilegedClient(
         format: CaptureFormat = CaptureFormat.PNG,
         region: CaptureRegion? = null,
         timeoutMs: Long = 6_000L,
-    ): PrivilegedResult<CapturedFrame> = request(
-        root = root,
-        op = PrivilegedProtocol.Op.CAPTURE_SCREEN,
-        payload = PrivilegedProtocol.encodeCaptureRequest(format, region),
-        timeoutMs = timeoutMs,
-        forceRetry = false,
-        decode = { PrivilegedProtocol.decodeCapturedFrame(it) },
-    )
+    ): PrivilegedResult<CapturedFrame> = captureScreen(root, CaptureSpec(format, region), timeoutMs)
+
+    suspend fun captureScreen(
+        root: RootInfo,
+        spec: CaptureSpec,
+        timeoutMs: Long = 6_000L,
+    ): PrivilegedResult<CapturedFrame> {
+        if (!root.granted || root.suPath.isBlank() || root.suPath == "未找到") {
+            return PrivilegedResult.Failed("Root 未授权")
+        }
+        val apkPath = apkPathProvider()?.takeIf { it.isNotBlank() }
+            ?: return PrivilegedResult.Failed("未初始化 APK 路径")
+        val safeSpec = spec.copy(scaleDiv = if (spec.scaleDiv in setOf(1, 2, 4)) spec.scaleDiv else 1)
+
+        return mutex.withLock {
+            val process = when (val ensured = ensureStartedLocked(root, apkPath, false)) {
+                is PrivilegedResult.Ok -> ensured.value
+                is PrivilegedResult.Unsupported -> return@withLock ensured
+                is PrivilegedResult.Failed -> return@withLock ensured
+            }
+            var attempt = 0
+            while (attempt < 3) {
+                attempt++
+                val usingStream = if (safeSpec.format.isRaw) {
+                    ensureFrameStreamLocked(process, apkPath)
+                } else {
+                    false
+                }
+                val request = PrivilegedProtocol.CaptureRequest(
+                    format = safeSpec.format,
+                    region = safeSpec.region,
+                    scaleDiv = safeSpec.scaleDiv,
+                    maxAgeMs = safeSpec.maxAgeMs,
+                )
+                val payload = PrivilegedProtocol.encodeCaptureRequest(request)
+                val raw = roundTripLocked(
+                    process = process,
+                    op = PrivilegedProtocol.Op.CAPTURE_SCREEN,
+                    payload = payload,
+                    timeoutMs = timeoutMs,
+                )
+                when (raw) {
+                    is PrivilegedResult.Ok -> {
+                        if (usingStream) {
+                            val notification = runCatching {
+                                PrivilegedProtocol.decodeCaptureNotification(raw.value)
+                            }.getOrNull()
+                            if (notification != null) {
+                                val frame = try {
+                                    streamReader?.read(notification)
+                                } catch (_: Throwable) {
+                                    null
+                                }
+                                if (frame != null) {
+                                    lastStreamUseMs = clockMs()
+                                    if (safeSpec.maxAgeMs <= 0L) {
+                                        // Keep streaming anyway; cache retention is daemon-side only.
+                                    }
+                                    scheduleStreamIdleLocked()
+                                    return@withLock PrivilegedResult.Ok(frame)
+                                }
+                                closeFrameStreamLocalLocked()
+                                continue
+                            }
+                            // Daemon fell back to an inline frame (e.g. its idle watchdog released the ring).
+                            closeFrameStreamLocalLocked()
+                        }
+                        val inline = runCatching { PrivilegedProtocol.decodeCapturedFrame(raw.value) }.getOrNull()
+                        if (inline != null) {
+                            return@withLock PrivilegedResult.Ok(inline)
+                        }
+                        // Malformed payload: restart daemon on the next attempt.
+                        destroyProcessLocked()
+                        continue
+                    }
+                    is PrivilegedResult.Unsupported -> {
+                        if (usingStream && (raw.reason.contains("帧流") || raw.reason.contains("STREAM", ignoreCase = true))) {
+                            closeFrameStreamLocalLocked()
+                            continue
+                        }
+                        return@withLock raw
+                    }
+                    is PrivilegedResult.Failed -> {
+                        if (usingStream) closeFrameStreamLocalLocked()
+                        return@withLock raw
+                    }
+                }
+            }
+            PrivilegedResult.Failed("特权截屏失败：响应连续无效")
+        }
+    }
+
+    private suspend fun ensureFrameStreamLocked(process: PrivilegedProcess, apkPath: String): Boolean {
+        if (streamUnsupported) return false
+        if (streamActive && streamReader != null && streamFile?.isFile == true) return true
+        val dir = frameDirProvider() ?: return false
+        val file = File(dir, "flowglass_frame_stream.bin")
+        val info = try {
+            dir.mkdirs()
+            runCatching { file.delete() }
+            val prepared = PrivilegedFrameStream.prepareFile(file, PrivilegedFrameStream.DEFAULT_SLOT_CAPACITY)
+            runCatching {
+                file.setReadable(false, false)
+                file.setWritable(false, false)
+                file.setReadable(true, true)
+                file.setWritable(true, true)
+            }
+            prepared
+        } catch (_: Throwable) {
+            runCatching { file.delete() }
+            return false
+        }
+        val payload = PrivilegedProtocol.encodeStreamAcquireRequest(file.absolutePath, info.slotDataCapacity)
+        return when (val raw = roundTripLocked(process, PrivilegedProtocol.Op.STREAM_ACQUIRE, payload, 4_000L)) {
+            is PrivilegedResult.Ok -> {
+                val negotiated = runCatching { PrivilegedProtocol.decodeFrameStreamInfo(raw.value) }.getOrNull()
+                val reader = negotiated?.let { runCatching { PrivilegedFrameStreamReader.open(file, it) }.getOrNull() }
+                if (negotiated != null && reader != null) {
+                    streamFile = file
+                    streamInfo = negotiated
+                    streamReader = reader
+                    streamActive = true
+                    lastStreamUseMs = clockMs()
+                    true
+                } else {
+                    runCatching { reader?.close() }
+                    runCatching { file.delete() }
+                    streamUnsupported = true
+                    false
+                }
+            }
+            is PrivilegedResult.Unsupported -> {
+                runCatching { file.delete() }
+                streamUnsupported = true
+                false
+            }
+            is PrivilegedResult.Failed -> {
+                runCatching { file.delete() }
+                false
+            }
+        }
+    }
+
+    private fun scheduleStreamIdleLocked() {
+        streamIdleJob?.cancel()
+        if (!streamActive) return
+        streamIdleJob = streamScope.launch {
+            delay(streamIdleMs)
+            mutex.withLock {
+                if (streamActive && clockMs() - lastStreamUseMs >= streamIdleMs) {
+                    releaseFrameStreamLocked()
+                }
+            }
+        }
+    }
+
+    /** Sends STREAM_RELEASE (best effort) and tears down local ring state. Caller must hold [mutex]. */
+    private suspend fun releaseFrameStreamLocked() {
+        val selfJob = kotlinx.coroutines.currentCoroutineContext()[Job]
+        if (streamIdleJob != null && streamIdleJob !== selfJob) {
+            streamIdleJob?.cancel()
+        }
+        streamIdleJob = null
+        try {
+            if (streamActive) {
+                val process = activeProcess.get()
+                if (process != null && process.isAlive()) {
+                    runCatching {
+                        roundTripLocked(
+                            process = process,
+                            op = PrivilegedProtocol.Op.STREAM_RELEASE,
+                            payload = PrivilegedProtocol.EMPTY_BYTES,
+                            timeoutMs = 1_000L,
+                        )
+                    }
+                }
+            }
+        } finally {
+            closeFrameStreamLocalLocked()
+        }
+    }
+
+    /** Local-only teardown used on daemon death/restart and close. Caller must hold [mutex]. */
+    private fun closeFrameStreamLocalLocked() {
+        streamIdleJob?.cancel()
+        streamIdleJob = null
+        runCatching { streamReader?.close() }
+        streamReader = null
+        streamInfo = null
+        streamActive = false
+        lastStreamUseMs = 0L
+        streamFile?.let { file -> runCatching { file.delete() } }
+        streamFile = null
+    }
 
     suspend fun tap(
         root: RootInfo,
@@ -217,6 +418,14 @@ internal class AppProcessPrivilegedClient(
     )
 
     suspend fun close() {
+        streamScope.cancel()
+        if (mutex.tryLock()) {
+            try {
+                releaseFrameStreamLocked()
+            } finally {
+                mutex.unlock()
+            }
+        }
         // Destroy immediately without waiting behind an in-flight mutex request.
         activeProcess.getAndSet(null)?.let { runCatching { it.destroy() } }
         mutex.withLock {
@@ -246,51 +455,70 @@ internal class AppProcessPrivilegedClient(
                 is PrivilegedResult.Unsupported -> return@withLock ensured
                 is PrivilegedResult.Failed -> return@withLock ensured
             }
-            val reqId = nextReqId.getAndIncrement()
-            val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            val deferred = ioScope.async {
-                PrivilegedProtocol.writeFrame(
-                    process.outputStream,
-                    PrivilegedProtocol.Frame(op = op, reqId = reqId, payload = payload),
-                )
-                PrivilegedProtocol.readFrame(process.inputStream)
+            when (val raw = roundTripLocked(process, op, payload, timeoutMs)) {
+                is PrivilegedResult.Ok -> try {
+                    PrivilegedResult.Ok(decode(raw.value))
+                } catch (error: Throwable) {
+                    destroyProcessLocked()
+                    PrivilegedResult.Failed("特权响应解码失败：${error.message ?: error.javaClass.simpleName}")
+                }
+                is PrivilegedResult.Unsupported -> raw
+                is PrivilegedResult.Failed -> raw
             }
-            try {
-                val frame = withTimeoutOrNull(timeoutMs) { deferred.await() }
-                if (frame == null) {
-                    deferred.cancel()
-                    withContext(NonCancellable) { destroyProcessLocked() }
-                    return@withLock PrivilegedResult.Failed("特权守护进程请求超时（${timeoutMs}ms）")
-                }
-                if (frame.reqId != reqId || frame.op != op) {
-                    withContext(NonCancellable) { destroyProcessLocked() }
-                    return@withLock PrivilegedResult.Failed("特权守护进程响应错位（reqId=${frame.reqId}）")
-                }
-                when (frame.status) {
-                    PrivilegedProtocol.Status.OK -> PrivilegedResult.Ok(decode(frame.payload))
-                    PrivilegedProtocol.Status.UNSUPPORTED -> PrivilegedResult.Unsupported(
-                        runCatching { PrivilegedProtocol.decodeText(frame.payload) }
-                            .getOrDefault("当前系统不支持该特权快通道"),
-                    )
-                    PrivilegedProtocol.Status.DENIED -> PrivilegedResult.Failed(
-                        runCatching { PrivilegedProtocol.decodeText(frame.payload) }
-                            .getOrDefault("特权操作被拒绝"),
-                    )
-                    else -> PrivilegedResult.Failed(
-                        runCatching { PrivilegedProtocol.decodeText(frame.payload) }
-                            .getOrDefault("特权操作失败（status=${frame.status}）"),
-                    )
-                }
-            } catch (cancelled: CancellationException) {
+        }
+    }
+
+    /** Caller must hold [mutex]. */
+    private suspend fun roundTripLocked(
+        process: PrivilegedProcess,
+        op: Short,
+        payload: ByteArray,
+        timeoutMs: Long,
+    ): PrivilegedResult<ByteArray> {
+        val reqId = nextReqId.getAndIncrement()
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val deferred = ioScope.async {
+            PrivilegedProtocol.writeFrame(
+                process.outputStream,
+                PrivilegedProtocol.Frame(op = op, reqId = reqId, payload = payload),
+            )
+            PrivilegedProtocol.readFrame(process.inputStream)
+        }
+        return try {
+            val frame = withTimeoutOrNull(timeoutMs) { deferred.await() }
+            if (frame == null) {
                 deferred.cancel()
                 withContext(NonCancellable) { destroyProcessLocked() }
-                throw cancelled
-            } catch (error: Throwable) {
-                withContext(NonCancellable) { destroyProcessLocked() }
-                PrivilegedResult.Failed("特权守护进程通信中断：${error.message ?: error.javaClass.simpleName}")
-            } finally {
-                ioScope.cancel()
+                return PrivilegedResult.Failed("特权守护进程请求超时（${timeoutMs}ms）")
             }
+            if (frame.reqId != reqId || frame.op != op) {
+                withContext(NonCancellable) { destroyProcessLocked() }
+                return PrivilegedResult.Failed("特权守护进程响应错位（reqId=${frame.reqId}）")
+            }
+            when (frame.status) {
+                PrivilegedProtocol.Status.OK -> PrivilegedResult.Ok(frame.payload)
+                PrivilegedProtocol.Status.UNSUPPORTED -> PrivilegedResult.Unsupported(
+                    runCatching { PrivilegedProtocol.decodeText(frame.payload) }
+                        .getOrDefault("当前系统不支持该特权快通道"),
+                )
+                PrivilegedProtocol.Status.DENIED -> PrivilegedResult.Failed(
+                    runCatching { PrivilegedProtocol.decodeText(frame.payload) }
+                        .getOrDefault("特权操作被拒绝"),
+                )
+                else -> PrivilegedResult.Failed(
+                    runCatching { PrivilegedProtocol.decodeText(frame.payload) }
+                        .getOrDefault("特权操作失败（status=${frame.status}）"),
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            deferred.cancel()
+            withContext(NonCancellable) { destroyProcessLocked() }
+            throw cancelled
+        } catch (error: Throwable) {
+            withContext(NonCancellable) { destroyProcessLocked() }
+            PrivilegedResult.Failed("特权守护进程通信中断：${error.message ?: error.javaClass.simpleName}")
+        } finally {
+            ioScope.cancel()
         }
     }
 
@@ -369,6 +597,8 @@ internal class AppProcessPrivilegedClient(
         activeSuPath = null
         activeApkPath = null
         cachedInfo = null
+        closeFrameStreamLocalLocked()
+        streamUnsupported = false
     }
 
     private class BoundBackend(
@@ -383,6 +613,11 @@ internal class AppProcessPrivilegedClient(
             region: CaptureRegion?,
             timeoutMs: Long,
         ): PrivilegedResult<CapturedFrame> = client.captureScreen(root, format, region, timeoutMs)
+
+        override suspend fun captureScreen(
+            spec: CaptureSpec,
+            timeoutMs: Long,
+        ): PrivilegedResult<CapturedFrame> = client.captureScreen(root, spec, timeoutMs)
 
         override suspend fun tap(x: Float, y: Float, durationMs: Long, timeoutMs: Long): PrivilegedResult<Unit> =
             client.tap(root, x, y, durationMs, timeoutMs)
@@ -428,12 +663,19 @@ internal object PrivilegedDaemons {
     private var apkPath: String? = null
 
     @Volatile
+    private var frameDir: File? = null
+
+    @Volatile
     private var backendFactory: (RootInfo) -> PrivilegedBackend = { root -> defaultClient.bind(root) }
 
-    private val defaultClient = AppProcessPrivilegedClient(apkPathProvider = { apkPath })
+    private val defaultClient = AppProcessPrivilegedClient(
+        apkPathProvider = { apkPath },
+        frameDirProvider = { frameDir },
+    )
 
     fun install(context: Context) {
         apkPath = runCatching { context.applicationInfo.sourceDir }.getOrNull()
+        frameDir = runCatching { context.cacheDir }.getOrNull()
     }
 
     /** Test seam for swapping the backend in unit tests without spawning `su`. */
@@ -454,7 +696,12 @@ internal object PrivilegedDaemons {
         format: CaptureFormat = CaptureFormat.PNG,
         region: CaptureRegion? = null,
         timeoutMs: Long = 6_000L,
-    ): PrivilegedResult<CapturedFrame> = backend(root).captureScreen(format, region, timeoutMs)
+        scaleDiv: Int = 1,
+        maxAgeMs: Long = 0L,
+    ): PrivilegedResult<CapturedFrame> = backend(root).captureScreen(
+        CaptureSpec(format = format, region = region, scaleDiv = scaleDiv, maxAgeMs = maxAgeMs),
+        timeoutMs = timeoutMs,
+    )
 
     suspend fun tap(
         root: RootInfo,

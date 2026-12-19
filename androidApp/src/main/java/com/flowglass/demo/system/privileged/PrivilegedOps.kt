@@ -16,8 +16,10 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.lang.reflect.Method
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
@@ -29,7 +31,18 @@ import kotlin.math.roundToInt
  * process can fall back to the existing shell path without losing stability.
  */
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
-internal class PrivilegedOps : PrivilegedOpsDelegate {
+internal class PrivilegedOps(
+    private val streamIdleTimeoutMs: Long = DEFAULT_STREAM_IDLE_MS,
+    private val clockNs: () -> Long = { System.nanoTime() },
+) : PrivilegedOpsDelegate {
+
+    private val streamLock = Any()
+    @Volatile private var frameStreamWriter: PrivilegedFrameStreamWriter? = null
+    @Volatile private var frameStreamLastUseNs = 0L
+    @Volatile private var streamWatchdogRunning = false
+    private val streamSeq = AtomicLong(1L)
+    @Volatile private var cachedBitmap: Bitmap? = null
+    @Volatile private var cachedBitmapAtNs = 0L
 
     private val inputBridge: InputBridge? by lazy { resolveInputBridge() }
     private val serviceManagerGet: Method? by lazy {
@@ -51,7 +64,11 @@ internal class PrivilegedOps : PrivilegedOpsDelegate {
     override fun ping(): DaemonInfo {
         var caps = 0
         if (inputBridge != null) caps = caps or PrivilegedCapability.INPUT
-        if (hasCaptureSupport()) caps = caps or PrivilegedCapability.CAPTURE
+        if (hasCaptureSupport()) {
+            caps = caps or PrivilegedCapability.CAPTURE or
+                PrivilegedCapability.REGION_CAPTURE or
+                PrivilegedCapability.FRAME_STREAM
+        }
         if (clipboardService != null) caps = caps or PrivilegedCapability.CLIPBOARD
         if (activityTaskService != null || activityService != null) {
             caps = caps or PrivilegedCapability.TOP_ACTIVITY
@@ -238,64 +255,204 @@ internal class PrivilegedOps : PrivilegedOpsDelegate {
     override fun captureScreen(
         format: CaptureFormat,
         region: CaptureRegion?,
-    ): PrivilegedResult<CapturedFrame> {
-        val captured = captureBitmapReflective()
-            ?: return PrivilegedResult.Unsupported("当前系统隐藏截屏 API 不可用，已回退 Shell 截屏")
-        var software: Bitmap? = null
-        var finalBitmap: Bitmap? = null
+    ): PrivilegedResult<CapturedFrame> = when (val outcome = captureScreenV2(
+        PrivilegedProtocol.CaptureRequest(format, region, scaleDiv = 1, maxAgeMs = 0L),
+        allowStream = false,
+    )) {
+        is PrivilegedResult.Ok -> when (val value = outcome.value) {
+            is CaptureOutcome.Inline -> PrivilegedResult.Ok(value.frame)
+            is CaptureOutcome.Stream -> PrivilegedResult.Failed("旧截屏接口不应返回共享内存帧")
+        }
+        is PrivilegedResult.Unsupported -> outcome
+        is PrivilegedResult.Failed -> outcome
+    }
+
+    override fun captureScreenV2(request: PrivilegedProtocol.CaptureRequest): PrivilegedResult<CaptureOutcome> =
+        captureScreenV2(request, allowStream = true)
+
+    override fun acquireFrameStream(filePath: String, slotDataCapacity: Int): PrivilegedResult<FrameStreamInfo> {
         return try {
-            software = if (captured.config == Bitmap.Config.ARGB_8888 && !isHardware(captured)) {
-                captured
-            } else {
-                captured.copy(Bitmap.Config.ARGB_8888, false)
-                    ?: return PrivilegedResult.Failed("截屏位图转 ARGB_8888 失败")
+            val file = File(filePath)
+            if (!file.isFile) return PrivilegedResult.Failed("帧流文件不存在：$filePath")
+            val writer = PrivilegedFrameStreamWriter.open(file)
+            val info = writer.info
+            if (info.slotDataCapacity != slotDataCapacity) {
+                writer.close()
+                return PrivilegedResult.Failed("帧流容量不匹配：${info.slotDataCapacity} != $slotDataCapacity")
             }
-            if (software !== captured) {
-                captured.recycle()
+            synchronized(streamLock) {
+                closeFrameStreamLocked(recycleCache = false)
+                frameStreamWriter = writer
+                frameStreamLastUseNs = clockNs()
+                ensureStreamWatchdogLocked()
             }
-            finalBitmap = cropBitmap(software, region)
-            if (finalBitmap !== software) {
-                software.recycle()
-            }
-            val w = finalBitmap.width
-            val h = finalBitmap.height
-            val bytes = when (format) {
-                CaptureFormat.PNG -> {
-                    val out = ByteArrayOutputStream()
-                    if (!finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                        return PrivilegedResult.Failed("PNG 编码失败")
-                    }
-                    out.toByteArray()
-                }
-                CaptureFormat.RAW_RGBA -> {
-                    val buf = ByteBuffer.allocate(w * h * 4)
-                    finalBitmap.copyPixelsToBuffer(buf)
-                    buf.array()
-                }
-            }
-            PrivilegedResult.Ok(CapturedFrame(w, h, format, bytes))
+            PrivilegedResult.Ok(info)
         } catch (error: Throwable) {
-            PrivilegedResult.Failed("内存截屏异常：${error.message ?: error.javaClass.simpleName}")
-        } finally {
-            if (finalBitmap != null && !finalBitmap.isRecycled) finalBitmap.recycle()
-            if (software != null && software !== finalBitmap && !software.isRecycled) software.recycle()
-            if (!captured.isRecycled && captured !== software && captured !== finalBitmap) captured.recycle()
+            PrivilegedResult.Failed("打开共享内存帧流失败：${error.message ?: error.javaClass.simpleName}")
         }
     }
 
-    private fun isHardware(bitmap: Bitmap): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE
+    override fun releaseFrameStream(): PrivilegedResult<Unit> {
+        synchronized(streamLock) { closeFrameStreamLocked(recycleCache = true) }
+        return PrivilegedResult.Ok(Unit)
+    }
 
-    private fun cropBitmap(source: Bitmap, region: CaptureRegion?): Bitmap {
-        if (region == null) return source
-        val l = region.left.coerceIn(0, source.width - 1)
-        val t = region.top.coerceIn(0, source.height - 1)
-        val r = region.right.coerceIn(l, source.width - 1)
-        val b = region.bottom.coerceIn(t, source.height - 1)
-        val w = (r - l + 1).coerceAtLeast(1)
-        val h = (b - t + 1).coerceAtLeast(1)
-        if (l == 0 && t == 0 && w == source.width && h == source.height) return source
-        return Bitmap.createBitmap(source, l, t, w, h)
+    /** Test seam: whether a shared-memory ring writer is currently attached. */
+    internal fun hasActiveFrameStream(): Boolean = frameStreamWriter != null
+
+    private fun ensureStreamWatchdogLocked() {
+        if (streamWatchdogRunning) return
+        streamWatchdogRunning = true
+        Thread({
+            try {
+                var running = true
+                while (running) {
+                    Thread.sleep(200L)
+                    synchronized(streamLock) {
+                        val writer = frameStreamWriter
+                        if (writer == null) {
+                            streamWatchdogRunning = false
+                            running = false
+                        } else if (clockNs() - frameStreamLastUseNs >= streamIdleTimeoutMs * 1_000_000L) {
+                            closeFrameStreamLocked(recycleCache = true)
+                            streamWatchdogRunning = false
+                            running = false
+                        }
+                    }
+                }
+            } catch (_: InterruptedException) {
+                synchronized(streamLock) { streamWatchdogRunning = false }
+            }
+        }, "flowglass-frame-stream-idle").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun closeFrameStreamLocked(recycleCache: Boolean) {
+        runCatching { frameStreamWriter?.close() }
+        frameStreamWriter = null
+        frameStreamLastUseNs = 0L
+        if (recycleCache) {
+            cachedBitmap?.let { bmp -> runCatching { if (!bmp.isRecycled) bmp.recycle() } }
+            cachedBitmap = null
+            cachedBitmapAtNs = 0L
+        }
+    }
+
+    private fun captureScreenV2(
+        request: PrivilegedProtocol.CaptureRequest,
+        allowStream: Boolean,
+    ): PrivilegedResult<CaptureOutcome> {
+        if (request.scaleDiv !in setOf(1, 2, 4)) {
+            return PrivilegedResult.Failed("非法降采样因子：${request.scaleDiv}")
+        }
+        val nowNs = clockNs()
+        val cached = cachedBitmap
+        val reuse = cached != null && !cached.isRecycled && request.maxAgeMs > 0L &&
+            (nowNs - cachedBitmapAtNs) / 1_000_000L <= request.maxAgeMs
+        var freshCaptured = false
+        val source: Bitmap = if (reuse) {
+            cached!!
+        } else {
+            val rawFresh = captureBitmapReflective()
+                ?: return PrivilegedResult.Unsupported("当前系统隐藏截屏 API 不可用，已回退 Shell 截屏")
+            val fresh = if (rawFresh.config == Bitmap.Config.HARDWARE) {
+                val copy = rawFresh.copy(Bitmap.Config.ARGB_8888, false)
+                    ?: return PrivilegedResult.Failed("截屏位图转 ARGB_8888 失败")
+                rawFresh.recycle()
+                copy
+            } else {
+                rawFresh
+            }
+            freshCaptured = true
+            val old = cachedBitmap
+            if (request.maxAgeMs > 0L) {
+                cachedBitmap = fresh
+                cachedBitmapAtNs = nowNs
+            } else {
+                cachedBitmap = null
+                cachedBitmapAtNs = 0L
+            }
+            if (old != null && old !== fresh && !old.isRecycled) old.recycle()
+            fresh
+        }
+
+        var cropped: Bitmap? = null
+        var scaled: Bitmap? = null
+        return try {
+            val clamp = PrivilegedCaptureMath.clampRegion(request.region, source.width, source.height)
+            cropped = if (clamp.left == 0 && clamp.top == 0 && clamp.width == source.width && clamp.height == source.height) {
+                source
+            } else {
+                Bitmap.createBitmap(source, clamp.left, clamp.top, clamp.width, clamp.height)
+            }
+            val (targetW, targetH) = PrivilegedCaptureMath.scaledSize(cropped.width, cropped.height, request.scaleDiv)
+            scaled = if (request.scaleDiv == 1 || (targetW == cropped.width && targetH == cropped.height)) {
+                cropped
+            } else {
+                Bitmap.createScaledBitmap(cropped, targetW, targetH, false)
+            }
+            val out = scaled
+            val bytes = when (request.format) {
+                CaptureFormat.PNG -> {
+                    val baos = ByteArrayOutputStream()
+                    if (!out.compress(Bitmap.CompressFormat.PNG, 100, baos)) {
+                        return PrivilegedResult.Failed("PNG 编码失败")
+                    }
+                    baos.toByteArray()
+                }
+                CaptureFormat.RAW_RGBA -> {
+                    val buf = ByteBuffer.allocate(out.width * out.height * 4)
+                    out.copyPixelsToBuffer(buf)
+                    buf.array()
+                }
+                CaptureFormat.RAW_GRAY -> {
+                    val pixels = IntArray(out.width * out.height)
+                    out.getPixels(pixels, 0, out.width, 0, 0, out.width, out.height)
+                    PrivilegedCaptureMath.argbToGray(pixels)
+                }
+            }
+            val frame = CapturedFrame(
+                width = out.width,
+                height = out.height,
+                format = request.format,
+                bytes = bytes,
+                offsetX = clamp.left,
+                offsetY = clamp.top,
+                scaleDiv = request.scaleDiv,
+            )
+            if (allowStream && request.format.isRaw) {
+                val noteResult = synchronized(streamLock) {
+                    val writer = frameStreamWriter
+                    if (writer == null) {
+                        null
+                    } else {
+                        try {
+                            frameStreamLastUseNs = clockNs()
+                            PrivilegedResult.Ok(writer.write(frame, streamSeq.getAndIncrement()))
+                        } catch (error: Throwable) {
+                            closeFrameStreamLocked(recycleCache = false)
+                            PrivilegedResult.Failed("共享内存帧流写入失败：${error.message ?: error.javaClass.simpleName}")
+                        }
+                    }
+                }
+                if (noteResult != null) {
+                    return when (noteResult) {
+                        is PrivilegedResult.Ok -> PrivilegedResult.Ok(CaptureOutcome.Stream(noteResult.value))
+                        is PrivilegedResult.Failed -> noteResult
+                        is PrivilegedResult.Unsupported -> noteResult
+                    }
+                }
+            }
+            PrivilegedResult.Ok(CaptureOutcome.Inline(frame))
+        } catch (error: Throwable) {
+            PrivilegedResult.Failed("内存截屏异常：${error.message ?: error.javaClass.simpleName}")
+        } finally {
+            if (scaled != null && scaled !== cropped && scaled !== source && !scaled.isRecycled) scaled.recycle()
+            if (cropped != null && cropped !== source && !cropped.isRecycled) cropped.recycle()
+            if (freshCaptured && request.maxAgeMs <= 0L && !source.isRecycled) source.recycle()
+        }
     }
 
     private fun hasCaptureSupport(): Boolean {
@@ -568,5 +725,6 @@ internal class PrivilegedOps : PrivilegedOpsDelegate {
     private companion object {
         const val INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH = 2
         const val SHELL_PACKAGE = "com.android.shell"
+        const val DEFAULT_STREAM_IDLE_MS = 5_000L
     }
 }

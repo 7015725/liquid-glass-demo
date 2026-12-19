@@ -25,7 +25,7 @@ import java.nio.charset.StandardCharsets
  */
 internal object PrivilegedProtocol {
     const val MAGIC: Int = 0x46475044 // "FGPD"
-    const val PROTOCOL_VERSION: Short = 1
+    const val PROTOCOL_VERSION: Short = 2
     const val HEADER_BYTES: Int = 20
     const val MAX_PAYLOAD_BYTES: Int = 32 * 1024 * 1024
     const val MAX_TEXT_BYTES: Int = 1 * 1024 * 1024
@@ -42,6 +42,8 @@ internal object PrivilegedProtocol {
         const val SET_CLIPBOARD: Short = 7
         const val GET_TOP_ACTIVITY: Short = 8
         const val SHUTDOWN: Short = 9
+        const val STREAM_ACQUIRE: Short = 10
+        const val STREAM_RELEASE: Short = 11
     }
 
     object Status {
@@ -172,8 +174,12 @@ internal object PrivilegedProtocol {
         )
     }
 
-    fun encodeCaptureRequest(format: CaptureFormat, region: CaptureRegion?): ByteArray = buildBytes {
-        writeInt(format.wireCode)
+    fun encodeCaptureRequest(format: CaptureFormat, region: CaptureRegion?): ByteArray =
+        encodeCaptureRequest(CaptureRequest(format, region, scaleDiv = 1, maxAgeMs = 0L))
+
+    fun encodeCaptureRequest(request: CaptureRequest): ByteArray = buildBytes {
+        writeInt(request.format.wireCode)
+        val region = request.region
         if (region == null) {
             writeBoolean(false)
         } else {
@@ -183,9 +189,17 @@ internal object PrivilegedProtocol {
             writeInt(region.right)
             writeInt(region.bottom)
         }
+        val scaleDiv = if (request.scaleDiv in setOf(1, 2, 4)) request.scaleDiv else 1
+        writeInt(scaleDiv)
+        writeInt(request.maxAgeMs.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     }
 
-    data class CaptureRequest(val format: CaptureFormat, val region: CaptureRegion?)
+    data class CaptureRequest(
+        val format: CaptureFormat,
+        val region: CaptureRegion?,
+        val scaleDiv: Int = 1,
+        val maxAgeMs: Long = 0L,
+    )
 
     fun decodeCaptureRequest(payload: ByteArray): CaptureRequest = readBytes(payload) {
         val format = CaptureFormat.fromWireCode(readInt())
@@ -196,7 +210,13 @@ internal object PrivilegedProtocol {
         } else {
             null
         }
-        CaptureRequest(format, region)
+        val scaleDiv = readInt().also {
+            if (it !in setOf(1, 2, 4)) throw IOException("非法降采样因子：$it")
+        }
+        val maxAgeMs = readInt().toLong().also {
+            if (it < 0L) throw IOException("非法缓存时长：$it")
+        }
+        CaptureRequest(format, region, scaleDiv, maxAgeMs)
     }
 
     fun encodeCapturedFrame(frame: CapturedFrame): ByteArray = buildBytes {
@@ -219,6 +239,65 @@ internal object PrivilegedProtocol {
         val bytes = ByteArray(len)
         readFully(bytes)
         CapturedFrame(width, height, format, bytes)
+    }
+
+    fun encodeCaptureNotification(notification: CaptureNotification): ByteArray = buildBytes {
+        writeLong(notification.seq)
+        writeInt(notification.slotIndex)
+        writeInt(notification.width)
+        writeInt(notification.height)
+        writeInt(notification.format.wireCode)
+        writeInt(notification.byteLen)
+        writeInt(notification.metaCrc)
+    }
+
+    fun decodeCaptureNotification(payload: ByteArray): CaptureNotification = readBytes(payload) {
+        val seq = readLong()
+        val slotIndex = readInt()
+        val width = readInt()
+        val height = readInt()
+        val format = CaptureFormat.fromWireCode(readInt())
+            ?: throw IOException("通知帧截屏格式编码无效")
+        val byteLen = readInt()
+        val metaCrc = readInt()
+        if (slotIndex !in 0..3 || width <= 0 || height <= 0 || byteLen <= 0) {
+            throw IOException("通知帧字段非法：slot=$slotIndex ${width}x$height len=$byteLen")
+        }
+        CaptureNotification(seq, slotIndex, width, height, format, byteLen, metaCrc)
+    }
+
+    fun encodeFrameStreamInfo(info: FrameStreamInfo): ByteArray = buildBytes {
+        writeInt(info.slotCount)
+        writeInt(info.slotMetaBytes)
+        writeInt(info.slotDataCapacity)
+    }
+
+    fun decodeFrameStreamInfo(payload: ByteArray): FrameStreamInfo = readBytes(payload) {
+        val slotCount = readInt()
+        val slotMetaBytes = readInt()
+        val capacity = readInt()
+        if (slotCount < 2 || slotCount > 4 || slotMetaBytes != PrivilegedFrameStream.SLOT_META_BYTES ||
+            capacity < 64 * 1024 || capacity > 64 * 1024 * 1024
+        ) {
+            throw IOException("帧流协商参数非法：slots=$slotCount meta=$slotMetaBytes cap=$capacity")
+        }
+        FrameStreamInfo(slotCount, slotMetaBytes, capacity)
+    }
+
+    fun encodeStreamAcquireRequest(filePath: String, slotDataCapacity: Int): ByteArray = buildBytes {
+        writeString(filePath)
+        writeInt(slotDataCapacity)
+    }
+
+    data class StreamAcquireRequest(val filePath: String, val slotDataCapacity: Int)
+
+    fun decodeStreamAcquireRequest(payload: ByteArray): StreamAcquireRequest = readBytes(payload) {
+        val path = readString()
+        val capacity = readInt()
+        if (path.isBlank() || capacity < 64 * 1024 || capacity > 64 * 1024 * 1024) {
+            throw IOException("帧流申请参数非法：capacity=$capacity")
+        }
+        StreamAcquireRequest(path, capacity)
     }
 
     fun encodeTapRequest(x: Float, y: Float, durationMs: Long): ByteArray = buildBytes {
