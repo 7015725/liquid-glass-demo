@@ -313,7 +313,8 @@ object CommandCatalog {
         "trigger.audio_focus", "condition.app_audio_focus" -> Ic.Play
         "trigger.ime_visibility", "trigger.screen_node",
         "condition.ime_visible", "condition.screen_node_exists",
-        "condition.screen_node_text", "condition.screen_color_match" -> Ic.Search
+        "condition.screen_node_text", "condition.screen_color_match",
+        "condition.screen_image_exists", "condition.screen_region_stable" -> Ic.Search
         "trigger.logcat", "condition.js_expression" -> Ic.Terminal
         "trigger.edge_gesture", "trigger.screen_gesture", "trigger.corner_swipe",
         "trigger.back_nav", "trigger.qs_tile", "trigger.menu_action",
@@ -358,7 +359,7 @@ object CommandCatalog {
         "action.stop_all_runs" -> Ic.Stop
         "action.tap", "action.swipe", "action.inject_key", "action.click_node",
         "action.scroll_page" -> Ic.Tap
-        "action.read_node_text", "action.find_color", "action.qr_code" -> Ic.Search
+        "action.read_node_text", "action.find_color", "action.find_image", "action.qr_code" -> Ic.Search
         "action.text_edit_action" -> Ic.Edit
         "action.wait_ui_idle" -> Ic.Timer
         "action.take_screenshot", "action.display_image", "action.set_wallpaper" -> Ic.Image
@@ -471,6 +472,8 @@ object CommandCatalog {
         "action.scroll_page" -> "scroll list page 滚动 翻页 列表"
         "action.take_screenshot" -> "screenshot capture snap 截图 截屏 屏幕"
         "action.find_color", "condition.screen_color_match" -> "color pixel rgb hex 找色 取色 颜色 像素"
+        "action.find_image", "condition.screen_image_exists" -> "image template match zncc 找图 识图 模板 图像 匹配"
+        "condition.screen_region_stable" -> "stable static diff screen 静止 画面 变化 区域 稳定"
         "action.toast" -> "toast tip 提示 吐司 弹窗"
         "action.show_dialog" -> "dialog alert confirm input prompt 对话框 弹窗 输入 确认 选择"
         "action.show_danmu" -> "danmu barrage overlay 弹幕 悬浮 滚动 字幕"

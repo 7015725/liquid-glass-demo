@@ -256,6 +256,18 @@
     },
     {
       "module": ":androidApp",
+      "package": "com.flowglass.demo.system.vision",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/vision",
+      "layer": "system-exec",
+      "summary": "原生 C++ 屏幕视觉与底层输入桥：多点找色、粗精两级 ZNCC 找图、画面静止检测与 evdev/uinput 接口",
+      "entryPoints": [
+        "NativeVision.kt",
+        "NativeInputBridge.kt",
+        "ScreenVisionActions.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
       "package": "com.flowglass.demo.system.trigger",
       "path": "androidApp/src/main/java/com/flowglass/demo/system/trigger",
       "layer": "system-trigger",
@@ -565,7 +577,7 @@
     }
   ],
   "docs": {
-    "total": 27,
+    "total": 28,
     "files": [
       "docs/README.md",
       "docs/a11y-keepalive.md",
@@ -580,6 +592,7 @@
       "docs/logging-architecture.md",
       "docs/lsposed-hook-surface.md",
       "docs/method-hooks.md",
+      "docs/native-vision-input.md",
       "docs/output-variables.md",
       "docs/privileged-daemon.md",
       "docs/release-version-check.md",
@@ -2460,6 +2473,24 @@
         "outputCount": 0
       },
       {
+        "typeId": "condition.screen_image_exists",
+        "name": "屏幕存在图像",
+        "kind": "CONDITION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 0
+      },
+      {
         "typeId": "condition.screen_node_exists",
         "name": "屏幕存在节点",
         "kind": "CONDITION",
@@ -2518,6 +2549,24 @@
           "NORMAL"
         ],
         "permissions": [],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 0
+      },
+      {
+        "typeId": "condition.screen_region_stable",
+        "name": "屏幕区域静止",
+        "kind": "CONDITION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
         "triggerSource": null,
         "hookFamily": null,
         "systemSideSupported": false,
@@ -3019,6 +3068,24 @@
         "hookFamily": null,
         "systemSideSupported": false,
         "outputCount": 3
+      },
+      {
+        "typeId": "action.find_image",
+        "name": "查找屏幕图像",
+        "kind": "ACTION",
+        "category": "屏幕",
+        "block": null,
+        "layers": [
+          "ROOT",
+          "NORMAL"
+        ],
+        "permissions": [
+          "a11y"
+        ],
+        "triggerSource": null,
+        "hookFamily": null,
+        "systemSideSupported": false,
+        "outputCount": 4
       },
       {
         "typeId": "action.flashlight",
@@ -4666,11 +4733,14 @@
           "condition.app_window_focus",
           "condition.ime_visible",
           "condition.screen_color_match",
+          "condition.screen_image_exists",
           "condition.screen_node_exists",
           "condition.screen_node_text",
+          "condition.screen_region_stable",
           "action.click_node",
           "action.expand_panel",
           "action.find_color",
+          "action.find_image",
           "action.global_action",
           "action.input_text",
           "action.read_node_text",

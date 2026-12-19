@@ -34,6 +34,8 @@ class ComponentLayerDeclarationTest {
             "condition.notification_panel" to listOf(ExecutionLayer.XPOSED),
             "condition.qs_tile_state" to listOf(ExecutionLayer.XPOSED),
             "condition.screen_color_match" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
+            "condition.screen_image_exists" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
+            "condition.screen_region_stable" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
             "condition.sensors_off" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
             "condition.service_running" to listOf(ExecutionLayer.ROOT, ExecutionLayer.NORMAL),
             "condition.app_has_task" to listOf(ExecutionLayer.ROOT),

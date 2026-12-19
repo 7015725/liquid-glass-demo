@@ -4,7 +4,7 @@
 
 > **自动生成，禁止手改。** 本文件由 `.github/scripts/architecture_manifest.py --render` 从 `.github/architecture-manifest.json` 确定性渲染；机器可读单一真源是清单 JSON，人工维护的模块/包职责在 `.github/architecture-packages.json`。源码注册表变化后依次运行 `ArchitectureManifestSyncTest`（`FLOWGLASS_ARCH_MANIFEST_UPDATE=1`）与 `architecture_manifest.py --sync`。
 
-> **统计**：Gradle 模块 3 · 源码包 26 · 映射表/注册表 24 · 内置组件 228（触发器 88 / 条件 45 / 动作 84 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 27 · 主题 3
+> **统计**：Gradle 模块 3 · 源码包 27 · 映射表/注册表 24 · 内置组件 231（触发器 88 / 条件 47 / 动作 85 / 流程块 11） · Hook 41 · 权限 19 · 设置路由 27 · 主题 3
 
 ## 1. Gradle 模块清单
 
@@ -35,6 +35,7 @@
 | `:androidApp` | `com.flowglass.demo.system.privileged` | `androidApp/src/main/java/com/flowglass/demo/system/privileged` | system-exec | 特权常驻 app_process 通道与 Shizuku 双兼容操作层：二进制帧 RPC、内存截屏、零 fork 输入注入、后台剪贴板与前台查询 | `PrivilegedProtocol.kt`<br>`PrivilegedBackend.kt`<br>`PrivilegedOps.kt`<br>`PrivilegedDaemonMain.kt`<br>`AppProcessPrivilegedClient.kt` |
 | `:androidApp` | `com.flowglass.demo.system.quicktile` | `androidApp/src/main/java/com/flowglass/demo/system/quicktile` | system-service | 快捷设置磁贴槽位注册、配置持久化、安装与图标渲染 | `QuickTileRegistry.kt`<br>`QuickTileCoordinator.kt`<br>`QuickTileInstaller.kt`<br>`QuickTileStore.kt` |
 | `:androidApp` | `com.flowglass.demo.system.script` | `androidApp/src/main/java/com/flowglass/demo/system/script` | system-exec | 脚本运行时与原生基建桥：QuickJS-NG 现代 ES2023 沙箱引擎、Rhino 兼容路由与 16KB 原生核心桥 | `JsScriptRuntime.kt`<br>`QuickJsRuntime.kt`<br>`NativeRuntimeBridge.kt` |
+| `:androidApp` | `com.flowglass.demo.system.vision` | `androidApp/src/main/java/com/flowglass/demo/system/vision` | system-exec | 原生 C++ 屏幕视觉与底层输入桥：多点找色、粗精两级 ZNCC 找图、画面静止检测与 evdev/uinput 接口 | `NativeVision.kt`<br>`NativeInputBridge.kt`<br>`ScreenVisionActions.kt` |
 | `:androidApp` | `com.flowglass.demo.system.trigger` | `androidApp/src/main/java/com/flowglass/demo/system/trigger` | system-trigger | 触发宿主与来源：服务、监听器、规则映射、Hook 订阅与调度 | `TriggerService.kt`<br>`TriggerHost.kt`<br>`TriggerLayers.kt`<br>`TriggerSources.kt`<br>`TriggerMapping.kt`<br>`SystemHookSubscriptions.kt`<br>`TriggerWorker.kt` |
 | `:androidApp` | `com.flowglass.demo.ui` | `androidApp/src/main/java/com/flowglass/demo/ui` | ui | 共享页面、主题令牌、双主题壳层、编辑器与设置页 | `App.kt`<br>`MiuixShellChrome.kt`<br>`GlassShellChrome.kt`<br>`Tokens.kt`<br>`UiStyle.kt`<br>`Components.kt`<br>`SettingsScreens.kt`<br>`CommandList.kt`<br>`CommandEditor.kt`<br>`Model.kt`<br>`AppPersistence.kt` |
 | `:androidApp` | `com.flowglass.demo.ui.editor` | `androidApp/src/main/java/com/flowglass/demo/ui/editor` | ui | Sora 脚本编辑器宿主、TextMate 语法加载与品牌主题桥接 | `SoraEditorHost.kt`<br>`SoraTextMateRegistry.kt`<br>`FlowglassScriptLanguage.kt` |
@@ -169,7 +170,7 @@
 | `trigger.wifi_status` | WiFi 开关 | 网络 | `NORMAL` | — | WIFI | — | 否 | 2 |
 | `trigger.window_focus` | 窗口焦点 | 应用 | `NORMAL` | `a11y` | A11Y | — | 否 | 3 |
 
-### 条件（45）
+### 条件（47）
 
 | typeId | 名称 | 分类 | 执行层 | 权限 | 触发源 | Hook Family | system_server 白名单 | 输出数 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -203,10 +204,12 @@
 | `condition.ringer_mode` | 铃音模式 | 设备 | `NORMAL` | — | — | — | 否 | 0 |
 | `condition.rule_enabled` | 指令开关状态 | 流程控制 | `NORMAL` | — | — | — | 否 | 0 |
 | `condition.screen_color_match` | 屏幕取色匹配 | 屏幕 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 0 |
+| `condition.screen_image_exists` | 屏幕存在图像 | 屏幕 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 0 |
 | `condition.screen_node_exists` | 屏幕存在节点 | 屏幕 | `NORMAL` | `a11y` | — | — | 否 | 0 |
 | `condition.screen_node_text` | 屏幕节点文本 | 屏幕 | `NORMAL` | `a11y` | — | — | 否 | 0 |
 | `condition.screen_on_duration` | 亮屏时长 | 设备 | `NORMAL` | — | — | — | 否 | 0 |
 | `condition.screen_orientation` | 屏幕方向 | 设备 | `NORMAL` | — | — | — | 否 | 0 |
+| `condition.screen_region_stable` | 屏幕区域静止 | 屏幕 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 0 |
 | `condition.screen_state` | 屏幕状态 | 设备 | `NORMAL` | — | — | — | 否 | 0 |
 | `condition.screen_stay_awake` | 屏幕常亮状态 | 设备 | `NORMAL` | — | — | — | 否 | 0 |
 | `condition.sensors_off` | 传感器隐私开关 | 设备 | `ROOT`<br>`NORMAL` | — | — | — | 否 | 0 |
@@ -219,7 +222,7 @@
 | `condition.wifi_connected` | WiFi 连接 | 网络 | `NORMAL` | — | — | — | 否 | 0 |
 | `condition.wifi_signal` | WiFi 信号等级 | 网络 | `NORMAL` | — | — | — | 否 | 0 |
 
-### 动作（84）
+### 动作（85）
 
 | typeId | 名称 | 分类 | 执行层 | 权限 | 触发源 | Hook Family | system_server 白名单 | 输出数 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -243,6 +246,7 @@
 | `action.download_file` | 下载文件 | 网络 | `NORMAL` | `local_network` | — | — | 否 | 2 |
 | `action.expand_panel` | 通知栏与快捷面板 | 通知 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 1 |
 | `action.find_color` | 查找屏幕颜色 | 屏幕 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 3 |
+| `action.find_image` | 查找屏幕图像 | 屏幕 | `ROOT`<br>`NORMAL` | `a11y` | — | — | 否 | 4 |
 | `action.flashlight` | 手电筒 | 设备 | `NORMAL` | — | — | — | 否 | 1 |
 | `action.force_stop` | 强制停止应用 | 应用 | `ROOT` | — | — | — | 否 | 1 |
 | `action.get_app_info` | 获取应用信息 | 应用 | `NORMAL` | — | — | — | 否 | 4 |
@@ -383,7 +387,7 @@
 | `bluetooth_scan` | 蓝牙扫描 | 否 | `condition.bluetooth_nearby` |
 | `local_network` | 本地网络 | 否 | `trigger.http_request`<br>`action.download_file`<br>`action.http_request` |
 | `battery` | 忽略电池优化 | 是 | — |
-| `a11y` | 无障碍服务 | 是 | `trigger.browser_url`<br>`trigger.ime_visibility`<br>`trigger.menu_action`<br>`trigger.qs_tile`<br>`trigger.screen_node`<br>`trigger.shortcut`<br>`trigger.window_focus`<br>`condition.app_window_focus`<br>`condition.ime_visible`<br>`condition.screen_color_match`<br>`condition.screen_node_exists`<br>`condition.screen_node_text`<br>`action.click_node`<br>`action.expand_panel`<br>`action.find_color`<br>`action.global_action`<br>`action.input_text`<br>`action.read_node_text`<br>`action.screen_power`<br>`action.scroll_page`<br>`action.swipe`<br>`action.switch_last_app`<br>`action.take_screenshot`<br>`action.tap`<br>`action.text_edit_action`<br>`action.wait_ui_idle` |
+| `a11y` | 无障碍服务 | 是 | `trigger.browser_url`<br>`trigger.ime_visibility`<br>`trigger.menu_action`<br>`trigger.qs_tile`<br>`trigger.screen_node`<br>`trigger.shortcut`<br>`trigger.window_focus`<br>`condition.app_window_focus`<br>`condition.ime_visible`<br>`condition.screen_color_match`<br>`condition.screen_image_exists`<br>`condition.screen_node_exists`<br>`condition.screen_node_text`<br>`condition.screen_region_stable`<br>`action.click_node`<br>`action.expand_panel`<br>`action.find_color`<br>`action.find_image`<br>`action.global_action`<br>`action.input_text`<br>`action.read_node_text`<br>`action.screen_power`<br>`action.scroll_page`<br>`action.swipe`<br>`action.switch_last_app`<br>`action.take_screenshot`<br>`action.tap`<br>`action.text_edit_action`<br>`action.wait_ui_idle` |
 | `notification_listener` | 通知使用权 | 否 | `trigger.media_track`<br>`trigger.notification`<br>`trigger.notification_removed`<br>`trigger.notification_updated`<br>`condition.app_has_notification`<br>`action.click_notification`<br>`action.remove_notification` |
 | `phone_state` | 电话状态 | 否 | `trigger.call_state`<br>`trigger.missed_call` |
 | `sms` | 接收短信 | 否 | `trigger.sms_received` |

@@ -693,6 +693,29 @@ object BuiltInActions {
             permissions = listOf("a11y"),
             supports = rootAndNormalSupport("a11y"),
             description = "在屏幕或指定区域查找匹配目标颜色的坐标，并可选在命中后自动点击。"),
+        ComponentMeta("action.find_image", "查找屏幕图像", "屏幕", ComponentKind.ACTION,
+            listOf(
+                parameter("templatePath", "模板图片路径", default = "", required = true,
+                    hint = "本地 PNG/JPG 模板图绝对路径，支持 {变量}。"),
+                ParamSpec("threshold", "相似度阈值", ParamType.INTEGER, false, JsonPrimitive(85),
+                    minValue = 30, maxValue = 100, suffix = "%",
+                    hint = "归一化互相关（ZNCC）匹配阈值（30–100%），默认 85%。"),
+                parameter("region", "查找区域", default = "", required = false,
+                    hint = "可选 left,top,right,bottom 像素坐标，留空查找全屏。"),
+                ParamSpec("tapOnFound", "找到后点击", ParamType.ENUM, false, JsonPrimitive("off"), listOf(
+                    ParamOption("off", "仅查找"),
+                    ParamOption("on", "找到后点击"),
+                )),
+            ),
+            outputs = listOf(
+                out("image.found", "是否找到", VariableType.BOOLEAN, "图像是否找到", "屏幕指定区域内是否找到匹配模板图像"),
+                out("image.x", "中心横坐标", VariableType.INT, "图像横坐标", "匹配区域中心点横坐标，未找到为 -1"),
+                out("image.y", "中心纵坐标", VariableType.INT, "图像纵坐标", "匹配区域中心点纵坐标，未找到为 -1"),
+                out("image.score", "相似度", VariableType.INT, "图像相似度", "最高匹配相似度百分比（0–100）"),
+            ),
+            permissions = listOf("a11y"),
+            supports = rootAndNormalSupport("a11y"),
+            description = "使用原生 C++ 粗精两级 ZNCC 引擎在屏幕或指定区域查找模板图像，并可选自动点击中心点。"),
 
         // ── Phase 3：交互式悬浮 UI + 网络文件 + 生活实用 ──────────────────
         ComponentMeta("action.show_dialog", "交互对话框", "通知", ComponentKind.ACTION,

@@ -421,23 +421,16 @@ internal object ScreenInputActions {
             area > 50_000L -> 2
             else -> 1
         }
-        var foundX = -1
-        var foundY = -1
-        outer@ for (y in 0 until height step step) {
-            val rowOffset = y * width * 4
-            for (x in 0 until width step step) {
-                val i = rowOffset + x * 4
-                val r = rgba[i].toInt() and 0xFF
-                val g = rgba[i + 1].toInt() and 0xFF
-                val b = rgba[i + 2].toInt() and 0xFF
-                val rgb = (r shl 16) or (g shl 8) or b
-                if (ColorPointSpec.colorMatches(rgb, targetRgb, tolerance)) {
-                    foundX = offsetX + x
-                    foundY = offsetY + y
-                    break@outer
-                }
-            }
-        }
+        val matched = com.flowglass.demo.system.vision.NativeVision.findMultiColor(
+            rgba = rgba,
+            width = width,
+            height = height,
+            targetRgb = targetRgb,
+            tolerance = tolerance,
+            step = step,
+        )
+        val foundX = if (matched != null) offsetX + matched.x else -1
+        val foundY = if (matched != null) offsetY + matched.y else -1
         val found = foundX >= 0
         if (found && tapOnFound) {
             tapper(foundX, foundY)

@@ -36,6 +36,8 @@
 # QuickJS-NG JNI bindings and native runtime bridge.
 -keep class com.dokar.quickjs.** { *; }
 -keep class com.flowglass.demo.system.script.NativeRuntimeBridge { *; }
+-keep class com.flowglass.demo.system.vision.NativeVision { *; }
+-keep class com.flowglass.demo.system.vision.NativeInputBridge { *; }
 
 # BeanShell 反射加载解释器类；保留核心，并忽略 Android 上不存在的桌面端依赖。
 -keep class bsh.** { *; }

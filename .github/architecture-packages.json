@@ -256,6 +256,18 @@
     },
     {
       "module": ":androidApp",
+      "package": "com.flowglass.demo.system.vision",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/vision",
+      "layer": "system-exec",
+      "summary": "原生 C++ 屏幕视觉与底层输入桥：多点找色、粗精两级 ZNCC 找图、画面静止检测与 evdev/uinput 接口",
+      "entryPoints": [
+        "NativeVision.kt",
+        "NativeInputBridge.kt",
+        "ScreenVisionActions.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
       "package": "com.flowglass.demo.system.trigger",
       "path": "androidApp/src/main/java/com/flowglass/demo/system/trigger",
       "layer": "system-trigger",

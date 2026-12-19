@@ -490,6 +490,24 @@ internal class AndroidConditionProvider(
         layer: ExecutionLayer?,
     ): Boolean? = ScreenColorSampler.matches(context, points, tolerance, matchAll, layer)
 
+    override fun screenImageExists(
+        templatePath: String,
+        threshold: Double,
+        regionRaw: String,
+        layer: ExecutionLayer?,
+    ): Boolean? = com.flowglass.demo.system.vision.ScreenVisionActions.screenImageExists(
+        context, templatePath, threshold, regionRaw, layer,
+    )
+
+    override fun screenRegionStable(
+        intervalMs: Long,
+        maxDiffPercent: Int,
+        regionRaw: String,
+        layer: ExecutionLayer?,
+    ): Boolean? = com.flowglass.demo.system.vision.ScreenVisionActions.screenRegionStable(
+        context, intervalMs, maxDiffPercent, regionRaw, layer,
+    )
+
     private fun queryNormalForegroundApp(): Pair<String, Int>? {
         FlowAccessibilityService.instance?.currentForegroundPackage()?.let { return it to 0 }
         return runCatching {

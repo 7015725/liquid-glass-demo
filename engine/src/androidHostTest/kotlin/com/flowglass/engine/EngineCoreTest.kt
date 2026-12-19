@@ -66,8 +66,8 @@ class EngineCoreTest {
         val registry = ComponentRegistry()
         BuiltInActions.registerInto(registry)
 
-        assertEquals(84, registry.byKind(ComponentKind.ACTION).size)
-        assertEquals(84, registry.all().map { it.typeId }.distinct().size)
+        assertEquals(85, registry.byKind(ComponentKind.ACTION).size)
+        assertEquals(85, registry.all().map { it.typeId }.distinct().size)
         assertEquals(Tier.ROOT, registry.find("action.root_shell")?.minTier)
         assertEquals(Tier.NORMAL, registry.find("action.airplane_mode")?.minTier)
         assertEquals(Tier.NORMAL, registry.find("action.mobile_data")?.minTier)
@@ -91,8 +91,8 @@ class EngineCoreTest {
         assertEquals(BuiltInComponents.all.size, registry.all().size)
         assertTrue(registry.byKind(ComponentKind.TRIGGER).any { it.outputs.isNotEmpty() })
         assertTrue(registry.byKind(ComponentKind.CONDITION).isNotEmpty())
-        // 84 plain actions + 11 task-chain blocks/system actions.
-        assertEquals(95, registry.byKind(ComponentKind.ACTION).size)
+        // 85 plain actions + 11 task-chain blocks/system actions.
+        assertEquals(96, registry.byKind(ComponentKind.ACTION).size)
     }
 
     @Test

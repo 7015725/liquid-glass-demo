@@ -101,6 +101,21 @@ object ComponentCompatCatalog {
             alternativeHint = "授予 Root 后可在旧系统找色",
         ),
         rule(
+            "action.find_image",
+            minSdkByLayer = normal(30),
+            alternativeHint = "授予 Root 后可在旧系统找图",
+        ),
+        rule(
+            "condition.screen_image_exists",
+            minSdkByLayer = normal(30),
+            alternativeHint = "授予 Root 后可在旧系统找图",
+        ),
+        rule(
+            "condition.screen_region_stable",
+            minSdkByLayer = normal(30),
+            alternativeHint = "授予 Root 后可在旧系统检测画面静止",
+        ),
+        rule(
             "action.screen_power",
             minSdkByLayer = normal(28),
             alternativeHint = "授予 Root 后可在 Android 9 以下控制锁屏",

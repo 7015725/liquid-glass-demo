@@ -68,6 +68,7 @@ internal object RootTasks {
             "action.inject_key" -> ScreenInputActions.injectKeyRoot(task.parameter, root)
             "action.take_screenshot" -> ScreenInputActions.takeScreenshotRoot(context, task.parameter, root)
             "action.find_color" -> ScreenInputActions.findColorRoot(context, task.parameter, root)
+            "action.find_image" -> com.flowglass.demo.system.vision.ScreenVisionActions.findImageRoot(context, task.parameter, root)
             else -> TaskOutcome(StepStatus.FAILURE, "该动作没有 Root 实现")
         }
     }
