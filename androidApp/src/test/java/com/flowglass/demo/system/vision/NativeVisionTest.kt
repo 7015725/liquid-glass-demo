@@ -110,6 +110,74 @@ class NativeVisionTest {
     }
 
     @Test
+    fun rgbaToGrayAndCropScaleProduceExpectedLumaAndDimensions() {
+        val w = 8
+        val h = 8
+        val rgba = ByteArray(w * h * 4) { i ->
+            when (i % 4) {
+                0 -> 0xFF.toByte() // R
+                1 -> 0x00.toByte() // G
+                2 -> 0x00.toByte() // B
+                else -> 0xFF.toByte()
+            }
+        }
+        val gray = NativeVision.rgbaToGray(rgba, w, h)
+        assertEquals(w * h, gray.size)
+        // Pure red luma ~= 76/77 under BT.601 rounding.
+        val luma = gray[0].toInt() and 0xFF
+        assertTrue("pure red luma expected in 75..77, got $luma", luma in 75..77)
+
+        val scaled = NativeVision.cropScaleRgba(
+            rgba = rgba,
+            srcWidth = w,
+            srcHeight = h,
+            left = 2,
+            top = 2,
+            cropWidth = 4,
+            cropHeight = 4,
+            dstWidth = 2,
+            dstHeight = 2,
+        )
+        assertEquals(2 * 2 * 4, scaled.size)
+        assertEquals(0xFF.toByte(), scaled[0])
+        assertEquals(0x00.toByte(), scaled[1])
+        assertEquals(0xFF.toByte(), scaled[3])
+    }
+
+    @Test
+    fun findTemplateUsesPyramidCoarseSearchOnLargeFrame() {
+        val sW = 160
+        val sH = 160
+        val tW = 32
+        val tH = 32
+        val screen = ByteArray(sW * sH * 4) { 24 }
+        val tmpl = ByteArray(tW * tH * 4)
+        for (ty in 0 until tH) {
+            for (tx in 0 until tW) {
+                val luma = (((tx * 7) xor (ty * 13)) % 200 + 30) and 0xFF
+                val tIdx = (ty * tW + tx) * 4
+                tmpl[tIdx] = luma.toByte()
+                tmpl[tIdx + 1] = luma.toByte()
+                tmpl[tIdx + 2] = luma.toByte()
+                tmpl[tIdx + 3] = 0xFF.toByte()
+
+                val sx = 91 + tx
+                val sy = 57 + ty
+                val sIdx = (sy * sW + sx) * 4
+                screen[sIdx] = luma.toByte()
+                screen[sIdx + 1] = luma.toByte()
+                screen[sIdx + 2] = luma.toByte()
+                screen[sIdx + 3] = 0xFF.toByte()
+            }
+        }
+        val hit = NativeVision.findTemplate(screen, sW, sH, tmpl, tW, tH, threshold = 0.95)
+        assertTrue("expected pyramid match, got $hit", hit.found)
+        assertEquals(91, hit.x)
+        assertEquals(57, hit.y)
+        assertTrue(hit.score >= 0.99)
+    }
+
+    @Test
     fun nativeInputBridgeParsesEvdevTouchProbeLines() {
         val parsed = NativeInputBridge.parseTouchProbeLines(
             """

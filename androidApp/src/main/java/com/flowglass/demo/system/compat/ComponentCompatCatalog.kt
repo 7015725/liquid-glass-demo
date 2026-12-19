@@ -106,6 +106,10 @@ object ComponentCompatCatalog {
             alternativeHint = "授予 Root 后可在旧系统找图",
         ),
         rule(
+            "action.qr_code",
+            alternativeHint = "识别屏幕二维码需无障碍服务（Android 11+）或 Root",
+        ),
+        rule(
             "condition.screen_image_exists",
             minSdkByLayer = normal(30),
             alternativeHint = "授予 Root 后可在旧系统找图",

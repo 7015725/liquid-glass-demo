@@ -3525,13 +3525,14 @@
         "category": "文本",
         "block": null,
         "layers": [
+          "ROOT",
           "NORMAL"
         ],
         "permissions": [],
         "triggerSource": null,
         "hookFamily": null,
         "systemSideSupported": false,
-        "outputCount": 2
+        "outputCount": 6
       },
       {
         "typeId": "action.quick_panel",

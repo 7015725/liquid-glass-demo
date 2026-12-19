@@ -18,14 +18,56 @@ internal data class TemplateMatchResult(
 )
 
 /**
- * High-speed C++17 screen vision engine (`libflowglass_vision.so`) with identical pure-Kotlin
- * fallbacks for host JVM unit tests and non-native fallback paths.
+ * High-speed C++17 + libyuv NEON screen vision engine (`libflowglass_vision.so`) with identical
+ * pure-Kotlin fallbacks for host JVM unit tests and non-native fallback paths.
  */
 internal object NativeVision {
     val isNativeLoaded: Boolean = runCatching {
         System.loadLibrary("flowglass_vision")
         true
     }.getOrDefault(false)
+
+    /** Converts packed RGBA_8888 bytes (`width * height * 4`) to 8-bit grayscale (`width * height`). */
+    fun rgbaToGray(
+        rgba: ByteArray,
+        width: Int,
+        height: Int,
+    ): ByteArray {
+        if (width <= 0 || height <= 0 || rgba.size < width * height * 4) return ByteArray(0)
+        if (isNativeLoaded) {
+            nativeRgbaToGray(rgba, width, height)?.let { return it }
+        }
+        return rgbaToGrayKotlin(rgba, width, height)
+    }
+
+    /** Crops `[left, top, left + cropWidth, top + cropHeight)` and scales to `dstWidth × dstHeight` RGBA. */
+    fun cropScaleRgba(
+        rgba: ByteArray,
+        srcWidth: Int,
+        srcHeight: Int,
+        left: Int,
+        top: Int,
+        cropWidth: Int,
+        cropHeight: Int,
+        dstWidth: Int,
+        dstHeight: Int,
+    ): ByteArray {
+        if (srcWidth <= 0 || srcHeight <= 0 || cropWidth <= 0 || cropHeight <= 0 ||
+            dstWidth <= 0 || dstHeight <= 0 ||
+            left < 0 || top < 0 || left + cropWidth > srcWidth || top + cropHeight > srcHeight ||
+            rgba.size < srcWidth * srcHeight * 4
+        ) {
+            return ByteArray(0)
+        }
+        if (isNativeLoaded) {
+            nativeCropScaleRgba(
+                rgba, srcWidth, srcHeight, left, top, cropWidth, cropHeight, dstWidth, dstHeight,
+            )?.let { return it }
+        }
+        return cropScaleRgbaKotlin(
+            rgba, srcWidth, srcHeight, left, top, cropWidth, cropHeight, dstWidth, dstHeight,
+        )
+    }
 
     fun findMultiColor(
         rgba: ByteArray,
@@ -127,6 +169,87 @@ internal object NativeVision {
 
     // ── Pure Kotlin fallbacks (identical semantics for host JVM tests) ────
 
+    internal fun rgbaToGrayKotlin(
+        rgba: ByteArray,
+        width: Int,
+        height: Int,
+    ): ByteArray {
+        val total = width * height
+        val out = ByteArray(total)
+        for (i in 0 until total) {
+            val p = i * 4
+            val r = rgba[p].toInt() and 0xFF
+            val g = rgba[p + 1].toInt() and 0xFF
+            val b = rgba[p + 2].toInt() and 0xFF
+            out[i] = ((77 * r + 150 * g + 29 * b + 128) shr 8).coerceIn(0, 255).toByte()
+        }
+        return out
+    }
+
+    internal fun cropScaleRgbaKotlin(
+        rgba: ByteArray,
+        srcWidth: Int,
+        srcHeight: Int,
+        left: Int,
+        top: Int,
+        cropWidth: Int,
+        cropHeight: Int,
+        dstWidth: Int,
+        dstHeight: Int,
+    ): ByteArray {
+        val out = ByteArray(dstWidth * dstHeight * 4)
+        if (cropWidth == dstWidth && cropHeight == dstHeight) {
+            for (y in 0 until dstHeight) {
+                val srcOff = ((top + y) * srcWidth + left) * 4
+                val dstOff = y * dstWidth * 4
+                System.arraycopy(rgba, srcOff, out, dstOff, dstWidth * 4)
+            }
+            return out
+        }
+        val scaleX = cropWidth.toDouble() / dstWidth.toDouble()
+        val scaleY = cropHeight.toDouble() / dstHeight.toDouble()
+        for (dy in 0 until dstHeight) {
+            val sy = (top + ((dy + 0.5) * scaleY).toInt()).coerceIn(top, top + cropHeight - 1)
+            val srcRow = sy * srcWidth * 4
+            val dstRow = dy * dstWidth * 4
+            for (dx in 0 until dstWidth) {
+                val sx = (left + ((dx + 0.5) * scaleX).toInt()).coerceIn(left, left + cropWidth - 1)
+                val sIdx = srcRow + sx * 4
+                val dIdx = dstRow + dx * 4
+                out[dIdx] = rgba[sIdx]
+                out[dIdx + 1] = rgba[sIdx + 1]
+                out[dIdx + 2] = rgba[sIdx + 2]
+                out[dIdx + 3] = rgba[sIdx + 3]
+            }
+        }
+        return out
+    }
+
+    private fun boxDownsampleGray(gray: IntArray, w: Int, h: Int, scale: Int): Pair<IntArray, Pair<Int, Int>> {
+        val dw = max(1, w / scale)
+        val dh = max(1, h / scale)
+        val out = IntArray(dw * dh)
+        for (dy in 0 until dh) {
+            val sy0 = dy * scale
+            val sy1 = min(h, sy0 + scale)
+            for (dx in 0 until dw) {
+                val sx0 = dx * scale
+                val sx1 = min(w, sx0 + scale)
+                var sum = 0
+                var cnt = 0
+                for (sy in sy0 until sy1) {
+                    val row = sy * w
+                    for (sx in sx0 until sx1) {
+                        sum += gray[row + sx]
+                        cnt++
+                    }
+                }
+                out[dy * dw + dx] = if (cnt > 0) sum / cnt else 0
+            }
+        }
+        return out to (dw to dh)
+    }
+
     internal fun findMultiColorKotlin(
         rgba: ByteArray,
         width: Int,
@@ -193,20 +316,31 @@ internal object NativeVision {
         val r = (right - tW + 1).coerceIn(l, sW - tW)
         val b = (bottom - tH + 1).coerceIn(t, sH - tH)
 
-        val scrGray = IntArray(sW * sH) { i ->
-            val p = i * 4
-            (77 * (screenRgba[p].toInt() and 0xFF) +
-                150 * (screenRgba[p + 1].toInt() and 0xFF) +
-                29 * (screenRgba[p + 2].toInt() and 0xFF)) shr 8
+        val roiW = (r - l) + tW
+        val roiH = (b - t) + tH
+        val roiGray = IntArray(roiW * roiH)
+        for (ry in 0 until roiH) {
+            val srcRow = (t + ry) * sW + l
+            val dstRow = ry * roiW
+            for (rx in 0 until roiW) {
+                val p = (srcRow + rx) * 4
+                roiGray[dstRow + rx] = (
+                    77 * (screenRgba[p].toInt() and 0xFF) +
+                        150 * (screenRgba[p + 1].toInt() and 0xFF) +
+                        29 * (screenRgba[p + 2].toInt() and 0xFF) + 128
+                    ) shr 8
+            }
         }
         val tmplGray = IntArray(tW * tH) { i ->
             val p = i * 4
-            (77 * (tmplRgba[p].toInt() and 0xFF) +
-                150 * (tmplRgba[p + 1].toInt() and 0xFF) +
-                29 * (tmplRgba[p + 2].toInt() and 0xFF)) shr 8
+            (
+                77 * (tmplRgba[p].toInt() and 0xFF) +
+                    150 * (tmplRgba[p + 1].toInt() and 0xFF) +
+                    29 * (tmplRgba[p + 2].toInt() and 0xFF) + 128
+                ) shr 8
         }
 
-        fun zncc(ox: Int, oy: Int, step: Int): Double {
+        fun zncc(src: IntArray, sw: Int, ox: Int, oy: Int, tmpl: IntArray, tw: Int, th: Int, step: Int): Double {
             var sumS = 0.0
             var sumT = 0.0
             var sumSS = 0.0
@@ -214,13 +348,13 @@ internal object NativeVision {
             var sumST = 0.0
             var count = 0
             var ty = 0
-            while (ty < tH) {
-                val sRow = (oy + ty) * sW + ox
-                val tRow = ty * tW
+            while (ty < th) {
+                val sRow = (oy + ty) * sw + ox
+                val tRow = ty * tw
                 var tx = 0
-                while (tx < tW) {
-                    val s = scrGray[sRow + tx].toDouble()
-                    val tv = tmplGray[tRow + tx].toDouble()
+                while (tx < tw) {
+                    val s = src[sRow + tx].toDouble()
+                    val tv = tmpl[tRow + tx].toDouble()
                     sumS += s
                     sumT += tv
                     sumSS += s * s
@@ -244,48 +378,76 @@ internal object NativeVision {
             return (cov / sqrt(varS * varT)).coerceIn(0.0, 1.0)
         }
 
-        val coarseStride = if (tW >= 24 && tH >= 24) 4 else if (tW >= 12 && tH >= 12) 2 else 1
-        val tmplSampleStep = if (tW >= 32 && tH >= 32) 2 else 1
-
         data class Cand(val x: Int, val y: Int, val score: Double)
         val candidates = ArrayList<Cand>(9)
-        var y = t
-        while (y <= b) {
-            var x = l
-            while (x <= r) {
-                val sc = zncc(x, y, tmplSampleStep)
-                if (candidates.size < 8 || sc > candidates.last().score) {
-                    candidates.add(Cand(x, y, sc))
-                    candidates.sortByDescending { it.score }
-                    if (candidates.size > 8) candidates.removeAt(candidates.lastIndex)
-                }
-                x += coarseStride
+        fun pushCand(x: Int, y: Int, sc: Double) {
+            if (candidates.size < 8 || sc > candidates.last().score) {
+                candidates.add(Cand(x, y, sc))
+                candidates.sortByDescending { it.score }
+                if (candidates.size > 8) candidates.removeAt(candidates.lastIndex)
             }
-            y += coarseStride
+        }
+
+        val maxOx = roiW - tW
+        val maxOy = roiH - tH
+        val pyrScale = when {
+            tW >= 48 && tH >= 48 && roiW >= 96 && roiH >= 96 -> 4
+            tW >= 24 && tH >= 24 && roiW >= 48 && roiH >= 48 -> 2
+            else -> 1
+        }
+        var refineRadius = pyrScale
+        if (pyrScale > 1) {
+            val (pRoi, pRoiDim) = boxDownsampleGray(roiGray, roiW, roiH, pyrScale)
+            val (pTmpl, pTmplDim) = boxDownsampleGray(tmplGray, tW, tH, pyrScale)
+            val (pRoiW, pRoiH) = pRoiDim
+            val (pTW, pTH) = pTmplDim
+            if (pTW <= pRoiW && pTH <= pRoiH) {
+                for (py in 0..(pRoiH - pTH)) {
+                    for (px in 0..(pRoiW - pTW)) {
+                        val sc = zncc(pRoi, pRoiW, px, py, pTmpl, pTW, pTH, 1)
+                        pushCand(px * pyrScale, py * pyrScale, sc)
+                    }
+                }
+                refineRadius = pyrScale + 1
+            }
+        }
+        if (candidates.isEmpty()) {
+            val coarseStride = if (tW >= 12 && tH >= 12) 2 else 1
+            refineRadius = coarseStride
+            var oy = 0
+            while (oy <= maxOy) {
+                var ox = 0
+                while (ox <= maxOx) {
+                    val sc = zncc(roiGray, roiW, ox, oy, tmplGray, tW, tH, 1)
+                    pushCand(ox, oy, sc)
+                    ox += coarseStride
+                }
+                oy += coarseStride
+            }
         }
 
         var bestScore = -1.0
-        var bestX = -1
-        var bestY = -1
+        var bestOx = -1
+        var bestOy = -1
         for (c in candidates) {
-            val fx0 = max(l, c.x - coarseStride)
-            val fy0 = max(t, c.y - coarseStride)
-            val fx1 = min(r, c.x + coarseStride)
-            val fy1 = min(b, c.y + coarseStride)
+            val fx0 = max(0, c.x - refineRadius)
+            val fy0 = max(0, c.y - refineRadius)
+            val fx1 = min(maxOx, c.x + refineRadius)
+            val fy1 = min(maxOy, c.y + refineRadius)
             for (fy in fy0..fy1) {
                 for (fx in fx0..fx1) {
-                    val sc = zncc(fx, fy, 1)
+                    val sc = zncc(roiGray, roiW, fx, fy, tmplGray, tW, tH, 1)
                     if (sc > bestScore) {
                         bestScore = sc
-                        bestX = fx
-                        bestY = fy
+                        bestOx = fx
+                        bestOy = fy
                     }
                 }
             }
         }
         val roundedScore = if (bestScore > 0.0) (bestScore * 1000.0).roundToLong() / 1000.0 else 0.0
-        return if (bestScore >= threshold && bestX >= 0 && bestY >= 0) {
-            TemplateMatchResult(true, bestX, bestY, roundedScore)
+        return if (bestScore >= threshold && bestOx >= 0 && bestOy >= 0) {
+            TemplateMatchResult(true, l + bestOx, t + bestOy, roundedScore)
         } else {
             TemplateMatchResult(false, -1, -1, roundedScore)
         }
@@ -321,6 +483,26 @@ internal object NativeVision {
         if (sampled <= 0L) return 0
         return ((changed * 1000L) / sampled).toInt()
     }
+
+    @JvmStatic
+    private external fun nativeRgbaToGray(
+        rgba: ByteArray,
+        width: Int,
+        height: Int,
+    ): ByteArray?
+
+    @JvmStatic
+    private external fun nativeCropScaleRgba(
+        rgba: ByteArray,
+        srcW: Int,
+        srcH: Int,
+        left: Int,
+        top: Int,
+        cropW: Int,
+        cropH: Int,
+        dstW: Int,
+        dstH: Int,
+    ): ByteArray?
 
     @JvmStatic
     private external fun nativeFindMultiColor(

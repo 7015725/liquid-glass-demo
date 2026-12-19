@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <vector>
 
+#include "libyuv.h"
+
 namespace {
 
 inline bool pixelMatchesRgb(const uint8_t* rgba, int idx, int targetRgb, int tol) {
@@ -15,10 +17,6 @@ inline bool pixelMatchesRgb(const uint8_t* rgba, int idx, int targetRgb, int tol
     int tg = (targetRgb >> 8) & 0xFF;
     int tb = targetRgb & 0xFF;
     return std::abs(r - tr) <= tol && std::abs(g - tg) <= tol && std::abs(b - tb) <= tol;
-}
-
-inline uint8_t rgbaToLuma(const uint8_t* p) {
-    return static_cast<uint8_t>((77 * static_cast<int>(p[0]) + 150 * static_cast<int>(p[1]) + 29 * static_cast<int>(p[2])) >> 8);
 }
 
 double computeZncc(
@@ -58,7 +56,6 @@ double computeZncc(
     double varS = sumSS - count * meanS * meanS;
     double varT = sumTT - count * meanT * meanT;
     if (varS <= 1e-6 && varT <= 1e-6) {
-        // Both flat regions: compare mean brightness directly.
         double diff = std::abs(meanS - meanT) / 255.0;
         return std::max(0.0, 1.0 - diff);
     }
@@ -74,9 +71,99 @@ struct Candidate {
     double score;
 };
 
+void pushCandidate(std::vector<Candidate>& top, int x, int y, double score, size_t maxCount) {
+    if (top.size() < maxCount || score > top.back().score) {
+        top.push_back({x, y, score});
+        std::sort(top.begin(), top.end(),
+                  [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
+        if (top.size() > maxCount) {
+            top.pop_back();
+        }
+    }
+}
+
 } // namespace
 
 extern "C" {
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_flowglass_demo_system_vision_NativeVision_nativeRgbaToGray(
+    JNIEnv* env,
+    jclass,
+    jbyteArray jRgba,
+    jint width,
+    jint height
+) {
+    if (!jRgba || width <= 0 || height <= 0) return nullptr;
+    int64_t expected = static_cast<int64_t>(width) * height * 4;
+    if (env->GetArrayLength(jRgba) < expected) return nullptr;
+
+    int64_t graySize = static_cast<int64_t>(width) * height;
+    if (graySize > 64LL * 1024 * 1024) return nullptr;
+
+    std::vector<uint8_t> gray(static_cast<size_t>(graySize));
+    auto* raw = reinterpret_cast<const uint8_t*>(env->GetPrimitiveArrayCritical(jRgba, nullptr));
+    if (!raw) return nullptr;
+
+    // Android RGBA_8888 memory layout [R, G, B, A] matches libyuv little-endian ABGR.
+    int rc = libyuv::ABGRToJ400(raw, width * 4, gray.data(), width, width, height);
+    env->ReleasePrimitiveArrayCritical(jRgba, const_cast<uint8_t*>(raw), JNI_ABORT);
+    if (rc != 0) return nullptr;
+
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(graySize));
+    if (!out) return nullptr;
+    env->SetByteArrayRegion(out, 0, static_cast<jsize>(graySize), reinterpret_cast<const jbyte*>(gray.data()));
+    return out;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_flowglass_demo_system_vision_NativeVision_nativeCropScaleRgba(
+    JNIEnv* env,
+    jclass,
+    jbyteArray jRgba,
+    jint srcW,
+    jint srcH,
+    jint left,
+    jint top,
+    jint cropW,
+    jint cropH,
+    jint dstW,
+    jint dstH
+) {
+    if (!jRgba || srcW <= 0 || srcH <= 0 || cropW <= 0 || cropH <= 0 || dstW <= 0 || dstH <= 0) {
+        return nullptr;
+    }
+    if (left < 0 || top < 0 || left + cropW > srcW || top + cropH > srcH) {
+        return nullptr;
+    }
+    int64_t srcBytes = static_cast<int64_t>(srcW) * srcH * 4;
+    int64_t dstBytes = static_cast<int64_t>(dstW) * dstH * 4;
+    if (env->GetArrayLength(jRgba) < srcBytes || dstBytes > 64LL * 1024 * 1024) {
+        return nullptr;
+    }
+
+    std::vector<uint8_t> dst(static_cast<size_t>(dstBytes));
+    auto* raw = reinterpret_cast<const uint8_t*>(env->GetPrimitiveArrayCritical(jRgba, nullptr));
+    if (!raw) return nullptr;
+
+    const uint8_t* cropOrigin = raw + (static_cast<size_t>(top) * srcW + left) * 4;
+    // ARGBScale operates identically per 8-bit lane for any 4-byte-per-pixel RGBA/ARGB layout.
+    libyuv::FilterMode mode = (dstW < cropW && dstH < cropH)
+        ? libyuv::kFilterBox
+        : libyuv::kFilterBilinear;
+    int rc = libyuv::ARGBScale(
+        cropOrigin, srcW * 4, cropW, cropH,
+        dst.data(), dstW * 4, dstW, dstH,
+        mode
+    );
+    env->ReleasePrimitiveArrayCritical(jRgba, const_cast<uint8_t*>(raw), JNI_ABORT);
+    if (rc != 0) return nullptr;
+
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(dstBytes));
+    if (!out) return nullptr;
+    env->SetByteArrayRegion(out, 0, static_cast<jsize>(dstBytes), reinterpret_cast<const jbyte*>(dst.data()));
+    return out;
+}
 
 JNIEXPORT jlong JNICALL
 Java_com_flowglass_demo_system_vision_NativeVision_nativeFindMultiColor(
@@ -180,7 +267,10 @@ Java_com_flowglass_demo_system_vision_NativeVision_nativeFindTemplate(
     int r = std::clamp(right - tW + 1, l, sW - tW);
     int b = std::clamp(bottom - tH + 1, t, sH - tH);
 
-    std::vector<uint8_t> scrGray(static_cast<size_t>(sW) * sH);
+    // Only convert the active search ROI of the screen to grayscale via libyuv NEON.
+    int roiW = (r - l) + tW;
+    int roiH = (b - t) + tH;
+    std::vector<uint8_t> roiGray(static_cast<size_t>(roiW) * roiH);
     std::vector<uint8_t> tmplGray(static_cast<size_t>(tW) * tH);
 
     {
@@ -189,10 +279,8 @@ Java_com_flowglass_demo_system_vision_NativeVision_nativeFindTemplate(
             env->SetLongArrayRegion(out, 0, 4, result);
             return out;
         }
-        size_t totalS = static_cast<size_t>(sW) * sH;
-        for (size_t i = 0; i < totalS; ++i) {
-            scrGray[i] = rgbaToLuma(sPtr + i * 4);
-        }
+        const uint8_t* roiOrigin = sPtr + (static_cast<size_t>(t) * sW + l) * 4;
+        libyuv::ABGRToJ400(roiOrigin, sW * 4, roiGray.data(), roiW, roiW, roiH);
         env->ReleasePrimitiveArrayCritical(jScreenRgba, const_cast<uint8_t*>(sPtr), JNI_ABORT);
     }
     {
@@ -201,59 +289,87 @@ Java_com_flowglass_demo_system_vision_NativeVision_nativeFindTemplate(
             env->SetLongArrayRegion(out, 0, 4, result);
             return out;
         }
-        size_t totalT = static_cast<size_t>(tW) * tH;
-        for (size_t i = 0; i < totalT; ++i) {
-            tmplGray[i] = rgbaToLuma(tPtr + i * 4);
-        }
+        libyuv::ABGRToJ400(tPtr, tW * 4, tmplGray.data(), tW, tW, tH);
         env->ReleasePrimitiveArrayCritical(jTmplRgba, const_cast<uint8_t*>(tPtr), JNI_ABORT);
     }
-
-    int coarseStride = (tW >= 24 && tH >= 24) ? 4 : ((tW >= 12 && tH >= 12) ? 2 : 1);
-    int tmplSampleStep = (tW >= 32 && tH >= 32) ? 2 : 1;
 
     constexpr size_t kMaxCandidates = 8;
     std::vector<Candidate> topCandidates;
     topCandidates.reserve(kMaxCandidates + 1);
 
-    for (int y = t; y <= b; y += coarseStride) {
-        for (int x = l; x <= r; x += coarseStride) {
-            double score = computeZncc(scrGray.data(), sW, x, y, tmplGray.data(), tW, tH, tmplSampleStep);
-            if (topCandidates.size() < kMaxCandidates || score > topCandidates.back().score) {
-                topCandidates.push_back({x, y, score});
-                std::sort(topCandidates.begin(), topCandidates.end(),
-                          [](const Candidate& a, const Candidate& bCand) { return a.score > bCand.score; });
-                if (topCandidates.size() > kMaxCandidates) {
-                    topCandidates.pop_back();
+    int maxOx = roiW - tW;
+    int maxOy = roiH - tH;
+
+    // Build a 1/4 or 1/2 grayscale pyramid with libyuv::ScalePlane for fast coarse matching.
+    int pyrScale = 1;
+    if (tW >= 48 && tH >= 48 && roiW >= 96 && roiH >= 96) {
+        pyrScale = 4;
+    } else if (tW >= 24 && tH >= 24 && roiW >= 48 && roiH >= 48) {
+        pyrScale = 2;
+    }
+
+    int refineRadius = pyrScale;
+    if (pyrScale > 1) {
+        int pRoiW = std::max(1, roiW / pyrScale);
+        int pRoiH = std::max(1, roiH / pyrScale);
+        int pTW = std::max(1, tW / pyrScale);
+        int pTH = std::max(1, tH / pyrScale);
+        if (pTW <= pRoiW && pTH <= pRoiH) {
+            std::vector<uint8_t> pRoi(static_cast<size_t>(pRoiW) * pRoiH);
+            std::vector<uint8_t> pTmpl(static_cast<size_t>(pTW) * pTH);
+            libyuv::ScalePlane(roiGray.data(), roiW, roiW, roiH,
+                               pRoi.data(), pRoiW, pRoiW, pRoiH, libyuv::kFilterBox);
+            libyuv::ScalePlane(tmplGray.data(), tW, tW, tH,
+                               pTmpl.data(), pTW, pTW, pTH, libyuv::kFilterBox);
+
+            int pMaxX = pRoiW - pTW;
+            int pMaxY = pRoiH - pTH;
+            for (int py = 0; py <= pMaxY; ++py) {
+                for (int px = 0; px <= pMaxX; ++px) {
+                    double score = computeZncc(pRoi.data(), pRoiW, px, py, pTmpl.data(), pTW, pTH, 1);
+                    pushCandidate(topCandidates, px * pyrScale, py * pyrScale, score, kMaxCandidates);
                 }
+            }
+            refineRadius = pyrScale + 1;
+        }
+    }
+
+    if (topCandidates.empty()) {
+        int coarseStride = (tW >= 12 && tH >= 12) ? 2 : 1;
+        refineRadius = coarseStride;
+        for (int oy = 0; oy <= maxOy; oy += coarseStride) {
+            for (int ox = 0; ox <= maxOx; ox += coarseStride) {
+                double score = computeZncc(roiGray.data(), roiW, ox, oy, tmplGray.data(), tW, tH, 1);
+                pushCandidate(topCandidates, ox, oy, score, kMaxCandidates);
             }
         }
     }
 
     double bestScore = -1.0;
-    int bestX = -1;
-    int bestY = -1;
+    int bestOx = -1;
+    int bestOy = -1;
 
     for (const auto& cand : topCandidates) {
-        int fx0 = std::max(l, cand.x - coarseStride);
-        int fy0 = std::max(t, cand.y - coarseStride);
-        int fx1 = std::min(r, cand.x + coarseStride);
-        int fy1 = std::min(b, cand.y + coarseStride);
-        for (int y = fy0; y <= fy1; ++y) {
-            for (int x = fx0; x <= fx1; ++x) {
-                double score = computeZncc(scrGray.data(), sW, x, y, tmplGray.data(), tW, tH, 1);
+        int fx0 = std::max(0, cand.x - refineRadius);
+        int fy0 = std::max(0, cand.y - refineRadius);
+        int fx1 = std::min(maxOx, cand.x + refineRadius);
+        int fy1 = std::min(maxOy, cand.y + refineRadius);
+        for (int oy = fy0; oy <= fy1; ++oy) {
+            for (int ox = fx0; ox <= fx1; ++ox) {
+                double score = computeZncc(roiGray.data(), roiW, ox, oy, tmplGray.data(), tW, tH, 1);
                 if (score > bestScore) {
                     bestScore = score;
-                    bestX = x;
-                    bestY = y;
+                    bestOx = ox;
+                    bestOy = oy;
                 }
             }
         }
     }
 
-    if (bestScore >= threshold && bestX >= 0 && bestY >= 0) {
+    if (bestScore >= threshold && bestOx >= 0 && bestOy >= 0) {
         result[0] = 1;
-        result[1] = bestX;
-        result[2] = bestY;
+        result[1] = l + bestOx;
+        result[2] = t + bestOy;
         result[3] = static_cast<jlong>(std::llround(bestScore * 1000.0));
     } else if (bestScore > 0.0) {
         result[3] = static_cast<jlong>(std::llround(bestScore * 1000.0));

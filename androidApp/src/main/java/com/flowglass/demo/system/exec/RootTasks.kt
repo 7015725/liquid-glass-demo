@@ -71,6 +71,7 @@ internal object RootTasks {
             "action.find_image" -> com.flowglass.demo.system.vision.ScreenVisionActions.findImageRoot(context, task.parameter, root)
             "action.ocr_screen" -> com.flowglass.demo.system.ext.ExtensionRuntimeActions.ocrScreenRoot(context, task.parameter, root)
             "action.click_ocr_text" -> com.flowglass.demo.system.ext.ExtensionRuntimeActions.clickOcrTextRoot(context, task.parameter, root)
+            "action.qr_code" -> LifeAndNetworkActions.qrCodeRoot(context, task.parameter, root)
             else -> TaskOutcome(StepStatus.FAILURE, "该动作没有 Root 实现")
         }
     }

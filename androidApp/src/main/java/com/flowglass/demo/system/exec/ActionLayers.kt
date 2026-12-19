@@ -60,6 +60,7 @@ internal object ActionLayers {
         "action.tap", "action.swipe", "action.inject_key",
         "action.take_screenshot", "action.find_color", "action.find_image",
         "action.ocr_screen", "action.click_ocr_text",
+        "action.qr_code",
     )
 
     fun hasImplementation(typeId: String, layer: ExecutionLayer): Boolean = when (layer) {

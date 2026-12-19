@@ -935,18 +935,23 @@ object BuiltInActions {
                 ParamSpec("operation", "操作", ParamType.ENUM, true, JsonPrimitive("generate"), listOf(
                     ParamOption("generate", "生成二维码图片"),
                     ParamOption("decode", "解析图片二维码"),
+                    ParamOption("decode_screen", "识别屏幕二维码"),
                 )),
-                parameter("content", "文本或图片路径", ParamType.MULTILINE_TEXT, "", true,
-                    hint = "生成模式填文本内容；解析模式填本地图片绝对路径。"),
+                parameter("content", "文本或图片路径", ParamType.MULTILINE_TEXT, "", false,
+                    hint = "生成模式填文本内容；解析模式填本地图片路径或 content:// URI；屏幕识码模式可留空。"),
                 ParamSpec("size", "图片尺寸", ParamType.INTEGER, false, JsonPrimitive(512),
                     minValue = 128, maxValue = 2048, suffix = "px", hint = "仅生成模式生效。"),
             ),
             outputs = listOf(
                 out("qr.text", "二维码文本", VariableType.TEXT, "二维码内容", "解析得到的文本或生成的原始文本"),
                 out("qr.path", "二维码路径", VariableType.TEXT, "二维码图片路径", "生成的二维码 PNG 文件路径或被解析的图片路径"),
+                out("qr.format", "条码格式", VariableType.TEXT, "条码格式", "识别到的二维码或条形码格式（如 QRCode、EAN-13）"),
+                out("qr.count", "识别数量", VariableType.INT, "识别码数量", "本次识别到的二维码/条形码数量"),
+                out("qr.x", "中心横坐标", VariableType.INT, "二维码横坐标", "首个识别结果的中心横坐标（像素），未识别或生成模式为 -1"),
+                out("qr.y", "中心纵坐标", VariableType.INT, "二维码纵坐标", "首个识别结果的中心纵坐标（像素），未识别或生成模式为 -1"),
             ),
-            supports = normalLayer,
-            description = "将文本生成本地二维码 PNG 图片，或从本地图片中解析二维码内容。"),
+            supports = rootAndNormal,
+            description = "将文本生成本地二维码 PNG 图片，或通过原生 zxing-cpp 引擎从图片/当前屏幕识别二维码与条形码。"),
         ComponentMeta("action.quick_panel", "打开快捷面板", "通知", ComponentKind.ACTION,
             listOf(
                 ParamSpec(
