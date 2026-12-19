@@ -162,4 +162,10 @@ class ExtensionPackTest {
         assertFalse(ExtensionRuntimeActions.matchesText("确定按钮", "确定", "exact"))
         assertTrue(ExtensionRuntimeActions.matchesText("验证码：482910", "\\d{6}", "regex"))
     }
+
+    @Test
+    fun defaultSignatureVerifierLoadsOfficialEcdsaKeyAndRejectsForgedBytes() {
+        val verifier = ExtensionPackManager.defaultSignatureVerifier()
+        assertFalse(verifier.verify("{}".toByteArray(), byteArrayOf(1, 2, 3, 4)))
+    }
 }

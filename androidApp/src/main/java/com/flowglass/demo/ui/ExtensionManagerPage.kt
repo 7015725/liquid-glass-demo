@@ -162,7 +162,7 @@ internal fun ExtensionManagerPage() {
                 Row1(
                     ic = Ic.Share,
                     label = "导入本地 .fgpack 扩展包",
-                    sub = "导入前将自动校验 Ed25519 签名、SHA-256 与 16 KB 页对齐",
+                    sub = "导入前将自动校验 ECDSA P-256 签名、SHA-256 与 16 KB 页对齐",
                     onClick = if (busyPackId == null) {
                         { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
                     } else {
