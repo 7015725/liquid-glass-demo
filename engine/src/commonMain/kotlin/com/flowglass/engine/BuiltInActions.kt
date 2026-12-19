@@ -118,9 +118,15 @@ object BuiltInActions {
             listOf(
                 ParamSpec("script", "脚本", ParamType.MULTILINE_TEXT, true,
                     JsonPrimitive("log(\"hello\");\n\"done\";"),
-                    hint = "无沙箱 · 可用 Android SDK",
+                    hint = "默认 QuickJS（ES2023 沙箱）；切换 Rhino 可访问 Android SDK",
                     expansion = ParamExpansion.SCRIPT,
                     editor = ParamEditor.CODE),
+                ParamSpec("engine", "脚本引擎", ParamType.ENUM, false, JsonPrimitive("quickjs"),
+                    listOf(
+                        ParamOption("quickjs", "QuickJS（现代 JS，默认）"),
+                        ParamOption("rhino", "Rhino（兼容模式，可调 Java/SDK）"),
+                    ),
+                    hint = "新建脚本默认使用 QuickJS；需通过 context 访问 Android SDK 时选 Rhino。"),
                 ParamSpec("timeout", "超时", ParamType.INTEGER, false, JsonPrimitive(10),
                     minValue = 1, maxValue = 60, suffix = "秒",
                     hint = "默认 10 秒；超时会中断脚本并把该动作标记为失败。"),
@@ -128,7 +134,7 @@ object BuiltInActions {
             outputs = listOf(
                 out("script.result", "JS 返回值", VariableType.TEXT, "JS返回值", "脚本最后的 return 值的文本形式"),
             ), supports = normalLayer,
-            description = "在应用进程内执行 JavaScript（Rhino），可访问 Android 公开 SDK；无沙箱隔离。"),
+            description = "执行 JavaScript 脚本（默认 QuickJS ES2023 沙箱；可切换 Rhino 兼容模式访问 Android SDK）。"),
         ComponentMeta("action.java_code", "执行 Java 代码", "脚本", ComponentKind.ACTION,
             listOf(
                 ParamSpec("code", "代码", ParamType.MULTILINE_TEXT, required = true,

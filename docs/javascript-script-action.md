@@ -1,13 +1,17 @@
-# JavaScript 脚本动作（Rhino，无沙箱）
+# JavaScript 脚本动作（QuickJS 默认 / Rhino 兼容模式）
 
-`action.script` 使用 `org.mozilla:rhino:1.9.2`。脚本在后台线程执行，结果写入组件的
-「JS返回值」输出变量（如 `{JS返回值}`）；执行成功、失败和取消都会写执行日志。
+`action.script` 支持两套 JavaScript 引擎：
+- **QuickJS（`quickjs`，新建脚本默认）**：基于 `io.github.dokar3:quickjs-kt:1.1.4`（QuickJS-NG，`arm64-v8a` 16 KB ELF 页对齐），完整支持 ES2023，运行在沙箱中（不暴露 Java 反射与 Android `context`），强制 32 MiB 内存上限、512 KiB 栈深与原生中断超时。
+- **Rhino（`rhino`，兼容模式）**：基于 `org.mozilla:rhino:1.9.2` 纯 Java 解释器，暴露 `context` 与公开 Android/Java SDK，无沙箱隔离；未显式声明 `engine` 字段的存量旧规则默认走 Rhino 以保证零破坏兼容。
+
+脚本在后台线程执行，结果写入组件的「JS返回值」输出变量（如 `{JS返回值}`）；执行成功、失败和取消都会写执行日志。
 
 ## 编辑器
 
-参数页有两个字段：
+参数页有三个字段：
 
 - `脚本`：多行 JavaScript。
+- `脚本引擎`：`QuickJS（现代 JS，默认）` 或 `Rhino（兼容模式，可调 Java/SDK）`。
 - `超时`：整数秒，默认 10，范围 1–60。
 
 参数页的提示里提供最小示例和 API 清单。

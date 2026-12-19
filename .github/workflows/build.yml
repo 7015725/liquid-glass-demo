@@ -40,10 +40,13 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
-      # Miuix 0.9.5-rc05 requires compileSdk 37.2, which is newer than the runner's default platform.
-      - name: Install Android SDK platform 37.2
+      # Miuix 0.9.5-rc05 requires compileSdk 37.2; native libraries require NDK 27 + CMake 3.31 (16KB ELF alignment).
+      - name: Install Android SDK platform 37.2, NDK and CMake
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.2" \
+            "ndk;27.2.12479018" \
+            "cmake;3.31.6" > /dev/null
 
       - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
 
@@ -130,6 +133,12 @@ jobs:
 
       - name: Build debug APK
         run: ./gradlew :androidApp:assembleDebug --stacktrace --no-configuration-cache
+
+      - name: Verify 16 KB ELF alignment and arm64-v8a ABI policy
+        run: |
+          python3 .github/scripts/check_apk_elf_alignment.py \
+            --require-so \
+            androidApp/build/outputs/apk/debug/androidApp-debug.apk
 
       # The disposable input key is only a staging identity. It is never released.
       # Prepare it explicitly: assembleDebug does not guarantee a key at the legacy ~/.android path.

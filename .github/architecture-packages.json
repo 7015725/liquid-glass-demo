@@ -244,6 +244,18 @@
     },
     {
       "module": ":androidApp",
+      "package": "com.flowglass.demo.system.script",
+      "path": "androidApp/src/main/java/com/flowglass/demo/system/script",
+      "layer": "system-exec",
+      "summary": "脚本运行时与原生基建桥：QuickJS-NG 现代 ES2023 沙箱引擎、Rhino 兼容路由与 16KB 原生核心桥",
+      "entryPoints": [
+        "JsScriptRuntime.kt",
+        "QuickJsRuntime.kt",
+        "NativeRuntimeBridge.kt"
+      ]
+    },
+    {
+      "module": ":androidApp",
       "package": "com.flowglass.demo.system.trigger",
       "path": "androidApp/src/main/java/com/flowglass/demo/system/trigger",
       "layer": "system-trigger",
